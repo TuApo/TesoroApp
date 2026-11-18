@@ -1,0 +1,132 @@
+<mat-card class="ac-card">
+  <mat-card-content>
+    <header class="ac-header">
+      <mat-icon class="ac-header__icono">{{ vista() === 'dias' ? 'fact_check' : 'person_search' }}</mat-icon>
+      <div class="ac-header__texto">
+        <h1 class="ac-titulo">{{ vista() === 'dias' ? 'Auditoría de cierres' : 'Cierres por persona' }}</h1>
+        <p class="ac-subtitulo">
+          @if (vista() === 'dias') {
+            Cierre diario de contratación por día y oficina: si se cerró, quién lo hizo, cuándo y con qué faltantes.
+          } @else {
+            Cada persona contratada en el día y qué documento le faltó: examen médico, documento de identidad y ARL.
+          }
+          @if (exigirDesde(); as corte) {
+            El cierre con documentos completos se exige desde los contratos del {{ fechaCorta(corte) }}.
+          }
+        </p>
+      </div>
+      <nav class="ac-vistas" aria-label="Vistas de la auditoría">
+        <a mat-stroked-button routerLink="/dashboard/hiring/auditoria-cierres" [queryParams]="paramsOtraVista()"
+           [class.ac-vista--activa]="vista() === 'dias'">Por día</a>
+        <a mat-stroked-button routerLink="/dashboard/hiring/cierres-por-persona" [queryParams]="paramsOtraVista()"
+           [class.ac-vista--activa]="vista() === 'personas'">Por persona</a>
+      </nav>
+    </header>
+
+    <form class="ac-filtros" (ngSubmit)="consultar()">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
+        <mat-label>Desde</mat-label>
+        <input matInput type="date" name="desde" [value]="desde()" [max]="hoy" (change)="ponerFecha('desde', $any($event.target).value)">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
+        <mat-label>Hasta</mat-label>
+        <input matInput type="date" name="hasta" [value]="hasta()" [max]="hoy" (change)="ponerFecha('hasta', $any($event.target).value)">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
+        <mat-label>Oficina</mat-label>
+        <mat-select name="oficina" [value]="oficina()" (selectionChange)="oficina.set($event.value); consultar()">
+          <mat-option value="">Todas las de mi alcance</mat-option>
+          @for (o of oficinas(); track o) {
+            <mat-option [value]="o">{{ o }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      @if (vista() === 'personas') {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo ac-campo--ancho">
+          <mat-label>Cédula o nombre</mat-label>
+          <input matInput name="q" autocomplete="off" [value]="q()" (input)="q.set($any($event.target).value)">
+        </mat-form-field>
+        <mat-checkbox name="solo" [checked]="soloFaltantes()" (change)="soloFaltantes.set($event.checked); consultar()">
+          Solo con faltantes
+        </mat-checkbox>
+      }
+      <button mat-flat-button color="primary" type="submit" [disabled]="cargando()">
+        <mat-icon>search</mat-icon> Consultar
+      </button>
+    </form>
+
+    <div class="ac-rangos">
+      @for (r of rangos; track r.id) {
+        <button type="button" class="ac-rango" [class.ac-rango--activo]="rangoActivo() === r.id" (click)="ponerRango(r.id)">{{ r.texto }}</button>
+      }
+      <span class="ac-rango-texto">
+        @if (desde() === hasta()) { Solo el {{ fechaCorta(desde()) }} } @else { Del {{ fechaCorta(desde()) }} al {{ fechaCorta(hasta()) }} }
+      </span>
+    </div>
+
+    @if (error(); as e) {
+      <p class="ac-error"><mat-icon>error</mat-icon> {{ e }}</p>
+    }
+
+    @if (vista() === 'dias') {
+      @if (resumen().length) {
+        <div class="ac-resumen">
+          @for (r of resumen(); track r.estado) {
+            <span class="ac-chip" [attr.data-tono]="r.tono"><b>{{ r.n }}</b> {{ r.texto }}</span>
+          }
+        </div>
+      }
+      <app-tabla-estandar
+        id="contratacion-auditoria-cierres-dias"
+        titulo="Auditoría de cierres"
+        modulo="Selección y Contratación"
+        [datos]="dias()?.dias ?? []"
+        [columnas]="columnasDias"
+        [filaId]="idDia"
+        [filaClase]="claseDia"
+        [cargando]="cargando()"
+        [filasPorPagina]="50"
+        textoDetalle="Personas"
+        vacio="No hay contratos ni cierres en ese rango."
+        (filaClick)="verPersonasDelDia($event)">
+        <ng-template tablaCelda="evidencias" let-d>
+          @if (d.cierre?.evidencias?.length) {
+            @for (id of d.cierre.evidencias; track id; let i = $index) {
+              <button mat-icon-button type="button" (click)="abrirEvidencia(id); $event.stopPropagation()"
+                      [matTooltip]="'Abrir evidencia ' + (i + 1)" [attr.aria-label]="'Abrir evidencia ' + (i + 1)">
+                <mat-icon>attach_file</mat-icon>
+              </button>
+            }
+          } @else {
+            <span class="ac-tenue">—</span>
+          }
+        </ng-template>
+      </app-tabla-estandar>
+    } @else {
+      @if (personas(); as p) {
+        <div class="ac-resumen">
+          <span class="ac-chip" data-tono="neutro"><b>{{ p.total }}</b> personas</span>
+          <span class="ac-chip" data-tono="ok"><b>{{ p.completas }}</b> con todo</span>
+          <span class="ac-chip" data-tono="danger"><b>{{ p.incompletas }}</b> con faltantes hoy</span>
+        </div>
+      }
+      <app-tabla-estandar
+        id="contratacion-auditoria-cierres-personas"
+        titulo="Cierres por persona"
+        modulo="Selección y Contratación"
+        [datos]="personas()?.personas ?? []"
+        [columnas]="columnasPersonas"
+        [filaId]="idPersona"
+        [cargando]="cargando()"
+        [filasPorPagina]="50"
+        textoDetalle="Abrir"
+        vacio="No hay personas contratadas en ese rango con esos filtros."
+        (filaClick)="abrirEnPipeline($event)">
+        <ng-template tablaCelda="nombre" let-p>
+          <a class="ac-enlace" href="javascript:void(0)" (click)="abrirEnPipeline(p); $event.stopPropagation()"
+             matTooltip="Abrir en Proceso de Contratación para cargar lo que falta">{{ p.nombre }}</a>
+        </ng-template>
+      </app-tabla-estandar>
+    }
+  </mat-card-content>
+</mat-card>

@@ -1,8 +1,8 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, NgZone, ApplicationRef, DestroyRef, inject } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, NgZone, ApplicationRef, DestroyRef, inject, signal, computed } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom, Subject } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { firstValueFrom, Subject, Subscription } from 'rxjs';
+import { debounceTime, takeUntil } from 'rxjs/operators';
 import * as XLSX from 'xlsx';
 import * as FileSaver from 'file-saver';
 import * as ExcelJS from 'exceljs';
@@ -35,6 +35,9 @@ import { TrasladosService } from '../../../eps-transfers/service/traslados.servi
 import { CruceValidationHelper, CruceRow } from './cruce-validation.helper';
 import { ReportesService } from '../../service/reportes/reportes.service';
 
+import {
+  CierreContratacionService, DiaCierre, PersonaCierre, RequisitosCierre, fechaCorta, fechaHora, isoLocal,
+} from '../../service/cierre-contratacion/cierre-contratacion.service';
 // Tipos definidos localmente o importados
 type UploadControl = 'cedulasEscaneadas' | 'cruceDiario' | 'arl' | 'induccionSSO' | 'traslados';
 
@@ -155,11 +158,269 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   private sedesReady: Promise<void> = Promise.resolve();
 
   ngOnInit(): void {
+  // ---------------------------------------------------------------------------
+  // CIERRE DIARIO (pedido 2026-11-18): cada contratado del día debe tener en PDF
+  // examen médico, documento de identidad y ARL; solo un ADMIN fuerza el cierre
+  // con justificación y evidencias. Se exige desde los contratos del 19-nov-2026.
+  // ---------------------------------------------------------------------------
+  private readonly cierreSvc = inject(CierreContratacionService);
+  readonly fechaCorta = fechaCorta;
+  readonly fechaHora = fechaHora;
+  /** Sede y día del cierre: los MISMOS que manda el reporte (buildReporteRequest). */
+  readonly formCierre = signal<{ sede: string | null; fecha: string | null; contratosHoy: string }>({ sede: null, fecha: null, contratosHoy: '' });
+  readonly requisitos = signal<RequisitosCierre | null>(null);
+  readonly cargandoRequisitos = signal(false);
+  readonly errorRequisitos = signal<string | null>(null);
+  readonly pendientes = signal<DiaCierre[]>([]);
+  readonly esAdmin = signal(false);
+  readonly minJustificacion = signal(20);
+  readonly maxEvidencias = signal(5);
+  readonly forzarCierre = signal(false);
+  readonly justificacion = signal('');
+  readonly evidencias = signal<File[]>([]);
+  private cargaRequisitos?: Subscription;
+
+  readonly personasIncompletas = computed(() => (this.requisitos()?.personas ?? []).filter(p => !p.completa));
+
+  /** Por qué no se puede enviar el cierre ahora mismo, o null si se puede. */
+  readonly motivoBloqueo = computed<string | null>(() => {
+    const f = this.formCierre();
+    if (!f.sede || !f.fecha) return null;
+    if (this.cargandoRequisitos()) return 'Verificando los documentos de los contratados del día...';
+    if (this.errorRequisitos()) return 'No se pudieron verificar los documentos de los contratados. Reintenta.';
+    const r = this.requisitos();
+    if (!r || !r.exigible) return null;
+    if (f.contratosHoy === 'no' && r.total > 0) {
+      return `El sistema registra ${r.total} contrato(s) ese día en ${r.oficina}: marca «Sí» en ¿Hubo contratos?`;
+    }
+    if (r.con_faltantes > 0) {
+      if (this.esAdmin() && this.forzarCierre()) {
+        return this.justificacion().trim().length >= this.minJustificacion()
+          ? null
+          : `Escribe por qué no se pudo completar la documentación (mínimo ${this.minJustificacion()} caracteres).`;
+      }
+      return `${r.con_faltantes} persona(s) contratada(s) sin todos sus documentos (examen médico, documento de identidad y ARL).`;
+    }
+    return null;
+  });
+
+  private static readonly BADGE_DOC = (ok: boolean) =>
+    ({ texto: ok ? 'Cargado' : 'Falta', tono: ok ? 'ok' : 'danger', icono: ok ? 'check_circle' : 'cancel' } as const);
+
+  readonly columnasCierre: ColumnaTabla<PersonaCierre>[] = [
+    { id: 'nombre', header: 'Persona', valor: (p) => p.nombre, tarjeta: 'titulo', minAncho: '180px' },
+    { id: 'cedula', header: 'Documento', valor: (p) => p.cedula, tarjeta: 'subtitulo' },
+    { id: 'codigo', header: 'Código', valor: (p) => p.codigo_contrato, prioridad: 2 },
+    { id: 'examen', header: 'Examen médico', align: 'center', valor: (p) => (p.examen.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.examen.ok) },
+    { id: 'identidad', header: 'Identidad', align: 'center', valor: (p) => (p.identidad.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.identidad.ok) },
+    { id: 'arl', header: 'ARL', align: 'center', valor: (p) => (p.arl.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.arl.ok) },
+    { id: 'estado', header: 'Estado', align: 'center', tarjeta: 'badge', valor: (p) => (p.completa ? 'Completo' : 'Incompleto'),
+      badge: (p) => ({ texto: p.completa ? 'Completo' : 'Incompleto', tono: p.completa ? 'ok' : 'warn' }) },
+  ];
+  readonly idPersonaCierre = (p: PersonaCierre) => p.proceso_id;
+
+  /** Lee del formulario la sede y el día que se cierran (misma regla que buildReporteRequest). */
+  private leerFormCierre(): void {
+    const v = this.reporteForm.getRawValue();
+    const sede = String(v.sede?.nombre ?? '').trim() || null;
+    const fecha = v.esDeHoy === 'true' || !v.fecha ? isoLocal(new Date()) : isoLocal(new Date(v.fecha));
+    this.formCierre.set({ sede, fecha, contratosHoy: v.contratosHoy });
+  }
+
+  cargarRequisitos(): void {
+    const { sede, fecha } = this.formCierre();
+    this.cargaRequisitos?.unsubscribe();
+    this.forzarCierre.set(false);
+    if (!sede || !fecha) {
+      this.requisitos.set(null);
+      this.errorRequisitos.set(null);
+      this.cargandoRequisitos.set(false);
+      return;
+    }
+    this.cargandoRequisitos.set(true);
+    this.errorRequisitos.set(null);
+    this.cargaRequisitos = this.cierreSvc.requisitos(fecha, sede).subscribe({
+      next: (r) => {
+        this.requisitos.set(r);
+        this.esAdmin.set(!!r.es_admin);
+        this.cargandoRequisitos.set(false);
+      },
+      error: (e) => {
+        this.requisitos.set(null);
+        this.errorRequisitos.set(e?.error?.detail || this.parseBackendError(e) || 'Sin conexión con el servidor.');
+        this.cargandoRequisitos.set(false);
+      },
+    });
+  }
+
+  /** Vuelve a pedir los requisitos y espera la respuesta (antes de enviar). */
+  private async refrescarRequisitos(): Promise<RequisitosCierre | null> {
+    this.leerFormCierre();
+    const { sede, fecha } = this.formCierre();
+    if (!sede || !fecha) return null;
+    this.cargaRequisitos?.unsubscribe();
+    this.cargandoRequisitos.set(true);
+    this.errorRequisitos.set(null);
+    try {
+      const r = await firstValueFrom(this.cierreSvc.requisitos(fecha, sede));
+      this.requisitos.set(r);
+      this.esAdmin.set(!!r.es_admin);
+      return r;
+    } catch (e: any) {
+      this.requisitos.set(null);
+      this.errorRequisitos.set(e?.error?.detail || this.parseBackendError(e) || 'Sin conexión con el servidor.');
+      return null;
+    } finally {
+      this.cargandoRequisitos.set(false);
+    }
+  }
+
+  /** Días anteriores (desde el corte, últimos 30) con contratos y sin cierre, en las sedes del usuario. */
+  private cargarPendientes(): void {
+    this.cierreSvc.config().subscribe({
+      next: (cfg) => {
+        this.esAdmin.set(!!cfg.es_admin);
+        this.minJustificacion.set(cfg.min_justificacion || 20);
+        this.maxEvidencias.set(cfg.max_evidencias || 5);
+        const hoy = new Date();
+        const ayer = isoLocal(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1));
+        const hace30 = isoLocal(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 30));
+        const desde = cfg.exigir_desde > hace30 ? cfg.exigir_desde : hace30;
+        if (desde > ayer) {
+          this.pendientes.set([]);
+          return;
+        }
+        this.cierreSvc.auditoriaDias(desde, ayer).subscribe({
+          next: (a) => this.pendientes.set(a.dias.filter((d) => d.estado === 'PENDIENTE')),
+          error: () => this.pendientes.set([]),
+        });
+      },
+      error: () => this.pendientes.set([]),
+    });
+  }
+
+  private static norm(s: unknown): string {
+    return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  /** Lleva el formulario al día pendiente para cerrarlo. */
+  irAPendiente(d: DiaCierre): void {
+    const sede = this.sedes.find((s) => HiringReportComponent.norm(s?.nombre) === HiringReportComponent.norm(d.oficina));
+    if (!sede) {
+      Swal.fire({ icon: 'info', title: 'Sede fuera de tu lista', text: `No tienes la sede ${d.oficina} entre las que puedes reportar.` });
+      return;
+    }
+    const [a, m, dd] = d.fecha.split('-').map(Number);
+    this.reporteForm.patchValue({ sede, contratosHoy: 'si', esDeHoy: 'false', fecha: new Date(a, m - 1, dd) });
+    this.cdr.markForCheck();
+  }
+
+  onEvidencias(evt: Event): void {
+    const input = evt.target as HTMLInputElement;
+    const nuevos = Array.from(input.files ?? []);
+    input.value = '';
+    const todos = [...this.evidencias(), ...nuevos];
+    if (todos.length > this.maxEvidencias()) {
+      Swal.fire({ icon: 'warning', title: 'Demasiadas evidencias', text: `Máximo ${this.maxEvidencias()} archivos por cierre.` });
+    }
+    const grandes = todos.filter((f) => f.size > 10 * 1024 * 1024);
+    if (grandes.length) {
+      Swal.fire({ icon: 'warning', title: 'Archivo muy grande', text: `Cada evidencia puede pesar máximo 10 MB: ${grandes.map((f) => f.name).join(', ')}` });
+    }
+    this.evidencias.set(todos.filter((f) => f.size <= 10 * 1024 * 1024).slice(0, this.maxEvidencias()));
+  }
+
+  quitarEvidencia(i: number): void {
+    this.evidencias.update((l) => l.filter((_, j) => j !== i));
+  }
+
+  private static esc(s: unknown): string {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  }
+
+  /** Antes de enviar: con faltantes (o «no hubo» contra el sistema) no se cierra. */
+  private async verificarCierre(): Promise<boolean> {
+    const r = await this.refrescarRequisitos();
+    const motivo = this.motivoBloqueo();
+    if (!motivo) return true;
+    const inc = this.personasIncompletas();
+    const lista = r?.exigible && inc.length && !(this.formCierre().contratosHoy === 'no')
+      ? '<ul style="text-align:left; max-height:260px; overflow:auto;">' +
+        inc.slice(0, 12).map((p) => `<li><b>${HiringReportComponent.esc(p.nombre)}</b> (${HiringReportComponent.esc(p.cedula)}): ${p.faltantes.join(', ')}</li>`).join('') +
+        (inc.length > 12 ? `<li>… y ${inc.length - 12} más (ver «Requisitos del cierre»)</li>` : '') + '</ul>'
+      : '';
+    await Swal.fire({
+      icon: 'warning',
+      title: 'Todavía no se puede cerrar',
+      html: `${HiringReportComponent.esc(motivo)}${lista}` +
+        (lista ? 'Carga los documentos faltantes desde el Proceso de Contratación y vuelve a enviar.' : ''),
+    });
+    return false;
+  }
+
+  /** Sube las evidencias del cierre forzado. null = falló (ya se avisó). */
+  private async subirEvidenciasCierre(): Promise<number[] | null> {
+    if (!(this.esAdmin() && this.forzarCierre()) || !this.evidencias().length) return [];
+    const { sede, fecha } = this.formCierre();
+    Swal.fire({ title: 'Subiendo evidencias...', didOpen: () => Swal.showLoading() });
+    try {
+      const res = await firstValueFrom(this.cierreSvc.subirEvidencias(this.evidencias(), sede!, fecha!));
+      this.closeSwal();
+      const fallidas = (res?.evidencias ?? []).filter((x) => !x.documento_id);
+      if (fallidas.length) {
+        await Swal.fire({
+          icon: 'error',
+          title: 'No se pudieron subir las evidencias',
+          html: fallidas.map((f) => `${HiringReportComponent.esc(f.nombre)}: ${HiringReportComponent.esc(f.error)}`).join('<br>'),
+        });
+        return null;
+      }
+      return (res?.evidencias ?? []).map((x) => Number(x.documento_id));
+    } catch (e: any) {
+      this.closeSwal();
+      await Swal.fire({ icon: 'error', title: 'No se pudieron subir las evidencias', text: e?.error?.detail || this.parseBackendError(e) || 'Sin detalle.' });
+      return null;
+    }
+  }
+
+  /** Registra el cierre tras enviar el reporte. Devuelve el HTML para el mensaje final. */
+  private async registrarCierre(reporteId: number | null, evidencias: number[]): Promise<string> {
+    const { sede, fecha } = this.formCierre();
+    if (!sede || !fecha) return '';
+    const forzar = this.esAdmin() && this.forzarCierre();
+    try {
+      const r = await firstValueFrom(this.cierreSvc.cerrar({
+        fecha, oficina: sede, reporte_id: reporteId, forzar,
+        justificacion: forzar ? this.justificacion().trim() : null,
+        evidencias,
+      }));
+      this.requisitos.set(r);
+      this.forzarCierre.set(false);
+      this.justificacion.set('');
+      this.evidencias.set([]);
+      return `<br><br><b>Cierre del ${fechaCorta(fecha)} registrado</b> para ${HiringReportComponent.esc(sede)}` +
+        (r?.cierre?.forzado ? ' <span style="color:#7c3aed;">(con faltantes, forzado por ADMIN)</span>.' : '.');
+    } catch (e: any) {
+      const detalle = e?.error?.detail || this.parseBackendError(e) || 'sin detalle';
+      return `<br><br><span style="color:#b91c1c;"><b>El reporte quedó enviado, pero el cierre del día no se registró:</b> ` +
+        `${HiringReportComponent.esc(detalle)}</span>`;
+    }
+  }
+
     this.initForm();
     this.loadUser();
     this.sedesReady = this.loadSedes();
 
     // Llegada desde el botón "Cerrar contratación" del pipeline: se precarga
+    // Cierre diario: al cambiar sede o día se vuelven a pedir los requisitos.
+    this.reporteForm.valueChanges.pipe(debounceTime(250), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      const antes = this.formCierre();
+      this.leerFormCierre();
+      const ahora = this.formCierre();
+      if (antes.sede !== ahora.sede || antes.fecha !== ahora.fecha) this.cargarRequisitos();
+    });
+    this.cargarPendientes();
+
     // el cierre del día automáticamente (base de contratados de HOY).
     if (this.route.snapshot.queryParamMap.get('auto') === 'hoy') {
       void this.precargarCierreDeHoy();
@@ -744,6 +1005,9 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     const checks = this.reporteForm.getRawValue();
 
     // El Cruce Diario solo es obligatorio cuando SÍ hubo contratación.
+    // Cierre diario: sin los documentos de todos los contratados del día no se cierra.
+    if (!(await this.verificarCierre())) return;
+
     // Si el usuario declara que no hubo contratación, el reporte queda como "sin movimientos".
     if (checks.contratosHoy === 'si' && !this.files.cruceDiario?.length) {
       Swal.fire({
@@ -774,6 +1038,9 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     Swal.fire({ title: 'Enviando...', didOpen: () => Swal.showLoading() });
 
     try {
+    const evidenciasCierre = await this.subirEvidenciasCierre();
+    if (evidenciasCierre === null) return;
+
       const { payload, files } = this.buildReporteRequest();
 
       // Guard defensivo final: si el usuario marcó que SÍ hubo contratación,
@@ -817,6 +1084,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
 
         Swal.fire({
           icon: 'success',
+        resumen += await this.registrarCierre(Number(resp?.id) || null, evidenciasCierre);
           title: 'Enviado',
           html: 'Reporte enviado correctamente.' + resumen,
         }).then(() => {

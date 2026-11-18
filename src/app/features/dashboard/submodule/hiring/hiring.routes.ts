@@ -17,6 +17,9 @@ import { ManageContractsComponent } from './pages/manage-contracts/manage-contra
 export const routes: Routes = [
   { path: '', redirectTo: 'absences', pathMatch: 'full' },
   { path: 'absences', component: AbsencesComponent },
+  // Auditoría del cierre diario de contratación (2026-11-18): misma pantalla, dos vistas (menú V178).
+  { path: 'auditoria-cierres', data: { vista: 'dias' }, loadComponent: () => import('./pages/auditoria-cierres/auditoria-cierres.component').then((m) => m.AuditoriaCierresComponent) },
+  { path: 'cierres-por-persona', data: { vista: 'personas' }, loadComponent: () => import('./pages/auditoria-cierres/auditoria-cierres.component').then((m) => m.AuditoriaCierresComponent) },
   { path: 'hiring-report', component: HiringReportComponent },
   { path: 'recruitment-pipeline', component: RecruitmentPipelineComponent },
   { path: 'generate-contracting-documents/:numeroDocumento', component: GenerateContractingDocumentsComponent },

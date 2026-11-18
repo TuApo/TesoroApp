@@ -12,6 +12,141 @@
                 <!-- LEFT COLUMN: MAIN CONTENT -->
                 <div class="main-column">
 
+                    <!-- Cierre diario (18-nov-2026): días anteriores con contratos y sin cierre. -->
+                    @if (pendientes().length) {
+                    <section class="cierre-pendientes" role="alert">
+                        <mat-icon class="cierre-pendientes__icono">event_busy</mat-icon>
+                        <div class="cierre-pendientes__texto">
+                            <b>Cierres de contratación pendientes</b>
+                            <span>Estos días tuvieron contratos y no se cerraron. Elige uno para cerrarlo:</span>
+                        </div>
+                        <div class="cierre-pendientes__dias">
+                            @for (d of pendientes(); track d.fecha + d.oficina) {
+                            <button mat-stroked-button type="button" (click)="irAPendiente(d)">
+                                {{ fechaCorta(d.fecha) }} · {{ d.oficina }} ({{ d.contratados }})
+                            </button>
+                            }
+                        </div>
+                    </section>
+                    }
+
+                    <!-- Requisitos del cierre: cada contratado del día con examen, identidad y ARL. -->
+                    <section class="cierre-requisitos">
+                        <mat-card class="config-card">
+                            <div class="card-header cierre-header">
+                                <h3 class="card-title">Requisitos del cierre</h3>
+                                @if (formCierre().sede) {
+                                <span class="cierre-sub">{{ fechaCorta(formCierre().fecha) }} · {{ formCierre().sede }}</span>
+                                }
+                            </div>
+                            <div class="card-content">
+                                @if (!formCierre().sede) {
+                                <p class="cierre-nota">Elige la sede en «Configuración del Reporte» para ver los contratados del día y sus documentos.</p>
+                                } @else if (cargandoRequisitos() && !requisitos()) {
+                                <p class="cierre-nota">Verificando los documentos de los contratados...</p>
+                                } @else if (errorRequisitos(); as err) {
+                                <p class="cierre-error">
+                                    {{ err }}
+                                    <button mat-button type="button" color="primary" (click)="cargarRequisitos()">Reintentar</button>
+                                </p>
+                                } @else if (requisitos(); as r) {
+                                <div class="cierre-metricas">
+                                    <div class="metric-card">
+                                        <span class="metric-label">Contratados</span>
+                                        <span class="metric-value">{{ r.total }}</span>
+                                    </div>
+                                    <div class="metric-card">
+                                        <span class="metric-label">Completos</span>
+                                        <span class="metric-value cierre-ok-num">{{ r.completos }}</span>
+                                    </div>
+                                    <div class="metric-card">
+                                        <span class="metric-label">Con faltantes</span>
+                                        <span class="metric-value" [class.cierre-mal-num]="r.con_faltantes > 0">{{ r.con_faltantes }}</span>
+                                    </div>
+                                </div>
+
+                                @if (r.con_faltantes > 0) {
+                                <p class="cierre-faltan">
+                                    Falta examen médico: <b>{{ r.faltan.examen }}</b> ·
+                                    documento de identidad: <b>{{ r.faltan.identidad }}</b> ·
+                                    ARL: <b>{{ r.faltan.arl }}</b>
+                                </p>
+                                }
+
+                                @if (!r.exigible) {
+                                <p class="cierre-nota">
+                                    El cierre con documentos completos se exige desde los contratos del
+                                    {{ fechaCorta(r.exigir_desde) }}. Este día se muestra solo como referencia.
+                                </p>
+                                }
+
+                                @if (r.cierre; as c) {
+                                <p class="cierre-hecho" [class.cierre-hecho--forzado]="c.forzado">
+                                    <mat-icon>{{ c.forzado ? 'gpp_maybe' : 'task_alt' }}</mat-icon>
+                                    <span>
+                                        Cerrado por {{ c.cerrado_por || '—' }} el {{ fechaHora(c.cerrado_at) }}
+                                        @if (c.forzado) { con faltantes (forzado por ADMIN) }.
+                                        Si vuelves a enviar, el cierre se actualiza.
+                                    </span>
+                                </p>
+                                }
+
+                                @if (r.total > 0) {
+                                <app-tabla-estandar
+                                    id="contratacion-cierre-requisitos"
+                                    titulo="Requisitos del cierre"
+                                    modulo="Selección y Contratación"
+                                    [datos]="r.personas"
+                                    [columnas]="columnasCierre"
+                                    [filaId]="idPersonaCierre"
+                                    [filasPorPagina]="25"
+                                    [ayuda]="false">
+                                </app-tabla-estandar>
+                                } @else {
+                                <p class="cierre-nota">El sistema no registra contratos ese día en esta oficina.</p>
+                                }
+
+                                @if (esAdmin() && r.exigible && r.con_faltantes > 0) {
+                                <div class="cierre-forzar">
+                                    <mat-checkbox color="warn" [checked]="forzarCierre()" (change)="forzarCierre.set($event.checked)">
+                                        Cerrar con faltantes (solo ADMIN)
+                                    </mat-checkbox>
+                                    @if (forzarCierre()) {
+                                    <mat-form-field appearance="outline" class="dense-field cierre-justificacion">
+                                        <mat-label>¿Por qué no se pudo completar la documentación?</mat-label>
+                                        <textarea matInput rows="3" [value]="justificacion()"
+                                            (input)="justificacion.set($any($event.target).value)"></textarea>
+                                        <mat-hint>{{ justificacion().trim().length }} / {{ minJustificacion() }} caracteres mínimo</mat-hint>
+                                    </mat-form-field>
+                                    <div class="cierre-evidencias">
+                                        <input #evidenciaInput type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                            (change)="onEvidencias($event)">
+                                        <button mat-stroked-button type="button" (click)="evidenciaInput.click()"
+                                            [disabled]="evidencias().length >= maxEvidencias()">
+                                            <mat-icon>attach_file</mat-icon> Adjuntar evidencias
+                                        </button>
+                                        <span class="cierre-nota">Opcional · hasta {{ maxEvidencias() }} archivos (PDF o imagen, 10 MB cada uno)</span>
+                                    </div>
+                                    @if (evidencias().length) {
+                                    <div class="cierre-chips">
+                                        @for (f of evidencias(); track f.name + $index; let i = $index) {
+                                        <span class="cierre-chip">
+                                            {{ f.name }}
+                                            <button mat-icon-button type="button" (click)="quitarEvidencia(i)" aria-label="Quitar evidencia">
+                                                <mat-icon>close</mat-icon>
+                                            </button>
+                                        </span>
+                                        }
+                                    </div>
+                                    }
+                                    }
+                                </div>
+                                }
+                                }
+                            </div>
+                        </mat-card>
+                    </section>
+
                     @if (showValidateButton) {
 
                     <!-- Metrics Section -->
@@ -243,9 +378,12 @@
                                 }
                                 }
 
+                                @if (motivoBloqueo(); as motivo) {
+                                <p class="cierre-bloqueo"><mat-icon>lock</mat-icon> {{ motivo }}</p>
+                                }
                                 <button matButton="filled" class="btn-block btn-primary" type="submit"
-                                    [disabled]="reporteForm.invalid || (showValidateButton && (arlErrors.length > 0 || !files.cruceDiario?.length))"
-                                    [matTooltip]="(showValidateButton && !files.cruceDiario?.length) ? 'Debes adjuntar el archivo Excel de Cruce Diario para enviar' : ''">
+                                    [disabled]="reporteForm.invalid || !!motivoBloqueo() || (showValidateButton && (arlErrors.length > 0 || !files.cruceDiario?.length))"
+                                    [matTooltip]="motivoBloqueo() || ((showValidateButton && !files.cruceDiario?.length) ? 'Debes adjuntar el archivo Excel de Cruce Diario para enviar' : '')">
                                     ENVIAR REPORTE
                                 </button>
                             </div>
@@ -265,8 +403,8 @@
                     </button>
                     }
                     <button mat-flat-button color="primary" type="submit" class="btn-block"
-                        [disabled]="reporteForm.invalid || (showValidateButton && !files.cruceDiario?.length)"
-                        [matTooltip]="(showValidateButton && !files.cruceDiario?.length) ? 'Debes adjuntar el Cruce Diario para enviar' : ''">
+                        [disabled]="reporteForm.invalid || !!motivoBloqueo() || (showValidateButton && !files.cruceDiario?.length)"
+                        [matTooltip]="motivoBloqueo() || ((showValidateButton && !files.cruceDiario?.length) ? 'Debes adjuntar el Cruce Diario para enviar' : '')">
                         Enviar
                     </button>
                 </div>
