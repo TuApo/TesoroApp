@@ -9,11 +9,34 @@
  * bloqueado, mientras el historial decía PRUEBA TÉCNICA (caso CC 1128324722).
  *
  * Regla: un contrato es REAL solo si el proceso llegó a `contratado === true`
- * o el contrato ya tiene `fecha_ingreso`. Una fila con solo el código
- * reservado NO bloquea nada.
+ * o —solo en procesos de la época Django— el contrato ya tiene `fecha_ingreso`.
+ * Una fila con solo el código reservado NO bloquea nada.
  *
  * Aparte del componente para poder probarse sin levantar la página entera.
  */
+
+/**
+ * Primer proceso de la plataforma nueva (la migración LEGACY_MIGRADO del
+ * 2026-08-09 arranca en este id; los ids son crecientes).
+ *
+ * En Django nadie marcaba `contratado`: la fecha de ingreso ERA la marca, y hay
+ * 55.033 contratos así (el último, el proceso 76847). Desde este id la marca es
+ * solo `contratado`, que pone el botón "Contratar", porque la fecha de ingreso se
+ * guarda ANTES de contratar: los documentos de contratación la necesitan y se
+ * generan antes de pulsar "Contratar". Con la regla vieja, el primer guardado
+ * automático de "Pago y Transporte" ya pintaba CONTRATADO y bloqueaba el pipeline.
+ * Verificado 2026-09-22: con este corte ningún contrato existente cambia de estado
+ * salvo el que dejó a medias el guardado automático.
+ */
+export const PRIMER_PROCESO_PLATAFORMA_NUEVA = 77599;
+
+/** ¿En este proceso la fecha de ingreso vale como marca de contratado (época Django)? */
+function fechaIngresoMarcaContratado(procesoId: unknown): boolean {
+  // Sin id no se sabe de qué época es: se conserva la regla de siempre.
+  if (procesoId == null || procesoId === '') return true;
+  const id = Number(procesoId);
+  return !Number.isFinite(id) || id < PRIMER_PROCESO_PLATAFORMA_NUEVA;
+}
 
 /**
  * ¿El proceso representa una contratación real (no solo un código reservado)?
@@ -27,7 +50,7 @@
 export function esContratoReal(proceso: any): boolean {
   if (!proceso) return false;
   if (proceso?.contratado === true) return true;
-  return !!proceso?.contrato?.fecha_ingreso;
+  return fechaIngresoMarcaContratado(proceso?.id) && !!proceso?.contrato?.fecha_ingreso;
 }
 
 /**
@@ -52,8 +75,8 @@ export type EstadoContratoPill = 'sin_fila' | 'activo' | 'retirado' | 'en_tramit
 
 /**
  * Estado del pill de contrato del header:
- * - 'activo'     → contrato real y vigente (verde, clickable para dar de baja).
- * - 'retirado'   → contrato dado de baja explícitamente (rojo, muestra fecha_retiro).
+ * - 'activo'     → contrato real y vigente: "Contratado" (verde, clickable para dar de baja).
+ * - 'retirado'   → contrato finalizado (baja con fecha_retiro): "Sin contrato" en rojo + fecha.
  * - 'en_tramite' → fila esqueleto: solo código reservado, aún no contratado (neutral).
  * - 'sin_fila'   → no hay fila de contrato (no se muestra pill).
  */
@@ -65,7 +88,13 @@ export function estadoContratoPill(proceso: any): EstadoContratoPill {
   if (tieneContratoActivoReal(proceso)) return 'activo';
   const contrato = proceso?.contrato;
   if (!contrato) return 'sin_fila';
-  if (contrato.contrato_activo === false) return 'retirado';
+  if (contrato.contrato_activo === false) {
+    // "Sin contrato" en rojo es para un contrato que SE FINALIZÓ: la baja
+    // siempre deja fecha_retiro (y apaga `contratado`, por eso no se exige
+    // esContratoReal). Una fila inactiva sin fecha de retiro y que nunca fue
+    // contrato real no es un retiro: no se pinta nada, el pipeline sigue igual.
+    return contrato.fecha_retiro || esContratoReal(proceso) ? 'retirado' : 'sin_fila';
+  }
   return 'en_tramite';
 }
 
@@ -75,7 +104,8 @@ export function estadoContratoPill(proceso: any): EstadoContratoPill {
  * vienen al nivel de la fila, no anidados.
  */
 export function esContratoRealMini(row: any): boolean {
-  return row?.contratado === true || !!row?.contrato_fecha_ingreso;
+  return row?.contratado === true
+    || (fechaIngresoMarcaContratado(row?.id) && !!row?.contrato_fecha_ingreso);
 }
 
 /**
@@ -150,6 +180,27 @@ export function procesoDelContrato(candidato: any): any | null {
 }
 
 /**
+ * Proceso del contrato que se está TRAMITANDO: de aquí salen fecha de ingreso, oficina,
+ * código y carné para finalizar, imprimir o marcar.
+ *
+ * Es `procesoDelContrato` salvo tras una baja: un contrato dado de baja ya no cuenta para
+ * nada y la persona queda como si nunca se hubiera contratado (el contrato viejo sigue
+ * solo como histórico: pill "Sin contrato", historial laboral). Si el vigente es otro
+ * proceso, posterior al retirado, se lee el vigente aunque aún no tenga contrato; antes
+ * "Finalizar contratación" mandaba la fecha de ingreso y la oficina del contrato retirado,
+ * y el carné y el código del recuadro salían del contrato viejo.
+ */
+export function procesoContratoEnCurso(candidato: any): any | null {
+  const delContrato = procesoDelContrato(candidato);
+  if (delContrato?.contrato?.contrato_activo !== false) return delContrato;
+  const vigente = procesoVigente(candidato);
+  return vigente?.id != null && String(vigente.id) !== String(delContrato?.id)
+    && Number(vigente.id) > Number(delContrato?.id)
+    ? vigente
+    : delContrato;
+}
+
+/**
  * Proceso del que se leen (y en el que se guardan) los ANTECEDENTES.
  *
  * Es el proceso VIGENTE, ni más ni menos. Lo importante es que lectura y
@@ -165,4 +216,286 @@ export function procesoDelContrato(candidato: any): any | null {
  */
 export function procesoDeAntecedentes(candidato: any): any | null {
   return procesoVigente(candidato);
+}
+
+/**
+ * Proceso abierto DESPUÉS de dar de baja un contrato, con la fecha en que arrancó.
+ *
+ * Al dar de baja, ms-hr abre entrevista + proceso nuevos: la persona vuelve a
+ * contratarse desde cero. Lo que se generó, subió o mandó a firmar para el contrato
+ * dado de baja (documentos, borradores, solicitud de firma) NO cuenta para el nuevo:
+ * se compara contra `inicio` (la creación de la entrevista del proceso nuevo).
+ *
+ * null cuando no hay un contrato dado de baja en OTRO proceso anterior: ahí todo
+ * sigue como siempre.
+ */
+export function turnoTrasBaja(candidato: any): { procesoId: string; inicio: string } | null {
+  const entrevistas: any[] = Array.isArray(candidato?.entrevistas) ? candidato.entrevistas : [];
+  const vigente = procesoVigente(candidato);
+  if (!vigente || vigente?.contrato?.contrato_activo === false) return null;
+  const huboBaja = entrevistas.some(e =>
+    e?.proceso && String(e.proceso.id) !== String(vigente.id) && e.proceso?.contrato?.contrato_activo === false);
+  if (!huboBaja) return null;
+  const inicio = entrevistas.find(e => String(e?.proceso?.id) === String(vigente.id))?.created_at;
+  return inicio ? { procesoId: String(vigente.id), inicio: String(inicio) } : null;
+}
+
+/**
+ * Milisegundos de una fecha ISO o `dd/MM/yyyy HH:mm[:ss]` (la de ms-templates, en hora local);
+ * NaN si no se entiende. `Date.parse` sola no lee el formato con barras.
+ */
+export function msDeFecha(fecha: unknown): number {
+  const t = String(fecha ?? '').trim();
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(t);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)).getTime();
+  return Date.parse(t);
+}
+
+/** ¿`fecha` es anterior a `inicio`? (ISO o dd/MM/yyyy HH:mm:ss). Fechas ilegibles no se descartan. */
+export function esAnteriorA(fecha: unknown, inicio: string): boolean {
+  const f = msDeFecha(fecha);
+  const i = msDeFecha(inicio);
+  return Number.isFinite(f) && Number.isFinite(i) && f < i;
+}
+
+/**
+ * ¿El trabajador ya firmó los documentos de ESTE contrato? Solo entonces sale el aviso
+ * "tiene un contrato activo" y se bloquea el pipeline: entre contratar y firmar todavía
+ * se corrigen datos y documentos sin tener que dar de baja.
+ *
+ * - Procesos anteriores a PRIMER_PROCESO_FECHA_FIABLE (cargas masivas / Django): firmaron en
+ *   papel, cuentan como firmados.
+ * - Si no: la última solicitud de firma por correo (ms-templates `/plantillas/firma/estado`)
+ *   está FIRMADA y no es anterior al arranque del proceso (una firma del contrato anterior no vale).
+ */
+export function contratoFirmado(
+  proceso: any,
+  firma: { estado?: string | null; firmada_en?: string | null } | null | undefined,
+): boolean {
+  if (!proceso) return false;
+  if (Number(proceso?.id) < PRIMER_PROCESO_FECHA_FIABLE) return true;
+  if (firma?.estado !== 'FIRMADA') return false;
+  const inicio = proceso?.created_at;
+  return !(inicio && esAnteriorA(firma.firmada_en, String(inicio)));
+}
+
+/**
+ * Tipos documentales de la PERSONA, no del contrato: hoja de vida (15 y 28), cédula (29 y
+ * sus caras 237/238), firma (87), huella (88) y foto (89). Valen para todos sus contratos.
+ * Todo lo demás (contrato, examen, ARL, EPS, ficha, carné, antecedentes…) es de UN contrato.
+ */
+export const TIPOS_DOC_DE_LA_PERSONA: ReadonlySet<number> = new Set([15, 28, 29, 87, 88, 89, 237, 238]);
+
+/**
+ * Primer proceso con `created_at` fiable. Los anteriores llegaron en cargas masivas
+ * (HIST_BASES_20261011 termina en el 319134; los CRUCE-*-LEGACY del 05-oct son de agosto
+ * y septiembre): su `created_at` es el día de la carga, no el del proceso. Con esos no se
+ * puede decir por fecha qué documento es de qué contrato.
+ */
+export const PRIMER_PROCESO_FECHA_FIABLE = 319135;
+
+/**
+ * Tipos que ms-documents guarda a nivel PERSONA (`use_contract_folder = 0`): antecedentes y
+ * consultas de robots (2-12), hoja de vida y referencias (15-17), traslados (18, 127, 128),
+ * formularios (231-233), soportes de hijos (234)… Pueden existir ANTES de que arranque el
+ * proceso (el robot consulta al crear la cuenta; el formulario sube soportes), así que cuando
+ * no se ve el proceso anterior no se esconden por fecha.
+ */
+const TIPOS_DOC_PREVIOS_AL_PROCESO: ReadonlySet<number> = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 127, 128, 231, 232, 233, 234, 239, 240,
+]);
+
+/**
+ * Documentos DE LA CONTRATACIÓN: los que se generan o diligencian al contratar (contrato, ficha
+ * técnica, ficha social, entrega de documentos, autorizaciones, cláusulas, otrosí, carné…), los
+ * contratos viejos sin equivalente nuevo (AUX, ficha completa, Ságaro) y los soportes del ingreso
+ * (examen médico y ARL). Desde V21 de ms-documents (2026-10-14) todo lo que la plataforma guarda de
+ * estos tipos lleva `proceso_id`: medido el 2026-11-11, el 100 % de los generados desde el 10-25 y
+ * todos los exámenes y ARL subidos en el pipeline. Uno SIN etiqueta es de otra contratación —
+ * sincronización del Django («CONTRATO - <cédula>»), cargas masivas o anterior a V21— y nunca vale
+ * para el contrato en curso, se vea o no el proceso anterior y sea o no fiable la fecha del proceso.
+ *
+ * Caso CC 1084732869 (2026-11-10): recontratada sobre el MISMO proceso del Excel (121521, id menor
+ * que PRIMER_PROCESO_FECHA_FIABLE y sin proceso anterior a la vista), así que no había ni fecha ni
+ * etiqueta con qué comparar: el ojito abría el contrato de octubre que trajo la sincronización y la
+ * fila salía en verde como consolidada, mientras «diligenciar» mostraba el contrato nuevo.
+ *
+ * Tipos del parametrizador (db_admin.tipo_documental_contratacion): GENERADO 25, 34, 46, 98, 102,
+ * 105, 245, 247, 248; DILIGENCIADO_MANUAL de la etapa CONTRATACION 26, 27, 104, 112, 113, 201-203,
+ * 272-277.
+ *
+ * Colinesterasa (107) es soporte del ingreso como el examen médico: caso CC 1063134407 (2026-11-17),
+ * contratada en Ságaro el 11-14 y la fila salía con la colinesterasa de abril (contrato de Ipanema,
+ * sin etiqueta). Las 167 de prod vienen del Django sin proceso; las del pipeline llevan proceso_id.
+ */
+export const TIPOS_DOC_SOLO_DEL_PROCESO: ReadonlySet<number> = new Set([
+  25, 34, 46, 98, 102, 105, 245, 247, 248,
+  26, 27, 104, 112, 113, 201, 202, 203, 272, 273, 274, 275, 276, 277,
+  93, 94, 106, 108, 109, 110, 111, 220, 246,
+  30, 32, 107,
+]);
+
+/** Proceso en curso y desde cuándo; ver `contratoEnCurso`. */
+export interface ContratoEnCurso {
+  procesoId: string;
+  /** Arranque del proceso en curso; null si su fecha no es fiable (PRIMER_PROCESO_FECHA_FIABLE). */
+  inicio: string | null;
+  /** ¿Se ve en el sobre un proceso anterior con contrato (vigente o dado de baja)? */
+  anterior: boolean;
+}
+
+/**
+ * Proceso en curso, para no mezclar lo de un contrato anterior con el actual.
+ *
+ * Al recontratar (o tras dar de baja) se trabaja sobre un proceso nuevo y lo del contrato
+ * anterior —documentos, borradores, solicitudes de firma— no debe verse ni contarse.
+ *
+ * NO basta con buscar el proceso anterior en el sobre: ms-hr lo cuelga de SU entrevista y un
+ * proceso sin entrevista (`entrevista_id` NULL) no llega (caso CC 1122415324: proceso 319595
+ * dado de baja sin entrevista, contrato y ficha suyos salían en verde en el 319720). Por eso
+ * también vale la fecha: lo de contrato subido antes de que arrancara el proceso en curso no
+ * es suyo. `anterior` dice si además se vio el proceso anterior (ver esDocumentoDeOtroContrato).
+ *
+ * `inicio` = creación del proceso (o de su entrevista, si el sobre no trae la del proceso).
+ * null cuando no hay proceso vigente, o cuando su fecha no es fiable y no hay anterior a la vista.
+ */
+export function contratoEnCurso(candidato: any): ContratoEnCurso | null {
+  const vigente = procesoVigente(candidato);
+  if (vigente?.id == null) return null;
+  const entrevistas: any[] = Array.isArray(candidato?.entrevistas) ? candidato.entrevistas : [];
+  const anteriorEnEntrevistas = entrevistas.some(e => {
+    const p = e?.proceso;
+    return p?.id != null && String(p.id) !== String(vigente.id)
+      && Number(p.id) < Number(vigente.id)
+      && (esContratoReal(p) || p?.contrato?.contrato_activo === false);
+  });
+  // ms-hr manda además el proceso anterior aparte (`proceso_anterior`), tenga o no entrevista.
+  const previo = candidato?.proceso_anterior;
+  const anterior = anteriorEnEntrevistas || (previo?.id != null && String(previo.id) !== String(vigente.id)
+    && (esContratoReal(previo) || previo?.contrato?.contrato_activo === false));
+  const fiable = Number(vigente.id) >= PRIMER_PROCESO_FECHA_FIABLE;
+  const creada = vigente?.created_at
+    ?? entrevistas.find(e => String(e?.proceso?.id) === String(vigente.id))?.created_at;
+  const inicio = fiable && creada ? String(creada) : null;
+  if (!anterior && inicio == null) return null;
+  return { procesoId: String(vigente.id), inicio, anterior };
+}
+
+/**
+ * Proceso contra el que se separan los DOCUMENTOS: `contratoEnCurso` y, cuando este no dice nada
+ * (proceso de carga masiva o reutilizado, sin proceso anterior a la vista), el proceso vigente
+ * —o el que diga la pantalla, que es en el que guarda lo que sube— sin fecha ni anterior. Así la
+ * etiqueta de proceso sigue mandando: lo de la contratación sin etiqueta o con la de otro proceso
+ * no se ve como del contrato en curso (ver TIPOS_DOC_SOLO_DEL_PROCESO).
+ *
+ * Solo para filtrar documentos: `contratoEnCurso` sigue siendo null en esos casos para lo demás
+ * (claves de borrador, carné, entrevistas), que no cambia.
+ */
+export function cursoDeDocumentos(candidato: any, procesoId?: unknown): ContratoEnCurso | null {
+  const curso = contratoEnCurso(candidato);
+  if (curso) return curso;
+  const id = procesoId ?? procesoVigente(candidato)?.id;
+  return id == null || id === '' ? null : { procesoId: String(id), inicio: null, anterior: false };
+}
+
+/**
+ * ¿El documento (fila de /gestion_documental/documentos) es de OTRO contrato que el en curso?
+ *
+ * - Los de la persona nunca.
+ * - Etiquetado con proceso (V21 de ms-documents): es de otro si el proceso no coincide.
+ * - Sin etiqueta y de la contratación (TIPOS_DOC_SOLO_DEL_PROCESO): siempre es de otro.
+ * - Sin etiqueta, lo demás (antecedentes, hoja de vida, referencias…): es de otro si se subió
+ *   antes de que arrancara el proceso en curso, siempre que esa fecha sea fiable. Si no se vio el
+ *   proceso anterior, los tipos que pueden ser previos al proceso (TIPOS_DOC_PREVIOS_AL_PROCESO)
+ *   no se esconden por fecha.
+ */
+export function esDocumentoDeOtroContrato(doc: any, curso: ContratoEnCurso | null): boolean {
+  if (!curso || !doc) return false;
+  const t = doc?.type;
+  const tipo = Number(t && typeof t === 'object' ? t.id : t);
+  if (TIPOS_DOC_DE_LA_PERSONA.has(tipo)) return false;
+  const proceso = doc?.proceso_id;
+  if (proceso != null && proceso !== '') return String(proceso) !== curso.procesoId;
+  if (TIPOS_DOC_SOLO_DEL_PROCESO.has(tipo)) return true;
+  if (curso.inicio == null) return false;
+  if (!curso.anterior && TIPOS_DOC_PREVIOS_AL_PROCESO.has(tipo)) return false;
+  return esAnteriorA(doc?.created_at ?? doc?.uploaded_at, curso.inicio);
+}
+
+/**
+ * Filtro "¿es de otro contrato?" para una lista de documentos de la persona.
+ *
+ * Igual que esDocumentoDeOtroContrato, pero mira primero la lista entera: si trae algo de
+ * contrato (contrato, ficha, examen, ARL…) anterior al proceso en curso o etiquetado con otro
+ * proceso, la persona YA tuvo otro proceso aunque el sobre no lo muestre. Entonces también se
+ * esconden los antecedentes y demás consultas de ese proceso: se vuelven a consultar con la
+ * fecha más reciente. A quien llega por primera vez no le pasa: no puede tener documentos de
+ * contrato de antes de su proceso, y sus antecedentes (consultados al crear la cuenta) se ven.
+ */
+export function filtroOtroContrato(curso: ContratoEnCurso | null, docs: readonly any[] | null | undefined): (doc: any) => boolean {
+  if (!curso) return () => false;
+  let c = curso;
+  const lista = docs ?? [];
+  if (!c.anterior && lista.some(d => esDocumentoDeOtroContrato(d, c))) c = { ...c, anterior: true };
+  // Corte por los documentos: lo de la contratación que es seguro de OTRO contrato (con la etiqueta
+  // de otro proceso, o de TIPOS_DOC_SOLO_DEL_PROCESO sin etiqueta) dice hasta cuándo llegó esa
+  // contratación. Lo que no lleva etiqueta y se cargó hasta entonces —antecedentes, ADRES, AFP…—
+  // es de ella, aunque el proceso en curso no tenga fecha fiable (cargas masivas / reutilizados).
+  // Caso CC 1063134407 (2026-11-17): contratada en Ságaro sobre procesos del Excel; la Contraloría
+  // de abril (Ipanema) contaba para el contrato nuevo. Con esto solo vale la consulta del 06-nov.
+  let corte = NaN;
+  for (const d of lista) {
+    if (!esDeOtroContratoSeguro(d, c)) continue;
+    const f = msDeFecha(d?.created_at ?? d?.uploaded_at);
+    if (Number.isFinite(f) && !(f <= corte)) corte = f;
+  }
+  return (doc: any) => {
+    if (esDocumentoDeOtroContrato(doc, c)) return true;
+    if (!Number.isFinite(corte) || !doc) return false;
+    const proceso = doc?.proceso_id;
+    if (proceso != null && proceso !== '') return false;
+    if (TIPOS_DOC_DE_LA_PERSONA.has(tipoDeDoc(doc))) return false;
+    const f = msDeFecha(doc?.created_at ?? doc?.uploaded_at);
+    return Number.isFinite(f) && f <= corte;
+  };
+}
+
+function tipoDeDoc(doc: any): number {
+  const t = doc?.type;
+  return Number(t && typeof t === 'object' ? t.id : t);
+}
+
+/** De otro contrato sin depender de fechas: etiqueta de otro proceso, o de la contratación sin etiqueta. */
+function esDeOtroContratoSeguro(doc: any, curso: ContratoEnCurso): boolean {
+  if (!doc) return false;
+  const tipo = tipoDeDoc(doc);
+  if (TIPOS_DOC_DE_LA_PERSONA.has(tipo)) return false;
+  const proceso = doc?.proceso_id;
+  if (proceso != null && proceso !== '') return String(proceso) !== curso.procesoId;
+  return TIPOS_DOC_SOLO_DEL_PROCESO.has(tipo);
+}
+
+/**
+ * Días tras la fecha de ingreso a partir de los cuales un contrato es HISTORIA: nada lo
+ * reescribe solo. Mismo corte que ms-hr (`CodigoContratoService.DIAS_CONTRATO_HISTORICO`),
+ * que con él tampoco le cambia el número.
+ */
+export const DIAS_CONTRATO_HISTORICO = 30;
+
+/**
+ * ¿El contrato ya es historia (su ingreso quedó hace más de {@link DIAS_CONTRATO_HISTORICO} días)?
+ *
+ * Caso CC 1050456854 (2026-11-10): al abrir a la persona, su último proceso era un contrato de
+ * noviembre de 2024. La sincronización automática de los datos de obra le puso la obra de su
+ * vacante vieja y, como ese guardado pide código, ms-hr lo renumeró 718677 → 1000088. Un
+ * proceso que se reutiliza para contratar de nuevo deja de ser histórico en cuanto se le pone
+ * la fecha de ingreso nueva.
+ */
+export function esContratoHistorico(contrato: any, hoy: Date = new Date()): boolean {
+  const t = String(contrato?.fecha_ingreso ?? '').trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return false;
+  const ingreso = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const corte = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) - DIAS_CONTRATO_HISTORICO * 86_400_000;
+  return ingreso < corte;
 }
