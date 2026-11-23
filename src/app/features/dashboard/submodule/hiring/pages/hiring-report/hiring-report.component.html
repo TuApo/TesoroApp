@@ -70,6 +70,7 @@
                                     Falta examen médico: <b>{{ r.faltan.examen }}</b> ·
                                     documento de identidad: <b>{{ r.faltan.identidad }}</b> ·
                                     ARL: <b>{{ r.faltan.arl }}</b>
+                                    @if (r.faltan.firmas != null) { · firmas pendientes: <b>{{ r.faltan.firmas }}</b> }
                                 </p>
                                 }
 
@@ -139,6 +140,24 @@
                                         }
                                     </div>
                                     }
+                                    }
+                                </div>
+                                }
+
+                                <!-- Cierre y paquete (23-nov-2026): cerrar sin enviar el Excel manual y descargar el
+                                     reporte de contratación + un ZIP por persona con sus documentos para la finca. -->
+                                @if (r.total > 0) {
+                                <div class="cierre-acciones">
+                                    <button mat-flat-button color="primary" type="button" (click)="cerrarContratacion()"
+                                        [disabled]="cerrandoDia() || armandoPaquete() || cargandoRequisitos()">
+                                        <mat-icon>task_alt</mat-icon>
+                                        {{ cerrandoDia() ? 'Cerrando…' : (r.cierre ? 'Volver a cerrar' : 'Cerrar contratación') }}
+                                    </button>
+                                    @if (r.cierre) {
+                                    <button mat-stroked-button type="button" (click)="descargarPaquete()" [disabled]="armandoPaquete()">
+                                        <mat-icon>folder_zip</mat-icon>
+                                        {{ armandoPaquete() ? 'Armando el paquete…' : 'Descargar paquete del cierre' }}
+                                    </button>
                                     }
                                 </div>
                                 }

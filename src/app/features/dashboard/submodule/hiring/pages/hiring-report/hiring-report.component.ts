@@ -38,6 +38,7 @@ import { ReportesService } from '../../service/reportes/reportes.service';
 import {
   CierreContratacionService, DiaCierre, PersonaCierre, RequisitosCierre, fechaCorta, fechaHora, isoLocal,
 } from '../../service/cierre-contratacion/cierre-contratacion.service';
+import { CierrePaqueteService } from '../../service/cierre-contratacion/cierre-paquete.service';
 // Tipos definidos localmente o importados
 type UploadControl = 'cedulasEscaneadas' | 'cruceDiario' | 'arl' | 'induccionSSO' | 'traslados';
 
@@ -164,6 +165,11 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   // con justificación y evidencias. Se exige desde los contratos del 19-nov-2026.
   // ---------------------------------------------------------------------------
   private readonly cierreSvc = inject(CierreContratacionService);
+  private readonly paqueteSvc = inject(CierrePaqueteService);
+  /** Cerrando desde el botón «Cerrar contratación» (sin enviar el reporte del Excel). */
+  readonly cerrandoDia = signal(false);
+  /** Armando el ZIP del cierre (reporte + un ZIP por persona). */
+  readonly armandoPaquete = signal(false);
   readonly fechaCorta = fechaCorta;
   readonly fechaHora = fechaHora;
   /** Sede y día del cierre: los MISMOS que manda el reporte (buildReporteRequest). */
@@ -199,10 +205,19 @@ export class HiringReportComponent implements OnInit, OnDestroy {
           ? null
           : `Escribe por qué no se pudo completar la documentación (mínimo ${this.minJustificacion()} caracteres).`;
       }
-      return `${r.con_faltantes} persona(s) contratada(s) sin todos sus documentos (examen médico, documento de identidad y ARL).`;
+      return `${r.con_faltantes} persona(s) contratada(s) sin todo lo que pide el cierre (documentos firmados, examen médico, documento de identidad y ARL).`;
     }
     return null;
   });
+
+  /** Texto de la columna Firmas (también lo usa el buscador y el Excel de la tabla). */
+  private static readonly TEXTO_FIRMAS = (p: PersonaCierre): string => {
+    const f = p.firmas;
+    if (!f) return '—';
+    if (!f.verificado) return 'Sin verificar';
+    if (f.ok) return f.requeridas ? `Completas (${f.requeridas})` : 'Nada que firmar';
+    return `Faltan: ${f.faltan.join(', ')}`;
+  };
 
   private static readonly BADGE_DOC = (ok: boolean) =>
     ({ texto: ok ? 'Cargado' : 'Falta', tono: ok ? 'ok' : 'danger', icono: ok ? 'check_circle' : 'cancel' } as const);
@@ -214,6 +229,17 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     { id: 'examen', header: 'Examen médico', align: 'center', valor: (p) => (p.examen.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.examen.ok) },
     { id: 'identidad', header: 'Identidad', align: 'center', valor: (p) => (p.identidad.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.identidad.ok) },
     { id: 'arl', header: 'ARL', align: 'center', valor: (p) => (p.arl.ok ? 'Cargado' : 'Falta'), badge: (p) => HiringReportComponent.BADGE_DOC(p.arl.ok) },
+    // Firmas (23-nov-2026): todos los documentos que la persona debe firmar, firmados para ESTE contrato.
+    { id: 'firmas', header: 'Firmas', align: 'center', minAncho: '160px',
+      valor: (p) => HiringReportComponent.TEXTO_FIRMAS(p),
+      badge: (p) => {
+        const f = p.firmas;
+        if (!f) return { texto: '—', tono: 'neutro' as const };
+        if (!f.verificado) return { texto: 'Sin verificar', tono: 'warn' as const, icono: 'help' };
+        return f.ok
+          ? { texto: f.requeridas ? `Completas (${f.requeridas})` : 'Nada que firmar', tono: 'ok' as const, icono: 'check_circle' }
+          : { texto: `Faltan ${f.faltan.length}: ${f.faltan.join(', ')}`, tono: 'danger' as const, icono: 'cancel' };
+      } },
     { id: 'estado', header: 'Estado', align: 'center', tarjeta: 'badge', valor: (p) => (p.completa ? 'Completo' : 'Incompleto'),
       badge: (p) => ({ texto: p.completa ? 'Completo' : 'Incompleto', tono: p.completa ? 'ok' : 'warn' }) },
   ];
@@ -336,6 +362,110 @@ export class HiringReportComponent implements OnInit, OnDestroy {
 
   private static esc(s: unknown): string {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  }
+
+  /**
+   * «Cerrar contratación» (pedido 2026-11-23): cierra el día de la oficina sin enviar el Excel del
+   * reporte manual y entrega el paquete del cierre (reporte de contratación + un ZIP por persona).
+   * Mismas reglas que el envío: con faltantes solo cierra un ADMIN que lo fuerce con justificación.
+   */
+  async cerrarContratacion(): Promise<void> {
+    if (this.cerrandoDia()) return;
+    const { sede, fecha } = this.formCierre();
+    if (!sede || !fecha) {
+      await Swal.fire({ icon: 'info', title: 'Elige la sede y el día', text: 'En «Configuración del Reporte» elige la sede y el día que vas a cerrar.' });
+      return;
+    }
+    if (!(await this.verificarCierre())) return;
+    const r0 = this.requisitos();
+    if (!r0 || r0.total === 0) {
+      await Swal.fire({ icon: 'info', title: 'No hay contratados', text: `El sistema no registra contratos el ${fechaCorta(fecha)} en ${sede}.` });
+      return;
+    }
+    const forzar = this.esAdmin() && this.forzarCierre() && r0.con_faltantes > 0;
+    const conf = await Swal.fire({
+      icon: forzar ? 'warning' : 'question',
+      title: `Cerrar la contratación del ${fechaCorta(fecha)}`,
+      html: `<b>${HiringReportComponent.esc(sede)}</b>: ${r0.total} persona(s) contratada(s)` +
+        (forzar ? `, <b>${r0.con_faltantes} con faltantes</b> (cierre forzado por ADMIN).` : ', todas completas.') +
+        '<br><br>Al cerrar se descarga el paquete: el reporte de contratación y un ZIP por persona con sus documentos para la finca.',
+      showCancelButton: true,
+      confirmButtonText: 'Cerrar y descargar',
+      cancelButtonText: 'Cancelar',
+      reverseButtons: true,
+    });
+    if (!conf.isConfirmed) return;
+
+    this.cerrandoDia.set(true);
+    try {
+      const evidencias = await this.subirEvidenciasCierre();
+      if (evidencias === null) return;
+      const r = await firstValueFrom(this.cierreSvc.cerrar({
+        fecha, oficina: sede, reporte_id: null, forzar,
+        justificacion: forzar ? this.justificacion().trim() : null,
+        evidencias,
+      }));
+      this.requisitos.set(r);
+      this.forzarCierre.set(false);
+      this.justificacion.set('');
+      this.evidencias.set([]);
+      this.cargarPendientes();
+      await this.descargarPaquete(r);
+    } catch (e: any) {
+      await Swal.fire({
+        icon: 'error',
+        title: 'No se pudo cerrar la contratación',
+        text: e?.error?.detail || this.parseBackendError(e) || 'Sin detalle.',
+      });
+      if (e?.status === 409) this.cargarRequisitos();
+    } finally {
+      this.cerrandoDia.set(false);
+    }
+  }
+
+  /**
+   * Descarga el paquete del cierre: el Excel de «Estado de candidatos › Contratados» del día y la
+   * oficina, y un ZIP por persona («CC1234567.zip») con sus documentos para la finca en el orden del
+   * parametrizador. Se puede volver a descargar mientras el día esté cerrado.
+   */
+  async descargarPaquete(r: RequisitosCierre | null = this.requisitos()): Promise<void> {
+    if (!r || this.armandoPaquete()) return;
+    if (!r.personas.length) {
+      await Swal.fire({ icon: 'info', title: 'Sin contratados', text: 'Ese día no hay personas contratadas en esta oficina.' });
+      return;
+    }
+    this.armandoPaquete.set(true);
+    Swal.fire({
+      title: 'Armando el paquete del cierre',
+      html: 'Generando el reporte de contratación...',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => Swal.showLoading(),
+    });
+    try {
+      const filas = await this.paqueteSvc.descargar(r.fecha, r.oficina, r.personas, (t) => {
+        const c = Swal.getHtmlContainer();
+        if (c) c.textContent = t;
+      });
+      this.closeSwal();
+      const conProblema = filas.filter((f) => f.error || f.faltan.length);
+      await Swal.fire({
+        icon: conProblema.length ? 'warning' : 'success',
+        title: 'Paquete descargado',
+        html: `Reporte de contratación y ${filas.length} ZIP por persona.` +
+          (conProblema.length
+            ? '<br><br>No todo estaba en el expediente (detalle en RESUMEN.csv):<ul style="text-align:left; max-height:220px; overflow:auto;">' +
+              conProblema.slice(0, 10).map((f) => `<li><b>${HiringReportComponent.esc(f.nombre || f.cedula)}</b>: ` +
+                HiringReportComponent.esc(f.error ?? `faltan ${f.faltan.join(', ')}`) + '</li>').join('') +
+              (conProblema.length > 10 ? `<li>… y ${conProblema.length - 10} más</li>` : '') + '</ul>'
+            : ''),
+      });
+    } catch (e: any) {
+      this.closeSwal();
+      await Swal.fire({ icon: 'error', title: 'No se pudo armar el paquete', text: e?.message ?? 'Sin detalle.' });
+    } finally {
+      this.armandoPaquete.set(false);
+    }
   }
 
   /** Antes de enviar: con faltantes (o «no hubo» contra el sistema) no se cierra. */

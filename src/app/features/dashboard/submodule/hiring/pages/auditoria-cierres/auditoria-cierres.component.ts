@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { Subscription, firstValueFrom } from 'rxjs';
+import Swal from 'sweetalert2';
 
 import { SharedModule } from '@/app/shared/shared.module';
 import { ColumnaTabla, TABLA_ESTANDAR } from '@/app/shared/components/tabla-estandar';
@@ -13,6 +14,7 @@ import {
   AuditoriaDias, AuditoriaPersonas, CierreContratacionService, DiaCierre, ESTADOS_CIERRE, EstadoDiaCierre,
   PersonaAuditoria, fechaCorta, fechaHora, isoLocal,
 } from '../../service/cierre-contratacion/cierre-contratacion.service';
+import { CierrePaqueteService } from '../../service/cierre-contratacion/cierre-paquete.service';
 
 type Vista = 'dias' | 'personas';
 
@@ -52,6 +54,9 @@ export class AuditoriaCierresComponent implements OnInit {
   private readonly sedeScope = inject(SedeScopeService);
   private readonly sedesSeleccion = inject(SedesSeleccionService);
   private readonly docViewer = inject(DocViewerService);
+  private readonly paqueteSvc = inject(CierrePaqueteService);
+  /** Día (fecha|oficina) cuyo paquete se está armando. */
+  readonly armando = signal<string | null>(null);
   private carga?: Subscription;
 
   readonly fechaCorta = fechaCorta;
@@ -106,6 +111,7 @@ export class AuditoriaCierresComponent implements OnInit {
     { id: 'cerrado_at', header: 'Cerrado el', valor: (d) => d.cierre?.cerrado_at ?? '', formato: (d) => (d.cierre ? fechaHora(d.cierre.cerrado_at) : '—'), prioridad: 2 },
     { id: 'justificacion', header: 'Justificación (forzado)', valor: (d) => d.cierre?.justificacion ?? '', formato: (d) => d.cierre?.justificacion || '—', prioridad: 3, minAncho: '200px' },
     { id: 'evidencias', header: 'Evidencias', align: 'center', valor: (d) => d.cierre?.evidencias?.length ?? 0, copiable: false, interactiva: true, prioridad: 3 },
+    { id: 'paquete', header: 'Paquete', align: 'center', valor: (d) => (d.cierre ? 'Descargar' : ''), copiable: false, interactiva: true, prioridad: 2 },
     { id: 'reportes', header: 'Reporte enviado', valor: (d) => (d.reportes_enviados ? `Sí (${d.reportado_por.join(', ') || d.reportes_enviados})` : 'No'), prioridad: 3 },
   ];
   readonly idDia = (d: DiaCierre) => `${d.fecha}|${d.oficina}`;
@@ -202,6 +208,43 @@ export class AuditoriaCierresComponent implements OnInit {
   /** Abre a la persona en el Proceso de Contratación para cargarle lo que falta. */
   abrirEnPipeline(p: PersonaAuditoria): void {
     this.router.navigate(['/dashboard/hiring/recruitment-pipeline'], { queryParams: { cedula: p.cedula } });
+  }
+
+  /**
+   * Vuelve a descargar el paquete de un día cerrado (pedido 2026-11-23): el reporte de contratación
+   * (Excel de Contratados) y un ZIP por persona con sus documentos para la finca, en el orden del
+   * parametrizador. Las personas salen de los requisitos del día, como en el Reporte de contratación.
+   */
+  async descargarPaquete(d: DiaCierre): Promise<void> {
+    if (!d.cierre || this.armando()) return;
+    this.armando.set(this.idDia(d));
+    Swal.fire({
+      title: `Paquete del ${fechaCorta(d.fecha)} · ${d.oficina}`,
+      html: 'Leyendo los contratados del día...',
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      didOpen: () => Swal.showLoading(),
+    });
+    try {
+      const r = await firstValueFrom(this.api.requisitos(d.fecha, d.oficina));
+      const filas = await this.paqueteSvc.descargar(r.fecha, d.oficina, r.personas, (t) => {
+        const c = Swal.getHtmlContainer();
+        if (c) c.textContent = t;
+      });
+      Swal.close();
+      const conProblema = filas.filter((f) => f.error || f.faltan.length).length;
+      await Swal.fire({
+        icon: conProblema ? 'warning' : 'success',
+        title: 'Paquete descargado',
+        text: `Reporte de contratación y ${filas.length} ZIP por persona.` +
+          (conProblema ? ` A ${conProblema} persona(s) les falta algo en el expediente: mira RESUMEN.csv.` : ''),
+      });
+    } catch (e: any) {
+      Swal.close();
+      await Swal.fire({ icon: 'error', title: 'No se pudo armar el paquete', text: e?.error?.detail || e?.message || 'Sin detalle.' });
+    } finally {
+      this.armando.set(null);
+    }
   }
 
   async abrirEvidencia(id: number): Promise<void> {

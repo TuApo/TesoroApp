@@ -7,8 +7,9 @@ import { environment } from '@/environments/environment';
  * Cierre diario de contratación (pedido del 18-nov-2026), ms-hr `/gestion_contratacion/cierre`.
  *
  * Para cerrar el día de una oficina, cada persona contratada ese día debe tener en PDF el examen
- * médico, el documento de identidad y la ARL. Se exige desde los contratos del 19-nov-2026; solo
- * un ADMIN puede forzar el cierre con justificación y evidencias.
+ * médico, el documento de identidad y la ARL y, desde el 23-nov-2026, firmados todos los documentos
+ * que su parametrización marca «Requiere firma del empleado». Se exige desde los contratos del
+ * 19-nov-2026; solo un ADMIN puede forzar el cierre con justificación y evidencias.
  */
 
 export interface DocCierre {
@@ -28,8 +29,19 @@ export interface PersonaCierre {
   examen: DocCierre;
   identidad: DocCierre;
   arl: DocCierre;
+  /** Firmas del contrato; null = no se revisaron (días no exigibles, auditoría). */
+  firmas?: FirmasCierre | null;
   faltantes: string[];
   completa: boolean;
+}
+
+export interface FirmasCierre {
+  ok: boolean;
+  /** false = no se pudo leer qué debe firmar (cuenta como faltante). */
+  verificado: boolean;
+  requeridas: number;
+  /** Nombres de los documentos que aún no firmó para este contrato. */
+  faltan: string[];
 }
 
 export interface CierreRegistrado {
@@ -51,6 +63,8 @@ export interface ConteoFaltantes {
   examen: number;
   identidad: number;
   arl: number;
+  /** Personas con firmas pendientes o sin verificar (solo en la pantalla de cierre). */
+  firmas?: number;
 }
 
 export interface RequisitosCierre {

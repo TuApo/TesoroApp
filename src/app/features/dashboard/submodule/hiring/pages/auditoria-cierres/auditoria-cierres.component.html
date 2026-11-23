@@ -89,6 +89,17 @@
         textoDetalle="Personas"
         vacio="No hay contratos ni cierres en ese rango."
         (filaClick)="verPersonasDelDia($event)">
+        <ng-template tablaCelda="paquete" let-d>
+          @if (d.cierre) {
+            <button mat-icon-button type="button" (click)="descargarPaquete(d); $event.stopPropagation()"
+                    [disabled]="armando() !== null"
+                    matTooltip="Descargar el reporte de contratación y un ZIP por persona" aria-label="Descargar paquete del cierre">
+              <mat-icon>{{ armando() === idDia(d) ? 'hourglass_top' : 'folder_zip' }}</mat-icon>
+            </button>
+          } @else {
+            <span class="ac-tenue">—</span>
+          }
+        </ng-template>
         <ng-template tablaCelda="evidencias" let-d>
           @if (d.cierre?.evidencias?.length) {
             @for (id of d.cierre.evidencias; track id; let i = $index) {
