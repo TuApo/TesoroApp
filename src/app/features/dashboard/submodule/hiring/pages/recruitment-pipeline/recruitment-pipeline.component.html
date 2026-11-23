@@ -129,8 +129,12 @@
                 </span>
               }
               @case ('en_tramite') {
+                <!-- Desde el 23-nov-2026 el código sale al pulsar «Contratar», en el orden en que se
+                     contrata: en trámite normalmente aún no hay número. -->
                 <span class="pill pill-neutral"
-                      [matTooltip]="'Código ' + (contrato.codigo_contrato || 'de contrato') + ' reservado · aún no contratado'">
+                      [matTooltip]="contrato.codigo_contrato
+                        ? 'Código ' + contrato.codigo_contrato + ' · aún no contratado'
+                        : 'Aún no contratado · el código de contrato se asigna al pulsar «Contratar»'">
                   <mat-icon>pending</mat-icon> Contrato en trámite
                 </span>
               }
