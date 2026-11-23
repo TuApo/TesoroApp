@@ -193,6 +193,31 @@ describe('contrato.rules', () => {
       const conContrato = { id: 4, contratado: true, contrato: { contrato_activo: true } };
       expect(procesoDelContrato(cand([{ id: 9 }, conContrato]))).toBe(conContrato);
     });
+
+    // Caso CC 1073788848 (23-nov-2026): código 727539 reservado hoy en la Remisión y, como
+    // proceso anterior, un contrato de 2024 de HIST_BASES (contratado, inactivo, sin retiro).
+    const hoy = proceso({ id: 327383 }, { codigo_contrato: '727539' });
+    const de2024 = proceso({ id: 248417, contratado: true }, { codigo_contrato: '717600', contrato_activo: false });
+
+    it('el código reservado en el proceso vigente manda sobre un contrato viejo retirado', () => {
+      const c = cand([hoy, de2024]);
+      expect(procesoDelContrato(c)).toBe(hoy);
+      expect(estadoContratoPill(procesoDelContrato(c))).toBe('en_tramite');
+      expect(procesoContratoEnCurso(c)).toBe(hoy);
+      expect(tieneContratoActivoReal(procesoDelContrato(c))).toBeFalse();
+    });
+
+    it('un contrato real y activo en otro proceso sigue mandando sobre el código reservado', () => {
+      const activo = proceso({ id: 28, contratado: true }, { codigo_contrato: 'COSUB_0117-25' });
+      expect(procesoDelContrato(cand([hoy, activo]))).toBe(activo);
+      expect(estadoContratoPill(procesoDelContrato(cand([hoy, activo])))).toBe('activo');
+    });
+
+    it('el vigente sin fila de contrato no tapa al contrato viejo (sigue «Sin contrato»)', () => {
+      const sinFila = proceso({ id: 327383 }, null);
+      expect(procesoDelContrato(cand([sinFila, de2024]))).toBe(de2024);
+      expect(estadoContratoPill(de2024)).toBe('retirado');
+    });
   });
 
   describe('esContratoRealMini (filas planas de by-document-min)', () => {

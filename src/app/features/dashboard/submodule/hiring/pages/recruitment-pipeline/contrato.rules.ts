@@ -160,8 +160,15 @@ function procesoPorId(candidato: any, id: any): any | null {
  * veía CONTRATADO en el historial laboral y a la vez el header sin pill, así
  * que no había cómo dar de baja (caso CC 1097727446).
  *
- * Prioridad: contrato real y activo → contrato real (aunque esté retirado) →
- * fila de contrato (código reservado) → la primera entrevista, como antes.
+ * Prioridad: contrato real y activo → la fila de contrato del proceso VIGENTE
+ * (código reservado en la Remisión: «Contrato en trámite») → contrato real
+ * (aunque esté retirado) → fila de contrato → la primera entrevista, como antes.
+ *
+ * El vigente va antes que un contrato real retirado (23-nov-2026, CC 1073788848):
+ * con el código 727539 reservado hoy, la cabecera decía «Sin contrato» por un
+ * contrato de 2024 cargado desde HIST_BASES, que ms-hr adjunta como proceso
+ * anterior. Lo que se está tramitando es lo de hoy. Tras una baja el proceso
+ * nuevo nace SIN fila de contrato, así que ahí se sigue viendo «Sin contrato».
  */
 export function procesoDelContrato(candidato: any): any | null {
   const delServidor = procesoPorId(candidato, candidato?.proceso_contrato_id);
@@ -170,8 +177,10 @@ export function procesoDelContrato(candidato: any): any | null {
   const procesos = procesosDe(candidato);
   if (!procesos.length) return candidato?.entrevistas?.[0]?.proceso ?? null;
 
+  const vigente = procesoVigente(candidato);
   return (
     procesos.find(p => tieneContratoActivoReal(p))
+    ?? (vigente?.contrato ? vigente : null)
     ?? procesos.find(p => esContratoReal(p))
     ?? procesos.find(p => !!p?.contrato)
     ?? candidato?.entrevistas?.[0]?.proceso
