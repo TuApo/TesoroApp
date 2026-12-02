@@ -1,0 +1,265 @@
+<section class="pq-kpis" aria-label="Peticiones por semáforo">
+  @for (t of TARJETAS; track t.clave) {
+    @let n = conteos()[t.clave] ?? 0;
+    <button type="button" class="pq-kpi" [class.pq-kpi--on]="f().semaforo === t.clave" [attr.aria-pressed]="f().semaforo === t.clave"
+            [attr.data-tono]="tonoTarjeta(t.clave, n)" (click)="tarjeta(t.clave)"
+            [matTooltip]="f().semaforo === t.clave ? 'Quitar este filtro' : 'Ver solo ' + t.texto.toLowerCase()">
+      <mat-icon>{{ SEMAFOROS[t.clave].icono }}</mat-icon>
+      <span class="pq-kpi-txt"><strong>{{ resumen() ? n : '—' }}</strong><span>{{ t.texto }}</span></span>
+    </button>
+  }
+</section>
+
+<div class="pq-barra">
+  <label class="pq-buscar">
+    <mat-icon>search</mat-icon>
+    <input type="search" placeholder="Radicado, asunto, peticionario, cédula, empresa…" aria-label="Buscar peticiones"
+           [value]="texto()" (input)="buscar($any($event.target).value)" />
+  </label>
+  <div class="pq-acciones">
+    <button mat-stroked-button type="button" class="btn-chico" (click)="exportar()" [disabled]="exportando()"
+            matTooltip="Descarga lo que se ve con estos filtros (se abre en Excel)">
+      @if (exportando()) { <mat-spinner diameter="16" /> } @else { <mat-icon>download</mat-icon> }
+      Exportar CSV
+    </button>
+    @if (estado.puedeGestionar()) {
+      <button mat-icon-button type="button" [matMenuTriggerFor]="masAcciones" aria-label="Más acciones" matTooltip="Más acciones">
+        <mat-icon>more_vert</mat-icon>
+      </button>
+      <mat-menu #masAcciones="matMenu" xPosition="before">
+        <button mat-menu-item type="button" (click)="reprocesar()" [disabled]="reprocesando()">
+          <mat-icon>playlist_add_check</mat-icon>
+          <span>Radicar lo ya sincronizado{{ cuentaFiltrada() ? ' (este buzón)' : '' }}</span>
+        </button>
+      </mat-menu>
+    }
+  </div>
+</div>
+
+<div class="pq-filtros" role="group" aria-label="Filtros">
+  @if (!compartida()) {
+    <select class="pq-select pq-select--buzon" [class.on]="!!f().cuenta" [ngModel]="f().cuenta" (ngModelChange)="elegir('cuenta', $event)" aria-label="Buzón">
+      <option value="">Todos los buzones</option>
+      @for (c of cuentas(); track c.id) {
+        <option [value]="c.id">{{ etiquetaCuenta(c) }}</option>
+      }
+      @if (!cuentaEnLista()) { <option [value]="f().cuenta">Buzón elegido</option> }
+    </select>
+  }
+  <select class="pq-select" [class.on]="!!f().tipo" [ngModel]="f().tipo" (ngModelChange)="elegir('tipo', $event)" aria-label="Tipo">
+    <option value="">Todos los tipos</option>
+    @for (t of catalogos()?.tipos ?? []; track t.codigo) {
+      <option [value]="t.codigo">{{ t.nombre }}{{ t.dias_habiles ? ' · ' + t.dias_habiles + ' d. háb.' : '' }}</option>
+    }
+  </select>
+  <select class="pq-select" [class.on]="!!f().categoria" [ngModel]="f().categoria" (ngModelChange)="elegir('categoria', $event)" aria-label="Categoría">
+    <option value="">Todas las categorías</option>
+    @for (g of gruposCategoria(); track g.texto) {
+      <optgroup [label]="g.texto">
+        @for (c of g.items; track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }
+      </optgroup>
+    }
+  </select>
+  <select class="pq-select" [class.on]="!!f().estado" [ngModel]="f().estado" (ngModelChange)="elegir('estado', $event)" aria-label="Estado">
+    <option value="">Todos los estados</option>
+    @for (e of listaEstados; track e.clave) { <option [value]="e.clave">{{ e.texto }}</option> }
+  </select>
+  <select class="pq-select" [class.on]="!!f().semaforo" [ngModel]="f().semaforo" (ngModelChange)="elegir('semaforo', $event)" aria-label="Semáforo">
+    <option value="">Todo el semáforo</option>
+    @for (s of listaSemaforos; track s.clave) { <option [value]="s.clave">{{ s.texto }}</option> }
+  </select>
+  <select class="pq-select" [ngModel]="f().orden" (ngModelChange)="ordenar($event)" aria-label="Orden">
+    <option value="vence">Vence primero</option>
+    <option value="recibido">Recibidas recientes</option>
+  </select>
+  <label class="pq-check" [class.on]="f().requiere">
+    <input type="checkbox" [checked]="f().requiere" (change)="requiere($any($event.target).checked)" />
+    Solo las que requieren respuesta
+  </label>
+  <button mat-button type="button" class="btn-chico pq-limpiar" (click)="limpiar()" [disabled]="!hayFiltros()">
+    <mat-icon>filter_alt_off</mat-icon>Limpiar
+  </button>
+</div>
+
+@if (error()) {
+  <div class="error" role="alert"><mat-icon>error</mat-icon>{{ error() }}</div>
+}
+
+@if (cargando() && !items().length) {
+  <div class="centro"><mat-spinner diameter="34" /></div>
+} @else if (!items().length) {
+  @if (!error()) {
+    @if (sinBuzones() && !hayOtrosFiltros()) {
+      <div class="vacio">
+        <mat-icon>mark_email_unread</mat-icon>
+        @if (compartida()) {
+          <p><b>Este buzón no radica peticiones.</b><br />
+            Su dueño puede activarlo en Cuentas con «Radicar todo lo que llegue como petición».</p>
+        } @else if (cuentaFiltrada()) {
+          <p><b>{{ cuentaElegida()?.direccion || 'Este buzón' }} no radica peticiones.</b><br />
+            Actívalo en Cuentas con «Radicar todo lo que llegue como petición».</p>
+          <a mat-flat-button routerLink="/dashboard/tareas/bandeja/cuentas"><mat-icon>link</mat-icon>Ir a Cuentas</a>
+        } @else {
+          <p><b>Ningún buzón radica peticiones todavía.</b><br />
+            Vincula el correo de cartera o de jurídico como «Buzón de área» y activa «Radicar todo lo que llegue como petición».</p>
+          <a mat-flat-button routerLink="/dashboard/tareas/bandeja/cuentas"><mat-icon>link</mat-icon>Ir a Cuentas</a>
+        }
+      </div>
+    } @else if (hayFiltros()) {
+      <div class="vacio">
+        <mat-icon>filter_alt_off</mat-icon>
+        <p>No hay peticiones con estos filtros.</p>
+        <button mat-stroked-button type="button" class="btn-chico" (click)="limpiar()">Limpiar filtros</button>
+      </div>
+    } @else {
+      <div class="vacio">
+        <mat-icon>inbox</mat-icon>
+        <p>Aún no hay peticiones radicadas.</p>
+        @if (estado.puedeGestionar()) {
+          <button mat-stroked-button type="button" class="btn-chico" (click)="reprocesar()" [disabled]="reprocesando()">
+            <mat-icon>playlist_add_check</mat-icon>Radicar lo ya sincronizado
+          </button>
+        }
+      </div>
+    }
+  }
+} @else {
+  <p class="pq-total" aria-live="polite">
+    <b>{{ total() }}</b> {{ total() === 1 ? 'petición' : 'peticiones' }}
+    @if (items().length < total()) { <span class="muted">· se ven {{ items().length }}</span> }
+    @if (cargando()) { <mat-spinner diameter="14" /> }
+  </p>
+
+  <!-- Escritorio y tableta: tabla (≤900 px se funden categoría, vence y estado en otras celdas). -->
+  <div class="pq-tabla-caja" [class.pq-atenuada]="cargando()">
+    <table class="pq-tabla">
+      <thead>
+        <tr>
+          <th scope="col">Radicado</th>
+          <th scope="col">Peticionario</th>
+          <th scope="col" class="pq-col-cat">Categoría</th>
+          <th scope="col">
+            <span class="pq-th">Recibido la primera vez
+              <mat-icon class="pq-ayuda" role="img" aria-label="Qué fecha es"
+                        matTooltip="La fecha que cuenta para el término: si llegó reenviada, la del correo original">help_outline</mat-icon>
+            </span>
+          </th>
+          <th scope="col" class="pq-col-vence">Vence</th>
+          <th scope="col"><span class="pq-ancho">Días hábiles</span><span class="pq-medio">Término</span></th>
+          <th scope="col" class="pq-col-estado">Estado</th>
+          <th scope="col" class="pq-th-largo"><span class="pq-ancho">¿Respondida desde el mismo correo?</span><span class="pq-medio">Estado · ¿respondida desde el mismo correo?</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (p of items(); track p.id) {
+          @let r = respuesta(p);
+          @let s = sem(p);
+          @let e = est(p);
+          <tr class="pq-fila" [attr.data-semaforo]="p.semaforo" (click)="abrir(p, $event)">
+            <td class="pq-c-rad">
+              <a class="pq-radicado" [routerLink]="[p.id]" queryParamsHandling="preserve">{{ p.radicado }}</a>
+              <span class="pq-asunto" [attr.title]="p.asunto">{{ p.asunto || 'Sin asunto' }}</span>
+              <span class="pq-sub pq-medio">{{ p.categoria_nombre || 'Sin categoría' }}@if (p.tipo_nombre) { · {{ p.tipo_nombre }}}</span>
+              @if (p.posible_duplicado_de || (!cuentaFiltrada() && p.cuenta_proposito)) {
+                <span class="pq-chips">
+                  @if (p.posible_duplicado_de) {
+                    <span class="chip" data-tono="aviso" matTooltip="Puede ser la misma petición que otra ya radicada: revísala y fusiónalas en el detalle">
+                      <mat-icon>content_copy</mat-icon>¿Duplicada?</span>
+                  }
+                  @if (!cuentaFiltrada() && p.cuenta_proposito) {
+                    <span class="chip" data-tono="neutro" [matTooltip]="p.cuenta_direccion ?? ''">{{ textoProposito(p.cuenta_proposito) }}</span>
+                  }
+                </span>
+              }
+            </td>
+            <td class="pq-c-per">
+              <span class="pq-nombre">{{ p.peticionario_nombre || p.peticionario_correo || 'Sin identificar' }}</span>
+              @if (documentoEmpresa(p)) { <span class="pq-sub">{{ documentoEmpresa(p) }}</span> }
+              @if (p.asesor_nombre) { <span class="pq-sub pq-asesor"><mat-icon>support_agent</mat-icon>{{ p.asesor_nombre }}</span> }
+            </td>
+            <td class="pq-col-cat">
+              <span class="pq-linea">{{ p.categoria_nombre || 'Sin categoría' }}</span>
+              @if (p.tipo_nombre) { <span class="pq-sub">{{ p.tipo_nombre }}</span> }
+            </td>
+            <td class="pq-c-rec">
+              <span class="pq-fecha">
+                {{ fechaLarga(p.recibido_primera_vez_en) }}
+                @if (p.fuente_fecha !== 'BUZON') {
+                  <mat-icon class="pq-hist" role="img" [attr.aria-label]="fuente(p)" [matTooltip]="fuente(p)">history</mat-icon>
+                }
+              </span>
+              @if (fechasDifieren(p.recibido_primera_vez_en, p.llego_al_buzon_en)) {
+                <span class="pq-sub">Llegó al buzón: {{ fechaLarga(p.llego_al_buzon_en) }}</span>
+              }
+            </td>
+            <td class="pq-col-vence"><span class="pq-linea">{{ p.vence_en ? diaTexto(p.vence_en) : '—' }}</span></td>
+            <td class="pq-c-dias">
+              <span class="chip" [attr.data-tono]="tonoRestantes(p)"><mat-icon>{{ s.icono }}</mat-icon>{{ textoRestantes(p) }}</span>
+              @if (p.vence_en) { <span class="pq-sub pq-medio">Vence {{ diaTexto(p.vence_en) }}</span> }
+            </td>
+            <td class="pq-col-estado">
+              <span class="chip" [attr.data-tono]="e.tono"><mat-icon>{{ e.icono }}</mat-icon>{{ e.texto }}</span>
+            </td>
+            <td class="pq-c-resp">
+              <span class="pq-chips">
+                <span class="chip pq-medio-chip" [attr.data-tono]="e.tono"><mat-icon>{{ e.icono }}</mat-icon>{{ e.texto }}</span>
+                <span class="chip" [attr.data-tono]="r.tono" [matTooltip]="r.ayuda ?? ''" [matTooltipDisabled]="!r.ayuda">
+                  <mat-icon>{{ r.icono }}</mat-icon>{{ r.texto }}</span>
+                @if (p.respondida_a_tiempo === false) {
+                  <span class="chip" data-tono="peligro" matTooltip="Se respondió después del último día del término"><mat-icon>running_with_errors</mat-icon>Fuera de término</span>
+                }
+              </span>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Celular: una tarjeta por petición. -->
+  <ul class="pq-tarjetas" [class.pq-atenuada]="cargando()">
+    @for (p of items(); track p.id) {
+      @let r = respuesta(p);
+      @let s = sem(p);
+      @let e = est(p);
+      <li>
+        <a class="pq-tj" [routerLink]="[p.id]" queryParamsHandling="preserve" [attr.data-semaforo]="p.semaforo">
+          <span class="pq-tj-top">
+            <strong class="pq-radicado">{{ p.radicado }}</strong>
+            <span class="chip" [attr.data-tono]="tonoRestantes(p)"><mat-icon>{{ s.icono }}</mat-icon>{{ textoRestantes(p) }}</span>
+          </span>
+          <span class="pq-asunto">{{ p.asunto || 'Sin asunto' }}</span>
+          <span class="pq-tj-per">
+            <b>{{ p.peticionario_nombre || p.peticionario_correo || 'Sin identificar' }}</b>
+            @if (documentoEmpresa(p)) { <span class="muted"> · {{ documentoEmpresa(p) }}</span> }
+          </span>
+          <span class="pq-sub pq-fecha">
+            Recibido {{ fechaLarga(p.recibido_primera_vez_en) }}
+            @if (p.fuente_fecha !== 'BUZON') {
+              <mat-icon class="pq-hist" role="img" [attr.aria-label]="fuente(p)" [matTooltip]="fuente(p)">history</mat-icon>
+            }
+          </span>
+          @if (fechasDifieren(p.recibido_primera_vez_en, p.llego_al_buzon_en)) {
+            <span class="pq-sub">Llegó al buzón: {{ fechaLarga(p.llego_al_buzon_en) }}</span>
+          }
+          @if (p.vence_en) { <span class="pq-sub">Vence {{ diaTexto(p.vence_en) }}</span> }
+          <span class="pq-chips">
+            <span class="chip" [attr.data-tono]="e.tono"><mat-icon>{{ e.icono }}</mat-icon>{{ e.texto }}</span>
+            <span class="chip" [attr.data-tono]="r.tono"><mat-icon>{{ r.icono }}</mat-icon>{{ r.texto }}</span>
+            @if (p.respondida_a_tiempo === false) { <span class="chip" data-tono="peligro">Fuera de término</span> }
+            @if (p.posible_duplicado_de) { <span class="chip" data-tono="aviso"><mat-icon>content_copy</mat-icon>¿Duplicada?</span> }
+            @if (p.categoria_nombre) { <span class="chip" data-tono="neutro">{{ p.categoria_nombre }}</span> }
+            @if (p.asesor_nombre) { <span class="chip" data-tono="neutro"><mat-icon>support_agent</mat-icon>{{ p.asesor_nombre }}</span> }
+          </span>
+        </a>
+      </li>
+    }
+  </ul>
+
+  @if (hayMas()) {
+    <button mat-stroked-button type="button" class="pq-mas" (click)="cargar(false)" [disabled]="cargandoMas()">
+      @if (cargandoMas()) { <mat-spinner diameter="16" /> }
+      Cargar más ({{ total() - items().length }})
+    </button>
+  }
+}
