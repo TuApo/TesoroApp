@@ -1,0 +1,182 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>policy</mat-icon> Contabilidad · Analítica forense</div>
+      <h1>Analítica forense</h1>
+      <p>Pruebas determinísticas sobre los libros: la ley de Benford, duplicados y patrones inusuales. <b>Son señales para revisar, no pruebas de fraude</b>: cada hallazgo lleva a sus comprobantes.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </div>
+
+  <!-- Filtro global -->
+  <section class="fin-card af-rango">
+    <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="desde()" (change)="cambiarRango($any($event.target).value, hasta())" /></label>
+    <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="hasta()" (change)="cambiarRango(desde(), $any($event.target).value)" /></label>
+    <div class="af-rapidos">
+      <button type="button" class="af-chip-btn" (click)="rangoRapido('anio')">Año en curso</button>
+      <button type="button" class="af-chip-btn" (click)="rangoRapido('doce')">Últimos 12 meses</button>
+      <button type="button" class="af-chip-btn" (click)="rangoRapido('anterior')">Año anterior</button>
+    </div>
+  </section>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="af-flex">{{ error() }}</span><button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div> }
+
+  <!-- Resumen -->
+  @let r = resumen();
+  <section class="af-kpis" [class.af-atenuado]="cargando()" aria-label="Resumen">
+    <button type="button" class="fin-card af-kpi" [class.activo]="vista() === 'benford'" (click)="elegirVista('benford')">
+      <span>Benford (primer dígito)</span>
+      @if (r) { <b><span [class]="conformidad(r.benford.conformidad).clase">{{ conformidad(r.benford.conformidad).t }}</span></b>
+        <small>MAD {{ r.benford.mad === null ? '—' : dec(r.benford.mad) }} · {{ cifra(r.benford.lineas) }} valores</small> } @else { <b>—</b> }
+    </button>
+    <button type="button" class="fin-card af-kpi" [class.activo]="vista() === 'duplicados'" (click)="elegirVista('duplicados')">
+      <span>Duplicados</span><b>{{ sev(r?.duplicados, 'ALTA') + sev(r?.duplicados, 'MEDIA') + sev(r?.duplicados, 'BAJA') }}</b>
+      <small class="af-sevs"><i class="af-s af-s--alta">{{ sev(r?.duplicados, 'ALTA') }} alta</i><i class="af-s af-s--media">{{ sev(r?.duplicados, 'MEDIA') }} media</i><i class="af-s">{{ sev(r?.duplicados, 'BAJA') }} baja</i></small>
+    </button>
+    <button type="button" class="fin-card af-kpi" [class.activo]="vista() === 'anomalias'" (click)="elegirVista('anomalias')">
+      <span>Anomalías</span><b>{{ sev(r?.anomalias, 'ALTA') + sev(r?.anomalias, 'MEDIA') + sev(r?.anomalias, 'BAJA') }}</b>
+      <small class="af-sevs"><i class="af-s af-s--alta">{{ sev(r?.anomalias, 'ALTA') }} alta</i><i class="af-s af-s--media">{{ sev(r?.anomalias, 'MEDIA') }} media</i><i class="af-s">{{ sev(r?.anomalias, 'BAJA') }} baja</i></small>
+    </button>
+    <div class="fin-card af-kpi af-kpi--total"><span>Total de hallazgos</span><b>{{ r?.total_hallazgos ?? '—' }}</b><small>{{ fecha(desde()) }} – {{ fecha(hasta()) }}</small></div>
+  </section>
+
+  <div class="af-pestanas" role="tablist" aria-label="Pruebas">
+    <button type="button" role="tab" class="af-pestana" [class.activa]="vista() === 'benford'" [attr.aria-selected]="vista() === 'benford'" (click)="elegirVista('benford')"><mat-icon>bar_chart</mat-icon> Benford</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="vista() === 'duplicados'" [attr.aria-selected]="vista() === 'duplicados'" (click)="elegirVista('duplicados')"><mat-icon>content_copy</mat-icon> Duplicados</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="vista() === 'anomalias'" [attr.aria-selected]="vista() === 'anomalias'" (click)="elegirVista('anomalias')"><mat-icon>crisis_alert</mat-icon> Anomalías</button>
+  </div>
+
+  <!-- ══ Benford ═════════════════════════════════════════════════════ -->
+  @if (vista() === 'benford') {
+    <section class="fin-card af-bf-herr">
+      <label class="fin-campo"><span>Prefijo de cuenta</span><input class="fin-input fin-mono" [value]="bCuenta()" (input)="bCuenta.set($any($event.target).value)" (keydown.enter)="cargarBenford()" placeholder="5, 51, 5135…" /></label>
+      <label class="fin-campo"><span>Origen</span><select class="fin-select" (change)="bOrigen.set($any($event.target).value); cargarBenford()">
+        <option value="" [selected]="!bOrigen()">Todos</option>@for (o of origenes; track o) { <option [value]="o" [selected]="o === bOrigen()">{{ o }}</option> }</select></label>
+      <button type="button" class="fin-btn" (click)="cargarBenford()" [disabled]="cargandoB()"><mat-icon>filter_alt</mat-icon> Aplicar</button>
+    </section>
+    @if (errorB()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>info</mat-icon><span>{{ errorB() }}</span></div> }
+    @if (benford(); as b) {
+      <div class="af-bf" [class.af-atenuado]="cargandoB()">
+        <section class="fin-card af-bf-graf">
+          <div class="af-bf-cab">
+            <div class="af-flex"><strong>Primer dígito: observado vs Benford</strong><small class="fin-mute">{{ cifra(b.lineas) }} valores del rango{{ bCuenta() ? ' · cuentas ' + bCuenta() + '…' : '' }}{{ bOrigen() ? ' · origen ' + bOrigen() : '' }}</small></div>
+            <div class="af-leyenda"><span><i class="af-ley-barra"></i> Observado</span><span><i class="af-ley-linea"></i> Esperado (Benford)</span></div>
+          </div>
+          @if (grafico(); as g) {
+            <div class="af-svg-env">
+              <svg [attr.viewBox]="'0 0 ' + g.W + ' ' + g.H" role="img" [attr.aria-label]="'Distribución del primer dígito: ' + conformidad(b.conformidad).t" (mouseleave)="punto.set(null)">
+                @for (t of g.ticks; track t.t) {
+                  <line class="af-grid" [attr.x1]="g.izq" [attr.x2]="g.der" [attr.y1]="t.y" [attr.y2]="t.y" />
+                  <text class="af-eje" [attr.x]="g.izq - 6" [attr.y]="t.y + 4" text-anchor="end">{{ Math.round(t.t * 100) }} %</text>
+                }
+                @for (p of g.barras; track p.d.digito) {
+                  <g class="af-mark" (mouseenter)="punto.set(p.d)" (focus)="punto.set(p.d)" tabindex="0" [attr.aria-label]="'Dígito ' + p.d.digito + ': ' + pct(p.d.observado) + ' observado, ' + pct(p.d.esperado) + ' esperado'">
+                    <rect class="af-hit" [attr.x]="p.cx - 30" y="0" width="60" [attr.height]="g.base" />
+                    <path class="af-barra" [class.af-barra--revisar]="p.revisar" [attr.d]="'M' + p.x + ',' + g.base + ' V' + (p.y + 4) + ' Q' + p.x + ',' + p.y + ' ' + (p.x + 4) + ',' + p.y + ' H' + (p.x + p.w - 4) + ' Q' + (p.x + p.w) + ',' + p.y + ' ' + (p.x + p.w) + ',' + (p.y + 4) + ' V' + g.base + ' Z'" />
+                    <text class="af-eje af-eje--x" [attr.x]="p.cx" [attr.y]="g.base + 18" text-anchor="middle">{{ p.d.digito }}</text>
+                    @if (p.revisar) { <text class="af-anota" [attr.x]="p.cx" [attr.y]="p.y - 8" text-anchor="middle">revisar</text> }
+                  </g>
+                }
+                <line class="af-base" [attr.x1]="g.izq" [attr.x2]="g.der" [attr.y1]="g.base" [attr.y2]="g.base" />
+                <polyline class="af-linea" [attr.points]="g.linea" />
+                @for (p of g.barras; track p.d.digito) { <circle class="af-punto" [attr.cx]="p.cx" [attr.cy]="p.ye" r="4.5" /> }
+              </svg>
+              @if (punto(); as d) {
+                <div class="af-tip" role="status"><b>Dígito {{ d.digito }}</b><span>Observado {{ pct(d.observado) }} ({{ cifra(d.cantidad) }})</span><span>Esperado {{ pct(d.esperado) }}</span>
+                  <span [class]="claseDesv(d)">Desviación {{ pp(d.desviacion) }}</span></div>
+              }
+            </div>
+          }
+        </section>
+        <section class="fin-card af-bf-lado">
+          <div class="af-conf"><span [class]="conformidad(b.conformidad).clase">{{ conformidad(b.conformidad).t }}</span></div>
+          <dl class="af-dl">
+            <div><dt>MAD</dt><dd class="fin-mono">{{ dec(b.mad) }}</dd></div>
+            <div><dt>Chi cuadrado</dt><dd class="fin-mono">{{ cifra(b.chi_cuadrado) }}</dd></div>
+            <div><dt>Valores</dt><dd>{{ cifra(b.lineas) }}</dd></div>
+            @if (b.digito_a_revisar !== null) { <div><dt>Dígito a revisar</dt><dd><b>{{ b.digito_a_revisar }}</b></dd></div> }
+          </dl>
+          <p class="af-exp"><mat-icon>lightbulb</mat-icon> {{ b.explicacion }}</p>
+          <div class="af-umb"><small class="fin-mute">Umbrales MAD (Nigrini):</small>
+            @if (b.umbrales['cercana'] !== undefined) { <span class="fin-chip fin-chip--ok">cercana ≤ {{ dec(b.umbrales['cercana'], 3) }}</span> }
+            @if (b.umbrales['aceptable'] !== undefined) { <span class="fin-chip fin-chip--ok">aceptable ≤ {{ dec(b.umbrales['aceptable'], 3) }}</span> }
+            @if (b.umbrales['marginal'] !== undefined) { <span class="fin-chip fin-chip--warn">marginal ≤ {{ dec(b.umbrales['marginal'], 3) }}</span> }
+          </div>
+        </section>
+        <section class="fin-card af-tabla-card af-bf-tabla">
+          <div class="af-tabla-env">
+            <table class="fin-tabla af-tabla">
+              <thead><tr><th>Dígito</th><th class="fin-cifra">Cantidad</th><th class="fin-cifra">Observado</th><th class="fin-cifra">Esperado</th><th class="fin-cifra">Desviación</th></tr></thead>
+              <tbody>@for (d of b.digitos; track d.digito) {
+                <tr [class.af-fila--revisar]="d.digito === b.digito_a_revisar"><td><b>{{ d.digito }}</b></td><td class="fin-cifra">{{ cifra(d.cantidad) }}</td><td class="fin-cifra">{{ pct(d.observado) }}</td>
+                  <td class="fin-cifra">{{ pct(d.esperado) }}</td><td class="fin-cifra"><span [class]="claseDesv(d)">{{ pp(d.desviacion) }}</span></td></tr> }</tbody>
+            </table>
+          </div>
+        </section>
+        @if (b.muestra.length) {
+          <section class="fin-card af-tabla-card af-bf-muestra">
+            <div class="af-sec-cab af-pad"><mat-icon>search</mat-icon><strong>Valores que empiezan por {{ b.digito_a_revisar }}</strong><span class="fin-mute">muestra de {{ b.muestra.length }}, de mayor a menor</span></div>
+            <div class="af-tabla-env af-muestra-env">
+              <table class="fin-tabla af-tabla">
+                <thead><tr><th>Comprobante</th><th>Fecha</th><th>Origen</th><th>Cuenta</th><th>Descripción</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>@for (m of b.muestra; track $index) {
+                  <tr><td><a class="fin-enlace fin-mono" [routerLink]="[rutaComprobante, m.entry_id]">{{ m.numero }}</a></td><td class="af-nowrap">{{ fecha(m.fecha) }}</td><td><span class="fin-chip">{{ m.origen }}</span></td>
+                    <td class="fin-mono">{{ m.cuenta }}</td><td>{{ m.descripcion }}</td><td class="fin-cifra"><b>{{ cifra(m.valor) }}</b></td></tr> }</tbody>
+              </table>
+            </div>
+          </section>
+        }
+      </div>
+    } @else if (cargandoB()) { <div class="fin-card"><div class="fin-esqueleto" style="height:260px"></div></div> }
+  }
+
+  <!-- ══ Duplicados y anomalías ══════════════════════════════════════ -->
+  @if (vista() !== 'benford') {
+    @let l = lista();
+    <section class="fin-card af-tabla-card" [class.af-atenuado]="cargando()">
+      <div class="af-herr">
+        <select class="fin-select" [value]="fSeveridad()" (change)="fSeveridad.set($any($event.target).value)" aria-label="Severidad">
+          <option value="">Todas las severidades</option><option value="ALTA">Alta ({{ sev(l?.por_severidad, 'ALTA') }})</option><option value="MEDIA">Media ({{ sev(l?.por_severidad, 'MEDIA') }})</option><option value="BAJA">Baja ({{ sev(l?.por_severidad, 'BAJA') }})</option></select>
+        <select class="fin-select" [value]="fCodigo()" (change)="fCodigo.set($any($event.target).value)" aria-label="Código">
+          <option value="">Todos los códigos</option>@for (c of codigos(); track c[0]) { <option [value]="c[0]" [selected]="c[0] === fCodigo()">{{ textoCodigo(c[0]) }} ({{ c[1] }})</option> }</select>
+        <label class="fin-check"><input type="checkbox" [checked]="agrupar()" (change)="agrupar.set($any($event.target).checked)" /> Agrupar por código</label>
+        <span class="af-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma" (click)="exportar()" [disabled]="!visibles().length"><mat-icon>download</mat-icon> CSV</button>
+      </div>
+      @if (!visibles().length) {
+        <div class="af-vacio"><mat-icon>verified</mat-icon><div><strong>{{ l?.hallazgos?.length ? 'Ningún hallazgo con estos filtros' : (vista() === 'duplicados' ? 'Sin duplicados en el rango' : 'Sin anomalías en el rango') }}</strong>
+          <p class="fin-mute">Con los umbrales actuales no hay señales{{ vista() === 'duplicados' ? ' de facturas, pagos o comprobantes repetidos' : '' }}.</p></div></div>
+      } @else if (agrupar()) {
+        @for (g of grupos(); track g.codigo) {
+          <details class="af-grupo" open>
+            <summary><span [class]="claseSeveridad(g.peor)">{{ g.peor }}</span><b>{{ textoCodigo(g.codigo) }}</b><span class="fin-mono fin-mute">{{ g.codigo }}</span><span class="af-flex"></span><span class="af-n">{{ g.hs.length }}</span></summary>
+            <ul class="af-lista">
+              @for (h of g.hs; track $index) {
+                <li><span [class]="claseSeveridad(h.severidad)">{{ h.severidad }}</span><span class="af-flex">{{ h.mensaje }}</span>
+                  @if (h.valor !== null) { <b class="fin-cifra af-valor">{{ pesos(h.valor) }}</b> }
+                  <span class="af-comps">@for (c of h.comprobantes; track c; let i = $index) { <a class="fin-btn fin-btn--sm fin-btn--fantasma" [routerLink]="[rutaComprobante, c]"><mat-icon>receipt_long</mat-icon>{{ h.comprobantes.length > 1 ? ' ' + (i + 1) : '' }}</a> }</span></li>
+              }
+            </ul>
+          </details>
+        }
+      } @else {
+        <div class="af-tabla-env">
+          <table class="fin-tabla af-tabla">
+            <thead><tr><th>Severidad</th><th>Código</th><th>Mensaje</th><th class="fin-cifra">Valor</th><th>Comprobantes</th></tr></thead>
+            <tbody>@for (h of visibles(); track $index) {
+              <tr><td><span [class]="claseSeveridad(h.severidad)">{{ h.severidad }}</span></td><td class="fin-mono af-nowrap">{{ h.codigo }}</td><td>{{ h.mensaje }}</td>
+                <td class="fin-cifra">{{ h.valor === null ? '—' : cifra(h.valor) }}</td>
+                <td class="af-nowrap">@for (c of h.comprobantes; track c; let i = $index) { <a class="fin-enlace" [routerLink]="[rutaComprobante, c]">Ver{{ h.comprobantes.length > 1 ? ' ' + (i + 1) : '' }}</a>{{ $last ? '' : ' · ' }} }</td></tr> }</tbody>
+          </table>
+        </div>
+      }
+    </section>
+    <section class="fin-card af-umbrales">
+      <div class="af-sec-cab"><mat-icon>tune</mat-icon><strong>Umbrales aplicados</strong><span class="af-flex"></span>
+        <a class="fin-btn fin-btn--sm" [routerLink]="rutaParametros" [queryParams]="{ clave: 'analitica.forense' }"><mat-icon>open_in_new</mat-icon> Parámetro analitica.forense</a></div>
+      <div class="af-umb-lista">@for (u of umbrales(); track u.clave) { <span class="af-umb-i"><small>{{ u.nombre }}</small><b>{{ u.valor }}</b></span> }</div>
+    </section>
+  }
+</div>

@@ -15,6 +15,7 @@ import {
   LiquidacionIncapacidad,
   RadicadoItem,
 } from '../../../../models/incapacidad-salud.model';
+import { RadicacionIncapacidad } from '../../../../models/incapacidad-v2.model';
 import { IncapacidadResumenExtendido } from '../../consulta-incapacidades.model';
 import {
   DatosDialogoDetalle,
@@ -112,6 +113,29 @@ const LIQUIDACION: LiquidacionIncapacidad = {
   terminacion: 'RECOBRO EN CURSO',
 };
 
+/** Estado de radicacion (V44) de una incapacidad aun sin radicado ni paquete. */
+function radicacionDe(parcial: Partial<RadicacionIncapacidad> = {}): RadicacionIncapacidad {
+  return {
+    id: 7,
+    codigoUnico: '100120260901',
+    estado: 'RECIBIDA',
+    estadoEtiqueta: 'Recibida',
+    epsDestino: 'SALUD TOTAL EPS',
+    formaCargue: 'UN_SOLO_PDF',
+    formaCargueEtiqueta: 'Un solo PDF',
+    entidadGrupo: null,
+    entidadGrupoEtiqueta: null,
+    semanaRadicacion: null,
+    numeroRadicado: null,
+    fechaRadicado: null,
+    dondeRadicado: null,
+    dondeRadicadoEtiqueta: null,
+    radicadoPor: null,
+    archivos: [],
+    ...parcial,
+  };
+}
+
 describe('DialogoDetalleIncapacidadComponent', () => {
   let fixture: ComponentFixture<DialogoDetalleIncapacidadComponent>;
   let comp: DialogoDetalleIncapacidadComponent;
@@ -126,8 +150,15 @@ describe('DialogoDetalleIncapacidadComponent', () => {
     fixture.detectChanges();
   }
 
-  /** Responde el detalle y la radicacion (V44), que son las peticiones del arranque. */
-  function responderArranque(detalle: Record<string, unknown> = {}): void {
+  /**
+   * Responde el detalle y la radicacion (V44), que son las peticiones del arranque, y la consulta
+   * de contratacion que el detalle dispara al llegar (casos de Salud, 20-nov-2026; por defecto
+   * vacia: sin aviso de vinculacion).
+   */
+  function responderArranque(
+    detalle: Record<string, unknown> = {},
+    contratacion: Record<string, unknown> = {},
+  ): void {
     http.expectOne(`${BASE}/7/radicacion`).flush(
       { error: 'sin radicacion' },
       { status: 404, statusText: 'Not Found' },
@@ -140,6 +171,14 @@ describe('DialogoDetalleIncapacidadComponent', () => {
       cargo: 'OPERARIO DE CAMPO',
       ...detalle,
     });
+    responderContratacion(contratacion);
+  }
+
+  /** La consulta de contratacion que dispara el detalle al llegar (vacia por defecto: sin aviso). */
+  function responderContratacion(contratacion: Record<string, unknown> = {}): void {
+    for (const req of http.match((r) => r.url.includes('/contratacion/datosIncapacidadContratacion/'))) {
+      req.flush(contratacion);
+    }
   }
 
   function texto(): string {
@@ -286,12 +325,326 @@ describe('DialogoDetalleIncapacidadComponent', () => {
     expect(texto()).toContain('La EPS todavía no ha respondido');
   });
 
+  // Respuesta 1 de la funcional (2026-10-07): se puede radicar en estado RECIBIDA.
+  describe('radicar en RECIBIDA', () => {
+    /** Arranque de una RECIBIDA cuya radicacion SI responde (sin radicado ni paquete). */
+    function arrancarRecibida(): void {
+      crear({ ...RESUMEN, estado: 'RECIBIDA' });
+      http.expectOne(`${BASE}/7/radicacion`).flush(radicacionDe());
+      http.expectOne(`${BASE}/7`).flush({ id: 7, cedula: '1001', nombreCompleto: 'PEREZ GOMEZ JUAN CARLOS', estado: 'RECIBIDA' });
+      responderContratacion();
+    }
+
+    function botones(): string[] {
+      fixture.detectChanges();
+      return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.rad-acciones button')).map((b) =>
+        (b.textContent ?? '').trim(),
+      );
+    }
+
+    it('muestra la seccion y el boton Radicar, sin "Pasar a pendiente" ni "debe validarse"', () => {
+      arrancarRecibida();
+
+      expect(comp.muestraRadicacion()).toBeTrue();
+      expect(comp.puedeRadicar()).toBeTrue();
+      expect(comp.puedePasarAPendiente()).toBeFalse();
+      expect(botones().some((b) => b.includes('Radicar'))).toBeTrue();
+      expect(botones().some((b) => b.includes('pendiente'))).toBeFalse();
+      const t = texto();
+      // Sin paquete: el aviso explica que sale al registrar el radicado (no al pasar a pendiente),
+      // y que sin todos los soportes el radicado se registra igual, sin paquete.
+      expect(t).toContain('Al registrar el radicado se generan');
+      expect(t).toContain('si falta alguno, el radicado se registra igual');
+      expect(t).not.toContain('Al pasar a "Pendiente');
+      expect(t).not.toContain('quedó radicada sin el paquete');
+      expect(t.toLowerCase()).not.toContain('debe validarse');
+    });
+
+    it('el formulario registra el radicado y relee el detalle', () => {
+      arrancarRecibida();
+
+      comp.abrirRadicar();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('.rad-form')).not.toBeNull();
+      comp.radicarNumero.set('  RAD-900 ');
+      comp.radicarFecha.set('2026-10-07');
+      comp.radicarDonde.set('CORREO');
+      comp.confirmarRadicar();
+
+      const req = http.expectOne(`${BASE}/7/radicar`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual(
+        jasmine.objectContaining({ numeroRadicado: 'RAD-900', fechaRadicado: '2026-10-07', dondeRadicado: 'CORREO' }),
+      );
+      req.flush(radicacionDe({ estado: 'RADICADA', estadoEtiqueta: 'Radicada', numeroRadicado: 'RAD-900', fechaRadicado: '2026-10-07' }));
+      http.expectOne(`${BASE}/7`).flush({ id: 7, cedula: '1001', nombreCompleto: 'PEREZ GOMEZ JUAN CARLOS', estado: 'RADICADA' });
+
+      expect(comp.radicarAbierto()).toBeFalse();
+      expect(comp.yaRadicada()).toBeTrue();
+      const t = texto();
+      expect(t).toContain('RAD-900');
+      // Faltaban soportes y ms-hr la radico sin paquete: el aviso no puede seguir diciendo que el
+      // paquete sale "al registrar el radicado" (ya se registro).
+      expect(t).toContain('quedó radicada sin el paquete de PDF');
+      expect(t).not.toContain('Al registrar el radicado se generan');
+      // Al cerrar, la pagina recarga el listado.
+      comp.cerrar();
+      expect(comp.ref.close).toHaveBeenCalledWith({ accion: 'recargar' });
+    });
+
+    it('en VALIDADA el paquete sigue saliendo al pasar a pendiente (aviso y boton de siempre)', () => {
+      crear({ ...RESUMEN, estado: 'VALIDADA' });
+      http.expectOne(`${BASE}/7/radicacion`).flush(radicacionDe({ estado: 'VALIDADA', estadoEtiqueta: 'Validada' }));
+      http.expectOne(`${BASE}/7`).flush({ id: 7, cedula: '1001', nombreCompleto: 'PEREZ GOMEZ JUAN CARLOS', estado: 'VALIDADA' });
+      responderContratacion();
+
+      expect(botones().some((b) => b.includes('Pasar a pendiente'))).toBeTrue();
+      const t = texto().replace(/\s+/g, ' ');
+      expect(t).toContain('Aún no se ha generado el paquete de radicación. Al pasar a "Pendiente de radicación"');
+      expect(t).not.toContain('Al registrar el radicado se generan');
+      expect(t).not.toContain('quedó radicada sin el paquete');
+    });
+
+    it('en CANCELADA sigue sin poder radicar', () => {
+      crear({ ...RESUMEN, estado: 'CANCELADA' });
+      responderArranque({ estado: 'CANCELADA' });
+      expect(comp.puedeRadicar()).toBeFalse();
+      expect(comp.muestraRadicacion()).toBeFalse();
+    });
+  });
+
+  // Respuesta 2 de la funcional (2026-10-07): la causal de lo no reconocido siempre debe verse.
+  it('cada pago muestra la causal EPS de los dias no reconocidos (y no pinta la linea si no la trae)', () => {
+    crear();
+    responderArranque();
+
+    http.expectOne(`${BASE}/7/radicados`).flush([]);
+    http.expectOne(`${BASE}/7/liquidacion`).flush({
+      ...LIQUIDACION,
+      pagos: [
+        { ...LIQUIDACION.pagos[0], causalTexto: '  NO SE RECONOCEN LOS DIAS 1 Y 2 ' },
+        { ...LIQUIDACION.pagos[0], id: 32, causalTexto: null },
+        // Un ms-hr anterior a la V64_2 no manda la clave.
+        { ...LIQUIDACION.pagos[0], id: 33 },
+      ],
+    });
+
+    fixture.detectChanges();
+    const lineas = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.det-salud-causal')).map((l) =>
+      (l.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(lineas).toEqual(['Causal EPS (días no reconocidos): NO SE RECONOCEN LOS DIAS 1 Y 2']);
+    expect(comp.causalPago(LIQUIDACION.pagos[0])).toBe('');
+  });
+
   it('sin cargo (incapacidades anteriores) la ficha no pinta la fila de cargo', () => {
     crear({ ...RESUMEN, estado: 'RECIBIDA' });
     responderArranque({ estado: 'RECIBIDA', cargo: null });
 
     const vinculacion = comp.grupos().find((g) => g.titulo === 'Vinculacion');
     expect(vinculacion?.campos.some((c) => c.etiqueta === 'Cargo')).toBeFalse();
+  });
+});
+
+describe('DialogoDetalleIncapacidadComponent · vinculacion frente a contratacion (20-nov-2026)', () => {
+  let fixture: ComponentFixture<DialogoDetalleIncapacidadComponent>;
+  let comp: DialogoDetalleIncapacidadComponent;
+  let http: HttpTestingController;
+
+  /** La 66183 tal como quedo guardada: contrato 157894 del 04/12/2025. */
+  const GUARDADA = {
+    id: 7,
+    cedula: '1007702087',
+    tipoDocumento: 'CC',
+    primerApellido: 'Velez',
+    primerNombre: 'Keli',
+    nombreCompleto: 'VELEZ KELI',
+    empresa: 'THE ELITE FLOWER',
+    centroCosto: 'PLMRO',
+    temporal: 'Apoyo Laboral',
+    numeroContrato: '157894',
+    cargo: 'OPERARIO DE POSCOSECHA',
+    fechaIngreso: '2025-12-04',
+    eps: 'FAMISANAR EPS',
+    afp: 'PORVENIR',
+    arl: 'ARL SURA',
+    oficina: 'FACA_PRIMERA',
+    recibidoPor: 'QUIEN RECIBIO',
+    recibidoPorId: 'u-1',
+    tipoIncapacidad: 'ENFERMEDAD_GENERAL',
+    fechaInicio: '2026-11-19',
+    fechaFin: '2026-11-20',
+    codigoDiagnostico: 'A09X',
+    estado: 'RECIBIDA',
+    estadoDocumento: 'OK',
+    soportesCargados: [],
+  };
+  const CONTRATO_NUEVO = {
+    datos_basicos: {},
+    contratacion: {
+      codigo_contrato: '200001',
+      fechaIngreso: '14/10/2026',
+      empresaUsuaraYCCentrodeCosto: 'THE ELITE FLOWER',
+      centro_de_costos: 'POS MORADO',
+      temporal: 'AL',
+    },
+    afp: { afp: 'PORVENIR' },
+  };
+  const AVISO_NOMINA = {
+    datos_basicos: {},
+    contratacion: {
+      codigo_contrato: '157894',
+      fechaIngreso: '04/12/2025',
+      centro_de_costos: 'PLMRO',
+      temporal: 'AL',
+    },
+    afp: {},
+    aviso_contrato: {
+      texto: 'En nómina aparece un ingreso del 14/10/2026 (POS MORADO) que contratación no tiene registrado.',
+      motivos: ['INGRESO_EN_NOMINA_POSTERIOR'],
+    },
+  };
+  const esContratacion = (r: { url: string }): boolean =>
+    r.url.includes('/contratacion/datosIncapacidadContratacion/1007702087');
+
+  function crear(datos: Partial<DatosDialogoDetalle> = {}): void {
+    TestBed.overrideProvider(MAT_DIALOG_DATA, { useValue: { id: 7, ...datos } });
+    fixture = TestBed.createComponent(DialogoDetalleIncapacidadComponent);
+    comp = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+  }
+
+  function arrancar(detalle: Record<string, unknown>, contratacion: Record<string, unknown>): void {
+    http.expectOne(`${BASE}/7/radicacion`).flush({}, { status: 404, statusText: 'Not Found' });
+    http.expectOne(`${BASE}/7`).flush(detalle);
+    const consulta = http.expectOne(esContratacion);
+    // Se pide por cedula y TIPO guardados (sin ficha: la incapacidad no la guarda).
+    expect(consulta.request.params.get('tipo')).toBe('CC');
+    consulta.flush(contratacion);
+    // RADICADA consulta sola radicados y liquidacion: se responden vacios.
+    for (const r of http.match((x) => x.url.endsWith('/7/radicados'))) r.flush([]);
+    for (const r of http.match((x) => x.url.endsWith('/7/liquidacion'))) {
+      r.flush({ pagos: [], negaciones: [], valorPagadoTotal: 0, terminacion: null });
+    }
+  }
+
+  function texto(): string {
+    fixture.detectChanges();
+    return (fixture.nativeElement as HTMLElement).textContent ?? '';
+  }
+
+  beforeEach(async () => {
+    localStorage.removeItem('token');
+    await TestBed.configureTestingModule({
+      imports: [DialogoDetalleIncapacidadComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        { provide: MAT_DIALOG_DATA, useValue: { id: 7 } },
+        { provide: MatDialogRef, useValue: { close: jasmine.createSpy('close') } },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('contrato mas reciente en contratacion: aviso con la lista de cambios y boton en RECIBIDA', () => {
+    crear();
+    arrancar(GUARDADA, CONTRATO_NUEVO);
+
+    expect(comp.contratoCambio()).toBeTrue();
+    expect(comp.contratoMasReciente()).toBeTrue();
+    expect(comp.puedeActualizarVinculacion()).toBeTrue();
+    const t = texto();
+    expect(t).toContain('Contratación tiene un contrato más reciente');
+    expect(t).toContain('157894');
+    expect(t).toContain('200001');
+    expect(t).toContain('14/10/2026');
+    expect(t).toContain('Actualizar vinculación');
+  });
+
+  it('Actualizar vinculacion relee la incapacidad y manda un PUT que solo cambia la vinculacion', () => {
+    crear();
+    arrancar(GUARDADA, CONTRATO_NUEVO);
+
+    comp.pedirActualizarVinculacion();
+    expect(comp.confirmandoVinculacion()).toBeTrue();
+    comp.confirmarActualizarVinculacion();
+
+    // Relee antes de escribir (para no pisar cambios de otra persona).
+    http.expectOne((r) => r.method === 'GET' && r.url === `${BASE}/7`).flush({
+      ...GUARDADA,
+      observaciones: 'editada por otra persona',
+    });
+    const put = http.expectOne((r) => r.method === 'PUT' && r.url === `${BASE}/7`);
+    const body = put.request.body as Record<string, unknown>;
+    expect(body['numeroContrato']).toBe('200001');
+    expect(body['fechaIngreso']).toBe('2026-10-14');
+    expect(body['centroCosto']).toBe('POS MORADO');
+    // Lo demas, tal cual la relectura.
+    expect(body['observaciones']).toBe('editada por otra persona');
+    expect(body['oficina']).toBe('FACA_PRIMERA');
+    expect(body['recibidoPor']).toBe('QUIEN RECIBIO');
+    expect(body['recibidoPorId']).toBe('u-1');
+    expect(body['eps']).toBe('FAMISANAR EPS');
+    expect(body['arl']).toBe('ARL SURA');
+    expect(body['cedula']).toBe('1007702087');
+    put.flush({ ...GUARDADA, numeroContrato: '200001', fechaIngreso: '2026-10-14', centroCosto: 'POS MORADO' });
+
+    expect(comp.vinculacionActualizada()).toBeTrue();
+    expect(comp.diferenciasConContratacion()).toEqual([]);
+    expect(texto()).toContain('Vinculación actualizada');
+    comp.cerrar();
+    expect(comp.ref.close).toHaveBeenCalledWith({ accion: 'recargar' });
+  });
+
+  it('si al releer ya no esta en RECIBIDA no escribe nada', () => {
+    crear();
+    arrancar(GUARDADA, CONTRATO_NUEVO);
+    comp.pedirActualizarVinculacion();
+    comp.confirmarActualizarVinculacion();
+    http.expectOne((r) => r.method === 'GET' && r.url === `${BASE}/7`).flush({ ...GUARDADA, estado: 'VALIDADA' });
+    http.expectNone((r) => r.method === 'PUT');
+    expect(comp.errorVinculacion()).toContain('ya no está en RECIBIDA');
+  });
+
+  it('en RADICADA solo el aviso, sin boton', () => {
+    crear();
+    arrancar({ ...GUARDADA, estado: 'RADICADA' }, CONTRATO_NUEVO);
+    expect(comp.hayAvisoVinculacion()).toBeTrue();
+    expect(comp.puedeActualizarVinculacion()).toBeFalse();
+    expect(texto()).not.toContain('Actualizar vinculación');
+  });
+
+  it('usuario de solo consulta: solo el aviso', () => {
+    crear({ soloLectura: true });
+    arrancar(GUARDADA, CONTRATO_NUEVO);
+    expect(comp.puedeActualizarVinculacion()).toBeFalse();
+    expect(texto()).toContain('solo consulta');
+  });
+
+  it('mismo contrato pero aviso de contratacion (reingreso en nomina): se muestra el aviso, sin boton', () => {
+    crear();
+    arrancar(GUARDADA, AVISO_NOMINA);
+    expect(comp.contratoCambio()).toBeFalse();
+    expect(comp.hayAvisoVinculacion()).toBeTrue();
+    expect(comp.puedeActualizarVinculacion()).toBeFalse();
+    expect(texto()).toContain('En nómina aparece un ingreso del 14/10/2026 (POS MORADO)');
+  });
+
+  it('si la consulta a contratacion falla, no hay aviso ni error visible', () => {
+    crear();
+    http.expectOne(`${BASE}/7/radicacion`).flush({}, { status: 404, statusText: 'Not Found' });
+    http.expectOne(`${BASE}/7`).flush(GUARDADA);
+    http.expectOne(esContratacion).flush({}, { status: 500, statusText: 'Error' });
+    expect(comp.hayAvisoVinculacion()).toBeFalse();
+    expect(comp.errorVinculacion()).toBe('');
   });
 });
 

@@ -25,12 +25,15 @@ import { UtilityServiceService } from '@/app/shared/services/utilityService/util
 import {
   VerPdfsComponent,
   ViewerDocument,
+  urlDocumentoApi,
 } from '../../components/ver-pdfs/ver-pdfs.component';
 import { DateRangeDialogComponent } from '@/app/shared/components/date-rang-dialog/date-rang-dialog.component';
 import { HiringService } from '../../service/hiring.service';
 import { StandardFilterTable } from '@/app/shared/components/standard-filter-table/standard-filter-table';
 import { ReportesService } from '../../service/reportes/reportes.service';
 import { compararOficinas, ordenarPorOficina } from './oficinas-orden';
+import { SedesSeleccionService } from '@/app/shared/services/sedes-seleccion/sedes-seleccion.service';
+import { claveOficina } from '@/app/shared/utils/sedes-seleccion';
 import { ColumnDefinition } from '@/app/shared/models/advanced-table-interface';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -47,6 +50,17 @@ interface ContratacionRow {
   finalizado_at: string | null;
 }
 
+/** Documento de un reporte tal como lo devuelve el backend (ms-documents). */
+interface DocumentoReporte {
+  id?: number;
+  title?: string;
+  type_name?: string;
+  /** `https://api.tuapo.co/api/v1/documents/{id}/download[?versionId=N]`: exige JWT. */
+  file_url?: string;
+  original_filename?: string;
+  mime_type?: string;
+}
+
 interface ReporteRow {
   id?: number;
   fecha: string;
@@ -57,8 +71,8 @@ interface ReporteRow {
   nota?: string;
   cedulas?: any[];
   traslados?: any[];
-  cruce_document?: { file_url?: string } | null;
-  sst_document?: { file_url?: string } | null;
+  cruce_document?: DocumentoReporte | null;
+  sst_document?: DocumentoReporte | null;
   /**
    * Vacío en los reportes cargados a mano desde hiring-report (ahí el cruce es
    * un archivo adjunto). Lleno en los que se armaron con "Finalizar
@@ -101,12 +115,19 @@ const STATUS_SIN_CONTRATACION = 'Sin contratación';
 const STATUS_NO_REPORTO = 'No reportó';
 
 // ADMINISTRATIVOS sí se muestra, pero va de última (ver oficinas-orden.ts).
+// ANDES y MONTE_VERDE ya no están aquí: las esconde el flag `opera_seleccion` del
+// catálogo de sedes (ms-auth-admin V129), ver `sedesFueraSeleccion`.
 const EXCLUDED_SEDES = new Set<string>([
-  'ANDES',
   'FORANEOS',
-  'MONTE_VERDE',
   'VIRTUAL',
 ]);
+
+/**
+ * Sedes del catálogo nuevo que no existen en el servidor viejo y nunca han cargado un
+ * reporte (PRINCIPAL). Igual que las de `sedesFueraSeleccion`: no salen como "No reportó";
+ * si algún día reportan, la fila se ve.
+ */
+const SEDES_SIN_REPORTE_DIARIO = new Set<string>(['PRINCIPAL']);
 
 /** Etiqueta para filas sin oficina registrada. */
 const SIN_OFICINA = 'SIN OFICINA';
@@ -133,6 +154,10 @@ export class ViewReportsComponent implements OnInit {
   fincas = signal<FincaRow[]>([]);
   erroresValidacion = signal<ErrorValidacionRow[]>([]);
   erroresPorTipo = signal<Record<string, number>>({});
+  /** Total REAL de errores del rango (el backend puede recortar la lista). */
+  erroresTotal = signal(0);
+  /** El backend no mandó todos los errores del rango: hay que acotarlo. */
+  erroresTruncado = signal(false);
   activeFrom = signal<string>('');
   activeTo = signal<string>('');
 
@@ -305,11 +330,20 @@ export class ViewReportsComponent implements OnInit {
     { name: 'mensaje', header: 'Detalle del error', type: 'text', align: 'left' },
   ];
 
+  /**
+   * Claves (`claveOficina`) de las sedes que Selección ya no opera (V129
+   * `opera_seleccion = 0`: ANDES, MONTE_VERDE). Salen del consolidado cuando no
+   * reportaron —no se les va a pedir reporte—, pero si en el rango consultado SÍ
+   * reportaron (datos históricos) la fila se sigue viendo.
+   */
+  private sedesFueraSeleccion = new Set<string>();
+
   constructor(
     private readonly hiringService: HiringService,
     private readonly reportesService: ReportesService,
     private readonly dialog: MatDialog,
     private readonly utilityService: UtilityServiceService,
+    private readonly sedesSeleccion: SedesSeleccionService,
     private readonly cdr: ChangeDetectorRef,
     private readonly destroyRef: DestroyRef,
     @Inject(PLATFORM_ID) private readonly platformId: object,
@@ -319,6 +353,9 @@ export class ViewReportsComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     if (!this.isBrowser) return;
+
+    // Antes del primer consolidado: decide qué sedes sin reporte se esconden.
+    this.sedesFueraSeleccion = await firstValueFrom(this.sedesSeleccion.clavesFuera());
 
     const user = await this.utilityService.getUser();
     if (user) {
@@ -336,8 +373,15 @@ export class ViewReportsComponent implements OnInit {
     this.setupAutoRefresh();
   }
 
+  /**
+   * Hoy en la fecha LOCAL (Colombia), no en UTC: `toISOString()` daba el día
+   * siguiente después de las 7 p. m. y «Hoy» pedía reportes que aún no existen.
+   */
   private todayIso(): string {
-    return new Date().toISOString().slice(0, 10);
+    const d = new Date();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${d.getFullYear()}-${mm}-${dd}`;
   }
 
   private setupAutoRefresh(): void {
@@ -497,6 +541,13 @@ export class ViewReportsComponent implements OnInit {
                     String(item?.sede ?? '').trim().toUpperCase(),
                   ),
               )
+              // Sedes fuera de Selección: solo si en el rango sí reportaron (histórico).
+              .filter(
+                (item: any) =>
+                  (!this.sedesFueraSeleccion.has(claveOficina(item?.sede)) &&
+                    !SEDES_SIN_REPORTE_DIARIO.has(String(item?.sede ?? '').trim().toUpperCase())) ||
+                  this.normalizeStatus(item?.status) !== STATUS_NO_REPORTO,
+              )
               .map((item: any) => ({
                 ...item,
                 sst: item.sst ? 'Sí' : 'No',
@@ -543,7 +594,7 @@ export class ViewReportsComponent implements OnInit {
         }),
       )
       .subscribe({
-        next: ({ errores, por_tipo }) => {
+        next: ({ errores, por_tipo, total, truncado }) => {
           const rows: ErrorValidacionRow[] = (errores ?? []).map((e) => ({
             id: e.id,
             fecha: e.fecha_creacion ?? '',
@@ -555,6 +606,8 @@ export class ViewReportsComponent implements OnInit {
           }));
           this.erroresValidacion.set(ordenarPorOficina(rows, (r) => r.oficina));
           this.erroresPorTipo.set(por_tipo ?? {});
+          this.erroresTotal.set(Math.max(Number(total) || 0, rows.length));
+          this.erroresTruncado.set(!!truncado);
           this.lastUpdate.set(new Date());
         },
         error: (err) => {
@@ -562,21 +615,28 @@ export class ViewReportsComponent implements OnInit {
           if (!silent) {
             this.erroresValidacion.set([]);
             this.erroresPorTipo.set({});
+            this.erroresTotal.set(0);
+            this.erroresTruncado.set(false);
           }
         },
       });
   }
 
-  openDocsDialog(title: string, docs: any[] | null | undefined): void {
+  openDocsDialog(title: string, docs: DocumentoReporte[] | null | undefined): void {
     if (!this.isBrowser) return;
 
+    // `file_url` es la ruta protegida de ms-documents: el visor la baja con
+    // token. `mime` le dice si es PDF/imagen/Excel (la URL no trae extensión)
+    // y `original_filename` es el nombre con que se descarga.
     const documents: ViewerDocument[] = (docs ?? [])
-      .filter((d: any) => !!d?.file_url)
-      .map((d: any) => ({
-        id: d.id,
-        title: d.title,
+      .filter((d) => !!d?.file_url)
+      .map((d) => ({
+        id: d.id ?? 0,
+        title: d.title || d.original_filename || d.type_name || 'Documento',
         type_name: d.type_name,
-        file_url: d.file_url,
+        file_url: d.file_url!,
+        mime: d.mime_type || undefined,
+        filename: d.original_filename || undefined,
       }));
 
     this.dialog.open(VerPdfsComponent, {
@@ -777,7 +837,7 @@ export class ViewReportsComponent implements OnInit {
   }
 
   private buildRangeLabel(from: string, to: string): string {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = this.todayIso();
     const fmt = (iso: string) => {
       const [y, m, d] = iso.split('-');
       return `${d}/${m}/${y}`;
@@ -902,6 +962,11 @@ export class ViewReportsComponent implements OnInit {
         }
       };
 
+      // Lo que no entró al Excel se CUENTA y se dice al final: antes se
+      // saltaba en silencio y parecía que la oficina no había contratado.
+      const oficinasSinGenerar: string[] = [];
+      const basesFallidas: string[] = [];
+
       // ── a) Cruces generados desde BD, por oficina ──
       const oficinasGeneradas = [...cedulasPorOficina.entries()].sort((a, b) =>
         compararOficinas(a[0], b[0]),
@@ -916,6 +981,7 @@ export class ViewReportsComponent implements OnInit {
           absorber(await blob.arrayBuffer(), oficina, CRUCE_COL_TEM);
         } catch (err) {
           console.error(`[descargarCrucesCombinados] Falló la generación de ${oficina}:`, err);
+          oficinasSinGenerar.push(oficina);
         }
       }
 
@@ -925,16 +991,21 @@ export class ViewReportsComponent implements OnInit {
       );
 
       for (const [url, oficina] of fuentesOrdenadas) {
-        const resp = await fetch(url);
-        if (!resp.ok) continue;
-        absorber(await resp.arrayBuffer(), oficina);
+        try {
+          absorber(await this.bajarBase(url), oficina);
+        } catch (err) {
+          console.error(`[descargarCrucesCombinados] No se pudo bajar/leer la base de ${oficina}:`, err);
+          basesFallidas.push(oficina);
+        }
       }
+
+      const avisoFallidas = this.avisoBasesFallidas(oficinasSinGenerar, basesFallidas);
 
       if (!headerBox.length) {
         Swal.fire({
           icon: 'warning',
           title: 'Sin datos',
-          text: 'Los archivos de base están vacíos o no se pudieron leer.',
+          html: 'Los archivos de base están vacíos o no se pudieron leer.' + avisoFallidas,
         });
         return;
       }
@@ -987,16 +1058,17 @@ export class ViewReportsComponent implements OnInit {
       );
 
       Swal.fire({
-        icon: 'success',
+        icon: avisoFallidas ? 'warning' : 'success',
         title: 'Descarga lista',
         html:
           `Rango: <b>${this.activeRangeLabel()}</b><br>` +
           `Generadas desde el sistema: <b>${totalGeneradas}</b> contratación(es) ` +
-          `en ${oficinasGeneradas.length} oficina(s).<br>` +
-          `Bases adjuntas combinadas: <b>${fuentes.size}</b>.<br>` +
+          `en ${oficinasGeneradas.length - oficinasSinGenerar.length} de ${oficinasGeneradas.length} oficina(s).<br>` +
+          `Bases adjuntas combinadas: <b>${fuentes.size - basesFallidas.length}</b> de ${fuentes.size}.<br>` +
           `<b>Tu Alianza:</b> ${alianzaRows.length} filas<br>` +
           `<b>Apoyo Laboral:</b> ${apoyoRows.length} filas<br>` +
-          `<small>La última columna de cada hoja indica la oficina de origen.</small>`,
+          `<small>La última columna de cada hoja indica la oficina de origen.</small>` +
+          avisoFallidas,
       });
     } catch (err: any) {
       Swal.fire({
@@ -1006,6 +1078,93 @@ export class ViewReportsComponent implements OnInit {
       });
     } finally {
       this.isExporting.set(false);
+    }
+  }
+
+  /**
+   * Bytes de una base adjunta. Las de la API (`/api/v1/documents/..`) exigen
+   * el JWT: van por HttpClient (el interceptor lo pone). Un `fetch` sin token
+   * recibía 401 y la base se perdía. Las URLs ajenas (media heredado) siguen
+   * por `fetch`, como antes.
+   */
+  private async bajarBase(url: string): Promise<ArrayBuffer> {
+    const api = urlDocumentoApi(url);
+    if (api) {
+      const blob = await firstValueFrom(this.reportesService.descargarArchivo(api));
+      return blob.arrayBuffer();
+    }
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.arrayBuffer();
+  }
+
+  /** Bloque HTML con lo que NO entró al Excel unido ('' si entró todo). */
+  private avisoBasesFallidas(sinGenerar: string[], fallidas: string[]): string {
+    if (!sinGenerar.length && !fallidas.length) return '';
+    const esc = (s: string) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const lista = (xs: string[]) => [...new Set(xs)].map(esc).join(', ');
+    let html =
+      `<div style="margin-top:12px; text-align:left; color:#991b1b;">` +
+      `<b>⚠️ Quedaron por fuera del Excel:</b><br>`;
+    if (fallidas.length) {
+      html += `${fallidas.length} base(s) adjunta(s) que no se pudieron bajar o leer (${lista(fallidas)}).<br>`;
+    }
+    if (sinGenerar.length) {
+      html += `${sinGenerar.length} oficina(s) cuyo cruce no se pudo generar (${lista(sinGenerar)}).<br>`;
+    }
+    return html + `<small>Intenta de nuevo; si persiste, revisa esos reportes uno a uno.</small></div>`;
+  }
+
+  /**
+   * Cuántos archivos trae un ZIP, leyendo SOLO su directorio central (los
+   * últimos KB del blob): no descomprime ni copia el ZIP entero en memoria,
+   * que para cédulas pesa cientos de MB. No cuenta carpetas ni los manifiestos
+   * `_*.txt`. `null` si no se puede leer (ZIP64, archivo raro): no se muestra.
+   */
+  private async contarArchivosZip(blob: Blob): Promise<number | null> {
+    try {
+      const FIRMA_FIN = 0x06054b50; // End Of Central Directory
+      const FIRMA_CENTRAL = 0x02014b50; // entrada del directorio central
+      const largoCola = Math.min(blob.size, 22 + 0xffff);
+      const cola = new DataView(await blob.slice(blob.size - largoCola).arrayBuffer());
+
+      let fin = -1;
+      for (let i = cola.byteLength - 22; i >= 0; i--) {
+        if (cola.getUint32(i, true) === FIRMA_FIN) {
+          fin = i;
+          break;
+        }
+      }
+      if (fin < 0) return null;
+
+      const entradas = cola.getUint16(fin + 10, true);
+      const tamDir = cola.getUint32(fin + 12, true);
+      const inicioDir = cola.getUint32(fin + 16, true);
+      if (entradas === 0xffff || tamDir === 0xffffffff || inicioDir === 0xffffffff) return null;
+      if (inicioDir + tamDir > blob.size) return null;
+
+      const dir = new DataView(await blob.slice(inicioDir, inicioDir + tamDir).arrayBuffer());
+      const utf8 = new TextDecoder();
+      let pos = 0;
+      let archivos = 0;
+      for (let n = 0; n < entradas; n++) {
+        if (pos + 46 > dir.byteLength || dir.getUint32(pos, true) !== FIRMA_CENTRAL) return null;
+        const largoNombre = dir.getUint16(pos + 28, true);
+        const largoExtra = dir.getUint16(pos + 30, true);
+        const largoComentario = dir.getUint16(pos + 32, true);
+        const nombre = utf8.decode(new Uint8Array(dir.buffer, pos + 46, largoNombre));
+        const base = nombre.split('/').pop() ?? '';
+        const esManifiesto = base.startsWith('_') && base.toLowerCase().endsWith('.txt');
+        if (!nombre.endsWith('/') && !esManifiesto) archivos++;
+        pos += 46 + largoNombre + largoExtra + largoComentario;
+      }
+      return archivos;
+    } catch {
+      return null;
     }
   }
 
@@ -1133,7 +1292,7 @@ export class ViewReportsComponent implements OnInit {
         finalize(resetProgress),
       )
       .subscribe({
-        next: (event) => {
+        next: async (event) => {
           if (event.type === HttpEventType.DownloadProgress) {
             const loadedMb = event.loaded / (1024 * 1024);
             this.zipLoadedMb.set(Math.round(loadedMb * 10) / 10);
@@ -1167,7 +1326,14 @@ export class ViewReportsComponent implements OnInit {
 
           const headers = event.headers;
           const p = config.headerPrefix;
-          const incluidas = Number(headers.get(`X-${p}-Incluidas`) || 0);
+          // Si el gateway no expone la cabecera (CORS), `get` da null: no es
+          // «0 archivos». Se cuentan las entradas del ZIP leyendo solo su
+          // directorio central; si tampoco se puede, la línea no se muestra.
+          const incluidasRaw = headers.get(`X-${p}-Incluidas`);
+          const incluidas: number | null =
+            incluidasRaw != null && incluidasRaw.trim() !== '' && Number.isFinite(Number(incluidasRaw))
+              ? Number(incluidasRaw)
+              : await this.contarArchivosZip(blob);
           const faltantes = Number(headers.get(`X-${p}-Faltantes`) || 0);
           const duplicadas = Number(headers.get(`X-${p}-Duplicadas`) || 0);
           const repesExtra = Number(headers.get(`X-${p}-Repeticiones-Extra`) || 0);
@@ -1253,8 +1419,8 @@ export class ViewReportsComponent implements OnInit {
             html:
               `<div style="text-align:left;">` +
               `Se generó el ZIP de ${config.label} para el rango ` +
-              `<b>${this.activeRangeLabel()}</b>.<br>` +
-              `Archivos incluidos: <b>${incluidas}</b>.` +
+              `<b>${this.activeRangeLabel()}</b>.` +
+              (incluidas != null ? `<br>Archivos incluidos: <b>${incluidas}</b>.` : '') +
               `</div>` +
               extraHtml,
           });

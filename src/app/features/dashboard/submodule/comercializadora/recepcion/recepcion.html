@@ -1,0 +1,390 @@
+<div class="tsr-pagina">
+
+  <app-com-mini-tablero alcance="Comercializadora · Recepción" [sedes]="veTodas ? null : misSedes" />
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Recepción de mercancía</h1>
+      <p>
+        Registra lo que llegó de cada envío de la comercializadora: la cantidad recibida de cada
+        producto y, si las hubo, las averías y los faltantes. Con eso se genera el acta de recibido
+        y la mercancía entra al inventario de la oficina.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <a class="tsr-boton" routerLink="/dashboard/merchandise/receive-merchandise">
+        <mat-icon>history</mat-icon> Envíos del sistema anterior
+      </a>
+    </div>
+  </header>
+
+  @if (sinSede) {
+    <div class="tsr-tarjeta com-sin-permiso" role="alert">
+      <mat-icon class="icono">location_off</mat-icon>
+      <h2>No se pudo saber cuál es tu oficina</h2>
+      <p>
+        Los envíos se muestran según la oficina de tu usuario y tu sesión no trae ninguna. Sal y
+        vuelve a entrar; si sigue igual, pide a administración que te asigne la sede.
+      </p>
+    </div>
+  } @else if (sinPermiso()) {
+    <div class="tsr-tarjeta com-sin-permiso" role="alert">
+      <mat-icon class="icono">lock</mat-icon>
+      <h2>Tu usuario no puede recibir mercancía</h2>
+      <p>Si te corresponde, pide el permiso a la comercializadora o a tesorería y vuelve a entrar.</p>
+      <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+    </div>
+  } @else {
+
+    <!-- ── Recepción recién registrada ── -->
+    @if (recibido(); as r) {
+      <div class="com-resultado" [class.con-novedad]="r.acta.con_novedad" role="status">
+        <p class="rotulo">
+          <mat-icon>{{ r.acta.con_novedad ? 'report_problem' : 'check_circle' }}</mat-icon>
+          {{ r.consultado ? 'El envío ya figura recibido' : (r.repetido ? 'Esta recepción ya había quedado registrada' : (r.acta.con_novedad ? 'Recepción registrada con novedad' : 'Recepción registrada')) }}
+        </p>
+        @if (r.consultado) {
+          <p class="detalle">
+            Se comprobó en el servidor: no hace falta repetirla.
+            @if (r.recibidoPor) { Recibió <strong>{{ r.recibidoPor }}</strong>. }
+          </p>
+        }
+        <p class="codigo">{{ r.acta.numero }}</p>
+        <p class="detalle">
+          Envío <strong>{{ r.numero }}</strong> · {{ unidades(r.acta.totales.recibidas) }} de {{ unidades(r.acta.totales.enviadas) }} unidades recibidas
+          · <strong>{{ unidades(r.acta.totales.en_buen_estado) }}</strong> entraron al inventario
+          @if (r.acta.con_novedad) {
+            · {{ unidades(r.acta.totales.averias) }} averiadas · {{ unidades(r.acta.totales.faltantes) }} faltantes
+          }
+        </p>
+
+        @if (r.correo; as c) {
+          @if (c.enviado) {
+            <p class="detalle"><mat-icon inline>mark_email_read</mat-icon> El acta se envió por correo a {{ c.destinatario }}.</p>
+          } @else if (c.estado === 'DESHABILITADO') {
+            <!-- Correos apagados en el servidor (canario, demo): no es un fallo, se dice como información. -->
+            <div class="tsr-alerta info" role="status">
+              <mat-icon>notifications_off</mat-icon>
+              <div>
+                <span class="titulo">Correo en simulación</span>
+                <span class="detalle">
+                  En este servidor el envío de correos está apagado: el acta no salió por correo
+                  @if (c.destinatario) { (iría a {{ c.destinatario }}) }. Imprímela o descárgala aquí; la recepción sí quedó registrada.
+                </span>
+              </div>
+            </div>
+          } @else {
+            <div class="tsr-alerta aviso" role="alert">
+              <mat-icon>{{ estadoDeCorreo(c).icono }}</mat-icon>
+              <div>
+                <span class="titulo">El acta NO se envió por correo</span>
+                <span class="detalle">{{ c.error || 'El correo no salió.' }} La recepción sí quedó registrada.</span>
+                @if (c.estado !== 'DESHABILITADO') {
+                  <div class="acciones">
+                    <button type="button" class="tsr-boton pequeno" (click)="reenviarActa()" [disabled]="reenviando()">
+                      <mat-icon>forward_to_inbox</mat-icon> {{ reenviando() ? 'Enviando…' : 'Reintentar el correo' }}
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        }
+
+        <div class="acciones">
+          <button type="button" class="tsr-boton principal" (click)="actaReciente('imprimir')">
+            <mat-icon>print</mat-icon> Imprimir acta
+          </button>
+          <button type="button" class="tsr-boton" (click)="actaReciente('descargar')">
+            <mat-icon>picture_as_pdf</mat-icon> Descargar acta
+          </button>
+        </div>
+      </div>
+    }
+
+    @if (avisoLista(); as al) {
+      <div class="tsr-alerta info" role="status">
+        <mat-icon>info</mat-icon>
+        <div><span class="detalle">{{ al }}</span></div>
+      </div>
+    }
+
+    @if (errorAbrir(); as ea) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ ea.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">No se pudo abrir el envío</span>
+          <span class="detalle">{{ ea.mensaje }}</span>
+        </div>
+      </div>
+    }
+
+    @if (avisoPdf(); as aviso) {
+      <div class="tsr-alerta aviso" role="alert">
+        <mat-icon>picture_as_pdf</mat-icon>
+        <div><span class="detalle">{{ aviso }}</span></div>
+      </div>
+    }
+
+    <!-- ── Formulario de recepción ── -->
+    @if (elegido(); as e) {
+      <section #formulario class="tsr-tarjeta" aria-label="Recibir el envío">
+        <h2><mat-icon>inventory</mat-icon> Recibir el envío {{ e.numero }}</h2>
+
+        <dl class="com-ficha">
+          <div><dt>Oficina</dt><dd>{{ e.oficina }}</dd></div>
+          <div><dt>Enviado el</dt><dd>{{ fechaHora(e.enviado_en) || '—' }}</dd></div>
+          <div><dt>Envió</dt><dd>{{ e.enviado_por || '—' }}</dd></div>
+          <div><dt>Valor</dt><dd>{{ pesos(e.total) }}</dd></div>
+          @if (e.observacion) {
+            <div class="ancho"><dt>Observación del envío</dt><dd>{{ e.observacion }}</dd></div>
+          }
+        </dl>
+
+        @if (incierto(); as inc) {
+          <!-- Sin respuesta clara: pudo quedar. No es un rechazo y no se reintenta a ciegas. -->
+          <div class="tsr-alerta critica com-incierto" role="alert">
+            <mat-icon>help_outline</mat-icon>
+            <div>
+              <span class="titulo">No se sabe si quedó registrada la recepción</span>
+              <span class="detalle">{{ inc.mensaje }}</span>
+              <span class="detalle">
+                Para no duplicarla, el formulario queda quieto hasta comprobarlo: consulta el envío. Si ya figura
+                recibido, quedó hecho. Si sigue en camino, reenvía la misma recepción: viaja con la misma clave.
+              </span>
+              <div class="acciones">
+                <button type="button" class="tsr-boton pequeno principal" (click)="consultarIncierto()"
+                        [disabled]="recibiendo() || !!consulta()?.cargando">
+                  <mat-icon>manage_search</mat-icon> {{ consulta()?.cargando ? 'Consultando…' : 'Consultar el envío ' + e.numero }}
+                </button>
+              </div>
+              @if (consulta(); as c) {
+                @if (c.error; as ce) {
+                  <span class="detalle error-campo" role="alert">No se pudo consultar: {{ ce.mensaje }}</span>
+                } @else if (c.sigueEnCamino) {
+                  <span class="detalle">El envío <strong>{{ e.numero }}</strong> sigue en camino: la recepción no quedó.</span>
+                  <div class="acciones">
+                    <button type="button" class="tsr-boton pequeno" (click)="reintentarPendiente()" [disabled]="recibiendo()"
+                            [attr.aria-busy]="recibiendo()">
+                      <mat-icon>replay</mat-icon> {{ recibiendo() ? 'Reenviando…' : 'Reenviar la misma recepción' }}
+                    </button>
+                    <button type="button" class="tsr-boton pequeno" (click)="volverAlFormulario()" [disabled]="recibiendo()">
+                      <mat-icon>edit</mat-icon> Corregir antes de reenviar
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        @if (rechazo(); as r) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <div>
+              <span class="titulo">{{ tituloRechazo() }}</span>
+              <span class="detalle">{{ r.mensaje }}</span>
+            </div>
+          </div>
+        }
+
+        @if (sinProductos()) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>inventory</mat-icon>
+            <div>
+              <span class="titulo">Este envío no trae productos</span>
+              <span class="detalle">No hay nada que recibir: avísale a la comercializadora para que lo revise o lo anule.</span>
+            </div>
+          </div>
+        }
+
+        <form (submit)="recibir($event)" novalidate autocomplete="off">
+          <!-- Con una recepción en vuelo o sin saber si quedó, nada del formulario se puede tocar. -->
+          <fieldset class="com-campos" [disabled]="bloqueado()">
+          <table class="com-renglones">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th class="com-num">Enviadas</th>
+                <th>Recibidas</th>
+                <th>Averiadas</th>
+                <th class="com-num">Faltantes</th>
+                <th class="com-num">Al inventario</th>
+                <th>Observación del producto</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of renglones(); track r.item.id; let i = $index) {
+                <tr>
+                  <td data-rotulo="Producto">
+                    <strong>{{ r.item.nombre }}</strong>
+                    <span class="codigo">{{ r.item.sku }} · {{ pesos(r.item.valor_unitario) }}</span>
+                  </td>
+                  <td class="com-num" data-rotulo="Enviadas">{{ unidades(r.item.cantidad) }}</td>
+                  <td data-rotulo="Recibidas">
+                    <input #recibida type="text" inputmode="numeric" class="corto" [class.con-error]="!!cuentas()[i].errorRecibida"
+                           [attr.aria-label]="'Cantidad recibida de ' + r.item.nombre" [value]="r.recibida"
+                           (input)="escribir(i, 'recibida', recibida.value)"
+                           (focus)="alEntrar(i, 'recibida', recibida)" (blur)="alSalir(i, 'recibida', recibida)" />
+                    @if (cuentas()[i].errorRecibida; as er) { <span class="error-campo">{{ er }}</span> }
+                  </td>
+                  <td data-rotulo="Averiadas">
+                    <input #averias type="text" inputmode="numeric" class="corto" [class.con-error]="!!cuentas()[i].errorAverias"
+                           [attr.aria-label]="'Unidades averiadas de ' + r.item.nombre" [value]="r.averias"
+                           (input)="escribir(i, 'averias', averias.value)"
+                           (focus)="alEntrar(i, 'averias', averias)" (blur)="alSalir(i, 'averias', averias)" />
+                    @if (cuentas()[i].errorAverias; as ea) { <span class="error-campo">{{ ea }}</span> }
+                  </td>
+                  <td class="com-num" data-rotulo="Faltantes">
+                    @if (cuentas()[i].faltantes > 0) {
+                      <span class="tsr-chip ambar">{{ unidades(cuentas()[i].faltantes) }}</span>
+                    } @else { 0 }
+                  </td>
+                  <td class="com-num" data-rotulo="Al inventario"><strong>{{ unidades(cuentas()[i].buenas) }}</strong></td>
+                  <td data-rotulo="Observación del producto">
+                    <input #obs type="text" maxlength="500" [attr.aria-label]="'Observación de ' + r.item.nombre"
+                           [placeholder]="cuentas()[i].novedad ? '¿Qué pasó?' : 'Opcional'" [value]="r.observacion"
+                           (input)="escribir(i, 'observacion', obs.value)" />
+                  </td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <td data-rotulo="Total">Total</td>
+                <td class="com-num" data-rotulo="Enviadas">{{ unidades(totales().enviadas) }}</td>
+                <td data-rotulo="Recibidas">{{ unidades(totales().recibidas) }}</td>
+                <td data-rotulo="Averiadas">{{ unidades(totales().averias) }}</td>
+                <td class="com-num" data-rotulo="Faltantes">{{ unidades(totales().faltantes) }}</td>
+                <td class="com-num" data-rotulo="Al inventario">{{ unidades(totales().buenas) }}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+
+          @if (hayNovedad()) {
+            <div class="tsr-alerta aviso" role="status">
+              <mat-icon>report_problem</mat-icon>
+              <div>
+                <span class="titulo">Esta recepción queda «con novedad»</span>
+                <span class="detalle">
+                  Faltan {{ unidades(totales().faltantes) }} y llegaron averiadas {{ unidades(totales().averias) }}.
+                  Solo lo que llegó en buen estado entra al inventario. El acta lo dirá tal cual.
+                </span>
+              </div>
+            </div>
+          }
+
+          <div class="tsr-campo" [class.con-error]="intentado() && !!errorObservacion()">
+            <label for="rec-observacion">
+              Observación de la recepción
+              @if (hayNovedad()) { <span class="obligatorio">*</span> }
+            </label>
+            <textarea #campoObservacion id="rec-observacion" maxlength="500" [value]="observacion()"
+                      [placeholder]="hayNovedad() ? 'Cuenta qué pasó: qué llegó roto, qué no venía…' : 'Opcional'"
+                      (input)="escribirObservacion(campoObservacion.value)"></textarea>
+            @if (intentado() && errorObservacion(); as eo) { <span class="error-campo">{{ eo }}</span> }
+          </div>
+
+          <div class="com-pie-formulario">
+            <span class="nota">
+              Al confirmar no se puede deshacer desde aquí: lo recibido en buen estado entra al inventario y el
+              acta se envía a la comercializadora. Queda registrado tu usuario.
+            </span>
+            <button type="button" class="tsr-boton" (click)="cerrar()" [disabled]="bloqueado()">Cancelar</button>
+            <button type="submit" class="tsr-boton principal grande"
+                    [disabled]="bloqueado() || sinProductos() || !cantidadesValidas() || (intentado() && !!errorObservacion())"
+                    [attr.aria-busy]="recibiendo()">
+              <mat-icon>fact_check</mat-icon>
+              {{ recibiendo() ? 'Registrando…' : 'Confirmar recepción' }}
+            </button>
+          </div>
+          </fieldset>
+        </form>
+      </section>
+    }
+
+    <!-- ── Lista ── -->
+    <section class="tsr-tarjeta">
+      <div class="com-pestanas" role="tablist" aria-label="Envíos de mi oficina">
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'pendientes'"
+                [attr.aria-selected]="pestana() === 'pendientes'" (click)="cambiarPestana('pendientes')">
+          <mat-icon>local_shipping</mat-icon> Por recibir
+        </button>
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'recibidos'"
+                [attr.aria-selected]="pestana() === 'recibidos'" (click)="cambiarPestana('recibidos')">
+          <mat-icon>task_alt</mat-icon> Recibidos
+        </button>
+      </div>
+
+      @if (veTodas) {
+        <div class="com-filtros">
+          <div class="tsr-campo">
+            <label for="rec-oficina">Oficina</label>
+            <select #campoOficina id="rec-oficina" (change)="filtrarOficina(campoOficina.value)">
+              <option value="">Todas las oficinas</option>
+              @for (o of oficinas(); track o.id) {
+                <option [value]="o.id" [selected]="oficinaId() === o.id">{{ o.nombre }}</option>
+              }
+            </select>
+          </div>
+        </div>
+      } @else {
+        <p class="com-total">
+          Envíos para <strong>{{ misSedesTexto }}</strong>.
+        </p>
+      }
+
+      @if (error(); as err) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ err.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">No se pudieron cargar los envíos</span>
+            <span class="detalle">{{ err.mensaje }}</span>
+            <div class="acciones">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <app-tabla-estandar
+        id="comercializadora-recepcion"
+        [titulo]="pestana() === 'pendientes' ? 'Envíos por recibir' : 'Envíos recibidos'"
+        modulo="Comercializadora"
+        busqueda="Buscar por número de envío, acta o producto"
+        [vacio]="pestana() === 'pendientes' ? 'No hay envíos por recibir. Todo está al día.' : 'Todavía no hay envíos recibidos.'"
+        [datos]="filas()"
+        [columnas]="columnas()"
+        [filaId]="idFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargando()"
+        [totalServidor]="total()"
+        [paginaServidor]="pagina()"
+        [filasPorPagina]="porPagina()"
+        [opcionesPorPagina]="[25, 50, 100, 200]"
+        (paginaCambio)="paginar($event)"
+        (busquedaCambio)="buscar($event)">
+
+        <ng-template tablaCelda="numero" let-fila>
+          <span class="com-mono">{{ fila.numero }}</span>
+        </ng-template>
+
+        <ng-template tablaAcciones let-fila>
+          @if (pestana() === 'pendientes') {
+            <button type="button" class="tsr-boton pequeno com-boton-fila" [disabled]="bloqueado() || abriendo() !== null"
+                    [attr.aria-label]="'Recibir el envío ' + fila.numero" (click)="abrir(fila)">
+              <mat-icon>fact_check</mat-icon> {{ abriendo() === fila.id ? 'Abriendo…' : 'Recibir' }}
+            </button>
+          } @else {
+            <button type="button" class="tsr-boton pequeno com-boton-fila"
+                    [attr.aria-label]="'Descargar el acta del envío ' + fila.numero" (click)="actaDe(fila)">
+              <mat-icon>picture_as_pdf</mat-icon> Acta
+            </button>
+          }
+        </ng-template>
+      </app-tabla-estandar>
+    </section>
+  }
+</div>

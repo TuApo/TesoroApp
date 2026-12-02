@@ -16,8 +16,9 @@ import { MatIconModule } from '@angular/material/icon';
 import Swal from 'sweetalert2';
 import { finalize } from 'rxjs/operators';
 import { AdminService } from '../../services/admin.service';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { CLAVE_CAMBIO_PENDIENTE } from '../../../../../../core/guards/cambio-password.guard';
+import { RUTA_ASPIRANTE, esModoAspirante } from '../../../../../../core/utils/modo-aspirante';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -29,7 +30,8 @@ import { CLAVE_CAMBIO_PENDIENTE } from '../../../../../../core/guards/cambio-pas
     MatSelectModule,
     MatButtonModule,
     MatCardModule,
-    MatIconModule
+    MatIconModule,
+    RouterLink
 ],
   templateUrl: './cambiar-contrasena.component.html',
   styleUrls: ['./cambiar-contrasena.component.css']
@@ -41,6 +43,19 @@ export class CambiarContrasenaComponent implements OnInit {
   hideConfirmPassword = true;
   isSubmitting = false;
 
+  /**
+   * Cuenta de aspirante (CONTRATO modo aspirante): esta pantalla es lo único fuera de su
+   * formulario que puede abrir, así que explica para qué es la cuenta y, al guardar, lo devuelve
+   * a su formulario. Se decide al abrir la pantalla: la sesión no cambia mientras está aquí.
+   */
+  readonly modoAspirante = esModoAspirante();
+  readonly rutaAspirante = RUTA_ASPIRANTE;
+  /**
+   * Retenido por el guard (todavía con la clave inicial): «Volver a mi formulario» no se ofrece
+   * porque el guard lo traería de vuelta aquí; primero tiene que guardar.
+   */
+  readonly cambioPendiente = leerCambioPendiente();
+
   constructor(
     private fb: FormBuilder,
     private adminService: AdminService,
@@ -51,7 +66,7 @@ export class CambiarContrasenaComponent implements OnInit {
     this.myForm = this.fb.group(
       {
         oldPassword: ['', Validators.required],
-        newPassword: ['', [Validators.required, Validators.minLength(6)]],
+        newPassword: ['', [Validators.required]],
         confirmNewPassword: ['', Validators.required]
       },
       { validators: this.passwordsMatchValidator }
@@ -91,7 +106,15 @@ export class CambiarContrasenaComponent implements OnInit {
               ? 'Listo, ya es su contraseña. Use esta de ahora en adelante para entrar.'
               : (res?.message ||
                  'Tu contraseña ha sido cambiada correctamente. La próxima vez que inicies sesión, utiliza tu nueva contraseña.'),
-          }).then(() => { if (retenido) this.router.navigate(['/dashboard']); });
+            // El aspirante vino aquí desde su formulario y allá vuelve: que el botón lo diga.
+            ...(this.modoAspirante ? { confirmButtonText: 'Seguir con mi formulario' } : {}),
+          }).then(() => {
+            // Una cuenta de aspirante sigue SIEMPRE a su formulario: en su modo no hay menú ni
+            // botón Inicio, y quedarse en esta pantalla sería un callejón. El personal solo sale
+            // de aquí si el guard lo tenía retenido (al dashboard, como antes).
+            if (this.modoAspirante) this.router.navigateByUrl(RUTA_ASPIRANTE);
+            else if (retenido) this.router.navigateByUrl('/dashboard');
+          });
           this.myForm.reset();
         },
         error: (err) => {
@@ -141,5 +164,14 @@ export class CambiarContrasenaComponent implements OnInit {
   isSidebarHidden = false;
   toggleSidebar(): void {
     this.isSidebarHidden = !this.isSidebarHidden;
+  }
+}
+
+/** ¿El login dejó la marca de «todavía con la clave inicial»? Sin storage → no. */
+function leerCambioPendiente(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_CAMBIO_PENDIENTE) === '1';
+  } catch {
+    return false;
   }
 }

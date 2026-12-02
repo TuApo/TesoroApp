@@ -1,0 +1,90 @@
+<nav class="sp" aria-label="Pasos del formulario">
+  <button #boton type="button" class="sp__boton" (click)="abrir()" aria-haspopup="dialog"
+    [attr.aria-expanded]="abierta()" [attr.aria-controls]="idHoja">
+    <span class="sp__fila">
+      <span class="sp__etiqueta">{{ etiqueta() }}</span>
+      @if (paso(); as p) {
+        @if (p.numero !== null && p.texto) {
+          <span class="sp__chip" [attr.data-estado]="p.estado">{{ p.texto }}</span>
+        }
+      }
+      <mat-icon class="sp__abrir" aria-hidden="true">expand_more</mat-icon>
+    </span>
+    @if (global() !== null) {
+      <span class="sp__avance">
+        <span class="sp__pista" aria-hidden="true">
+          <span class="sp__relleno" [style.width.%]="global()" [attr.data-completa]="global()! >= 100"></span>
+        </span>
+        <span class="sp__pct">{{ global() }} % del formulario</span>
+      </span>
+    }
+    <span class="sp__sr">. Ver todos los pasos</span>
+  </button>
+
+  <dialog #hoja class="sp__hoja" [id]="idHoja" [attr.aria-labelledby]="idTituloHoja"
+    (cancel)="alCancelar($event)" (close)="alCerrarHoja()" (click)="clicEnHoja($event)">
+    <div class="sp__caja">
+      <header class="sp__hoja-cab">
+        <span class="sp__asa" aria-hidden="true"></span>
+        <h2 class="sp__hoja-titulo" [id]="idTituloHoja">Pasos del formulario</h2>
+        <button type="button" class="sp__cerrar" (click)="cerrar()" aria-label="Cerrar la lista de pasos">
+          <mat-icon aria-hidden="true">close</mat-icon>
+        </button>
+      </header>
+
+      <ol #lista class="sp__lista" (keydown)="alTeclear($event)">
+        @for (p of pasos(); track p.item.slug) {
+          <li>
+            @if (p.item.bloqueado) {
+              <!-- Modo aspirante: después de la primera sección incompleta; no se puede saltar ahí. -->
+              <span class="sp__item sp__item--bloqueada" aria-disabled="true" [attr.aria-label]="p.aria"
+                [attr.data-estado]="p.estado">
+              <span class="sp__num" aria-hidden="true">
+                @if (p.numero === null) {
+                  <mat-icon>dashboard</mat-icon>
+                } @else if (p.estado === 'completa') {
+                  <mat-icon>check</mat-icon>
+                } @else {
+                  {{ p.numero }}
+                }
+              </span>
+              <span class="sp__nombre">{{ p.item.menu }}</span>
+              <span class="sp__estados" aria-hidden="true">
+                @if (p.actual) {
+                  <span class="sp__marca">Actual</span>
+                }
+                @if (p.texto) {
+                  <span class="sp__estado" [attr.data-estado]="p.estado">{{ p.texto }}</span>
+                }
+              </span>
+              </span>
+            } @else {
+            <a class="sp__item" [routerLink]="p.item.ruta" [queryParams]="queryParams()" (click)="elegir(p)"
+              [attr.aria-current]="p.actual ? 'page' : null" [attr.aria-label]="p.aria"
+              [attr.data-estado]="p.estado" [class.sp__item--actual]="p.actual">
+              <span class="sp__num" aria-hidden="true">
+                @if (p.numero === null) {
+                  <mat-icon>dashboard</mat-icon>
+                } @else if (p.estado === 'completa') {
+                  <mat-icon>check</mat-icon>
+                } @else {
+                  {{ p.numero }}
+                }
+              </span>
+              <span class="sp__nombre">{{ p.item.menu }}</span>
+              <span class="sp__estados" aria-hidden="true">
+                @if (p.actual) {
+                  <span class="sp__marca">Actual</span>
+                }
+                @if (p.texto) {
+                  <span class="sp__estado" [attr.data-estado]="p.estado">{{ p.texto }}</span>
+                }
+              </span>
+            </a>
+            }
+          </li>
+        }
+      </ol>
+    </div>
+  </dialog>
+</nav>

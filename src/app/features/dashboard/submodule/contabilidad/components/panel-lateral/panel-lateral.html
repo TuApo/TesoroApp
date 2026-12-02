@@ -1,0 +1,284 @@
+@if (panel.abierto()) {
+  <div class="pl-velo" (click)="panel.cerrar()"></div>
+}
+<aside class="pl" [class.pl--abierto]="panel.abierto()" [class.pl--amplio]="panel.ancho() === 'amplio'" aria-label="Vista previa" role="complementary">
+  @if (panel.actual(); as v) {
+    <header class="pl-cab">
+      <nav class="pl-migas" aria-label="Ruta del detalle">
+        @for (p of panel.pila(); track $index; let i = $index, ultimo = $last) {
+          @if (!ultimo) {
+            <button type="button" class="pl-miga" (click)="panel.volverA(i)">{{ titulo(p) }}</button>
+            <mat-icon class="pl-miga__sep">chevron_right</mat-icon>
+          } @else {
+            <span class="pl-miga pl-miga--actual">{{ titulo(p) }}</span>
+          }
+        }
+      </nav>
+      <div class="pl-cab__acciones">
+        @if (panel.pila().length > 1) {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="panel.volver()" matTooltip="Volver" aria-label="Volver a la vista anterior"><mat-icon>arrow_back</mat-icon></button>
+        }
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="panel.alternarAncho()"
+                [matTooltip]="panel.ancho() === 'amplio' ? 'Reducir' : 'Ampliar'" [attr.aria-label]="panel.ancho() === 'amplio' ? 'Reducir el panel' : 'Ampliar el panel'"><mat-icon>{{ panel.ancho() === 'amplio' ? 'close_fullscreen' : 'open_in_full' }}</mat-icon></button>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="panel.cerrar()" matTooltip="Cerrar (Esc)" aria-label="Cerrar el panel"><mat-icon>close</mat-icon></button>
+      </div>
+    </header>
+
+    <div class="pl-cuerpo">
+      @if (cargando()) { <div class="pl-carga"><div class="fin-esqueleto" style="width: 60%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 80%"></div></div> }
+      @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+      @switch (v.tipo) {
+        <!-- ── Comprobante ───────────────────────────────────────── -->
+        @case ('comprobante') {
+          @if (comprobante(); as c) {
+            <section class="pl-hero">
+              <div class="pl-hero__fila">
+                <span class="pl-hero__num">{{ c.numero ?? 'Borrador' }}</span>
+                <span [class]="estadoChip(c.estado)">{{ c.estado }}</span>
+                @if (c.hash) { <span class="fin-chip fin-chip--info" matTooltip="Encadenado por hash con el comprobante anterior de la empresa"><mat-icon>link</mat-icon> sellado</span> }
+              </div>
+              <h3>{{ c.descripcion }}</h3>
+              <dl class="pl-datos">
+                <div><dt>Fecha</dt><dd>{{ fecha(c.fecha) }}</dd></div>
+                <div><dt>Tipo</dt><dd>{{ c.tipo }}</dd></div>
+                <div><dt>Período</dt><dd>{{ meses[c.periodo - 1] }} {{ c.anio }}</dd></div>
+                <div><dt>Origen</dt><dd>{{ c.origen }}</dd></div>
+                <div><dt>Total</dt><dd class="fin-cifra"><strong>{{ pesos(c.total_debito) }}</strong></dd></div>
+                <div><dt>Registró</dt><dd>{{ c.creado_por ?? '—' }}</dd></div>
+                @if (c.contabilizado_en) { <div><dt>Contabilizó</dt><dd>{{ c.contabilizado_por }} · {{ fechaHora(c.contabilizado_en) }}</dd></div> }
+              </dl>
+              @if (c.reversal_of) {
+                <div class="fin-aviso fin-aviso--info"><mat-icon>undo</mat-icon><span>Reversa de otro comprobante. <button class="fin-enlace" (click)="abrirComprobante(c.reversal_of)">Ver el original</button></span></div>
+              }
+              @if (c.reversed_by) {
+                <div class="fin-aviso fin-aviso--warn"><mat-icon>history</mat-icon><span>Este comprobante fue reversado. <button class="fin-enlace" (click)="abrirComprobante(c.reversed_by)">Ver la reversión</button></span></div>
+              }
+            </section>
+
+            <div class="pl-acciones">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="verLinaje(c)"><mat-icon>account_tree</mat-icon> Linaje</button>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="abrirEnPagina(c)"><mat-icon>open_in_new</mat-icon> Abrir</button>
+              @if (c.estado === 'BORRADOR') {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="editar(c)"><mat-icon>edit</mat-icon> Editar</button>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="contabilizar(c)"><mat-icon>task_alt</mat-icon> Contabilizar</button>
+              }
+              @if (c.estado === 'CONTABILIZADO') {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversar(c)"><mat-icon>undo</mat-icon> Reversar</button>
+              }
+            </div>
+
+            <!-- Origen y soporte: el documento o archivo del que salió, a un clic -->
+            <app-fin-origen-soporte class="pl-soporte" [comprobante]="c" [enPanel]="true" />
+
+            <div class="pl-tabla">
+              <table class="fin-tabla">
+                <thead><tr><th>#</th><th>Cuenta</th><th>Tercero / detalle</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  @for (l of c.lineas; track l.id) {
+                    <tr>
+                      <td class="fin-mute">{{ l.linea }}</td>
+                      <td>
+                        <button type="button" class="fin-enlace fin-mono" (click)="verMovimientosCuenta(l.cuenta)" matTooltip="Movimientos de la cuenta">{{ l.cuenta }}</button>
+                        <div class="pl-sub">{{ l.cuenta_nombre }}</div>
+                      </td>
+                      <td>
+                        @if (l.tercero_id) { <button type="button" class="fin-enlace" (click)="verTercero(l.tercero_id, l.tercero_nombre)">{{ l.tercero_nombre }}</button> }
+                        <div class="pl-sub">
+                          @if (l.tercero_documento) { <span>{{ l.tercero_documento }}</span> }
+                          @if (l.cc) { <span class="fin-chip">CC {{ l.cc }}</span> }
+                          @if (l.usuaria) { <span class="fin-chip">Usuaria {{ l.usuaria }}</span> }
+                          @if (l.documento_ref) { <span class="fin-chip">Doc {{ l.documento_ref }}</span> }
+                          @if (l.base_impuesto) { <span class="fin-chip">Base {{ cifra(l.base_impuesto) }}</span> }
+                          @if (l.descripcion) { <span>{{ l.descripcion }}</span> }
+                        </div>
+                      </td>
+                      <td class="fin-cifra">{{ cifra(l.debito, true) }}</td>
+                      <td class="fin-cifra">{{ cifra(l.credito, true) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot><tr><td colspan="3">Sumas iguales</td><td class="fin-cifra">{{ cifra(c.total_debito) }}</td><td class="fin-cifra">{{ cifra(c.total_credito) }}</td></tr></tfoot>
+              </table>
+            </div>
+            @if (c.nota) { <p class="pl-nota"><mat-icon>sticky_note_2</mat-icon>{{ c.nota }}</p> }
+          }
+        }
+
+        <!-- ── Linaje ────────────────────────────────────────────── -->
+        @case ('linaje') {
+          @if (linaje(); as l) {
+            <ol class="pl-linea">
+              <li>
+                <span class="pl-linea__punto"><mat-icon>input</mat-icon></span>
+                <div class="pl-linea__ancho">
+                  <app-fin-origen-soporte [comprobante]="l.comprobante" [enPanel]="true" [linaje]="l" />
+                  <details class="pl-tecnico">
+                    <summary>Datos técnicos del origen</summary>
+                    <dl class="pl-datos pl-datos--una">
+                      @for (o of origenesLinaje(l); track o.etiqueta) { <div><dt>{{ o.etiqueta }}</dt><dd class="fin-mono">{{ o.valor }}</dd></div> }
+                    </dl>
+                  </details>
+                </div>
+              </li>
+              <li>
+                <span class="pl-linea__punto pl-linea__punto--ok"><mat-icon>receipt_long</mat-icon></span>
+                <div><strong>Comprobante {{ l.comprobante.numero ?? '(borrador)' }}</strong>
+                  <p class="fin-ayuda">{{ l.comprobante.descripcion }} · {{ pesos(l.comprobante.total_debito) }}</p>
+                  @if (l.integridad_hash !== null) {
+                    <span [class]="l.integridad_hash ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'">
+                      <mat-icon>{{ l.integridad_hash ? 'verified' : 'gpp_bad' }}</mat-icon>{{ l.integridad_hash ? 'Hash íntegro' : 'Hash NO coincide' }}
+                    </span>
+                  }
+                  @if (l.comprobante.hash) { <div class="pl-hash fin-mono" [matTooltip]="'Anterior: ' + l.comprobante.hash_prev">{{ l.comprobante.hash }}</div> }
+                </div>
+              </li>
+              <li>
+                <span class="pl-linea__punto"><mat-icon>history</mat-icon></span>
+                <div><strong>Bitácora</strong>
+                  @for (b of l.bitacora; track b.seq) {
+                    <div class="pl-evento"><span class="fin-mute">#{{ b.seq }} · {{ fechaHora(b.occurred_at) }}</span><span><strong>{{ b.accion }}</strong> — {{ b.actor }}</span><span class="fin-mute">{{ b.resumen }}</span></div>
+                  } @empty { <p class="fin-ayuda">Sin eventos.</p> }
+                </div>
+              </li>
+              @for (r of l.relacionados; track r.id) {
+                <li>
+                  <span class="pl-linea__punto"><mat-icon>swap_horiz</mat-icon></span>
+                  <div><strong>{{ r.relacion === 'reversado_por' ? 'Reversado por' : 'Reversa de' }}</strong>
+                    <button type="button" class="fin-enlace" (click)="abrirComprobante(r.id)">ver comprobante</button></div>
+                </li>
+              }
+            </ol>
+          }
+        }
+
+        <!-- ── Movimientos de una cuenta ─────────────────────────── -->
+        @case ('movimientos') {
+          <div class="pl-resumen">
+            <div><span>Movimientos</span><strong>{{ movTotal() }}</strong></div>
+            <div><span>Débitos</span><strong class="fin-cifra">{{ pesos(movTotales().debito) }}</strong></div>
+            <div><span>Créditos</span><strong class="fin-cifra">{{ pesos(movTotales().credito) }}</strong></div>
+          </div>
+          @if (movTruncado()) {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Cargadas {{ movimientos().length }} de {{ movTotal() }} líneas; las demás llegan al bajar. Los débitos y créditos de arriba son de las {{ movTotal() }}, y el filtro y el pie de la grilla solo de lo cargado.</span></div>
+          }
+          @if (errorMas()) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorMas() }}. Hay {{ movTotal() - movimientos().length }} línea(s) sin cargar.</span></div>
+          }
+          @if (movimientos().length || !cargando()) {
+            <app-fin-grilla-virtual [columnas]="columnasMov" [filas]="movimientos()" [claveFila]="claveMov" [total]="errorMas() ? movimientos().length : movTotal()" etiqueta="Movimientos de la cuenta"
+                                    pantalla="panel-movimientos" altura="max(220px, calc(100vh - 340px))" [cargandoMas]="movCargandoMas()" textoVacio="Sin movimientos en el rango."
+                                    etiquetaTotal="Suma" (filaClic)="abrirMovimiento($event)" (pedirMas)="masMovimientos()" />
+          }
+        }
+
+        <!-- ── Tercero ───────────────────────────────────────────── -->
+        @case ('tercero') {
+          @if (tercero(); as x) {
+            <section class="pl-hero">
+              <div class="pl-hero__fila"><span class="pl-hero__num">{{ nit(x.tercero.numero, x.tercero.dv) }}</span>
+                <span class="fin-chip">{{ x.tercero.tipo_persona === 'JURIDICA' ? 'Persona jurídica' : 'Persona natural' }}</span>
+                @if (x.tercero.estado !== 'ACTIVO') { <span class="fin-chip fin-chip--warn">{{ x.tercero.estado }}</span> }
+              </div>
+              <h3>{{ x.tercero.nombre }}</h3>
+              <div class="pl-flags">
+                <span [class]="x.tercero.declarante ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ x.tercero.declarante ? 'Declarante' : 'No declarante' }}</span>
+                @if (x.tercero.autorretenedor) { <span class="fin-chip fin-chip--info">Autorretenedor</span> }
+                @if (x.tercero.gran_contribuyente) { <span class="fin-chip fin-chip--info">Gran contribuyente</span> }
+                @if (x.tercero.responsable_iva) { <span class="fin-chip">Responsable de IVA</span> }
+                @for (r of (x.tercero.roles ?? '').split(','); track r) { @if (r) { <span class="fin-chip fin-chip--violeta">{{ r }}</span> } }
+              </div>
+              <dl class="pl-datos">
+                <div><dt>Correo</dt><dd>{{ x.tercero.email ?? '—' }}</dd></div>
+                <div><dt>Facturación</dt><dd>{{ x.tercero.email_facturacion ?? '—' }}</dd></div>
+                <div><dt>Teléfono</dt><dd>{{ x.tercero.telefono ?? '—' }}</dd></div>
+                <div><dt>Dirección</dt><dd>{{ x.tercero.direccion ?? '—' }} {{ x.tercero.municipio_dane ? '(' + x.tercero.municipio_dane + ')' : '' }}</dd></div>
+                <div><dt>Responsabilidades</dt><dd>{{ x.tercero.responsabilidades ?? '—' }}</dd></div>
+                <div><dt>Listas restrictivas</dt><dd>{{ x.tercero.listas_estado }}</dd></div>
+              </dl>
+            </section>
+            <div class="pl-acciones"><button type="button" class="fin-btn fin-btn--sm" (click)="irAAuxiliarTercero(x.tercero)"><mat-icon>menu_book</mat-icon> Libro del tercero</button></div>
+            <h4 class="pl-sec">Cuentas bancarias</h4>
+            @for (cb of x.cuentas_bancarias; track cb['id']) {
+              <div class="pl-cb"><mat-icon>account_balance</mat-icon><div><strong>{{ cb['banco_nombre'] ?? cb['banco_codigo'] }}</strong> · {{ cb['tipo'] }} ****{{ (cb['numero'] ?? '').slice(-4) }}
+                <div class="pl-sub"><span [class]="cb['estado'] === 'ACTIVA' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ cb['estado'] }}</span></div></div></div>
+            } @empty { <p class="fin-ayuda">Sin cuentas bancarias registradas.</p> }
+          }
+        }
+
+        <!-- ── Cuenta ────────────────────────────────────────────── -->
+        @case ('cuenta') {
+          @if (cuenta(); as c) {
+            <section class="pl-hero">
+              <div class="pl-hero__fila"><span class="pl-hero__num fin-mono">{{ c.codigo }}</span>
+                <span class="fin-chip">{{ c.clase }}</span><span class="fin-chip">{{ c.naturaleza === 'DEBITO' ? 'Débito' : 'Crédito' }}</span>
+                <span [class]="c.movimiento ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.movimiento ? 'Movimiento' : 'Agrupación' }}</span></div>
+              <h3>{{ c.nombre }}</h3>
+              <div class="pl-flags">
+                @if (c.exige_tercero) { <span class="fin-chip fin-chip--info">Exige tercero</span> }
+                @if (c.exige_cc) { <span class="fin-chip fin-chip--info">Exige centro de costo</span> }
+                @if (c.exige_documento) { <span class="fin-chip fin-chip--info">Exige documento</span> }
+                @if (c.exige_base) { <span class="fin-chip fin-chip--info">Exige base</span> }
+                @if (c.dimensiones_obligatorias) { <span class="fin-chip fin-chip--info">Exige {{ c.dimensiones_obligatorias }}</span> }
+              </div>
+              <dl class="pl-datos"><div><dt>PUC</dt><dd>{{ c.puc_codigo ?? '—' }}</dd></div><div><dt>Rubro NIIF</dt><dd>{{ c.rubro_niif ?? '—' }}</dd></div></dl>
+            </section>
+          }
+          @if (cuentaMovs(); as a) {
+            <div class="pl-resumen">
+              <div><span>Saldo inicial año</span><strong class="fin-cifra">{{ pesos(a.saldo_inicial) }}</strong></div>
+              <div><span>Débitos</span><strong class="fin-cifra">{{ pesos(a.total_debitos) }}</strong></div>
+              <div><span>Créditos</span><strong class="fin-cifra">{{ pesos(a.total_creditos) }}</strong></div>
+              <div><span>Saldo</span><strong class="fin-cifra">{{ pesos(a.saldo_final) }}</strong></div>
+            </div>
+            <div class="pl-tabla">
+              <table class="fin-tabla">
+                <thead><tr><th>Fecha</th><th>Comprobante</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th><th class="fin-cifra">Saldo</th></tr></thead>
+                <tbody>
+                  @for (m of a.movimientos; track m.entry_id + '-' + m.linea) {
+                    <tr class="pl-clic" (click)="abrirComprobante(m.entry_id, m.numero)">
+                      <td class="fin-mute">{{ fecha(m.fecha) }}</td><td><span class="fin-mono">{{ m.numero }}</span><div class="pl-sub">{{ m.tercero }}</div></td>
+                      <td class="fin-cifra">{{ cifra(m.debito, true) }}</td><td class="fin-cifra">{{ cifra(m.credito, true) }}</td><td class="fin-cifra">{{ cifra(m.saldo) }}</td>
+                    </tr>
+                  } @empty { <tr><td colspan="5"><div class="fin-vacio"><span>Sin movimientos este año.</span></div></td></tr> }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+
+        <!-- ── Parámetro ─────────────────────────────────────────── -->
+        @case ('parametro') {
+          @if (parametro(); as p) {
+            <section class="pl-hero">
+              <div class="pl-hero__fila"><span class="pl-hero__num fin-mono">{{ p.definicion.clave }}</span>
+                @if (p.definicion.critico) { <span class="fin-chip fin-chip--danger">Crítico · doble aprobación</span> }
+                @if (p.definicion.bloqueado_en) { <span class="fin-chip">Solo {{ p.definicion.bloqueado_en }}</span> }</div>
+              <h3>{{ p.definicion.nombre }}</h3>
+              @if (p.definicion.descripcion) { <p class="fin-ayuda">{{ p.definicion.descripcion }}</p> }
+              <div class="pl-valor">
+                @if (p.efectivo.pendiente) {
+                  <span class="fin-chip fin-chip--warn"><mat-icon>pending</mat-icon> Pendiente de validación</span>
+                  @if (p.efectivo.valor_propuesto !== null && p.efectivo.valor_propuesto !== undefined) { <span class="fin-ayuda">Propuesto: {{ valorParametro(p.efectivo.valor_propuesto, p.definicion.unidad) }}</span> }
+                } @else {
+                  <strong>{{ valorParametro(p.efectivo.valor, p.definicion.unidad) }}</strong>
+                }
+                <span class="fin-ayuda">{{ p.origen }} · {{ p.efectivo.norma ?? 'sin norma' }}</span>
+              </div>
+            </section>
+            <div class="pl-acciones"><button type="button" class="fin-btn fin-btn--sm" (click)="irAParametro(p.definicion.clave)"><mat-icon>tune</mat-icon> Gestionar versiones</button></div>
+            <h4 class="pl-sec">Vigencias</h4>
+            @for (x of versiones(); track x.id) {
+              <div class="pl-version" [class.pl-version--vieja]="x.superseded_at">
+                <span [class]="estadoChip(x.estado)">{{ x.estado }}</span>
+                <span class="fin-mono">{{ fecha(x.valid_from) }} → {{ x.valid_to ? fecha(x.valid_to) : 'sin fin' }}</span>
+                <strong>{{ valorParametro(x.valor ?? x.valor_propuesto, p.definicion.unidad) }}</strong>
+                <span class="fin-mute">v{{ x.version_num }} · {{ x.alcance }}</span>
+              </div>
+            }
+          }
+        }
+      }
+    </div>
+  }
+</aside>

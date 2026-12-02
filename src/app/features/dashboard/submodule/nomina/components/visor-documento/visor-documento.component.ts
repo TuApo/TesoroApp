@@ -12,7 +12,16 @@ import { firstValueFrom } from 'rxjs';
 import { EnvioCorreosService } from '../../service/envio-correos/envio-correos.service';
 
 export interface VisorDocumentoData {
-  documentId: number;
+  /** Documento de gestión documental: se descarga por HttpClient (con JWT). */
+  documentId?: number;
+  /**
+   * URL ya pintable (`blob:`/`data:`) que el llamador ya tiene y conserva —la
+   * foto de perfil del pipeline de contratación, por ejemplo—. Con esto no se
+   * descarga nada y NO se revoca al cerrar: el blob es de quien lo pasó.
+   */
+  url?: string | null;
+  /** La URL es una imagen: se pinta con `<img>` en vez de en un iframe. */
+  esImagen?: boolean;
   titulo?: string | null;
   nombreArchivo?: string | null;
   cedula?: string | null;
@@ -51,16 +60,34 @@ export class VisorDocumentoComponent implements OnDestroy {
   /** Se libera en ngOnDestroy: si no, el blob queda en memoria toda la sesión. */
   private objectUrl: string | null = null;
 
+  /** URL que vino hecha en `data.url`; se usa tal cual y no se libera aquí. */
+  private urlDirecta: string | null = null;
+
   readonly titulo = computed(() =>
-    this.data.titulo || this.data.nombreArchivo || `Documento ${this.data.documentId}`);
+    this.data.titulo || this.data.nombreArchivo
+      || (this.data.documentId != null ? `Documento ${this.data.documentId}` : 'Archivo'));
 
   constructor() {
     this.abrir();
   }
 
   private async abrir(): Promise<void> {
+    // URL ya resuelta por quien abre el visor (p. ej. la foto de perfil, que el
+    // pipeline ya tiene como `blob:`): no hay nada que descargar.
+    if (this.data.url) {
+      this.urlDirecta = this.data.url;
+      this.urlSegura.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.data.url));
+      this.cargando.set(false);
+      return;
+    }
+    const id = this.data.documentId;
+    if (id == null) {
+      this.error.set('No hay nada que mostrar.');
+      this.cargando.set(false);
+      return;
+    }
     try {
-      const blob = await firstValueFrom(this.srv.descargarDocumento(this.data.documentId));
+      const blob = await firstValueFrom(this.srv.descargarDocumento(id));
       this.objectUrl = URL.createObjectURL(blob);
       this.urlSegura.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.objectUrl));
     } catch (e: any) {
@@ -74,10 +101,12 @@ export class VisorDocumentoComponent implements OnDestroy {
 
   /** Descarga el fichero al equipo, reutilizando el blob ya traído. */
   descargar(): void {
-    if (!this.objectUrl) return;
+    const href = this.objectUrl ?? this.urlDirecta;
+    if (!href) return;
     const a = document.createElement('a');
-    a.href = this.objectUrl;
-    a.download = this.data.nombreArchivo || `documento-${this.data.documentId}.pdf`;
+    a.href = href;
+    a.download = this.data.nombreArchivo
+      || (this.data.documentId != null ? `documento-${this.data.documentId}.pdf` : 'archivo');
     a.click();
   }
 

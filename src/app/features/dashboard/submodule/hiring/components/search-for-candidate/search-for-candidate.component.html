@@ -63,7 +63,7 @@
             <button mat-stroked-button type="button"
               class="btn-carnet-masivo-inline btn-solo-icono"
               (click)="pedirCarnetMasivo()"
-              matTooltip="Generar carnets en masa (9 por hoja)" matTooltipPosition="above"
+              matTooltip="Generar carnets en masa (hasta 9 por hoja)" matTooltipPosition="above"
               aria-label="Carnets masivos">
               <mat-icon>badge</mat-icon>
             </button>
@@ -82,6 +82,16 @@
       </div>
 
       <div class="recientes-toolbar-actions">
+        <!-- Filtro por estado del registro (punto 2, 2026-11-04) -->
+        <mat-form-field appearance="outline" class="filtro-estado-formulario">
+          <mat-label>Estado del registro</mat-label>
+          <mat-select [(ngModel)]="filtroEstadoFormulario">
+            <mat-option value="">Todos ({{ recientes.length }})</mat-option>
+            @for (e of estadosFormulario; track e.value) {
+              <mat-option [value]="e.value">{{ e.label }} ({{ conteoEstado(e.value) }})</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
         <button mat-icon-button matTooltip="Descargar Excel por rango de fechas"
           (click)="abrirDialogExcel()" [disabled]="excelDescargando">
           <mat-icon>file_download</mat-icon>
@@ -122,11 +132,11 @@
     <app-tabla-estandar
       id="contratacion-turnos-recientes"
       titulo="Turnos del día"
-      modulo="Contratación"
+      modulo="Selección y Contratación"
       entidad="candidatos_recientes"
       busqueda="Documento, nombre, oficina, barrio…"
       vacio="No hay personas registradas hoy todavía."
-      [datos]="recientes"
+      [datos]="recientesVisibles"
       [columnas]="columnasRecientes"
       [filaId]="idReciente"
       [filaClase]="claseReciente"
@@ -172,19 +182,16 @@
       </ng-template>
 
       <ng-template tablaCelda="formulario" let-item>
-        @if (item.formulario_completo) {
-          <span class="badge-formulario badge-completo" matTooltip="Formulario web enviado completo">
-            <mat-icon>check_circle</mat-icon> Completo
+        <div class="formulario-cell">
+          <span class="badge-formulario {{ claseFormulario(item) }}" [matTooltip]="tooltipFormulario(item)">
+            <mat-icon>{{ iconoFormulario(item) }}</mat-icon> {{ etiquetaFormulario(item) }}
           </span>
-        } @else if ((item.formulario_paso || 0) >= 1) {
-          <span class="badge-formulario badge-parcial" matTooltip="Sólo guardó datos básicos (paso 1)">
-            <mat-icon>edit_note</mat-icon> Paso 1
-          </span>
-        } @else {
-          <span class="badge-formulario badge-sin-iniciar" matTooltip="No ha iniciado el formulario web">
-            <mat-icon>radio_button_unchecked</mat-icon> Sin iniciar
-          </span>
-        }
+          @if (estadoFormularioDe(item) !== 'COMPLETO' && item.secciones_pendientes?.length) {
+            <span class="formulario-faltan" [matTooltip]="tooltipFormulario(item)">
+              Faltan {{ item.secciones_pendientes.length }} secciones
+            </span>
+          }
+        </div>
       </ng-template>
 
       <!-- Carnet: lo consume también la generación masiva, que por

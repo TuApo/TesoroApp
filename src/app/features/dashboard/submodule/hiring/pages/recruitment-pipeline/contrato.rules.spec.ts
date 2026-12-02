@@ -10,6 +10,7 @@ import {
   turnoTrasBaja,
   esAnteriorA,
   contratoFirmado,
+  firmaDelContrato,
   contratoEnCurso,
   cursoDeDocumentos,
   esDocumentoDeOtroContrato,
@@ -18,6 +19,9 @@ import {
   PRIMER_PROCESO_PLATAFORMA_NUEVA,
   esContratoHistorico,
   DIAS_CONTRATO_HISTORICO,
+  esPosteriorALaFirma,
+  selloDeProceso,
+  TIPOS_DOC_ANTECEDENTE,
 } from './contrato.rules';
 
 /** Proceso tal como llega en candidato.entrevistas[0].proceso. */
@@ -462,6 +466,152 @@ describe('contrato.rules', () => {
       expect(lista.filter(d => !esOtro(d)).map(d => d.id)).toEqual(['contrato-nuevo', 'contra-nov', 'cedula']);
     });
   });
+
+  // Pedido 2026-11-28: lo firmado es inamovible. Caso real CC 1003098021: firmó el 11-nov 21:13 UTC (proceso
+  // 325965) con los antecedentes del 10-nov; se volvieron a consultar el 24 y el 26-nov.
+  describe('contrato firmado: antecedentes sellados a la firma', () => {
+    const SELLO = '2026-11-11T21:13:03Z';
+    const persona = (sello: any) => ({
+      entrevistas: [{ id: 400001, created_at: '2026-11-09T14:00:00Z',
+        proceso: { id: 325965, created_at: '2026-11-09T14:00:00Z', contratado: true, contrato: { contrato_activo: true } } }],
+      sello_firma: sello,
+    });
+    const firmado = persona({ vigente: { proceso_id: 325965, sellado_en: SELLO },
+      procesos: [{ proceso_id: 325965, sellado_en: SELLO }], puede_modificar: false });
+    const lista = [
+      { id: 'poli-26nov', type: 6, created_at: '2026-11-26T17:26:21Z' },
+      { id: 'poli-24nov', type: 6, created_at: '2026-11-24T17:04:33Z' },
+      { id: 'poli-10nov', type: 6, created_at: '2026-11-10T15:22:40Z' },
+      { id: 'sisben-11nov', type: 8, created_at: '2026-11-11T20:29:18Z' },
+      { id: 'afp-24nov', type: 11, created_at: '2026-11-24T17:03:59Z' },
+      { id: 'contrato-firmado', type: 25, proceso_id: 325965, created_at: '2026-11-11T21:13:03Z' },
+      { id: 'carne-25nov', type: 34, proceso_id: 325965, created_at: '2026-11-25T10:00:00Z' },
+      { id: 'cedula', type: 29, created_at: '2026-11-26T10:00:00Z' },
+    ];
+
+    it('el curso lleva la hora de la firma de SU proceso', () => {
+      expect(contratoEnCurso(firmado)?.selladoEn).toBe(SELLO);
+      expect(cursoDeDocumentos(firmado)?.selladoEn).toBe(SELLO);
+      expect(selloDeProceso(firmado, 325965)).toBe(SELLO);
+      expect(selloDeProceso(firmado, 999)).toBeNull();
+      expect(contratoEnCurso(persona(null))?.selladoEn).toBeUndefined();
+    });
+
+    it('solo se ven los antecedentes consultados hasta la firma; lo demás del contrato y de la persona sigue', () => {
+      const esOtro = filtroOtroContrato(cursoDeDocumentos(firmado), lista);
+      expect(lista.filter(d => !esOtro(d)).map(d => d.id))
+        .toEqual(['poli-10nov', 'sisben-11nov', 'contrato-firmado', 'carne-25nov', 'cedula']);
+    });
+
+    it('esPosteriorALaFirma cuenta las consultas que quedaron fuera', () => {
+      const curso = cursoDeDocumentos(firmado);
+      expect(lista.filter(d => esPosteriorALaFirma(d, curso)).map(d => d.id))
+        .toEqual(['poli-26nov', 'poli-24nov', 'afp-24nov']);
+      expect(esPosteriorALaFirma({ type: 6, proceso_id: 1, created_at: '2026-11-26T17:26:21Z' }, curso))
+        .withContext('etiquetado con otro proceso lo decide la regla de otro contrato').toBeFalse();
+    });
+
+    it('sin firma (o firma de otro proceso) todo sigue como antes: gana la consulta más nueva', () => {
+      const otro = persona({ vigente: null, procesos: [{ proceso_id: 111, sellado_en: '2026-01-01T00:00:00Z' }] });
+      for (const cand of [persona(null), otro]) {
+        const esOtro = filtroOtroContrato(cursoDeDocumentos(cand), lista);
+        expect(lista.filter(d => !esOtro(d)).map(d => d.id)).toContain('poli-26nov');
+      }
+    });
+
+    it('la hora exacta de la firma cuenta como de la firma', () => {
+      const curso = cursoDeDocumentos(firmado);
+      expect(esPosteriorALaFirma({ type: 3, created_at: SELLO }, curso)).toBeFalse();
+      expect(esPosteriorALaFirma({ type: 3, created_at: '2026-11-11T21:13:04Z' }, curso)).toBeTrue();
+      expect(TIPOS_DOC_ANTECEDENTE.has(25)).toBeFalse();
+    });
+
+    // Caso real CC 1072261583 (2026-11-28): proceso 326736 abierto el 17-nov 21:44 UTC, firmado el 28-nov 17:43:56
+    // UTC; la persona tuvo procesos anteriores. Ningún PDF de antecedentes cayó entre el arranque y la firma: la
+    // pestaña quedaba vacía y forzar no servía (lo nuevo nace después de la firma).
+    describe('firmado sin consulta propia de una fuente', () => {
+      const FIRMA = '2026-11-28T17:43:56Z';
+      const ced = {
+        entrevistas: [
+          { id: 404378, created_at: '2026-11-27T20:58:00Z',
+            proceso: { id: 326736, created_at: '2026-11-17T21:44:28Z', contratado: true, contrato: { contrato_activo: true } } },
+          { id: 364292, created_at: '2026-10-11T11:59:37Z',
+            proceso: { id: 291659, contratado: false, contrato: { contrato_activo: false } } },
+        ],
+        proceso_anterior: { id: 291659, contratado: false, contrato: { contrato_activo: false } },
+        sello_firma: { vigente: { proceso_id: 326736, sellado_en: FIRMA },
+          procesos: [{ proceso_id: 326736, sellado_en: FIRMA }], puede_modificar: false },
+      };
+      const docs = [
+        { id: 15767724, type: 6, proceso_id: null, created_at: '2026-11-28T23:53:06Z' },
+        { id: 15767722, type: 3, proceso_id: null, created_at: '2026-11-28T23:52:39Z' },
+        { id: 12630994, type: 6, proceso_id: null, created_at: '2026-11-17T20:17:08Z' },
+        { id: 12630991, type: 3, proceso_id: null, created_at: '2026-11-17T20:16:57Z' },
+        { id: 519801, type: 8, proceso_id: null, created_at: '2026-05-22T23:45:44Z' },
+        { id: 282870, type: 3, proceso_id: null, created_at: '2026-02-10T12:08:31Z' },
+        { id: 276280, type: 6, proceso_id: null, created_at: '2026-02-10T12:08:31Z' },
+        { id: 'contrato', type: 25, proceso_id: 326736, created_at: '2026-11-28T17:43:56Z' },
+        { id: 'contrato-viejo', type: 25, proceso_id: null, created_at: '2026-04-21T19:40:59Z' },
+      ];
+      const visibles = (lista: any[], cand: any = ced) => {
+        const esOtro = filtroOtroContrato(cursoDeDocumentos(cand), lista);
+        return lista.filter(d => !esOtro(d)).map(d => d.id);
+      };
+
+      it('cada fuente muestra su última consulta anterior a la firma, aunque sea de antes del proceso', () => {
+        expect(visibles(docs)).toEqual([12630994, 12630991, 519801, 'contrato']);
+      });
+
+      it('lo posterior a la firma sigue fuera y se sigue contando', () => {
+        const curso = cursoDeDocumentos(ced);
+        expect(docs.filter(d => esPosteriorALaFirma(d, curso)).map(d => d.id)).toEqual([15767724, 15767722]);
+      });
+
+      it('si la fuente tiene una consulta dentro del proceso, no se rescata la vieja', () => {
+        const conPropia = [...docs, { id: 13000000, type: 6, proceso_id: null, created_at: '2026-11-20T15:00:00Z' }];
+        const v = visibles(conPropia);
+        expect(v).toContain(13000000);
+        expect(v).not.toContain(12630994);
+        expect(v).toContain(12630991);
+      });
+
+      it('no rescata lo etiquetado con otro proceso ni otros tipos', () => {
+        const lista = [
+          { id: 'poli-otro', type: 6, proceso_id: 291659, created_at: '2026-10-20T10:00:00Z' },
+          { id: 'contrato-viejo', type: 25, proceso_id: null, created_at: '2026-04-21T19:40:59Z' },
+        ];
+        expect(visibles(lista)).toEqual([]);
+      });
+
+      it('reconoce la fila aunque la pantalla filtre una copia', () => {
+        const esOtro = filtroOtroContrato(cursoDeDocumentos(ced), docs);
+        expect(esOtro({ ...docs[2] })).toBeFalse();
+        expect(esOtro({ ...docs[5] })).toBeTrue();
+      });
+
+      it('antecedente con versión nueva de un documento viejo: cuenta la fecha del archivo (uploaded_at)', () => {
+        // El sync legacy guardó la reconsulta del 18-nov como versión del documento de febrero.
+        const legacy = { id: 282870, type: 3, proceso_id: null, created_at: '2026-02-10T12:08:31Z', uploaded_at: '2026-11-18T19:14:58Z' };
+        const v = visibles([...docs.filter(d => d.id !== 282870), legacy]);
+        expect(v).toContain(282870);
+        expect(v).withContext('con consulta propia ya no se rescata la del 17-nov').not.toContain(12630991);
+        const tardia = { ...legacy, uploaded_at: '2026-11-28T20:00:00Z' };
+        expect(esPosteriorALaFirma(tardia, cursoDeDocumentos(ced)))
+          .withContext('versión subida después de la firma = consulta posterior').toBeTrue();
+      });
+
+      it('los documentos que no son antecedentes siguen con la fecha de creación', () => {
+        const curso = cursoDeDocumentos(ced);
+        const referencias = { id: 'ref', type: 16, proceso_id: null, created_at: '2026-11-10T10:00:00Z', uploaded_at: '2026-11-20T10:00:00Z' };
+        expect(esDocumentoDeOtroContrato(referencias, curso)).toBeTrue();
+      });
+
+      it('sin firma no cambia nada: lo de antes del proceso queda fuera para volver a consultarlo', () => {
+        const sinFirma = { ...ced, sello_firma: null };
+        expect(visibles(docs, sinFirma)).toEqual([15767724, 15767722, 'contrato']);
+      });
+    });
+  });
 });
 
 describe('contratoFirmado (aviso de contrato activo solo tras firmar)', () => {
@@ -485,6 +635,29 @@ describe('contratoFirmado (aviso de contrato activo solo tras firmar)', () => {
 
   it('procesos de cargas masivas / Django cuentan como firmados', () => {
     expect(contratoFirmado({ id: 319000, contratado: true }, null)).toBeTrue();
+  });
+
+  // 23-nov-2026, CC 1118836926: firmó en la oficina y el correo seguía pendiente.
+  describe('firmaDelContrato (cuenta la firma en la oficina)', () => {
+    const pendiente = { estado: 'PENDIENTE', firmada_en: null };
+
+    it('firmado en la oficina con el correo pendiente: firmado', () => {
+      const f = firmaDelContrato({ ultima: pendiente,
+        firmas_contrato: { firmados: 5, ultima_firma_en: '21/10/2026 15:52:16' } });
+      expect(f).toEqual({ estado: 'FIRMADA', firmada_en: '21/10/2026 15:52:16' });
+      expect(contratoFirmado(nuevo, f)).toBeTrue();
+    });
+
+    it('nada firmado para este contrato: queda la solicitud del correo', () => {
+      expect(firmaDelContrato({ ultima: pendiente, firmas_contrato: { firmados: 0, ultima_firma_en: null } }))
+        .toBe(pendiente);
+    });
+
+    it('ms-templates anterior (sin firmas_contrato) o sin estado: como antes', () => {
+      expect(firmaDelContrato({ ultima: pendiente })).toBe(pendiente);
+      expect(firmaDelContrato(null)).toBeNull();
+      expect(firmaDelContrato({ ultima: null, firmas_contrato: null })).toBeNull();
+    });
   });
 
   it('esAnteriorA entiende dd/MM/yyyy HH:mm:ss', () => {

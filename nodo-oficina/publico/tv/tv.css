@@ -1,0 +1,60 @@
+/*
+ * Reproductor ligero de televisor. Sin calc, vh, variables ni flex: los tamaños que
+ * dependen de la altura del lienzo (el --u del editor) los fija tv.js en px, en línea.
+ */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+body { font-family: Manrope, Arial, Helvetica, sans-serif; color: #F8FAFC; cursor: none; }
+
+#tv-lienzo { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: #0B1020; }
+
+.bq { position: absolute; overflow: hidden; line-height: 1.15; -webkit-box-sizing: border-box; -moz-box-sizing: border-box; box-sizing: border-box; }
+
+/* Centrado vertical sin flex. table-layout fijo: un texto sin saltos no ensancha la caja. */
+.tabla { display: table; table-layout: fixed; width: 100%; height: 100%; }
+.celda { display: table-cell; vertical-align: middle; }
+.centro { text-align: center; }
+
+.linea { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .08em; text-transform: uppercase; }
+.texto { white-space: pre-wrap; overflow: hidden; }
+
+/* Marquesina: tv.js mueve el span con un temporizador, sin animación CSS. */
+.marquesina { white-space: nowrap; overflow: hidden; width: 100%; position: relative; }
+.marquesina span { position: relative; left: 0; display: inline-block; }
+
+.reloj__hora { display: block; font-weight: 800; line-height: 1; }
+.reloj__fecha { display: block; font-weight: 600; opacity: .75; text-transform: capitalize; }
+
+.llamado__eti { display: block; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+.llamado__codigo { display: block; font-weight: 800; font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; letter-spacing: .04em; line-height: 1; }
+.llamado__punto { display: block; font-weight: 800; }
+.llamado__sub { display: block; opacity: .9; }
+.llamado__nombre { font-weight: 700; }
+.vacio { opacity: .8; }
+
+.lista__titulo { display: block; margin: 0; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+.fila { overflow: hidden; background: #1F2940; background: rgba(148, 163, 184, .12); }
+.fila--llamado { background: #33462A; background: rgba(155, 212, 65, .22); }
+.fila--nada { text-align: center; opacity: .6; }
+.fila__codigo { font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; font-weight: 800; }
+.fila__der { float: right; text-align: right; }
+.fila__punto { font-size: .62em; font-weight: 700; }
+.fila__srv { font-size: .55em; font-weight: 600; opacity: .7; }
+
+.imagen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-position: center center; background-repeat: no-repeat; }
+.video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.aviso { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0F172A; color: #fff; text-align: center; }
+.aviso__titulo { display: block; font-weight: 800; line-height: 1.1; }
+.aviso__texto { display: block; }
+.puntos { position: absolute; left: 0; width: 100%; text-align: center; }
+.puntos i { display: inline-block; background: #fff; opacity: .35; }
+.puntos i.on { opacity: 1; }
+
+#tv-emparejar { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 90000; background: #0B1020; color: #F8FAFC; text-align: center; }
+.emp__codigo { display: block; font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; font-weight: 800; letter-spacing: .12em; color: #9BD441; line-height: 1.1; }
+.emp__eti { display: block; font-weight: 700; opacity: .85; }
+.emp__nodo { display: block; font-weight: 700; color: #94A3B8; }
+
+#tv-identificar { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 95000; background: #2B59F0; color: #fff; text-align: center; font-weight: 800; }
+
+/* Aviso discreto (§6.4): esquina, pequeño. */
+#tv-aviso { display: none; position: absolute; right: 8px; bottom: 8px; z-index: 99000; padding: 2px 8px; background: #000; color: #CBD5E1; font-size: 14px; opacity: .7; }

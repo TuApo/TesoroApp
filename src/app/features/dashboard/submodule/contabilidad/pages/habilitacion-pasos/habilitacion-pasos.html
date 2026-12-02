@@ -1,0 +1,90 @@
+<section class="fin-card hp">
+  <div class="fin-card__cab">
+    <h2><mat-icon>assignment_ind</mat-icon> Seguimiento de la habilitación</h2>
+    <span class="fin-mute hp-nota">{{ avance().hechos }} de {{ avance().total }} pasos cerrados</span>
+  </div>
+  <div class="fin-card__cuerpo">
+    <p class="fin-ayuda">Quién responde por cada paso y con qué soporte. Asignar un responsable o abrir un paso crea su tarea en el calendario. El paso de firma lo abre una persona y lo cierra otra.</p>
+
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span>
+        <button type="button" class="fin-enlace" (click)="cargar()">Reintentar</button></div>
+    }
+
+    @if (cargando() && !pasos().length) {
+      <p class="fin-mute" role="status">Cargando…</p>
+    } @else if (pasos().length) {
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla">
+          <thead>
+            <tr><th>Paso</th><th>Sistema</th><th>Responsable</th><th>Evidencia</th><th>Estado</th><th><span class="hp-oculto">Acciones</span></th></tr>
+          </thead>
+          <tbody>
+            @for (p of pasos(); track p.paso) {
+              <tr>
+                <td>
+                  <strong>{{ p.orden }}. {{ p.titulo }}</strong>
+                  <div class="fin-mute hp-detalle">{{ p.detalle }}</div>
+                  @if (p.notas) { <div class="hp-detalle">{{ p.notas }}</div> }
+                </td>
+                <td><span [class]="claseDerivado(p.estado_derivado)">{{ textoDerivado[p.estado_derivado] }}</span></td>
+                <td>
+                  {{ p.responsable || '—' }}
+                  @if (p.tarea_id) { <div class="fin-mute hp-detalle">Tarea {{ p.tarea_estado?.toLowerCase() }} · vence {{ fecha(p.tarea_vence) }}</div> }
+                </td>
+                <td class="hp-evidencia">
+                  @if (esEnlace(p.evidencia_ref)) {
+                    <a [href]="p.evidencia_ref" target="_blank" rel="noopener noreferrer">Abrir evidencia</a>
+                  } @else {
+                    {{ p.evidencia_ref || '—' }}
+                  }
+                </td>
+                <td>
+                  <span [class]="claseEstado(p.estado)">{{ textoEstado[p.estado] }}</span>
+                  @if (p.abierto_por) { <div class="fin-mute hp-detalle">Abrió: {{ p.abierto_por }}</div> }
+                  @if (p.actualizado_en) { <div class="fin-mute hp-detalle">{{ fechaHora(p.actualizado_en) }}</div> }
+                </td>
+                <td>
+                  @if (puedeEditar()) {
+                    <button type="button" class="fin-btn" (click)="abrirForm(p)" [disabled]="guardando()" [attr.aria-label]="'Editar paso ' + p.titulo">Editar</button>
+                  }
+                </td>
+              </tr>
+              @if (editando() === p.paso && form(); as f) {
+                <tr class="hp-form-fila">
+                  <td colspan="6">
+                    <form class="hp-form" (submit)="$event.preventDefault(); guardar(p)">
+                      <label class="fin-campo"><span>Responsable</span>
+                        <input class="fin-input" maxlength="160" [value]="f.responsable" (input)="poner('responsable', $any($event.target).value)" /></label>
+                      <label class="fin-campo"><span>Evidencia (referencia o enlace)</span>
+                        <input class="fin-input" maxlength="500" placeholder="Radicado, acta o https://…" [value]="f.evidencia_ref" (input)="poner('evidencia_ref', $any($event.target).value)" /></label>
+                      <label class="fin-campo"><span>Estado</span>
+                        <select class="fin-select" (change)="poner('estado', $any($event.target).value)">
+                          @for (e of estados; track e) {
+                            <option [value]="e" [selected]="f.estado === e" [disabled]="e === 'HECHO' && !puedeCerrar(p)">{{ textoEstado[e] }}</option>
+                          }
+                        </select></label>
+                      <label class="fin-campo hp-form__ancho"><span>Notas</span>
+                        <textarea class="fin-textarea" maxlength="1000" [value]="f.notas" (input)="poner('notas', $any($event.target).value)"></textarea></label>
+                      @if (p.exige_segregacion && !puedeCerrar(p)) {
+                        <div class="fin-aviso fin-aviso--info hp-form__ancho"><mat-icon>info</mat-icon>
+                          <span>{{ p.estado === 'EN_CURSO' ? 'Usted abrió este paso: debe cerrarlo otra persona.' : 'Póngalo en curso; luego lo cierra otra persona.' }}</span></div>
+                      }
+                      @if (errorForm()) {
+                        <div class="fin-aviso fin-aviso--error hp-form__ancho" role="alert"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div>
+                      }
+                      <div class="hp-form__acciones hp-form__ancho">
+                        <button type="button" class="fin-btn" (click)="cerrarForm()" [disabled]="guardando()">Cancelar</button>
+                        <button type="submit" class="fin-btn fin-btn--primario" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
+                      </div>
+                    </form>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</section>

@@ -1,3 +1,5 @@
+import { ContratacionOfflineService, quedoEnEquipo } from '@/app/core/sync/contratacion/contratacion-offline.service';
+import { PrepararDiaComponent } from '@/app/core/sync/contratacion/preparar-dia.component';
 import {
   Component,
   LOCALE_ID,
@@ -15,7 +17,11 @@ import {
   untracked,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import {
+  EstadoFormulario, claseEstadoFormulario, etiquetaEstadoFormulario, iconoEstadoFormulario,
+  tieneEstadoFormulario, tooltipEstadoFormulario,
+} from '../../service/registro-proceso-contratacion/estado-formulario';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RegistroVistaCaso } from '@/app/core/services/vista-caso.registro';
 import { AdaptadorPipelineCaso } from './pipeline-caso.adaptador';
 import { AccionPaso } from './pipeline-caso.rules';
@@ -27,7 +33,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatBadgeModule } from '@angular/material/badge';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -44,10 +50,21 @@ import { SmartSelectComponent } from '../../../vacancies/components/smart-select
 import { VerPdfsComponent } from '../../components/ver-pdfs/ver-pdfs.component';
 import { DocumentoPromptDialogComponent, DocumentoPrompt } from './documento-prompt.dialog';
 import { FichaCandidatoComponent } from '../../components/ficha-candidato/ficha-candidato.component';
+import { AvanceInscripcionComponent } from '../../components/avance-inscripcion/avance-inscripcion.component';
 import { SelectionQuestionsComponent } from '../../components/selection-questions/selection-questions.component';
 import { HiringQuestionsComponent } from '../../components/hiring-questions/hiring-questions.component';
 import { HelpInformationComponent } from '../../components/help-information/help-information.component';
-import { CameraDialogComponent } from '../../components/camera-dialog/camera-dialog.component';
+import { SolicitudPendientePillComponent } from '../../components/solicitud-aprobacion/solicitud-pendiente-pill.component';
+import { NoAplicaPillComponent } from '../../components/no-aplica-bloqueo/no-aplica-pill.component';
+import {
+  SolicitudAprobacionData, SolicitudAprobacionDialogComponent, SolicitudAprobacionResultado,
+} from '../../components/solicitud-aprobacion/solicitud-aprobacion.dialog';
+import {
+  CODIGOS_BLOQUEO_SOLICITUD, SolicitudesAprobacionService, TipoSolicitud, solicitudDesdeEnlace,
+} from '../../service/solicitudes/solicitudes-aprobacion.service';
+import { rolesDelUsuarioActual } from '../../../aspirante/aspirante-acceso';
+import { CameraDialogComponent, CameraDialogData } from '../../components/camera-dialog/camera-dialog.component';
+import { abrirLineaTiempoPersona } from '../../components/linea-tiempo-persona/linea-tiempo-persona.dialog';
 
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { faltantesDePagoTransporte, FALTA_GUARDAR } from './pago-transporte.rules';
@@ -63,15 +80,68 @@ import {
   ContactoComprobarDialogComponent,
   ContactoComprobarResultado,
 } from '../../components/contacto-comprobar/contacto-comprobar.dialog';
-import { esContratoRealMini, estadoContratoPill, procesoDelContrato, procesoVigente, tieneContratoActivoReal } from './contrato.rules';
+import {
+  contratoEnCurso, cursoDeDocumentos, esDocumentoDeOtroContrato, estadoContratoPill, filtroOtroContrato, procesoContratoEnCurso, procesoDelContrato, procesoVigente,
+  tieneContratoActivoReal, contratoFirmado, firmaDelContrato, FirmaVigente,
+} from './contrato.rules';
+import {
+  CAMPO_CONFIRMACION_BAJA, ESTILOS_AVISO_BAJA_FIRMADO, avisoBajaFirmadoHtml, confirmaBaja,
+  contratoFirmadoEnPlataforma, esBajaSinPermiso, esRechazoPorFirmado, AVISO_SOLICITUD_BAJA_HTML, puedeDarDeBajaDirecto,
+} from './baja-contrato.rules';
+import {
+  DocumentosParametrizadosService,
+} from '../../service/documentos-parametrizados/documentos-parametrizados.service';
+import {
+  CONCEPTOS_EXAMEN,
+  ConceptoExamen,
+  EstadoExamen,
+  conceptoHabilitado as conceptoHabilitadoRegla,
+  etiquetaConcepto,
+  evaluarExamen,
+  examenesSinResultado,
+  resultadosDesdeTitulo,
+  resultadosMarcados,
+  tituloConResultados,
+  tituloSinResultados,
+  ResultadoDeExamen,
+  faltantesParaCargarExamen,
+  motivoConceptoBloqueado as motivoConceptoBloqueadoRegla,
+  normalizarConcepto,
+  textoBloqueoExamen,
+  faltantesExamenParaArl,
+  textoFaltantesArl,
+  textoFaltantesCarga,
+} from './examen-medico.rules';
+import { ExamenMedicoApi } from './examen-medico.api';
+import { ConfigExamen, ContextoValidacion, ExamenIdentidadApi, chequearIdentidadExamenes } from './examen-identidad';
+import {
+  FechaLeidaExamen, IngresoReferencia, TemporalEsperada, ValidacionCampo, fechaCorta, temporalDe, validarVigencia,
+} from './examen-validacion.rules';
+import { VacantesService } from '../../service/vacantes/vacantes.service';
+import {
+  EstadoArl, esCertificadoArlDelProceso, evaluarArl, faltantesArl, textoBloqueoArl, tieneCertificadoArl,
+} from './arl.rules';
+import { diferenciaArlContrato, htmlDiferenciaArl, mensajeDiferenciaArl } from './arl-finalizar.rules';
+import {
+  DetalleContratoActivo, detalleContratoActivo, lineaDetalleContrato, procesoDeLaFirma, tooltipContratoActivo,
+} from './contrato-activo.aviso';
+import { AvisoSemanasCotizadas, avisoSemanasCotizadas, htmlAvisoSemanas } from './semanas-cotizadas.aviso';
+import {
+  ESPERA_AVISO_MS, FUENTES_ANTECEDENTES, SONDEO_AVISO_MS, SONDEO_VIGILANCIA_MS, VIGILANCIA_MS,
+  clasificarCola, firmaCola, progresoForzadoHtml, resumenForzado,
+} from './antecedentes-forzado.rules';
+import { ArlApi } from './arl.api';
+import { ArlAfiliacionComponent } from '../../components/arl-afiliacion/arl-afiliacion.component';
+import { PermissionsService } from '@/app/core/services/permissions.service';
 
 import { firstValueFrom, merge, startWith } from 'rxjs';
 import Swal from 'sweetalert2';
 import { mensajeDeErrorLog } from '@/app/shared/utils/mensaje-error';
+import { esDocDelTitular } from '@/app/shared/utils/tipo-doc.util';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { SeleccionEstadoService } from '../../service/seleccion/seleccion-estado.service';
-import { TableDialogComponent } from '@/app/shared/components/table-dialog/table-dialog.component';
+import { abrirHistorialLaboral } from '../../components/historial-laboral/historial-laboral.dialog';
 import {
   AvisoDialogComponent,
   AvisoDialogData,
@@ -87,7 +157,7 @@ import QRCode from 'qrcode';
 import { PdfService } from '@/app/shared/services/pdf/pdf.service';
 import { HomeService } from '../../../home/service/home.service';
 import { ReportesService } from '../../service/reportes/reportes.service';
-import { RobotsService, EstadoColaAntecedentes } from '../../service/robots/robots.service';
+import { RobotsService, EstadoColaAntecedentes, RegimenExcepcionAdres } from '../../service/robots/robots.service';
 import { HiringService } from '../../service/hiring.service';
 import {
   ArlExcelError,
@@ -98,7 +168,6 @@ import {
 import { ElectronWindowService } from '@/app/core/services/electron-window.service';
 import { getLocalStorageItem } from '@/app/core/utils/safe-storage';
 
-import { ColumnDefinition } from '@/app/shared/models/advanced-table-interface';
 import {
   ClaveAvance,
   PanelSeleccion,
@@ -107,6 +176,7 @@ import {
 import { Avance, avanceDeForm, pctDe, sumarAvances } from '../../shared/progreso.util';
 import { AutoGuardado } from '../../shared/auto-guardado';
 import { AutoGuardadoEstadoComponent } from '../../components/auto-guardado-estado/auto-guardado-estado.component';
+import { RobotsSaludChipComponent } from '../../components/robots-salud-chip/robots-salud-chip.component';
 
 export const MY_DATE_FORMATS: MatDateFormats = {
   parse: { dateInput: 'DD/MM/YYYY' },
@@ -153,6 +223,9 @@ interface CapaPipeline {
   readonly claves: readonly ClaveAvance[];
 }
 
+/** Avisos de la persona que se muestran de a uno (ver colaAvisos). */
+type AvisoCabecera = 'contrato' | 'noAplica' | 'regimen' | 'semanas' | 'formulario';
+
 interface SubPasoSeleccion {
   readonly id: string;
   readonly label: string;
@@ -163,6 +236,11 @@ interface SubPasoSeleccion {
   readonly panel: PanelSeleccion | null;
   /** Bloque que reporta el avance; `null` si no se mide. */
   readonly clave: ClaveAvance | null;
+  /**
+   * Sub-pestaña de `app-hiring-questions` cuando el paso se pinta allí (pestaña 4)
+   * aunque cuelgue de Selección: hoy solo Cédula & Huella.
+   */
+  readonly subIdx?: number;
 }
 
 interface SubPasoContratacion {
@@ -179,6 +257,7 @@ interface SubPasoContratacion {
   selector: 'app-recruitment-pipeline',
   standalone: true,
   imports: [
+    PrepararDiaComponent,
     FormsModule, ReactiveFormsModule,
     MatIconModule, MatTabsModule, MatDatepickerModule, MatMomentDateModule,
     MatTooltipModule, MatDialogModule, MatBadgeModule, MatSnackBarModule,
@@ -186,8 +265,11 @@ interface SubPasoContratacion {
     SharedModule,
     MatMenuModule,
     FichaCandidatoComponent,
-    SearchForCandidateComponent, SelectionQuestionsComponent, HiringQuestionsComponent, HelpInformationComponent,
+    AvanceInscripcionComponent,
+    SearchForCandidateComponent, SelectionQuestionsComponent, HiringQuestionsComponent, HelpInformationComponent, SolicitudPendientePillComponent, NoAplicaPillComponent,
     AutoGuardadoEstadoComponent,
+    RobotsSaludChipComponent,
+    ArlAfiliacionComponent,
     SmartSelectComponent,
     RouterLink
   ],
@@ -360,10 +442,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     const img = ev.target as HTMLImageElement | null;
     console.info('[avatar] foto cargada OK:', img?.src);
   }
-  /** Badge "✓" del carnet: mismo proceso que usa generarCarnetIndividual. */
+  /** Badge "✓" del carnet: el del contrato en curso (el de un contrato dado de baja no cuenta). */
   carnetGeneradoUI = computed<boolean>(() => {
     const cand = this.candidatoSeleccionado();
-    const proc = procesoDelContrato(cand) ?? procesoVigente(cand);
+    const proc = procesoContratoEnCurso(cand) ?? procesoVigente(cand);
     return proc?.contrato?.carnet_generado === true;
   });
 
@@ -378,7 +460,12 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       return Array.isArray(exams) && exams.length > 0;
     } catch { return false; }
   });
-  tieneArlUI = computed(() => !!this.arlDoc());
+  /** Certificado ARL del proceso en curso (los del legacy y de contratos anteriores no cuentan). */
+  readonly arlDocDelProceso = computed<ServerDocInfo | null>(() => {
+    const p = this.procesoContratacion();
+    return this.arlDocs().find((d) => esCertificadoArlDelProceso(d as any, p?.id, p?.arl?.documento_id)) ?? null;
+  });
+  tieneArlUI = computed(() => !!this.arlDocDelProceso());
 
   // Helpers para badges
   badge(kind: BioKind) { return this.tiene(kind) ? '✓' : '✗'; }
@@ -440,6 +527,8 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   // ───────── DI ─────────
   private fb = inject(FormBuilder);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
+  private readonly solicitudes = inject(SolicitudesAprobacionService);
   private snack = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private destroyRef = inject(DestroyRef);
@@ -461,6 +550,17 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   private reportesSvc = inject(ReportesService);
   private robotsSvc = inject(RobotsService);
   private hiringSvc = inject(HiringService);
+  private readonly examenApi = inject(ExamenMedicoApi);
+  private readonly identidadExamenApi = inject(ExamenIdentidadApi);
+  private readonly arlApi = inject(ArlApi);
+  private readonly permisos = inject(PermissionsService);
+  /**
+   * «Cerrar contratación» lleva al módulo «Cierre de contratación» (V182, 24-nov-2026). Solo lo
+   * ve quien puede leer ESE módulo (fail-closed: con el árbol viejo en caché, sin el módulo,
+   * no sale hasta volver a entrar). Antes dependía de leer el Reporte de Contratación.
+   */
+  readonly puedeCerrarContratacion = this.permisos.canReadExactRoute('/dashboard/hiring/cierre-contratacion');
+  private readonly docsParametrizados = inject(DocumentosParametrizadosService);
 
   /**
    * El candidato quedó EN ESPERA de vacante o NO APLICA (observación del
@@ -482,7 +582,22 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    */
   readonly contratoActivo = computed<boolean>(() =>
     tieneContratoActivoReal(this._procesoContrato())
+    && contratoFirmado(this._procesoDeLaFirma(), this.firmaContrato())
+    // Grupo F (foráneos, 2026-11-30): firman PRIMERO y se llenan después; firmado sin «Contratar»
+    // todavía no es un contrato cerrado, así que no se cierran Contratación ni Documentos.
+    && !(this._procesoContrato()?.examen_bloqueo?.grupo_foraneos === true && this._procesoContrato()?.contratado !== true)
   );
+
+  /** Contra qué proceso se mide la firma del contrato del header (ver procesoDeLaFirma). */
+  private readonly _procesoDeLaFirma = computed<any>(() =>
+    procesoDeLaFirma(this.candidatoSeleccionado(), this._procesoContrato())
+  );
+
+  /**
+   * Firma del contrato en curso (ms-templates), por correo o en la oficina (ver firmaDelContrato);
+   * null = ninguna o sin consultar.
+   */
+  readonly firmaContrato = signal<FirmaVigente | null>(null);
 
   /**
    * Proceso del que se lee el contrato. NO es necesariamente el de la primera
@@ -494,6 +609,11 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     procesoDelContrato(this.candidatoSeleccionado())
   );
 
+  /** Contrato que se tramita: el del header salvo tras una baja (ver procesoContratoEnCurso). */
+  private readonly _procesoContratoEnCurso = computed<any>(() =>
+    procesoContratoEnCurso(this.candidatoSeleccionado())
+  );
+
   /** Estado del pill de contrato del header: activo / retirado / en_tramite / sin_fila. */
   readonly contratoPill = computed(() =>
     estadoContratoPill(this._procesoContrato())
@@ -501,6 +621,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
 
   /** La fila de contrato que pinta el header (fecha de retiro, código...). */
   readonly contratoHeader = computed<any>(() => this._procesoContrato()?.contrato ?? null);
+
+  /**
+   * Detalle del contrato activo (empresa usuaria, finca, ingreso, código, temporal y firma)
+   * para el banner y el tooltip del pill "Contratado" (novedad 2026-11-10). Mismo proceso
+   * que el pill; null si no hay contrato activo real. Ver contrato-activo.aviso.ts.
+   */
+  readonly detalleContrato = computed<DetalleContratoActivo | null>(() => {
+    // Si el proceso del contrato es la copia del sistema viejo de otro del mismo ingreso, el texto
+    // sale del original (código, finca, firma): ver contratoOriginal (2026-11-11).
+    const proc = this._procesoDeLaFirma();
+    return detalleContratoActivo(proc, contratoFirmado(proc, this.firmaContrato()));
+  });
+  readonly lineaContratoBanner = computed<string>(() => lineaDetalleContrato(this.detalleContrato()));
+  readonly tooltipContratoPill = computed<string>(() => tooltipContratoActivo(this.detalleContrato()));
 
   // ───────── Override "Modificar de todas formas" ─────────
   /**
@@ -511,6 +645,208 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * al cambiar de candidato (ver onCandidatoSeleccionado).
    */
   readonly modificacionForzada = signal(false);
+
+  /**
+   * El usuario cerró el aviso ámbar de "Edición forzada habilitada". Solo oculta
+   * el banner: el override sigue activo. Vuelve a mostrarse al reactivar el
+   * override o al cambiar de candidato.
+   */
+  readonly avisoForzadaOculto = signal(false);
+
+  /**
+   * Último NO APLICA de la persona, de cualquier proceso (`no_aplica_previo` de
+   * `by-document?full=1`). Al volver a presentarse se le abre un proceso nuevo y
+   * el veredicto viejo ya no está en `entrevistas[0]`: sin esto nadie se entera.
+   */
+  readonly noAplicaPrevio = computed<{
+    proceso_id: number; es_proceso_actual: boolean;
+    motivo: string | null; evaluador: string | null; fecha: string | null;
+  } | null>(() => this.candidatoSeleccionado()?.no_aplica_previo ?? null);
+
+  /** El usuario cerró el aviso de NO APLICA; vuelve al cambiar de candidato. */
+  readonly avisoNoAplicaOculto = signal(false);
+
+  /**
+   * El robot de ADRES reporta a la persona en régimen especial o de excepción
+   * (`regimen_excepcion` de `/Robots/resultados-antecedentes`). Aviso ámbar, no
+   * bloquea: quien contrata tiene que saberlo antes de afiliarla.
+   */
+  readonly regimenExcepcion = signal<RegimenExcepcionAdres | null>(null);
+  readonly avisoRegimenOculto = signal(false);
+  private regimenExcepcionDoc = '';
+
+  /** Pide a ms-automation el régimen que dejó el robot de ADRES. */
+  private cargarRegimenExcepcion(doc: string, tipoDoc: string | null, forzar = false): void {
+    if (!forzar && doc === this.regimenExcepcionDoc) return;
+    this.regimenExcepcionDoc = doc;
+    if (forzar) RecruitmentPipelineComponent.regimenCache.delete(doc);
+    // Ya revisada en esta sesión: el aviso sale al instante.
+    const enCache = RecruitmentPipelineComponent.regimenCache.get(doc);
+    this.regimenExcepcion.set(enCache ?? null);
+    if (!doc || enCache !== undefined) return;
+
+    // ms-automation ya lee la observación del PDF de ADRES (el robot no la
+    // transcribe) y la deja escrita: el navegador no descarga nada.
+    this.robotsSvc.getResultadosAntecedentes(doc, tipoDoc).subscribe({
+      next: (r) => {
+        const rx = r?.regimen_excepcion ?? null;
+        RecruitmentPipelineComponent.regimenCache.set(doc, rx);
+        if (this.regimenExcepcionDoc === doc) this.regimenExcepcion.set(rx);
+      },
+      // Sin resultados no hay aviso; no es un error para el operador.
+      error: () => { },
+    });
+  }
+
+  /** Resultado por cédula en esta sesión (null = revisada, sin excepción). */
+  private static readonly regimenCache = new Map<string, RegimenExcepcionAdres | null>();
+
+  /**
+   * Persona de 40 años o más sin semanas cotizadas en el proceso (novedad 2026-11-11): hay que
+   * saberlas, salen en la ficha técnica. Se apaga solo al guardarlas en Antecedentes (la recarga
+   * del candidato las trae). Ver semanas-cotizadas.aviso.ts.
+   */
+  readonly avisoSemanas = computed<AvisoSemanasCotizadas | null>(() =>
+    avisoSemanasCotizadas(this.candidatoSeleccionado()));
+  /** El usuario cerró el aviso de semanas; vuelve al cambiar de candidato. */
+  readonly avisoSemanasOculto = signal(false);
+
+  /** Lleva a Selección › Antecedentes, donde se escriben las semanas cotizadas. */
+  irAAntecedentes(): void {
+    const sub = this.subSeleccion.find(s => s.id === 'antecedentes');
+    if (sub) this.abrirSubSeleccion(sub);
+  }
+
+  /**
+   * El aviso de semanas sale como MODAL, no como banner (pedido de la oficina, 2026-11-12).
+   * Conserva su turno en la cola de avisos: se abre cuando le toca (avisoActual) y cerrarlo,
+   * con cualquier botón, Esc o clic afuera, es darlo por visto para esta persona
+   * (avisoSemanasOculto), igual que la X del banner. Una vez abierto no se cierra solo porque
+   * llegue tarde otro aviso que va antes en la cola (ADRES, firma del contrato): eso lo haría
+   * parpadear. Solo se cierra solo si la persona cambia o el dato ya no falta.
+   */
+  private dialogSemanas: MatDialogRef<AvisoDialogComponent, boolean> | null = null;
+  private dialogSemanasDoc = '';
+
+  /** Lo llama el effect del constructor; separado para poder probarlo sin montar la pantalla. */
+  sincronizarDialogSemanas(): void {
+    const doc = String(this.candidatoSeleccionado()?.numero_documento ?? '').trim();
+    if (this.dialogSemanas && (!this.avisoSemanas() || this.dialogSemanasDoc !== doc)) {
+      this.cerrarDialogSemanas();
+    }
+    if (this.avisoActual() === 'semanas' && !this.dialogSemanas) this.abrirDialogSemanas(doc);
+  }
+
+  private abrirDialogSemanas(doc: string): void {
+    const sc = this.avisoSemanas();
+    if (!sc) return;
+    const puedeIr = !this.bloqueoContratoTabs();
+    // El nombre lo pone otro effect que puede correr después de este: se recalcula aquí.
+    this.getFullName();
+    const ref = this.dialog.open<AvisoDialogComponent, AvisoDialogData, boolean>(AvisoDialogComponent, {
+      data: {
+        icono: 'warning',
+        titulo: 'Faltan las semanas cotizadas',
+        html: htmlAvisoSemanas(this.nombreCandidato, sc, this.textoColaAvisos()),
+        textoConfirmar: puedeIr ? 'Ir a Antecedentes' : 'Entendido',
+        textoCancelar: puedeIr ? 'Ahora no' : undefined,
+      },
+      autoFocus: 'dialog',
+      restoreFocus: false,
+    });
+    this.dialogSemanas = ref;
+    this.dialogSemanasDoc = doc;
+    ref.afterClosed().subscribe(ir => {
+      // Cerrado por cerrarDialogSemanas (cambió la persona o ya no aplica): no es del usuario.
+      if (this.dialogSemanas !== ref) return;
+      this.dialogSemanas = null;
+      this.avisoSemanasOculto.set(true);
+      if (ir === true && !this.bloqueoContratoTabs()) this.irAAntecedentes();
+    });
+  }
+
+  private cerrarDialogSemanas(): void {
+    const ref = this.dialogSemanas;
+    this.dialogSemanas = null;
+    ref?.close();
+  }
+
+  // ───────── Avisos de la persona, uno a la vez (2026-11-11) ─────────
+  /**
+   * Avisos que tocan a la persona abierta, en orden. Antes salían todos apilados; ahora se ve
+   * UNO y al cerrarlo aparece el siguiente (pedido de la oficina). El de contrato activo no se
+   * cierra: es el bloqueo y lleva las dos salidas, así que los demás esperan a que se dé de baja
+   * o se use «Modificar de todas formas» (que lo vuelve el aviso ámbar, este sí cerrable).
+   * El de formulario incompleto solo entra con la Entrevista abierta (ver avisoFormularioEntrevista).
+   */
+  readonly colaAvisos = computed<AvisoCabecera[]>(() => {
+    const cola: AvisoCabecera[] = [];
+    if (this.contratoActivo() && !(this.modificacionForzada() && this.avisoForzadaOculto())) cola.push('contrato');
+    if (this.noAplicaPrevio() && !this.avisoNoAplicaOculto()) cola.push('noAplica');
+    if (this.regimenExcepcion() && !this.avisoRegimenOculto()) cola.push('regimen');
+    if (this.avisoSemanas() && !this.avisoSemanasOculto()) cola.push('semanas');
+    if (this.avisoFormularioEntrevista()) cola.push('formulario');
+    return cola;
+  });
+
+  /** El aviso que se muestra ahora (null = ninguno). */
+  readonly avisoActual = computed<AvisoCabecera | null>(() => this.colaAvisos()[0] ?? null);
+
+  /** Línea al pie del aviso visible cuando hay más esperando ('' si es el único). */
+  readonly textoColaAvisos = computed<string>(() => {
+    const resto = this.colaAvisos().length - 1;
+    if (resto < 1) return '';
+    const cuantos = resto === 1 ? 'Hay 1 aviso más' : `Hay ${resto} avisos más`;
+    return this.avisoActual() === 'contrato' && !this.modificacionForzada()
+      ? `${cuantos} de esta persona: aparece${resto === 1 ? '' : 'n'} al dar de baja o al usar «Modificar de todas formas».`
+      : `${cuantos}: al cerrar este aparece el siguiente.`;
+  });
+
+  // ───────── Estado del registro (punto 2 del informe a Selección, 2026-11-04) ─────────
+  /**
+   * Solo registro / a medias «paso X de 22» / completo, con las secciones que le
+   * faltan. Lo calcula ms-hr (mismo cálculo que la cola del día) y se pide en
+   * cada carga de la ficha: la Entrevista va llenando secciones.
+   */
+  readonly estadoFormulario = signal<EstadoFormulario | null>(null);
+  readonly avisoFormularioOculto = signal(false);
+  private estadoFormularioDoc = '';
+  private estadoFormularioSeq = 0;
+
+  private cargarEstadoFormulario(doc: string, tipoDoc: string | null): void {
+    const seq = ++this.estadoFormularioSeq;
+    if (doc !== this.estadoFormularioDoc) {
+      this.estadoFormularioDoc = doc;
+      this.estadoFormulario.set(null);
+      this.avisoFormularioOculto.set(false);
+    }
+    if (!doc) return;
+    this.registroProceso.getEstadoFormulario(doc, tipoDoc).subscribe({
+      next: (e) => {
+        if (seq === this.estadoFormularioSeq && tieneEstadoFormulario(e)) this.estadoFormulario.set(e);
+      },
+      // Sin estado se pinta la píldora de siempre (formulario_paso/completo).
+      error: () => { },
+    });
+  }
+
+  readonly etiquetaEstadoFormulario = etiquetaEstadoFormulario;
+  readonly tooltipEstadoFormulario = tooltipEstadoFormulario;
+  readonly claseEstadoFormulario = claseEstadoFormulario;
+  readonly iconoEstadoFormulario = iconoEstadoFormulario;
+
+  /**
+   * Aviso al abrir la Entrevista: el formulario del candidato no está completo y
+   * esto es lo que falta. No bloquea (la Entrevista puede completar los datos).
+   */
+  readonly avisoFormularioEntrevista = computed<EstadoFormulario | null>(() => {
+    const e = this.estadoFormulario();
+    if (!e || e.estado_formulario === 'COMPLETO' || this.avisoFormularioOculto()) return null;
+    // Con lo que llenó retenido en «Cambios por aprobar» no se dice «le falta»: lo envió
+    // y confundía (2026-11-09). Se aplica o descarta en la bandeja de la oficina (11-17).
+    if ((e.cambios_por_aprobar ?? 0) > 0) return null;
+    return this.subSeleccionActivo() === 'entrevista' ? e : null;
+  });
 
   /** Auditoría del override para mostrar en el banner (la fecha la sella el servidor). */
   readonly overrideAuditNombre = signal<string>('');
@@ -530,9 +866,15 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    */
   activarModificacionForzada(): void {
     this.modificacionForzada.set(true);
+    this.avisoForzadaOculto.set(false);
     const proc = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso;
     this.overrideAuditNombre.set(proc?.modificado_por || '');
     this.overrideAuditFecha.set(proc?.modificado_en || null);
+  }
+
+  /** Cierra el aviso de edición forzada sin desactivar el override. */
+  ocultarAvisoForzada(): void {
+    this.avisoForzadaOculto.set(true);
   }
 
   /** Nombre del usuario logueado (localStorage `user`) para la auditoría del override. */
@@ -610,6 +952,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     procesoVigente(this.candidatoSeleccionado())
   );
 
+  /** Proceso cuyo candado de remisión se muestra (aviso de la remisión con dueño). */
+  readonly procesoIdRemision = computed<number | null>(() => {
+    const id = Number(this._proceso()?.id);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
+
+  /**
+   * Procesos cuyas solicitudes pendientes muestra el pill «… en solicitud» (28-nov): el vigente
+   * (remisión) y el del contrato (baja), que no siempre son el mismo.
+   */
+  readonly procesosSolicitud = computed<number[]>(() =>
+    [this.procesoIdRemision(), Number(this._procesoContrato()?.id)]
+      .filter((x): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0));
+
   /** El pill solo aparece si hay vacante remitida y es de tipo prueba técnica. */
   readonly esPruebaTecnica = computed<boolean>(() => esVacanteDePruebaTecnica(this._proceso()));
 
@@ -634,9 +990,64 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   readonly MOTIVO_PRUEBA_PENDIENTE =
     'Primero registra que pasó la prueba técnica (Selección → Remisión)';
 
-  /** ¿Este sub-paso del rail está cerrado por prueba técnica pendiente? */
+  /**
+   * Exámenes de ingreso tampoco se abre con la Remisión a medias: vacante,
+   * tipo y los datos que pide ese tipo (ver `publicarAvanceRemision` en
+   * help-information). Se lee del avance que publica la pestaña; mientras no
+   * lo ha publicado no se cierra, para no parpadear al cambiar de persona.
+   */
+  readonly remisionIncompleta = computed<boolean>(() => {
+    const a = this.nav.avance('remision');
+    return !!a && a.total > 0 && a.hechos < a.total;
+  });
+
+  readonly motivoRemisionIncompleta = computed<string>(() => {
+    const a = this.nav.avance('remision');
+    const faltan = a ? a.total - a.hechos : 0;
+    return `Primero completa la Remisión: ${faltan === 1 ? 'falta 1 dato' : `faltan ${faltan} datos`}`
+      + ' (Selección → Remisión)';
+  });
+
+  /** Por qué Exámenes de ingreso está cerrado (prueba técnica o remisión), o null. */
+  readonly motivoExamenesCerrados = computed<string | null>(() => {
+    if (this.examenesBloqueadosPorPrueba()) return this.MOTIVO_PRUEBA_PENDIENTE;
+    if (this.remisionIncompleta()) return this.motivoRemisionIncompleta();
+    return null;
+  });
+
+  readonly examenesCerrados = computed<boolean>(() => this.motivoExamenesCerrados() !== null);
+
+  /**
+   * La Entrevista no se abre sin la identidad completa: cédula cargada, correo
+   * comprobado, huella y foto (el 100 % de Cédula & Huella). Mientras el paso
+   * aún pregunta al servidor no se cierra, para no parpadear con cada persona.
+   */
+  readonly entrevistaBloqueadaPorIdentidad = computed<boolean>(() => {
+    const r = this.nav.requisitosIdentidad();
+    return r.resuelto && r.faltantes.length > 0;
+  });
+
+  readonly motivoEntrevistaCerrada = computed<string>(() =>
+    `Para abrir la Entrevista falta: ${this.nav.requisitosIdentidad().faltantes.join(', ')}`
+    + ' (Selección → Cédula & Huella)');
+
+  /** ¿Este sub-paso del rail está cerrado (prueba técnica, ARL o identidad)? */
   subBloqueadoPorPrueba(sub: SubPasoSeleccion): boolean {
-    return sub.id === 'examenes' && this.examenesBloqueadosPorPrueba();
+    if (sub.id === 'entrevista') return this.entrevistaBloqueadaPorIdentidad();
+    if (sub.id === 'arl') return this.motivoArlCerrado() !== null;
+    return sub.id === 'examenes' && this.examenesCerrados();
+  }
+
+  /** Tooltip del paso cerrado en el rail. */
+  motivoSubCerrado(sub: SubPasoSeleccion): string | null {
+    if ((sub.id === 'arl' || sub.id === 'examenes') && this.contratacionExcepcional()) {
+      return this.procesoContratacion()?.examen_bloqueo?.grupo_foraneos === true ? this.MOTIVO_GRUPO_F : this.MOTIVO_EXCEPCIONAL;
+    }
+    if (sub.id === 'arl') return this.motivoArlCerrado();
+    if (sub.id === 'entrevista') {
+      return this.entrevistaBloqueadaPorIdentidad() ? this.motivoEntrevistaCerrada() : null;
+    }
+    return sub.id === 'examenes' ? this.motivoExamenesCerrados() : null;
   }
 
   readonly etiquetaPrueba = computed<string>(() => etiquetaPruebaTecnica(this._proceso()));
@@ -701,6 +1112,524 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     }
   });
 
+  // ───────── Examen médico requerido para contratar (pedido #10) ─────────
+  // La pestaña Contratación se cierra hasta que el proceso tenga el PDF del
+  // examen y un concepto APTO / APTO CON RESTRICCIONES. Solo para procesos
+  // creados desde la fecha de corte (`examen_bloqueo.aplica`, lo decide ms-hr),
+  // y un ADMIN puede saltarlo con motivo. El backend aplica la misma regla al
+  // pasar a contratado (409 EXAMEN_MEDICO_REQUERIDO): esto es la ayuda en
+  // pantalla, no la seguridad.
+
+  /** Los cuatro conceptos del selector. Sin valor por defecto. */
+  readonly CONCEPTOS_EXAMEN = CONCEPTOS_EXAMEN;
+  readonly etiquetaConcepto = etiquetaConcepto;
+
+  /** Concepto elegido en Salud ocupacional (se guarda solo al cambiar). */
+  readonly conceptoForm = signal<ConceptoExamen | null>(null);
+
+  /** Hoy en hora local (AAAA-MM-DD): tope de la fecha del examen, que no puede ser futura. */
+  readonly hoyIso = (() => {
+    const d = new Date();
+    const dos = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  })();
+
+  /** Estado del examen del proceso que se va a contratar. */
+  readonly estadoExamen = computed<EstadoExamen>(() => {
+    const proc = this.procesoContratacion();
+    // El concepto en pantalla es el del último proceso (el que edita Salud
+    // ocupacional); para otro proceso manda lo guardado.
+    const ultimo = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso;
+    const mismo = !!proc && !!ultimo && proc.id === ultimo.id;
+    return evaluarExamen(proc, this.examenDocs(), mismo ? this.conceptoForm() : undefined);
+  });
+
+  readonly motivoBloqueoExamen = computed<string>(() => textoBloqueoExamen(this.estadoExamen()));
+
+  // ───────── ARL del proceso (ms-hr V74, 2026-10-21) ─────────
+  // Paso de Selección tras Exámenes. Desde el 2026-11-11 el certificado es
+  // OPCIONAL: sin él se contrata, y la clase de riesgo sale del cargo de la
+  // vacante remitida. Si lo cargaron incompleto la pestaña Contratación se
+  // cierra, y su fecha de inicio contra la de ingreso la exige ms-hr al
+  // contratar (409 ARL_REQUERIDA). Lo pinta `app-arl-afiliacion`.
+
+  /** Estado de la ARL del proceso que se va a contratar. */
+  readonly estadoArl = computed<EstadoArl>(() => evaluarArl(this.procesoContratacion()));
+
+  /** Vacante de la remisión del proceso: de su cargo salen la clase de riesgo y el % ARL. */
+  readonly publicacionContratacion = computed<number | string | null>(() => {
+    const p = this.procesoContratacion();
+    return p?.publicacion ?? p?.publicacion_id ?? null;
+  });
+
+  /**
+   * La vacante del proceso es de CONTRATACIÓN EXCEPCIONAL (ms-automation V19_2): ms-hr
+   * no exige examen ni ARL para contratar (`aplica=false` en los dos bloqueos) y aquí
+   * los dos pasos quedan como no requeridos.
+   */
+  readonly contratacionExcepcional = computed<boolean>(() => {
+    const p = this.procesoContratacion();
+    return p?.examen_bloqueo?.excepcional === true || p?.arl_bloqueo?.excepcional === true;
+  });
+
+  readonly MOTIVO_GRUPO_F =
+    'No requerido: la vacante es del grupo F (foráneos); solo se pide la firma de sus documentos.';
+
+  readonly MOTIVO_EXCEPCIONAL =
+    'No requerido: la vacante es de contratación excepcional (sin exámenes ni ARL).';
+
+  /** Certificados ARL (tipo 30) del contrato en curso, del más reciente al más viejo. */
+  readonly arlDocs = signal<ServerDocInfo[]>([]);
+
+  /**
+   * Por qué el paso ARL está cerrado, o null si está abierto. Se abre solo
+   * cuando el examen médico deja contratar (apto, apto con restricciones, o
+   * bloqueo saltado por un ADMIN).
+   */
+  readonly motivoArlCerrado = computed<string | null>(() => {
+    if (this.bloqueoContratoTabs()) return 'Dé de baja el contrato activo o usa Modificar de todas formas para continuar';
+    if (this.bloqueado()) return `Candidato ${this.motivoBloqueo()}: no se registra la ARL.`;
+    const examenesCerrados = this.motivoExamenesCerrados();
+    if (examenesCerrados) return examenesCerrados;
+    if (this.estadoExamen().bloquea) {
+      return 'Primero resuelve el examen médico cargado: concepto APTO o APTO CON RESTRICCIONES.';
+    }
+    return this.motivoArlPorExamen();
+  });
+
+  /** Por qué Contratación está cerrada (examen y/o ARL), para tooltips. */
+  readonly motivoBloqueoContratacion = computed<string>(() =>
+    [textoBloqueoExamen(this.estadoExamen()), textoBloqueoArl(this.estadoArl())].filter(Boolean).join('\n\n'));
+
+  /** Lo que falta para contratar, examen y ARL juntos (banner de Contratación). */
+  readonly faltantesContratacion = computed<string[]>(() => [
+    ...(this.estadoExamen().bloquea ? this.estadoExamen().faltantes : []),
+    ...(this.estadoArl().bloquea ? this.estadoArl().faltantes : []),
+  ]);
+
+  /** Aviso al intentar entrar a Contratación con el examen o la ARL pendientes. */
+  async avisarBloqueoContratacion(): Promise<boolean> {
+    if (this.estadoExamen().bloquea) return this.avisarBloqueoExamen();
+    if (this.estadoArl().bloquea) return this.avisarBloqueoArl();
+    return true;
+  }
+
+  async avisarBloqueoArl(): Promise<boolean> {
+    const e = this.estadoArl();
+    const lista = e.faltantes.map((f) => `<li>${f}</li>`).join('');
+    const admin = this.esAdminUsuario();
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Revisa el certificado de la ARL',
+      html: `<p style="margin:0 0 8px">Al certificado cargado le falta:</p>
+             <ul style="text-align:left;margin:0;padding-left:18px">${lista}</ul>
+             <p style="margin:10px 0 0;font-size:13px;color:#666">Complétalo en <b>Selección → ARL</b>.</p>`,
+      showCancelButton: admin,
+      confirmButtonText: 'Ir a ARL',
+      cancelButtonText: 'Saltar bloqueo (ADMIN)',
+      confirmButtonColor: '#21263C',
+      reverseButtons: true,
+    });
+    if (r.isConfirmed) {
+      const arl = this.subSeleccion.find((s) => s.id === 'arl');
+      if (arl) this.abrirSubSeleccion(arl);
+      return false;
+    }
+    if (admin && r.dismiss === Swal.DismissReason.cancel) {
+      const proc = this.procesoContratacion();
+      if (!proc?.id) return false;
+      const { value: motivo } = await Swal.fire<string>({
+        icon: 'question',
+        title: 'Saltar el bloqueo de la ARL',
+        html: '<p style="margin:0;font-size:13px">Queda registrado a tu nombre, con la fecha y el motivo.</p>',
+        input: 'textarea',
+        inputPlaceholder: 'Motivo (obligatorio)',
+        showCancelButton: true,
+        confirmButtonText: 'Saltar bloqueo',
+        cancelButtonText: 'Cancelar',
+        reverseButtons: true,
+        inputValidator: (v) => (!v || v.trim().length < 5) ? 'Escribe el motivo (mínimo 5 caracteres).' : undefined,
+      });
+      if (!motivo) return false;
+      try {
+        await firstValueFrom(this.arlApi.saltarBloqueo(proc.id, motivo.trim()));
+        this.recargarCandidato();
+        return true;
+      } catch (err: any) {
+        await Swal.fire({ icon: 'error', title: 'No se saltó el bloqueo', text: err?.error?.detail || 'Intenta de nuevo.' });
+      }
+    }
+    return false;
+  }
+
+  /** La ARL cambió en el servidor: se relee la persona (candado) y el expediente (Documentos). */
+  alGuardarArl(): void {
+    const ced = String(this.candidatoSeleccionado()?.numero_documento ?? '').trim();
+    if (ced) void this.refreshDocsDelCandidato(ced, true);
+    this.recargarCandidato();
+  }
+
+  /**
+   * Avance del paso ARL en el rail: certificado, ARL, fecha y tipo de cotizante. Sin
+   * certificado el paso no se mide (es opcional desde el 2026-11-11): no suma ni resta.
+   */
+  private publicarAvanceArl(): void {
+    if (this.contratacionExcepcional()) { this.nav.publicar('arl', { hechos: 1, total: 1 }); return; }
+    const a = this.procesoContratacion()?.arl ?? null;
+    if (!tieneCertificadoArl(a)) { this.nav.publicar('arl', { hechos: 0, total: 0 }); return; }
+    this.nav.publicar('arl', { hechos: 4 - faltantesArl(a).length, total: 4 });
+  }
+
+  /** El examen quedó APLAZADO: el proceso sigue abierto, en espera. */
+  readonly examenAplazado = computed<boolean>(() => this.conceptoForm() === 'APLAZADO');
+
+  // ───────── Orden estricto de Salud ocupacional ─────────
+  // 1) IPS principal + Lista de exámenes → 2) «Cargar examen» (sube el PDF ya,
+  // sin tocar el concepto) → 3) concepto. Ver examen-medico.rules.ts.
+
+  /** IPS y lista de exámenes en pantalla (el formulario no es una señal). */
+  private readonly saludValores = signal<{ ips: unknown; exams: unknown; restricciones: unknown; fecha: unknown }>(
+    { ips: '', exams: [], restricciones: '', fecha: '' });
+
+  private syncSaludValores(): void {
+    this.saludValores.set({
+      ips: this.formGroup3?.get('ips')?.value ?? '',
+      exams: this.formGroup3?.get('selectedExams')?.value ?? [],
+      restricciones: this.formGroup3?.get('restricciones')?.value ?? '',
+      fecha: this.formGroup3?.get('fechaExamen')?.value ?? '',
+    });
+  }
+
+  /**
+   * Por qué el examen no deja abrir la ARL (null si está completo): IPS, lista,
+   * PDF, concepto que deja contratar, restricciones y fecha de realización. Lo
+   * salta un ADMIN con el mismo salto del bloqueo del examen.
+   */
+  readonly motivoArlPorExamen = computed<string | null>(() => {
+    if (this.contratacionExcepcional()) return null;
+    if (this.estadoExamen().salto) return null;
+    const v = this.saludValores();
+    return textoFaltantesArl(faltantesExamenParaArl({
+      ips: v.ips,
+      examenes: v.exams,
+      pdfCargado: this.pdfExamenDelProceso(),
+      concepto: this.conceptoForm(),
+      restricciones: v.restricciones,
+      fechaExamen: v.fecha,
+    }));
+  });
+
+  /** Obligatorios que faltan para poder cargar el PDF del examen. */
+  readonly faltantesCargaExamen = computed<string[]>(() => {
+    const v = this.saludValores();
+    return faltantesParaCargarExamen(v.ips, v.exams);
+  });
+  readonly textoFaltantesCargaExamen = computed<string>(() => textoFaltantesCarga(this.faltantesCargaExamen()));
+  readonly puedeAdjuntarExamen = computed<boolean>(() => this.faltantesCargaExamen().length === 0);
+
+  /** Id del proceso al que se le cargó el PDF en esta sesión (no espera a releer). */
+  private readonly examenSubidoEnProceso = signal<number | null>(null);
+  /** «Cargar examen» en curso. */
+  readonly subiendoExamen = signal(false);
+  /** Último PDF cargado desde esta pantalla (para el estado junto al botón). */
+  readonly ultimoExamenCargado = signal<{ nombre: string; procesoId: number | null } | null>(null);
+
+  // ───────── Datos del examen (novedad de la oficina, 2026-11-11) ─────────
+  // Temporal, fecha de realización y vigencia (±14 días del ingreso): ver
+  // examen-validacion.rules.ts. La cédula y el nombre los decide ms-documents
+  // (`bloquea`): un examen que no es de la persona no se carga.
+
+  private readonly vacantesSvc = inject(VacantesService);
+
+  /**
+   * Fecha de ingreso contra la que se mide la vigencia: la del contrato o, mientras no la
+   * haya, la que propone la vacante (la misma referencia del paso ARL, ms-hr).
+   */
+  readonly ingresoReferenciaExamen = signal<IngresoReferencia | null>(null);
+
+  private readonly _efIngresoExamen = effect(() => {
+    const id = this.procesoIdExamen();
+    untracked(() => void this.leerIngresoReferencia(id));
+  });
+
+  private async leerIngresoReferencia(id = this.procesoIdExamen()): Promise<IngresoReferencia | null> {
+    if (id == null) {
+      this.ingresoReferenciaExamen.set(null);
+      return null;
+    }
+    try {
+      const e = await firstValueFrom(this.arlApi.estado(id));
+      if (id !== this.procesoIdExamen()) return null; // cambió la persona
+      const ref: IngresoReferencia = { fecha: e?.fecha_ingreso_referencia ?? null, origen: e?.fecha_ingreso_origen ?? null };
+      this.ingresoReferenciaExamen.set(ref);
+      return ref;
+    } catch {
+      if (id === this.procesoIdExamen()) this.ingresoReferenciaExamen.set(null);
+      return null;
+    }
+  }
+
+  /** Vigencia del examen: «Fecha realización» contra el ingreso (±14 días = alarma). */
+  readonly vigenciaExamen = computed<ValidacionCampo | null>(() => {
+    const fecha = String(this.saludValores().fecha ?? '').trim();
+    return fecha ? validarVigencia(fecha, this.ingresoReferenciaExamen()) : null;
+  });
+
+  /** Fecha leída del examen cargado en esta sesión (para compararla con la escrita). */
+  readonly lecturaExamen = signal<{ procesoId: number | null; fecha: FechaLeidaExamen } | null>(null);
+
+  readonly avisoFechaLeida = computed<{ alerta: boolean; texto: string } | null>(() => {
+    const l = this.lecturaExamen();
+    if (!l || l.procesoId !== this.procesoIdExamen()) return null;
+    const escrita = String(this.saludValores().fecha ?? '').slice(0, 10);
+    const de = l.fecha.origen === 'EXAMEN' ? 'leída del certificado' : 'fecha de impresión del certificado';
+    if (escrita && escrita !== l.fecha.fecha) {
+      return { alerta: true, texto: `El examen cargado dice ${fechaCorta(l.fecha.fecha)} (${de}) y aquí está ${fechaCorta(escrita)}.` };
+    }
+    return { alerta: false, texto: `Fecha del examen cargado: ${fechaCorta(l.fecha.fecha)} (${de}).` };
+  });
+
+  /** La temporal del proceso: la del contrato o, sin él, la de la vacante remitida. */
+  private async temporalEsperadaExamen(): Promise<TemporalEsperada | null> {
+    const delContrato = temporalDe(this.procesoContratacion()?.contrato?.temporal);
+    if (delContrato) return { temporal: delContrato, origen: 'CONTRATO' };
+    const pub = this.publicacionContratacion();
+    if (pub == null || pub === '') return null;
+    try {
+      const vac: any = await firstValueFrom(this.vacantesSvc.obtenerVacante(String(pub)));
+      const t = temporalDe(vac?.temporal ?? vac?.empresa_temporal);
+      return t ? { temporal: t, origen: 'VACANTE' } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Temporal, ingreso y fecha escrita para validar el examen. Nada de esto frena la carga si falla. */
+  private async contextoValidacionExamen(): Promise<ContextoValidacion> {
+    const tope = <T>(p: Promise<T>, ms = 5000) =>
+      Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    const [temporalEsperada, ingreso] = await Promise.all([
+      tope(this.temporalEsperadaExamen()),
+      tope(this.leerIngresoReferencia()),
+    ]);
+    return {
+      temporalEsperada: temporalEsperada ?? null,
+      ingreso: ingreso ?? this.ingresoReferenciaExamen(),
+      fechaExamenCampo: String(this.formGroup3.get('fechaExamen')?.value ?? '').slice(0, 10) || null,
+    };
+  }
+
+  /**
+   * Deja el resultado de la verificación del documento ya subido. Si ms-documents dice que
+   * no es de la persona (409, lo da de baja) devuelve el motivo: el examen NO se enlaza.
+   * Un fallo o una demora del verificador no frena: el barrido lo revisa en unos minutos.
+   */
+  private async registrarIdentidadExamen(documentoId: number, justificacion: string | null): Promise<string | null> {
+    const pedido = firstValueFrom(this.identidadExamenApi.registrar(documentoId, justificacion))
+      .then(() => null)
+      .catch((e: any) => {
+        if (e?.status === 409 && e?.error?.codigo === 'EXAMEN_NO_ES_DE_LA_PERSONA') {
+          return String(e.error.detail || e.error.motivo_bloqueo || 'El examen no es de esta persona.');
+        }
+        console.warn('[examen] verificación de identidad no registrada:', e);
+        return null;
+      });
+    return Promise.race([pedido, new Promise<null>((r) => setTimeout(() => r(null), 15000))]);
+  }
+
+  // ───── Soporte de «Apto con restricciones» (tipo SOPORTE_RESTRICCIONES_MEDICAS, ms-documents V35) ─────
+
+  private configExamen: Promise<ConfigExamen | null> | null = null;
+
+  /** Id del tipo del soporte (se pide una vez); null si ms-documents aún no lo tiene. */
+  private tipoSoporteRestricciones(): Promise<number | null> {
+    this.configExamen ??= firstValueFrom(this.identidadExamenApi.config()).catch(() => {
+      this.configExamen = null; // se reintenta la próxima vez
+      return null;
+    });
+    return this.configExamen.then((c) => c?.tipo_soporte_restricciones ?? null);
+  }
+
+  /** Soportes de las restricciones del proceso en curso. */
+  readonly soportesRestriccion = signal<ServerDocInfo[]>([]);
+  readonly subiendoSoporte = signal(false);
+
+  /** Elegir el PDF ya lo verifica y lo carga (el diálogo es la confirmación). */
+  async alElegirSoporteRestricciones(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (input) input.value = ''; // el mismo archivo otra vez vuelve a disparar el cambio
+    if (file) await this.cargarSoporteRestricciones(file);
+  }
+
+  async cargarSoporteRestricciones(file: File): Promise<void> {
+    if (this.subiendoSoporte()) return;
+    if (!this.pdfSvc.isPdf(file)) {
+      await Swal.fire({ icon: 'info', title: 'El soporte debe ser un PDF' });
+      return;
+    }
+    const cand = this.candidatoSeleccionado();
+    const cedula = String(cand?.numero_documento ?? '').trim();
+    if (!cedula) return;
+    const tipo = await this.tipoSoporteRestricciones();
+    if (tipo == null) {
+      await Swal.fire({ icon: 'error', title: 'No se pudo cargar el soporte',
+        text: 'Gestión documental todavía no tiene el tipo «Soporte de restricciones». Avisa a sistemas.' });
+      return;
+    }
+    const identidad = await chequearIdentidadExamenes(
+      this.identidadExamenApi, [{ nombre: 'Soporte de restricciones', file }], cedula,
+      [cand?.primer_nombre, cand?.segundo_nombre, cand?.primer_apellido, cand?.segundo_apellido].filter(Boolean).join(' '),
+      { queSeCarga: 'soporte',
+        detalleCargaHtml: 'Se subirá al expediente de este proceso como <b>soporte de las restricciones</b> del examen.' });
+    if (!identidad.continuar) return;
+
+    const llave = this.claveSalud();
+    const procesoId = this.procesoIdExamen();
+    const nombre = `SOPORTE_RESTRICCIONES_${cedula}_${this.yyyymmdd()}.pdf`;
+    this.subiendoSoporte.set(true);
+    try {
+      Swal.fire({ title: 'Cargando soporte…', allowOutsideClick: false, allowEscapeKey: false,
+        didOpen: () => Swal.showLoading() });
+      const subido: any = await firstValueFrom(this.docSvc.guardarDocumento(
+        nombre, cedula, tipo, file, cand?.codigo_contrato || undefined,
+        (cand?.tipo_doc ?? undefined) as string | undefined, procesoId));
+      this.docSvc.invalidarDocumentos(cedula);
+      if (llave === this.claveSalud()) await this.refreshDocsDelCandidato(cedula, true);
+      Swal.close();
+      await Swal.fire({
+        icon: quedoEnEquipo(subido) ? 'info' : 'success',
+        title: quedoEnEquipo(subido) ? 'Soporte guardado en el equipo, falta subir' : 'Soporte cargado',
+        html: `<b>${nombre}</b>`,
+        confirmButtonText: 'Ok',
+      });
+    } catch (err: unknown) {
+      Swal.close();
+      await Swal.fire({ icon: 'error', title: 'No se pudo cargar el soporte',
+        text: mensajeDeErrorLog('examen', err, 'Revisa la conexión e inténtalo de nuevo.') });
+    } finally {
+      this.subiendoSoporte.set(false);
+    }
+  }
+
+  /**
+   * ¿Hay PDF del examen de ESTE proceso? Es el que edita Salud ocupacional (el
+   * último de la persona): el enlazado en `examen_medico.documento_id`, uno tipo
+   * 32 subido desde que se abrió el proceso, o el recién cargado aquí.
+   */
+  readonly pdfExamenDelProceso = computed<boolean>(() => {
+    const proc = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso;
+    if (!proc) return false;
+    if (proc.id != null && this.examenSubidoEnProceso() === proc.id) return true;
+    return evaluarExamen(proc, this.examenDocs()).pdfCargado;
+  });
+
+  /** El concepto solo se decide con los obligatorios llenos y el PDF cargado. */
+  readonly conceptoHabilitado = computed<boolean>(
+    () => conceptoHabilitadoRegla(this.faltantesCargaExamen(), this.pdfExamenDelProceso()));
+  readonly motivoConceptoBloqueado = computed<string | null>(
+    () => motivoConceptoBloqueadoRegla(this.faltantesCargaExamen(), this.pdfExamenDelProceso()));
+
+  /** PDFs adjuntados en pantalla (aún sin cargar). */
+  readonly examFilesAdjuntos = computed<number>(
+    () => (this.examFiles() ?? []).filter((f) => !!f && this.pdfSvc.isPdf(f)).length);
+
+  /** Quién registró el concepto guardado, cuándo y cómo (manual, IA o carga masiva). */
+  readonly registroConcepto = computed<{ por: string | null; at: string | null; origen: string | null } | null>(() => {
+    const em = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso?.examen_medico;
+    if (!em?.concepto_at) return null;
+    return { por: em.concepto_por ?? null, at: em.concepto_at ?? null, origen: em.concepto_origen ?? null };
+  });
+
+  /** ADMIN puede saltar el bloqueo (el backend lo vuelve a comprobar). */
+  esAdminUsuario(): boolean {
+    return this.permisos.isAdmin();
+  }
+
+  /**
+   * Aviso de por qué no se entra a Contratación, con el salto para ADMIN.
+   * Devuelve true si el ADMIN saltó el bloqueo (se puede seguir).
+   */
+  async avisarBloqueoExamen(): Promise<boolean> {
+    const e = this.estadoExamen();
+    const lista = e.faltantes.map((f) => `<li>${f}</li>`).join('');
+    const admin = this.esAdminUsuario();
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Revisa el examen médico',
+      html: `<p style="margin:0 0 8px">Para contratar, el proceso necesita:</p>
+             <ul style="text-align:left;margin:0;padding-left:18px">${lista}</ul>
+             <p style="margin:10px 0 0;font-size:13px;color:#666">Complétalo en <b>Selección → Exámenes de ingreso</b>.</p>`,
+      showCancelButton: admin,
+      confirmButtonText: 'Ir a Exámenes',
+      cancelButtonText: 'Saltar bloqueo (ADMIN)',
+      confirmButtonColor: '#21263C',
+      reverseButtons: true,
+    });
+    if (r.isConfirmed) {
+      this.irAExamenes();
+      return false;
+    }
+    if (admin && r.dismiss === Swal.DismissReason.cancel) {
+      return this.saltarBloqueoExamen();
+    }
+    return false;
+  }
+
+  /** Abre Exámenes de ingreso por el mismo camino del rail. */
+  private irAExamenes(): void {
+    const examenes = this.subSeleccion.find((s) => s.id === 'examenes');
+    if (examenes) this.abrirSubSeleccion(examenes);
+    else this.tabIndex.set(3);
+  }
+
+  /**
+   * ADMIN: salta el bloqueo con motivo obligatorio. Queda auditado en ms-hr
+   * (examen_bloqueo_salto) y en Logs y Auditoría.
+   */
+  async saltarBloqueoExamen(): Promise<boolean> {
+    const proc = this.procesoContratacion();
+    if (!proc?.id) return false;
+    const { value: motivo } = await Swal.fire<string>({
+      icon: 'question',
+      title: 'Saltar el bloqueo del examen',
+      html: `<p style="margin:0;font-size:13px">Queda registrado a tu nombre, con la fecha y el motivo.</p>`,
+      input: 'textarea',
+      inputLabel: 'Motivo (obligatorio)',
+      inputPlaceholder: 'Ej.: la IPS entrega el examen mañana; el cliente pidió ingreso hoy.',
+      showCancelButton: true,
+      confirmButtonText: 'Saltar bloqueo',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#b45309',
+      inputValidator: (v) => (String(v ?? '').trim().length < 5 ? 'Escribe el motivo (mínimo 5 caracteres).' : null),
+    });
+    if (!motivo) return false;
+    try {
+      const resp = await firstValueFrom(this.examenApi.saltarBloqueo(proc.id, String(motivo).trim()));
+      // Referencias nuevas para que los computed del bloqueo se enteren.
+      const cand = this.candidatoSeleccionado();
+      const entrevistas = [...(cand?.entrevistas ?? [])];
+      const i = entrevistas.findIndex((en: any) => en?.proceso?.id === proc.id);
+      if (i >= 0) {
+        const p = entrevistas[i].proceso;
+        entrevistas[i] = {
+          ...entrevistas[i],
+          proceso: { ...p, examen_bloqueo: { ...(p?.examen_bloqueo ?? {}), salto: resp?.salto ?? { motivo } } },
+        };
+        this.refrescoSilencioso = true;
+        this.candidatoSeleccionado.set({ ...cand, entrevistas });
+      } else {
+        this.recargarCandidato();
+      }
+      this.snack.open('Bloqueo del examen saltado; quedó registrado.', 'OK', { duration: 3500 });
+      return true;
+    } catch (err: any) {
+      const detalle = err?.error?.detail || 'No se pudo saltar el bloqueo.';
+      await Swal.fire({ icon: 'error', title: 'No se pudo', text: detalle });
+      return false;
+    }
+  }
+
   readonly puedeGenerarDocumentacion = computed<boolean>(() =>
     !!this.candidatoSeleccionado()?.numero_documento && this.faltantesPagoTransporte().length === 0
   );
@@ -719,7 +1648,8 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       return `No se puede ${accion}.\nAún no se ha guardado "Pago y Transporte".\nVe a Contratación → Pago y Transporte y guarda.`;
     }
     const lista = faltan.map(f => `• ${f}`).join('\n');
-    return `No se puede ${accion}.\nFalta ${faltan.length === 1 ? 'este dato' : `estos ${faltan.length} datos`} en "Pago y Transporte":\n${lista}\n\nCompleta y GUARDA en Contratación → Pago y Transporte.`;
+    // Forma de pago y número para pagos se responden en la Remisión: su etiqueta lo dice.
+    return `No se puede ${accion}.\nFalta ${faltan.length === 1 ? 'este dato' : `estos ${faltan.length} datos`}:\n${lista}\n\nCompleta y GUARDA en Contratación → Pago y Transporte, o donde indique cada dato.`;
   }
 
   /** El tooltip dice QUÉ falta: un botón gris sin motivo no se puede accionar. */
@@ -770,9 +1700,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   /**
    * La fecha de ingreso del contrato guardado. Es la que se cruza contra
    * "INICIO VIGENCIA" del ARL y la que va a la columna 9 del cruce generado.
+   * Tras una baja es la del contrato NUEVO (ver procesoContratoEnCurso), nunca la del retirado.
    */
   private readonly fechaIngresoContrato = computed<string | null>(
-    () => this._procesoContrato()?.contrato?.fecha_ingreso ?? null,
+    () => this._procesoContratoEnCurso()?.contrato?.fecha_ingreso ?? null,
   );
 
   /**
@@ -784,7 +1715,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * (el turno nuevo aún no tiene proceso).
    */
   private readonly oficinaDelContrato = computed<string>(() => {
-    const proc = this._procesoContrato();
+    const proc = this._procesoContratoEnCurso();
     const entrevistas: any[] = this.candidatoSeleccionado()?.entrevistas ?? [];
     const propia = proc ? entrevistas.find((e) => e?.proceso?.id === proc.id) : null;
     return String(propia?.oficina ?? entrevistas[0]?.oficina ?? '').trim();
@@ -900,6 +1831,32 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         text: 'No se pudo identificar al usuario logueado. Vuelve a iniciar sesión.',
       });
       return;
+    }
+
+    // ── ARL registrada en el proceso contra la fecha de ingreso (novedad 2026-11-10) ──
+    // Del MISMO proceso del que sale la fecha de ingreso que se finaliza. Entre
+    // contratar y finalizar la fecha de ingreso se puede mover en Pago y Transporte.
+    const difArl = diferenciaArlContrato(this._procesoContratoEnCurso());
+    if (difArl) {
+      const res = await Swal.fire({
+        icon: 'error',
+        title: difArl.tipo === 'DISTINTA'
+          ? 'La fecha de la ARL no coincide con la del contrato'
+          : 'El proceso no tiene la ARL registrada',
+        html: htmlDiferenciaArl(difArl),
+        showCancelButton: true,
+        confirmButtonText: 'Finalizar de todas formas',
+        cancelButtonText: 'Corregir',
+        confirmButtonColor: '#b91c1c',
+        cancelButtonColor: '#21263C',
+        reverseButtons: true,
+        // «Corregir» por defecto: un Enter distraído no finaliza.
+        focusCancel: true,
+        allowOutsideClick: false,
+      });
+      if (!res.isConfirmed) return;
+      // La decisión queda en la misma auditoría de "Validación ARL" que el cruce con el Excel.
+      void this.guardarHallazgosArl(cedula, [`«Finalizar de todas formas» con la ARL del proceso: ${mensajeDiferenciaArl(difArl)}`]);
     }
 
     // ── Cruce contra el ARL ──
@@ -1047,10 +2004,11 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * cada pestaña: su cabecera se oculta por CSS y los railes la gobiernan.
    */
   private readonly nav = inject(PipelineNavService);
+  private readonly contratacionOffline = inject(ContratacionOfflineService);
 
   /** Bloques que suman al avance de cada capa. */
   private readonly AVANCES_SELECCION: readonly ClaveAvance[] = [
-    'entrevista', 'formacion', 'antecedentes', 'remision', 'examenes',
+    'huella', 'entrevista', 'antecedentes', 'remision', 'examenes', 'arl',
   ];
   /*
    * Referencias y Traslados salieron de Contratación (2026-09-02): no hacen
@@ -1058,8 +2016,13 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * pasa a medirse sobre los TRES que quedan, que es lo que de verdad falta por
    * llenar; contándolos, Contratación no llegaba al 100 % nunca.
    */
+  /*
+   * Cédula & Huella pasó a Selección (2026-10-16): la identidad se toma a todo
+   * el que llega, se contrate o no, así que ya no espera al veredicto ni al
+   * examen médico.
+   */
   private readonly AVANCES_CONTRATACION: readonly ClaveAvance[] = [
-    'pago', 'obra', 'huella',
+    'pago', 'obra',
   ];
   /*
    * Documentos salió de Contratación y es módulo propio: el expediente no se
@@ -1091,15 +2054,25 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    *
    * `tab` es la pestaña del grupo de este componente y `panel` la sub-pestaña
    * del área de trabajo (que vive dentro de la pestaña 2). Antecedentes y
-   * Exámenes son pestañas propias; Entrevista, Formación, Remisión e IA
-   * comparten la 2 y se distinguen por el panel.
+   * Exámenes son pestañas propias; Entrevista, Remisión e IA comparten la 2 y
+   * se distinguen por el panel. Cédula & Huella la sigue pintando
+   * `app-hiring-questions` (pestaña 4, sub-pestaña 4), pero es de Selección y
+   * está siempre abierta: ver `esPasoLibre`.
+   *
+   * «Formación y laboral» salió (2026-10-26): escolaridad, experiencia en
+   * flores e historial laboral ya se preguntan en la Entrevista, así que el
+   * paso obligaba a llenar lo mismo dos veces. Su único campo propio, «¿Cómo se
+   * proyecta en 1 año?», pasó a la sección Formación de la Entrevista.
    */
   readonly subSeleccion: readonly SubPasoSeleccion[] = [
     { id: 'antecedentes', label: 'Antecedentes',           icon: 'gavel',               tab: 1, panel: null,         clave: 'antecedentes' },
-    { id: 'formacion',    label: 'Formación y laboral',    icon: 'school',              tab: 2, panel: 'formacion',  clave: 'formacion' },
+    { id: 'huella',       label: 'Cédula & Huella',        icon: 'fingerprint',         tab: 4, panel: null,         clave: 'huella', subIdx: 4 },
     { id: 'entrevista',   label: 'Entrevista',             icon: 'rate_review',         tab: 2, panel: 'entrevista', clave: 'entrevista' },
     { id: 'remision',     label: 'Remisión',               icon: 'work',                tab: 2, panel: 'remision',   clave: 'remision' },
     { id: 'examenes',     label: 'Exámenes de ingreso',    icon: 'medical_information', tab: 3, panel: null,         clave: 'examenes' },
+    // La ARL (2026-10-21) va tras el examen, pero su pestaña es la 5 —la última
+    // del grupo— para no renumerar Contratación (4), que está cableada en todo.
+    { id: 'arl',          label: 'ARL',                    icon: 'health_and_safety',   tab: 5, panel: null,         clave: 'arl' },
   ];
 
   /**
@@ -1111,7 +2084,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * toca. Estaban visibles y deshabilitados, lo que invitaba a pulsarlos para
    * ver por qué no dejaban.
    */
-  private static readonly SUBPASOS_TRAS_VEREDICTO: readonly string[] = ['remision', 'examenes'];
+  private static readonly SUBPASOS_TRAS_VEREDICTO: readonly string[] = ['remision', 'examenes', 'arl'];
 
   /** ¿El evaluador ya dijo que aplica? Es lo que abre Remisión y Exámenes. */
   readonly aplica = computed<boolean>(() => this.seleccionEstado.aplicaObservacion() === 'APLICA');
@@ -1148,8 +2121,24 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   readonly subContratacion: readonly SubPasoContratacion[] = [
     { id: 'pago',      label: 'Pago y Transporte', icon: 'payments',    idx: 0, clave: 'pago' },
     { id: 'obra',      label: 'Datos de obra',     icon: 'engineering', idx: 1, clave: 'obra' },
-    { id: 'huella',    label: 'Cédula & Huella',   icon: 'fingerprint', idx: 4, clave: 'huella' },
   ];
+
+  /** Sub-pestaña de `app-hiring-questions` con Cédula & Huella (paso de Selección). */
+  readonly IDX_HUELLA = 4;
+
+  /**
+   * ¿Está abierto Cédula & Huella? Vive en la pestaña de Contratación pero no
+   * hereda ninguno de sus candados: ni contrato activo, ni examen médico, ni
+   * el veredicto del evaluador. Siempre hay que tomar la identidad.
+   */
+  readonly huellaAbierta = computed<boolean>(
+    () => this.tabIndex() === 4 && this.nav.subContratacion() === this.IDX_HUELLA,
+  );
+
+  /** Pasos de Selección que no se cierran nunca. */
+  esPasoLibre(sub: SubPasoSeleccion): boolean {
+    return sub.subIdx !== undefined;
+  }
 
   /**
    * Los sub-módulos de Documentos.
@@ -1186,7 +2175,9 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     if (this.accesosAbiertos()) return 'accesos';
     if (this.tabIndex() === 4) {
       // Contratación y Documentos comparten pestaña (las dos las pinta
-      // `app-hiring-questions`); las separa el sub-paso abierto.
+      // `app-hiring-questions`); las separa el sub-paso abierto. Cédula &
+      // Huella también vive ahí, pero es un paso de Selección.
+      if (this.nav.subContratacion() === this.IDX_HUELLA) return 'seleccion';
       return this.nav.subContratacion() >= this.IDX_DOCUMENTOS
         ? 'documentos'
         : 'contratacion';
@@ -1201,6 +2192,8 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     const t = this.tabIndex();
     if (t === 1) return 'antecedentes';
     if (t === 3) return 'examenes';
+    if (t === 4) return 'huella';
+    if (t === 5) return 'arl';
     // Sirve igual para los pasos de Selección y para los dos de la IA: el id de
     // cada uno es su panel.
     return this.nav.panelSeleccion();
@@ -1281,16 +2274,23 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       this.accesosAbiertos.set(true);
       return;
     }
+    // Examen médico requerido (pedido #10): se avisa qué falta en vez de entrar.
+    if (id === 'contratacion' && !this.bloqueoContratoTabs() && this.deshabilitarContratacion()) {
+      void this.avisarBloqueoContratacion().then((ok) => { if (ok) this.entrarContratacion(); });
+      return;
+    }
     this.accesosAbiertos.set(false);
-    if (this.bloqueoContratoTabs()) return;
-    if (id === 'contratacion') {
-      // Se comparte pestaña con Documentos: si se venía de allí hay que volver
-      // al primer sub-paso de Contratación, o el rail diría "Contratación" y
-      // en pantalla seguiría el expediente.
-      if (this.nav.subContratacion() >= this.IDX_DOCUMENTOS) {
-        this.nav.subContratacion.set(this.ultimoSubContratacion());
+    if (this.bloqueoContratoTabs()) {
+      // Con contrato activo Selección sigue mostrando Cédula & Huella, que no
+      // se cierra nunca.
+      if (id === 'seleccion') {
+        const huella = this.subSeleccion.find((s) => this.esPasoLibre(s));
+        if (huella) this.abrirSubSeleccion(huella);
       }
-      this.tabIndex.set(4);
+      return;
+    }
+    if (id === 'contratacion') {
+      this.entrarContratacion();
       return;
     }
     if (id === 'documentos') {
@@ -1334,11 +2334,22 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   }
 
   abrirSubSeleccion(sub: SubPasoSeleccion): void {
-    if (this.bloqueoContratoTabs()) return;
-    if (this.subBloqueadoPorPrueba(sub)) return;
+    if (!this.esPasoLibre(sub)) {
+      if (this.bloqueoContratoTabs()) return;
+      // Entrevista cerrada por identidad: se va a donde se completa, en vez de
+      // no hacer nada (es también el paso por defecto al abrir Selección).
+      if (sub.id === 'entrevista' && this.entrevistaBloqueadaPorIdentidad()) {
+        this.snack.open(this.motivoEntrevistaCerrada(), 'OK', { duration: 5000 });
+        const huella = this.subSeleccion.find((s) => this.esPasoLibre(s));
+        if (huella) this.abrirSubSeleccion(huella);
+        return;
+      }
+      if (this.subBloqueadoPorPrueba(sub)) return;
+    }
     this.accesosAbiertos.set(false);
     this.ultimoSubSeleccion.set(sub.id);
     if (sub.panel) this.nav.panelSeleccion.set(sub.panel);
+    if (sub.subIdx !== undefined) this.nav.subContratacion.set(sub.subIdx);
     this.tabIndex.set(sub.tab);
   }
 
@@ -1368,6 +2379,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       if (sub) this.abrirSubSeleccion(sub); else this.abrirCapa('seleccion');
       return;
     }
+    // Un caso guardado antes de que Cédula & Huella pasara a Selección lo trae
+    // como paso de Contratación.
+    const deSeleccion = this.subSeleccion.find((s) => s.id === a.id);
+    if (deSeleccion) { this.abrirSubSeleccion(deSeleccion); return; }
     const sub = [...this.subContratacion, ...this.subDocumentos].find((s) => s.id === a.id);
     if (sub) this.abrirSubContratacion(sub); else this.abrirCapa('contratacion');
   }
@@ -1416,10 +2431,32 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
 
   abrirSubContratacion(sub: SubPasoContratacion): void {
     if (this.bloqueoContratoTabs()) return;
+    // Los pasos de Contratación (no los de Documentos) esperan el examen médico.
+    if (sub.idx < this.IDX_DOCUMENTOS && this.deshabilitarContratacion()) {
+      void this.avisarBloqueoContratacion().then((ok) => { if (ok) this.abrirSubContratacionSinExamen(sub); });
+      return;
+    }
+    this.abrirSubContratacionSinExamen(sub);
+  }
+
+  private abrirSubContratacionSinExamen(sub: SubPasoContratacion): void {
     this.accesosAbiertos.set(false);
     if (sub.idx >= this.IDX_DOCUMENTOS) this.ultimoSubDocumentos.set(sub.idx);
     else this.ultimoSubContratacion.set(sub.idx);
     this.nav.subContratacion.set(sub.idx);
+    this.tabIndex.set(4);
+  }
+
+  /** Entra a Contratación (ya pasados los bloqueos). */
+  private entrarContratacion(): void {
+    this.accesosAbiertos.set(false);
+    // Se comparte pestaña con Documentos: si se venía de allí hay que volver
+    // al primer sub-paso de Contratación, o el rail diría "Contratación" y
+    // en pantalla seguiría el expediente.
+    const sub = this.nav.subContratacion();
+    if (sub >= this.IDX_DOCUMENTOS || sub === this.IDX_HUELLA) {
+      this.nav.subContratacion.set(this.ultimoSubContratacion());
+    }
     this.tabIndex.set(4);
   }
 
@@ -1430,13 +2467,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    * exámenes, más un apto/no apto por cada examen marcado.
    */
   private publicarAvanceExamenes(): void {
+    if (this.contratacionExcepcional()) { this.nav.publicar('examenes', { hechos: 1, total: 1 }); return; }
     const base = avanceDeForm(this.formGroup3, ['ips', 'selectedExams']);
-    const filas = this.selectedExamsArray.controls;
-    const porExamen: Avance = {
-      hechos: filas.filter((c) => !!(c.value as ExamenResultadoForm)?.aptoStatus).length,
-      total: filas.length,
-    };
-    this.nav.publicar('examenes', sumarAvances([base, porExamen]));
+    // El resultado por examen ya es opcional (detalle); lo que cuenta para
+    // contratar es el concepto del proceso y el PDF (pedido #10).
+    const concepto = normalizarConcepto(this.formGroup3.get('concepto')?.value);
+    const restriccionesOk = concepto !== 'APTO_CON_RESTRICCIONES'
+      || !!String(this.formGroup3.get('restricciones')?.value ?? '').trim();
+    const decision: Avance = { hechos: concepto && restriccionesOk ? 1 : 0, total: 1 };
+    // Examen opcional (2026-11-11): sin PDF ni concepto el paso no se mide, como la ARL.
+    if (!this.estadoExamen().pdfCargado && !concepto) { this.nav.publicar('examenes', { hechos: 0, total: 0 }); return; }
+    const pdf: Avance = { hechos: this.estadoExamen().pdfCargado ? 1 : 0, total: 1 };
+    // La fecha de realización es obligatoria para abrir la ARL.
+    const fecha: Avance = { hechos: String(this.formGroup3.get('fechaExamen')?.value ?? '').trim() ? 1 : 0, total: 1 };
+    this.nav.publicar('examenes', sumarAvances([base, decision, pdf, fecha]));
   }
 
   /**
@@ -1597,7 +2641,16 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       });
       return;
     }
-    this.tabIndex.set(paso === 'salud' ? 3 : 4);
+    // Mismo candado del examen médico que el rail (pedido #10).
+    if (paso === 'contratacion' && this.deshabilitarContratacion()) {
+      void this.avisarBloqueoContratacion().then((ok) => { if (ok) this.entrarContratacion(); });
+      return;
+    }
+    if (paso === 'contratacion') {
+      this.entrarContratacion();
+      return;
+    }
+    this.tabIndex.set(3);
   }
 
   // ───────── Form Parte 3 ─────────
@@ -1606,11 +2659,18 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     ipsLab: [''],
     selectedExams: [[], Validators.required],
     selectedExamsArray: this.fb.array([]),
+    // Concepto médico del PROCESO (V63). Sin valor por defecto: antes el APTO
+    // venía puesto y nadie decidía nada. No es `required` para no frenar el
+    // guardado de IPS y exámenes; lo que exige es contratar.
+    concepto: [null as ConceptoExamen | null],
+    restricciones: [''],
+    fechaExamen: [''],
   });
 
   /**
-   * Exámenes de ingreso sin botón "Guardar Salud Ocupacional": IPS, exámenes y
-   * resultados se guardan al cambiar; un PDF adjuntado se une y se sube solo.
+   * Exámenes de ingreso sin botón "Guardar Salud Ocupacional": IPS, exámenes,
+   * resultados y concepto se guardan al cambiar. El PDF NO: se sube solo con
+   * «Cargar examen» (`cargarExamen`), independiente del concepto.
    */
   readonly autoSalud = new AutoGuardado(
     () => this.imprimirSaludOcupacional({ silencioso: true }),
@@ -1620,14 +2680,13 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     },
   );
 
-  /** Hay PDFs de exámenes adjuntados o quitados que aún no se subieron. */
-  private examFilesPendientes = false;
-
   /** Persona para la que se cargó Salud Ocupacional (para soltar lo pendiente al cambiar). */
   private cedulaSalud: string | null = null;
 
   private selectedExamsCtrl = this.formGroup3.get('selectedExams')!;
   private selectedExamsArray = this.formGroup3.get('selectedExamsArray') as FormArray;
+  /** Lista de exámenes que refleja hoy `selectedExamsArray` / `examFiles` (mismo orden). */
+  private examenesPrevios: string[] = [];
 
   // Señal booleana: hay al menos un NO APTO
   private hayNoApto = signal<boolean>(false);
@@ -1688,8 +2747,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     }
   }
 
+  // `normalizeText` conserva los espacios: sin quitarlos, "NO APTO" nunca daba
+  // 'NOAPTO' y el aviso de examen no apto no salía nunca.
   private isNoApto = (v: unknown) =>
-    this.util.normalizeText(v) === 'NOAPTO';
+    this.util.normalizeText(v).replace(/[\s_]+/g, '') === 'NOAPTO';
 
   constructor() {
     // El toast de faltantes vive colgado de document.body y la preview de la
@@ -1699,6 +2760,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     this.destroyRef.onDestroy(() => {
       this._closeToast();
       this.liberarPreviewFoto();
+      this.cerrarDialogSemanas();
     });
 
     const safeJson = <T>(raw: any, fallback: T): T => {
@@ -1733,6 +2795,59 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       abrirPaso: (a) => this.abrirPasoDeCaso(a),
       raiz: () => this.host.nativeElement,
     })));
+    // Solicitudes de aprobación (28-nov): una respondida o retirada —desde el pill o desde la
+    // campana— cambia el contrato o la remisión de la persona en pantalla: se relee.
+    let respuestasVistas = this.solicitudes.respondidas();
+    effect(() => {
+      const n = this.solicitudes.respondidas();
+      if (n === respuestasVistas) return;
+      respuestasVistas = n;
+      untracked(() => { if (this.candidatoSeleccionado()?.numero_documento) this.recargarCandidato(); });
+    });
+    // Enlace de un aviso (correo, historial de notificaciones, «Ver candidato» del panel):
+    // ?cedula=…&solicitud=baja-12. La primera cédula la busca ngAfterViewInit; las siguientes
+    // (ya en esta pantalla) se buscan aquí. La solicitud abre su panel.
+    let primeraUrl = true;
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
+      const cedula = String(q.get('cedula') ?? '').trim();
+      if (!primeraUrl && cedula
+          && cedula !== String(this.candidatoSeleccionado()?.numero_documento ?? '').trim()
+          && cedula !== this.documentoBuscado()) {
+        this.buscarPorDocumento(cedula);
+      }
+      primeraUrl = false;
+      const sol = solicitudDesdeEnlace(`?solicitud=${q.get('solicitud') ?? ''}`);
+      if (sol && this.isBrowser()) setTimeout(() => void this.abrirSolicitudDeEnlace(sol.tipo, sol.id));
+    });
+
+    // Aviso de semanas cotizadas como modal (ver sincronizarDialogSemanas). Lee las señales y
+    // abre/cierra el diálogo fuera del seguimiento.
+    effect(() => {
+      if (!this.isBrowser()) return;
+      this.avisoActual(); this.avisoSemanas(); this.candidatoSeleccionado();
+      untracked(() => this.sincronizarDialogSemanas());
+    });
+
+    // Firma del contrato: el aviso de contrato activo solo sale con los documentos
+    // firmados (ver contratoFirmado). Se consulta cuando hay un contrato real vigente.
+    effect(() => {
+      const cand = this.candidatoSeleccionado();
+      const proc = this._procesoContrato();
+      const ced = String(cand?.numero_documento ?? '').trim();
+      this.firmaContrato.set(null);
+      if (!ced || !tieneContratoActivoReal(proc)) return;
+      this.docsParametrizados.estadoFirma(ced)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (e) => {
+            if (String(this.candidatoSeleccionado()?.numero_documento ?? '').trim() === ced) {
+              this.firmaContrato.set(firmaDelContrato(e));
+            }
+          },
+          error: () => { /* sin estado de firma = no firmado: no se bloquea */ },
+        });
+    });
+
     // Cambiar de paso o de persona no pasa por ningún campo: se avisa para que el
     // caso activo lo recuerde igual que recuerda lo escrito.
     effect(() => {
@@ -1746,14 +2861,27 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((exams: string[]) => {
         const arr = this.selectedExamsArray;
+        // El orden no importa (25-nov): agregar o quitar un examen de la lista
+        // (p. ej. Colinesterasa) después de marcar APTO / NO APTO o de adjuntar
+        // el PDF NO borra lo ya hecho en los demás. Se conserva por NOMBRE de
+        // examen, no por posición (la lista puede reordenarse al agregar).
+        const previos = this.examenesPrevios;
+        const archivosPrevios = this.examFiles() ?? [];
+        const estadoPorExamen = new Map<string, string | null>();
+        const archivoPorExamen = new Map<string, File | undefined>();
+        previos.forEach((e, i) => {
+          estadoPorExamen.set(e, (arr.at(i)?.get('aptoStatus')?.value as string | null) ?? null);
+          archivoPorExamen.set(e, archivosPrevios[i]);
+        });
         while (arr.length) arr.removeAt(0);
-        (exams || []).forEach(() =>
-          arr.push(this.fb.group({ aptoStatus: ['APTO', Validators.required] }))
+        // Sin APTO por defecto (pedido #10): lo que no se había marcado queda sin marcar.
+        const lista = exams || [];
+        lista.forEach((e) =>
+          arr.push(this.fb.group({ aptoStatus: [estadoPorExamen.get(e) ?? null] }))
         );
-        // Sincronizar slots de archivos con la cantidad de exámenes seleccionados
-        const files = [...(this.examFiles() ?? [])];
-        files.length = (exams ?? []).length;
-        this.examFiles.set(files);
+        // Slots de archivos alineados con la lista nueva, conservando los adjuntos.
+        this.examFiles.set(lista.map((e) => archivoPorExamen.get(e)) as File[]);
+        this.examenesPrevios = [...lista];
 
         this.recalcHayNoApto();
       });
@@ -1763,13 +2891,38 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       .pipe(startWith(this.selectedExamsArray.value), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.recalcHayNoApto());
 
+    // 1.1.b) Concepto del proceso → señal (la lee el bloqueo de Contratación).
+    //        Un examen marcado NO APTO a mano propone el concepto NO APTO si aún
+    //        no hay ninguno: es la consecuencia visible de lo que se marcó, no un
+    //        valor por defecto, y se puede cambiar ahí mismo.
+    const ctrlConcepto = this.formGroup3.get('concepto')!;
+    ctrlConcepto.valueChanges
+      .pipe(startWith(ctrlConcepto.value), takeUntilDestroyed(this.destroyRef))
+      .subscribe((v) => this.conceptoForm.set(normalizarConcepto(v)));
+    this.selectedExamsArray.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.selectedExamsArray.dirty) return;
+        this.proponerConceptoNoApto();
+      });
+    // Lo que se muestra del examen (y el avance del rail) también depende del
+    // PDF cargado, que no es un campo del formulario.
+    effect(() => {
+      this.estadoExamen();
+      untracked(() => this.publicarAvanceExamenes());
+    });
+    effect(() => {
+      this.procesoContratacion();
+      untracked(() => this.publicarAvanceArl());
+    });
+
     // 1.2) Publicar el avance de Exámenes al rail. Se escucha el formulario
     //      entero (no solo el FormArray) porque IPS y la lista de exámenes
     //      también cuentan, y se escucha `statusChanges` porque habilitar o
     //      deshabilitar un campo cambia cuántas casillas hay que llenar.
     merge(this.formGroup3.valueChanges, this.formGroup3.statusChanges)
       .pipe(startWith(null), takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.publicarAvanceExamenes());
+      .subscribe(() => { this.syncSaludValores(); this.publicarAvanceExamenes(); });
 
     // 2) Cédula + biometría (embebida y refresh opcional)
     //
@@ -1798,12 +2951,16 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       this.titularAtendido = claveTitular;
       this.cedulaAtendida = ced;
 
-      // Lo embebido en el payload siempre se refleja: es local y ya está fresco.
-      this.setBiometriaFromCandidate(cand);
+      // Lo embebido en el payload se refleja: es local y ya está fresco. Pero
+      // `by-document` NO trae `biometria`: en la recarga silenciosa tras volver
+      // a firmar eso la ponía en null y la firma desaparecía de la tarjeta.
+      // Para la MISMA persona sin biometría en el payload se conserva la que hay.
+      if (cand?.biometria || cambioPersona) this.setBiometriaFromCandidate(cand);
 
       if (!ced) {
         this.examenMedicoDoc.set(null);
         this.arlDoc.set(null);
+        this.arlDocs.set([]);
         this.fotoDoc.set(null);
         this.liberarPreviewFoto();
         this.fotoDataUrl.set(null);
@@ -1842,12 +2999,16 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       if (cedulaSalud !== this.cedulaSalud) {
         this.cedulaSalud = cedulaSalud;
         this.autoSalud.cancelar();
-        this.examFilesPendientes = false;
         this.formGroup3.markAsPristine();
+        // Lo marcado / adjuntado era de la persona anterior: no se arrastra.
+        this.examenesPrevios = [];
+        while (formArray.length) formArray.removeAt(0);
+        this.examFiles.set([]);
       }
 
       if (!cand || !cand.entrevistas?.length) {
         this.saludFingerprint = null;
+        this.examenesPrevios = [];
         this.formGroup3.reset();
         while (formArray.length) formArray.removeAt(0);
         this.examFiles.set([]); // limpiar archivos si no hay entrevista
@@ -1868,12 +3029,18 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       const huella = [
         cand.numero_documento, cand.tipo_doc,
         em?.ips ?? '', em?.ips_lab ?? '', em?.examenes ?? '', em?.resultados ?? '',
+        em?.concepto ?? '', em?.restricciones ?? '', em?.fecha_examen ?? '',
       ].join('§');
       if (huella === this.saludFingerprint) return;
       this.saludFingerprint = huella;
 
       if (!em) {
-        this.formGroup3.patchValue({ ips: '', ipsLab: '', selectedExams: [] }, { emitEvent: false });
+        this.formGroup3.patchValue(
+          { ips: '', ipsLab: '', selectedExams: [], concepto: null, restricciones: '', fechaExamen: '' },
+          { emitEvent: false });
+        this.syncSaludValores();
+        this.conceptoForm.set(null);
+        this.examenesPrevios = [];
         while (formArray.length) formArray.removeAt(0);
         this.examFiles.set([]);
         this.recalcHayNoApto();
@@ -1884,7 +3051,13 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       const results: ExamenResultadoForm[] = safeJson<ExamenResultadoForm[]>(em.resultados, []);
 
       this.formGroup3.patchValue(
-        { ips: em.ips ?? '', ipsLab: em.ips_lab ?? '', selectedExams: exams ?? [] },
+        {
+          ips: em.ips ?? '', ipsLab: em.ips_lab ?? '', selectedExams: exams ?? [],
+          // Concepto del proceso (V63): tal cual está guardado, sin inventar uno.
+          concepto: normalizarConcepto(em.concepto),
+          restricciones: em.restricciones ?? '',
+          fechaExamen: em.fecha_examen ? String(em.fecha_examen).slice(0, 10) : '',
+        },
         { emitEvent: true }
       );
 
@@ -1892,32 +3065,40 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         const len = formArray.length;
         for (let i = 0; i < len; i++) {
           const fg = formArray.at(i) as FormGroup;
-          fg.patchValue({ aptoStatus: results[i]?.aptoStatus || 'APTO' }, { emitEvent: false });
+          // Sin APTO por defecto: lo que no se marcó queda sin marcar. Misma
+          // persona: lo marcado en pantalla (más nuevo que lo guardado) se queda.
+          const local = fg.get('aptoStatus')?.value || null;
+          fg.patchValue({ aptoStatus: local || results[i]?.aptoStatus || null }, { emitEvent: false });
         }
-        // crear slots de archivos acorde a los exámenes autollenados (vacíos por ahora)
-        const files = new Array<File>(formArray.length);
+        // Slots de archivos: los PDF adjuntados y aún sin «Cargar examen» se
+        // CONSERVAN (el valueChanges de la lista ya los realineó por nombre).
+        // Antes esto los vaciaba al recargar tras guardar un APTO, y adjuntar
+        // primero el PDF y marcar después terminaba en «Adjunta el PDF».
+        const files = [...(this.examFiles() ?? [])];
+        files.length = formArray.length;
         this.examFiles.set(files);
         this.recalcHayNoApto();
       });
     });
 
-    // 4) Aviso/lock por “NO APTO”
-    effect(() => {
-      if (!this.isBrowser()) return;
-      const hay = this.hayNoApto();
-      if (hay && !this._warnedNoApto()) {
+    // 4) Aviso por concepto “NO APTO”. Solo cuando lo marca una persona: al
+    //    abrir a alguien que ya estaba NO APTO el estado se ve en la pestaña,
+    //    no hace falta un modal cada vez.
+    this.formGroup3.get('concepto')!.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((v) => {
+        const noApto = normalizarConcepto(v) === 'NO_APTO';
+        if (!noApto) { this._warnedNoApto.set(false); return; }
+        if (!this.formGroup3.get('concepto')!.dirty || this._warnedNoApto()) return;
         this._warnedNoApto.set(true);
         Swal.fire({
           icon: 'warning',
           title: 'Examen no apto',
-          text: 'Hay al menos un examen con resultado "NO APTO". Se deshabilitará la pestaña de Contratación.',
+          text: 'Con el concepto NO APTO el proceso queda rechazado (901 examen) y no se puede contratar. '
+            + 'Si fue un error, cambia el concepto y el proceso se reabre.',
           confirmButtonText: 'Entendido',
-          allowOutsideClick: false,
-          allowEscapeKey: false,
-        }).then(() => this.util.nextStep.emit());
-      }
-      if (!hay && this._warnedNoApto()) this._warnedNoApto.set(false);
-    });
+        });
+      });
 
     // 5) 🔔 Toast AUTOMÁTICO (overlay propio) con detalle de lo que FALTA (top-end)
     effect(() => {
@@ -1955,6 +3136,19 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       this.nav.generacion.set({
         puede: this.puedeGenerarDocumentacion(),
         motivo: this.tooltipGenerarDocumentacion(),
+      });
+    });
+
+    // 5.89) Entrevista cerrada por identidad incompleta y abierta en pantalla
+    //       (es el panel por defecto de cada persona): se lleva a Cédula &
+    //       Huella, que es lo que hay que llenar primero.
+    effect(() => {
+      if (!this.entrevistaBloqueadaPorIdentidad()) return;
+      if (this.accesosAbiertos()) return;
+      if (this.tabIndex() !== 2 || this.nav.panelSeleccion() !== 'entrevista') return;
+      untracked(() => {
+        const entrevista = this.subSeleccion.find((s) => s.id === 'entrevista');
+        if (entrevista) this.abrirSubSeleccion(entrevista);
       });
     });
 
@@ -2005,6 +3199,24 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       if (n > 0) this.confirmarWhatsAppBienvenida();
     });
 
+    // 5.97) Régimen especial/de excepción según el robot de ADRES: se consulta
+    //       una vez por persona (las recargas tras guardar no lo repiten).
+    effect(() => {
+      const cand = this.candidatoSeleccionado();
+      const doc = String(cand?.['numero_documento'] ?? '').trim();
+      const tipoDoc = (cand?.['tipo_doc'] as string) || null;
+      untracked(() => this.cargarRegimenExcepcion(doc, tipoDoc));
+    });
+
+    // 5.98) Estado del registro (solo registro / a medias / completo): en cada
+    //       carga de la ficha, porque la Entrevista va completando secciones.
+    effect(() => {
+      const cand = this.candidatoSeleccionado();
+      const doc = String(cand?.['numero_documento'] ?? '').trim();
+      const tipoDoc = (cand?.['tipo_doc'] as string) || null;
+      untracked(() => this.cargarEstadoFormulario(doc, tipoDoc));
+    });
+
     // 6) Contrato ACTIVO ⇒ el rail y las pestañas quedan deshabilitados hasta
     //    dar de baja (o usar "Modificar de todas formas"); el banner rojo de
     //    arriba explica por qué y ofrece las dos salidas.
@@ -2020,6 +3232,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     this.buscando.set(false);
     // El override es por candidato: al cambiar de persona vuelve a exigir "Dar de baja".
     this.modificacionForzada.set(false);
+    this.avisoForzadaOculto.set(false);
+    this.avisoNoAplicaOculto.set(false);
+    this.avisoRegimenOculto.set(false);
+    this.avisoSemanasOculto.set(false);
     const proc = candidato?.entrevistas?.[0]?.proceso;
     // Muestra la auditoría previa si el proceso ya trae un override sellado.
     this.overrideAuditNombre.set(proc?.modificado_por || '');
@@ -2395,10 +3611,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   async darDeBajaManual() {
     const cc = this.candidatoSeleccionado()?.numero_documento;
     if (!cc) return;
-    
+
+    // Contrato que el trabajador YA FIRMÓ en la plataforma (19-nov): el diálogo lo dice y pide
+    // escribir su código. ms-hr exige la misma confirmación (ver baja-contrato.rules.ts).
+    const procContrato = this._procesoContrato();
+    const firmado = contratoFirmadoEnPlataforma(procContrato, this.firmaContrato());
+    const codigoContrato = procContrato?.contrato?.codigo_contrato ?? null;
+    // Solo JEFE-DE-AREA, GERENCIA y ADMIN dan de baja (25-nov). Los demás, en vez de llamar al
+    // jefe de área, la PIDEN con el mismo formulario (28-nov): le llega a la campana del jefe de
+    // área de su oficina, que la aprueba o la rechaza.
+    const directo = puedeDarDeBajaDirecto(rolesDelUsuarioActual());
+
     const hoy = new Date().toISOString().split('T')[0];
     const { value: formValues } = await Swal.fire({
-      title: 'Dar de baja contrato',
+      title: directo ? 'Dar de baja contrato' : 'Solicitar la baja del contrato',
       width: 520,
       iconHtml: '<span style="font-size:36px;">⚠️</span>',
       html: `
@@ -2416,9 +3642,13 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
           }
           .baja-form textarea { resize:vertical; min-height:96px; }
           .baja-form .hint { font-size:11px; color:#94a3b8; margin-top:4px; }
+          ${ESTILOS_AVISO_BAJA_FIRMADO}
         </style>
         <div class="baja-form">
-          <div class="sub">Esta acción desactivará el contrato y registrará el motivo del retiro.</div>
+          ${directo
+            ? '<div class="sub">Esta acción desactivará el contrato y registrará el motivo del retiro.</div>'
+            : AVISO_SOLICITUD_BAJA_HTML}
+          ${firmado ? avisoBajaFirmadoHtml({ codigo: codigoContrato, firmadaEn: this.firmaContrato()?.firmada_en }) : ''}
           <div class="campo">
             <label for="swal-fecha-baja">Fecha de retiro</label>
             <input type="date" id="swal-fecha-baja" value="${hoy}" max="${hoy}">
@@ -2426,14 +3656,14 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
           <div class="campo">
             <label for="swal-motivo-baja">Motivo de retiro</label>
             <textarea id="swal-motivo-baja" rows="4" placeholder="Describa brevemente el motivo del retiro"></textarea>
-            <div class="hint">Este texto se guardará como motivo_retiro.</div>
+            <div class="hint">${directo ? 'Este texto se guardará como motivo_retiro.' : 'El jefe de área lo lee antes de aprobar; si aprueba, queda como motivo del retiro.'}</div>
           </div>
         </div>
       `,
       focusConfirm: false,
       showCancelButton: true,
-      confirmButtonText: 'Confirmar baja',
-      confirmButtonColor: '#dc2626',
+      confirmButtonText: directo ? 'Confirmar baja' : 'Enviar solicitud',
+      confirmButtonColor: directo ? '#dc2626' : '#1d4ed8',
       cancelButtonText: 'Cancelar',
       cancelButtonColor: '#64748b',
       reverseButtons: true,
@@ -2443,26 +3673,41 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         const motivo = (document.getElementById('swal-motivo-baja') as HTMLTextAreaElement).value.trim();
         if (!fecha) { Swal.showValidationMessage('La fecha es obligatoria'); return false; }
         if (!motivo) { Swal.showValidationMessage('El motivo es obligatorio'); return false; }
+        if (firmado) {
+          const escrito = (document.getElementById('swal-confirma-baja') as HTMLInputElement | null)?.value;
+          if (!confirmaBaja(escrito, codigoContrato)) {
+            Swal.showValidationMessage(codigoContrato
+              ? 'Escriba el código del contrato para confirmar la baja del contrato firmado'
+              : 'Escriba DAR DE BAJA para confirmar la baja del contrato firmado');
+            return false;
+          }
+        }
         return { fecha, motivo };
       }
     });
 
+    if (formValues && !directo) {
+      await this.pedirBaja(procContrato, formValues, firmado);
+      return;
+    }
     if (formValues) {
       Swal.fire({ title: 'Actualizando estado...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
       try {
-        const payload = {
+        const payload: Record<string, any> = {
           numero_documento: cc,
           // Se da de baja EL proceso del contrato, no "el último": si la
           // persona tiene un turno nuevo abierto, por cédula el backend
           // crearía otro proceso y dejaría vivo el contrato real.
-          proceso_id: this._procesoContrato()?.id ?? undefined,
+          proceso_id: procContrato?.id ?? undefined,
           contrato_detalle: {
             contrato_activo: false,
             fecha_retiro: formValues.fecha,
             motivo_retiro: formValues.motivo
-          }
+          },
+          ...(firmado ? { [CAMPO_CONFIRMACION_BAJA]: true } : {}),
         };
-        await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload as any));
+        // false = la persona canceló la confirmación que pidió ms-hr (ver enviarBaja).
+        if (!(await this.enviarBaja(payload))) return;
 
         // Estado local sobre el proceso que TIENE el contrato (no siempre es el
         // de la primera entrevista), con referencias nuevas para que el pill
@@ -2490,11 +3735,117 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
           this.candidatoSeleccionado.set({ ...cand, entrevistas });
         }
         Swal.fire('¡Baja exitosa!', `El contrato de ${this.nombreCandidato} ha sido desactivado.`, 'success');
+        // La baja abre entrevista + proceso nuevos en ms-hr (contratación desde cero):
+        // se relee para que prueba, exámenes, contratación y documentos arranquen en blanco.
+        this.recargarCandidato();
       } catch (err) {
         Swal.close();
         console.error(err);
-        Swal.fire('Error', 'No se pudo desactivar el contrato', 'error');
+        if (esBajaSinPermiso(err)) {
+          // El servidor no le reconoce el rol (cambió después de entrar): se ofrece pedirla.
+          const { isConfirmed } = await Swal.fire({
+            icon: 'info',
+            title: 'No puede dar de baja directamente',
+            text: 'Solo Gestión Humana (jefe de área), Gerencia o ADMIN dan de baja contratos. '
+              + '¿Enviar la solicitud al jefe de área de su oficina con la fecha y el motivo que escribió?',
+            showCancelButton: true,
+            confirmButtonText: 'Enviar solicitud',
+            cancelButtonText: 'Cancelar',
+          });
+          if (isConfirmed) await this.pedirBaja(procContrato, formValues, firmado);
+        } else if ((err as any)?.status === 409 && CODIGOS_BLOQUEO_SOLICITUD.includes((err as any)?.error?.codigo)) {
+          this.solicitudes.avisarCambio();
+          Swal.fire('Candidato bloqueado', (err as any)?.error?.detail || 'Hay una solicitud pendiente.', 'info');
+        } else {
+          Swal.fire('Error', 'No se pudo desactivar el contrato', 'error');
+        }
       }
+    }
+  }
+
+  /**
+   * Pide la baja al jefe de área de la oficina (28-nov). Va sobre el proceso que TIENE el
+   * contrato. `firmado` = la persona ya escribió el código del contrato firmado en el diálogo:
+   * viaja en la solicitud y se aplica al aprobar.
+   */
+  private async pedirBaja(proc: any, v: { fecha: string; motivo: string }, firmado: boolean): Promise<void> {
+    const procesoId = Number(proc?.id);
+    if (!(procesoId > 0)) {
+      Swal.fire('Error', 'No se encontró el proceso del contrato para pedir la baja.', 'error');
+      return;
+    }
+    Swal.fire({ title: 'Enviando solicitud...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+      const r = await firstValueFrom(this.solicitudes.pedirBaja({
+        proceso_id: procesoId,
+        fecha_retiro: v.fecha,
+        motivo: v.motivo,
+        ...(firmado ? { confirmar_baja_firmado: true } : {}),
+      }));
+      this.solicitudes.avisarCambio();
+      await Swal.fire({ icon: 'success', title: 'Solicitud enviada', text: r?.detail || 'Le llegó al jefe de área de su oficina.' });
+    } catch (e: any) {
+      const cuerpo = e?.error ?? {};
+      if (e?.status === 409) this.solicitudes.avisarCambio();
+      await Swal.fire({
+        icon: e?.status === 409 ? 'info' : 'error',
+        title: 'No se envió la solicitud',
+        text: cuerpo.detail || cuerpo.error || 'No se pudo enviar la solicitud. Intente de nuevo.',
+      });
+    }
+  }
+
+  /** Panel de una solicitud que llegó por enlace (`?solicitud=baja-12`); luego se limpia la URL. */
+  private async abrirSolicitudDeEnlace(tipo: TipoSolicitud, id: number): Promise<void> {
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParams: { solicitud: null }, queryParamsHandling: 'merge', replaceUrl: true,
+    });
+    this.dialog.open<SolicitudAprobacionDialogComponent, SolicitudAprobacionData, SolicitudAprobacionResultado>(
+      SolicitudAprobacionDialogComponent, {
+        data: { tipo, id }, width: '640px', maxWidth: '96vw', autoFocus: false, panelClass: 'solicitud-aprobacion-panel',
+      });
+  }
+
+  /**
+   * Envía la baja. Si ms-hr responde que el contrato está firmado (409 CONTRATO_FIRMADO: la
+   * pantalla no lo sabía, p. ej. una firma presencial, que no sale en `firma/estado`), pide
+   * escribir el código del contrato y reintenta con la confirmación. false = la persona canceló.
+   * Cualquier otro error sigue hacia arriba.
+   */
+  private async enviarBaja(payload: Record<string, any>): Promise<boolean> {
+    try {
+      await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload as any));
+      return true;
+    } catch (err: any) {
+      if (!esRechazoPorFirmado(err) || payload[CAMPO_CONFIRMACION_BAJA]) throw err;
+      const codigo = err?.error?.codigo_contrato ?? null;
+      const { isConfirmed } = await Swal.fire({
+        title: 'El contrato ya está firmado',
+        width: 520,
+        icon: 'warning',
+        html: `<style>${ESTILOS_AVISO_BAJA_FIRMADO}</style>
+          <div class="baja-form" style="text-align:left;display:flex;flex-direction:column;gap:12px;">
+            ${avisoBajaFirmadoHtml({ codigo })}
+          </div>`,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Dar de baja de todas formas',
+        confirmButtonColor: '#dc2626',
+        cancelButtonText: 'Cancelar',
+        cancelButtonColor: '#64748b',
+        reverseButtons: true,
+        preConfirm: () => {
+          const escrito = (document.getElementById('swal-confirma-baja') as HTMLInputElement | null)?.value;
+          if (confirmaBaja(escrito, codigo)) return true;
+          Swal.showValidationMessage(codigo
+            ? 'Escriba el código del contrato para confirmar'
+            : 'Escriba DAR DE BAJA para confirmar');
+          return false;
+        },
+      });
+      if (!isConfirmed) return false;
+      Swal.fire({ title: 'Actualizando estado...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      return this.enviarBaja({ ...payload, [CAMPO_CONFIRMACION_BAJA]: true });
     }
   }
 
@@ -2562,7 +3913,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         no_se_presento: 'Registrado: no se presentó a la prueba.',
       };
       await Swal.fire({
-        title: titulos[resultado],
+        title: quedoEnEquipo(resp) ? `${titulos[resultado]} Guardado en el equipo, falta subir.` : titulos[resultado],
         icon: 'success',
         toast: true,
         position: 'top-end',
@@ -2605,7 +3956,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     Swal.fire({ title: 'Guardando resultado...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
 
     try {
-      await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload, 'PATCH'));
+      const respExamen = await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload, 'PATCH'));
 
       // Estado local con referencias nuevas para que el pill cambie en el acto
       // (los computed del header memoizan por referencia).
@@ -2643,7 +3994,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         no_se_presento: 'Registrado: no se presentó al examen médico.',
       };
       await Swal.fire({
-        title: titulos[elegido.resultado],
+        title: quedoEnEquipo(respExamen) ? `${titulos[elegido.resultado]} Guardado en el equipo, falta subir.` : titulos[elegido.resultado],
         icon: 'success',
         toast: true,
         position: 'top-end',
@@ -2730,10 +4081,8 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       missing.push(`Antecedente POLICIVOS debe estar en "CUMPLE" (actual: ${vPOLI ?? 'sin registro'})`);
     }
 
-    // Etapas del proceso
-    if (proc?.entrevistado !== true) {
-      missing.push('Marcar proceso.entrevistado en TRUE.');
-    }
+    // Etapas del proceso. `entrevistado` ya no se exige ni se avisa: el autoguardado solo
+    // lo marca con la entrevista completa y la mayoría de procesos no lo tienen (oct-2026).
 
     // ❌ remision ya no es requisito
     // if (proc?.remision !== true) missing.push('Marcar proceso.remision en TRUE.');
@@ -2749,20 +4098,28 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       missing.push('Marcar proceso.examenes_medicos en TRUE.');
     }
 
-    // NO APTO local (form)
-    const arr = (this.selectedExamsArray.value ?? []) as ExamenResultadoForm[];
-    const hayNoApto = Array.isArray(arr) && arr.some(x => this.isNoApto(x?.aptoStatus));
-    if (hayNoApto) {
-      missing.push('Hay al menos un examen con resultado "NO APTO".');
-    }
+    // Examen médico requerido (pedido #10): el PDF de ESTE proceso y el
+    // concepto apto. Solo en procesos creados desde la fecha de corte y sin
+    // salto de un ADMIN (ver examen-medico.rules.ts).
+    const examen = this.estadoExamen();
+    if (examen.aplica && !examen.salto) missing.push(...examen.faltantes);
+    // ARL (V74): solo los datos de un certificado cargado (sin él no falta nada desde 2026-11-11).
+    const arl = this.estadoArl();
+    if (arl.aplica && !arl.salto) missing.push(...arl.faltantes);
 
     return missing;
   }
 
 
-  // Usado por la plantilla: <mat-tab [disabled]="deshabilitarContratacion()">
+  /**
+   * Cierra la pestaña Contratación (`[disabled]` del tab y el rail).
+   *
+   * SOLO por el examen médico. `_missingForContratacion()` lista además
+   * antecedentes y etapas, pero ese bloqueo general se quitó a propósito en
+   * dic-2025 (commit d531f445) y sigue siendo solo un aviso en el toast.
+   */
   deshabilitarContratacion(): boolean {
-    return this._missingForContratacion().length > 0;
+    return this.estadoExamen().bloquea || this.estadoArl().bloquea;
   }
 
   // ───────── Salud ocupacional (PDF) ─────────
@@ -2817,7 +4174,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     if (opts.silencioso) {
       // Guardado automático: sin cargador ni avisos; si falla, lanza y lo
       // muestra el indicador.
-      if (this.bloqueado() || this.examenesBloqueadosPorPrueba()) return;
+      if (this.bloqueado() || this.examenesCerrados()) return;
       if (!this.candidatoSeleccionado()?.numero_documento) return;
       this.isSavingMedical.set(true);
       try {
@@ -2885,31 +4242,48 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
 
     type ExamenResultado = { aptoStatus?: string | boolean | null;[k: string]: any };
     const resultadosArr: ExamenResultado[] = Array.isArray(this.selectedExamsArray?.value) ? this.selectedExamsArray.value : (f?.selectedExamsArray || []);
-    const norm = (x: any) => String(x ?? '').trim().toUpperCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
-    const hayNoApto = resultadosArr.some(r => typeof r?.aptoStatus === 'boolean' ? r.aptoStatus === false : norm(r?.aptoStatus) === 'NO APTO');
+
+    // El concepto del PROCESO (V63) es lo que decide, y sus efectos los aplica
+    // el backend: NO_APTO rechaza con '901 examen' y salir de NO_APTO reabre el
+    // proceso solo si el rechazo era del examen. Por eso ya no se manda
+    // rechazado/detalle desde aquí (antes lo hacía un NO APTO por examen).
+    const concepto = normalizarConcepto(f?.concepto);
+    const restricciones = String(f?.restricciones ?? '').trim();
+    const hayNoApto = concepto === 'NO_APTO';
+
+    const examenMedico: any = {
+      ips: f?.ips ?? null,
+      ips_lab: f?.ipsLab ?? null,
+      examenes: JSON.stringify(f?.selectedExams ?? []),
+      resultados: JSON.stringify(resultadosArr ?? []),
+    };
+    // Concepto, restricciones y fecha viajan solo si los tocó alguien: el
+    // guardado manda el formulario entero y, si no, un concepto puesto por la
+    // carga masiva mientras esta pantalla estaba abierta se borraría con el
+    // siguiente cambio de IPS. Con restricciones hace falta el texto: mientras
+    // no esté, el concepto espera (el backend respondería 400).
+    const cConcepto = this.formGroup3.get('concepto');
+    const cRestr = this.formGroup3.get('restricciones');
+    const cFecha = this.formGroup3.get('fechaExamen');
+    // Y solo con el PDF del examen cargado: el concepto no se decide antes
+    // (orden estricto; la pantalla además deja el selector cerrado).
+    if ((cConcepto?.dirty || cRestr?.dirty) && this.conceptoHabilitado()
+        && (concepto !== 'APTO_CON_RESTRICCIONES' || restricciones)) {
+      examenMedico.concepto = concepto;
+      examenMedico.restricciones = concepto === 'APTO_CON_RESTRICCIONES' ? restricciones : null;
+    }
+    if (cFecha?.dirty) {
+      examenMedico.fecha_examen = f?.fechaExamen ? String(f.fechaExamen).slice(0, 10) : null;
+    }
 
     const payload: any = {
       numero_documento: String(numeroDocumento),
-      examen_medico: {
-        ips: f?.ips ?? null,
-        ips_lab: f?.ipsLab ?? null,
-        examenes: JSON.stringify(f?.selectedExams ?? []),
-        resultados: JSON.stringify(resultadosArr ?? []),
-      },
+      examen_medico: examenMedico,
     };
 
     if (hayNoApto) {
-      payload.rechazado = true;
-      payload.detalle = '901 examen';
+      // NO APTO: el backend rechaza el proceso y no se pide código de contrato.
     } else if (silencioso) {
-      // Sin botón, un "NO APTO" marcado por error se guarda al instante. Volver a
-      // "APTO" lo deshace, pero SOLO si el rechazo lo puso este paso (detalle
-      // '901 examen'): un rechazo por otra causa no se toca.
-      const proc: any = ent0?.proceso;
-      if (proc?.rechazado === true && String(proc?.detalle ?? '').trim() === '901 examen') {
-        payload.rechazado = false;
-        payload.detalle = null;
-      }
       // El código de contrato se pide cuando Salud Ocupacional está completo
       // (IPS y exámenes), no con la primera casilla.
       if (this.formGroup3.valid) {
@@ -2937,17 +4311,9 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       payload.modificado_por = this.usuarioActual();
     }
 
-    // --- Preparar insumos de exámenes ---
-    const selectedExams: string[] = (this.formGroup3.get('selectedExams')?.value || []) as string[];
-    const files: File[] = this.examFiles() || [];
-    const cedula = String(numeroDocumento);
-    const TYPE_EXAM = 32;
-
-    // Pares (nombre, archivo) válidos
-    const pairs = selectedExams
-      .map((name, i) => ({ name: name ?? `EXAMEN_${i + 1}`, file: files[i] }))
-      .filter(p => !!p.file && this.isPdf(p.file));
-
+    // El PDF del examen ya NO viaja con este guardado: se sube aparte con
+    // «Cargar examen» (`cargarExamen`). Guardar IPS, exámenes o el concepto
+    // nunca sube un documento.
     if (silencioso) {
       const resp = await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload, 'PATCH'));
       this.formGroup3.markAsPristine();
@@ -2956,33 +4322,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         this.overrideAuditNombre.set(procResp.modificado_por || this.usuarioActual());
         this.overrideAuditFecha.set(procResp.modificado_en || new Date().toISOString());
       }
-      // Los PDFs solo se unen y suben cuando cambiaron: no en cada casilla.
-      if (this.examFilesPendientes && pairs.length) {
-        this.examFilesPendientes = false;
-        const mergedFile = await this.mergeExamPdfs(pairs, `EXAMENES_MEDICOS_${cedula}_${this.yyyymmdd()}.pdf`);
-        const tipoDoc = (this.candidatoSeleccionado()?.tipo_doc ?? undefined) as string | undefined;
-        const contrato = this.candidatoSeleccionado()?.codigo_contrato || undefined;
-        await firstValueFrom(this.docSvc.guardarDocumento(mergedFile.name, cedula, TYPE_EXAM, mergedFile, contrato, tipoDoc));
-        this.docSvc.invalidarDocumentos(cedula);
-        await this.refreshDocsDelCandidato(cedula, true);
-      }
       return;
     }
 
     try {
-      // Abrir loader
       Swal.fire({
-        title: 'Preparando…',
-        html: renderProgress(0, 'Preparando…'),
+        title: 'Guardando salud ocupacional…',
+        html: renderProgress(10, 'Guardando salud ocupacional…'),
         allowOutsideClick: false,
         allowEscapeKey: false,
         didOpen: () => Swal.showLoading(),
       });
       await this.nextFrame();
-
-      // 1) Guardar proceso (10%)
-      updateLoader(10, 'Guardando salud ocupacional…');
       const resp = await firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload, 'PATCH'));
+      this.formGroup3.markAsPristine();
 
       // Captura el sello de auditoría del override (fecha/hora del servidor).
       const procResp: any = (resp as any)?.proceso;
@@ -2990,54 +4343,16 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         this.overrideAuditNombre.set(procResp.modificado_por || this.usuarioActual());
         this.overrideAuditFecha.set(procResp.modificado_en || new Date().toISOString());
       }
+      updateLoader(100, 'Finalizando…');
 
       const codigo = (resp as any)?.proceso?.contrato_codigo as string | undefined;
       const okMsg = hayNoApto
         ? 'Examen médico guardado · Proceso RECHAZADO por NO APTO'
         : (codigo ? `Examen médico guardado · Contrato: ${codigo}` : 'Examen médico guardado');
-
-      let resumenHtml = '';
-
-      if (pairs.length) {
-        // 2) Unir PDFs (15% → 85%)
-        const mergedName = `EXAMENES_MEDICOS_${cedula}_${this.yyyymmdd()}.pdf`;
-        updateLoader(15, 'Uniendo PDFs de exámenes…', `${pairs.length} archivo(s)`);
-
-        const mergedFile = await this.mergeExamPdfs(pairs, mergedName, (i, total) => {
-          const pct = 15 + Math.round((i / total) * 70);
-          updateLoader(pct, `Uniendo PDFs de exámenes… (${i}/${total})`);
-        });
-
-        // 3) Subir PDF consolidado (85% → 100%)
-        updateLoader(88, 'Subiendo PDF consolidado…', mergedName);
-        // Pasar tipo_documento para que el backend prefije owner_id con "x"
-        // cuando la persona no es CC (evita colisiones entre CC y non-CC).
-        // El serializer expone `tipo_doc`; `tipo_documento`/`tipoDocumento` no
-        // existen en la respuesta, asi que esto era SIEMPRE undefined y el
-        // prefijo nunca se aplicaba, mientras `elegirDocDelTitular` si lo
-        // esperaba: los documentos de un CE/PET no se reconocian como suyos.
-        const tipoDoc = (this.candidatoSeleccionado()?.tipo_doc ?? undefined) as string | undefined;
-        const obs = this.candidatoSeleccionado()?.codigo_contrato
-          ? this.docSvc.guardarDocumento(mergedFile.name, cedula, TYPE_EXAM, mergedFile, this.candidatoSeleccionado()?.codigo_contrato, tipoDoc)
-          : this.docSvc.guardarDocumento(mergedFile.name, cedula, TYPE_EXAM, mergedFile, undefined, tipoDoc);
-        await firstValueFrom(obs);
-        // Igual que la foto: releer con force para que "Ver examen médico" se
-        // encienda ya (las recargas silenciosas no refrescan documentos).
-        this.docSvc.invalidarDocumentos(cedula);
-        await this.refreshDocsDelCandidato(cedula, true);
-        updateLoader(100, 'Finalizando…');
-
-        resumenHtml = `PDF consolidado subido: <b>${mergedName}</b>`;
-      } else {
-        updateLoader(100, 'Finalizando…');
-        resumenHtml = 'No hay archivos PDF de exámenes para unir.';
-      }
-
       Swal.close();
       await Swal.fire({
-        icon: 'success',
-        title: okMsg,
-        html: resumenHtml,
+        icon: quedoEnEquipo(resp) ? 'info' : 'success',
+        title: quedoEnEquipo(resp) ? 'Guardado en el equipo, falta subir' : okMsg,
         confirmButtonText: 'Ok',
       });
     } catch (err: unknown) {
@@ -3046,6 +4361,237 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       const msg = http?.error?.detail || http?.message || 'No se pudo completar la operación.';
       await Swal.fire({ title: 'Error', text: msg, icon: 'error', confirmButtonText: 'OK' });
       console.error(err);
+    }
+  }
+
+  /** Clave de la persona en Salud ocupacional (tipo|número). */
+  private claveSalud(): string {
+    const c = this.candidatoSeleccionado();
+    return c?.numero_documento ? `${c.tipo_doc || 'CC'}|${c.numero_documento}` : '';
+  }
+
+  /**
+   * Un examen marcado NO APTO propone el concepto NO APTO del proceso si aún no
+   * hay ninguno. Solo con el PDF ya cargado (orden estricto): el resultado por
+   * examen se marca antes de cargar y la propuesta llega al cargarlo.
+   * @returns true si propuso el concepto.
+   */
+  private proponerConceptoNoApto(): boolean {
+    const ctrlConcepto = this.formGroup3.get('concepto')!;
+    if (ctrlConcepto.value) return false;
+    if (!untracked(() => this.conceptoHabilitado())) return false;
+    const arr = (this.selectedExamsArray.value ?? []) as ExamenResultadoForm[];
+    if (!arr.some((x) => this.isNoApto(x?.aptoStatus))) return false;
+    // Sucio ANTES de cambiarlo: así sale el aviso de "queda rechazado" y el
+    // guardado automático lo manda.
+    ctrlConcepto.markAsDirty();
+    ctrlConcepto.setValue('NO_APTO');
+    return true;
+  }
+
+  /** Exámenes de la lista a los que les falta el APTO / NO APTO (para cargar). */
+  examenesSinResultadoMarcado(): string[] {
+    return examenesSinResultado(
+      (this.formGroup3.get('selectedExams')?.value || []) as string[],
+      (this.selectedExamsArray.value ?? []) as ExamenResultadoForm[]);
+  }
+
+  /**
+   * «Cargar examen»: une los PDF adjuntados y los sube YA como soporte tipo 32
+   * del proceso, y lo enlaza al examen (`documento_id`). Exige IPS principal,
+   * Lista de exámenes y el APTO / NO APTO de cada examen (se marca ANTES de
+   * cargar). No fija el concepto salvo proponer NO APTO si algún examen lo es. Volver a cargar reemplaza el
+   * enlace del proceso; el concepto que hubiera se mantiene.
+   */
+  async cargarExamen(): Promise<void> {
+    if (this.subiendoExamen()) return;
+    if (this.bloqueado() || this.examenesCerrados()) {
+      await Swal.fire({
+        icon: 'info', toast: true, position: 'top-end', showConfirmButton: false, timer: 3500,
+        title: this.bloqueado()
+          ? `Candidato ${this.motivoBloqueo()}`
+          : (this.examenesBloqueadosPorPrueba() ? 'Prueba técnica pendiente' : 'Remisión incompleta'),
+        text: this.bloqueado()
+          ? 'No se pueden cargar exámenes de ingreso en este estado.'
+          : (this.motivoExamenesCerrados() ?? ''),
+      });
+      return;
+    }
+    const faltan = this.faltantesCargaExamen();
+    if (faltan.length) {
+      await Swal.fire({ icon: 'info', title: 'Faltan campos obligatorios', text: textoFaltantesCarga(faltan) });
+      return;
+    }
+    const sinResultado = this.examenesSinResultadoMarcado();
+    if (sinResultado.length) {
+      await Swal.fire({ icon: 'info', title: 'Marca el resultado de cada examen',
+        text: `Antes de cargar, marca APTO o NO APTO en: ${sinResultado.join(', ')}.` });
+      return;
+    }
+    const cand = this.candidatoSeleccionado();
+    const numeroDocumento = cand?.numero_documento;
+    if (!numeroDocumento) return;
+
+    const selectedExams: string[] = (this.formGroup3.get('selectedExams')?.value || []) as string[];
+    const files: File[] = this.examFiles() || [];
+    const pairs = selectedExams
+      .map((name, i) => ({ name: name ?? `EXAMEN_${i + 1}`, file: files[i], i }))
+      .filter((p) => !!p.file && this.isPdf(p.file));
+    if (!pairs.length) {
+      await Swal.fire({ icon: 'info', title: 'Adjunta el PDF del examen',
+        text: 'Adjunta al menos un PDF en la tarjeta del examen y vuelve a pulsar «Cargar examen».' });
+      return;
+    }
+
+    // ¿Es de este candidato? Se mira cada PDF ORIGINAL: el unido lleva una
+    // portada nuestra con su cédula y nombre, y "coincidiría" siempre. El
+    // diálogo de identidad ES la confirmación de la carga (novedad 2026-11-10:
+    // alerta más fuerte): dice en grande de quién debe ser el examen, qué
+    // encontró el verificador y, debajo, qué va a pasar al cargar.
+    const sinPdf = selectedExams.length - pairs.length;
+    const reemplaza = this.pdfExamenDelProceso();
+    const detalleCargaHtml =
+      (reemplaza ? '<b>Se carga un examen nuevo.</b> ' : '')
+      + `Se ${pairs.length > 1 ? `unirán ${pairs.length} PDF en un solo soporte y se subirá` : 'subirá el PDF'}`
+      + ' al expediente de este proceso.'
+      + (sinPdf > 0 ? `<br><b>${sinPdf}</b> examen(es) de la lista quedan sin PDF.` : '')
+      + (reemplaza ? '<br>Reemplaza al examen enlazado al proceso; el anterior sigue en el expediente.' : '')
+      + ((this.selectedExamsArray.value ?? []).some((x: ExamenResultadoForm) => this.isNoApto(x?.aptoStatus))
+        ? '<br>Hay exámenes <b>NO APTO</b>: al cargar se propondrá el concepto <b>NO APTO</b> (rechaza el proceso, 901).'
+        : '<br>El concepto médico se registra aparte, con el examen ya cargado.');
+    // Novedad 2026-11-11: además de la cédula y el nombre (que, si no son de la persona,
+    // impiden la carga), el diálogo valida la temporal, la fecha y la vigencia del examen.
+    const contexto = await this.contextoValidacionExamen();
+    const identidad = await chequearIdentidadExamenes(
+      this.identidadExamenApi,
+      pairs.map((p) => ({ nombre: p.name, file: p.file })),
+      String(numeroDocumento),
+      [cand?.primer_nombre, cand?.segundo_nombre, cand?.primer_apellido, cand?.segundo_apellido].filter(Boolean).join(' '),
+      { detalleCargaHtml, contexto });
+    if (!identidad.continuar) return;
+
+    const cedula = String(numeroDocumento);
+    const llave = this.claveSalud();
+    const procesoId = this.procesoIdExamen();
+    const tipoDoc = (cand?.tipo_doc ?? undefined) as string | undefined;
+    const contrato = cand?.codigo_contrato || undefined;
+    const mergedName = `EXAMENES_MEDICOS_${cedula}_${this.yyyymmdd()}.pdf`;
+
+    this.subiendoExamen.set(true);
+    try {
+      // Lo pendiente de IPS/exámenes sale antes, para que el examen del proceso
+      // exista con sus datos cuando se le enlace el PDF.
+      await this.autoSalud.esperar();
+      if (this.formGroup3.dirty) await this.autoSalud.ahora();
+
+      Swal.fire({
+        title: 'Cargando examen…',
+        html: 'Uniendo PDF…',
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        didOpen: () => Swal.showLoading(),
+      });
+      await this.nextFrame();
+      // Los PDF se suben tal cual (sin portada ni rótulos generados); el
+      // resultado de cada examen solo va en el título (lo leen las tarjetas).
+      const resultados = (this.selectedExamsArray.value ?? []) as ExamenResultadoForm[];
+      const mergedFile = await this.pdfSvc.mergePdfs(
+        pairs.map((p) => p.file),
+        mergedName,
+        (i, total) => Swal.update({ html: `Uniendo PDF… (${i}/${total})` }));
+      const titulo = tituloConResultados(mergedName, resultadosMarcados(selectedExams, resultados));
+      Swal.update({ html: `Subiendo <b>${mergedName}</b>…` });
+      const subido: any = await firstValueFrom(
+        this.docSvc.guardarDocumento(titulo, cedula, 32, mergedFile, contrato, tipoDoc, procesoId));
+      this.docSvc.invalidarDocumentos(cedula);
+      // Primero el resultado del documento (y el motivo, si se cargó pese a la alerta): si
+      // ms-documents dice que no es de la persona lo da de baja y NO se enlaza al proceso.
+      if (Number(subido?.id) > 0) {
+        const rechazo = await this.registrarIdentidadExamen(Number(subido.id), identidad.justificacion);
+        if (rechazo) {
+          if (llave === this.claveSalud()) await this.refreshDocsDelCandidato(cedula, true);
+          Swal.close();
+          await Swal.fire({ icon: 'error', title: 'Este examen NO se puede cargar', text: rechazo,
+            confirmButtonText: 'Cambiar archivo' });
+          return;
+        }
+      }
+      await this.enlazarPdfExamen(cedula, subido?.id, procesoId);
+
+      // Subido para ESA persona y ESE proceso aunque ya se haya abierto otra.
+      this.examenSubidoEnProceso.set(procesoId);
+      this.ultimoExamenCargado.set({ nombre: mergedName, procesoId });
+      if (llave === this.claveSalud()) {
+        // Ya está en el expediente: los adjuntos locales se sueltan (no se
+        // vuelven a subir) y la lista de soportes se relee.
+        this.examFiles.set(new Array<File>(selectedExams.length));
+        await this.refreshDocsDelCandidato(cedula, true);
+      }
+      // La fecha leída del certificado llena «Fecha realización» si está vacía (dirty
+      // primero: el guardado automático solo manda la fecha si alguien la tocó).
+      let fechaPuesta = '';
+      const leida = identidad.fechaLeida ?? null;
+      if (leida && llave === this.claveSalud()) {
+        this.lecturaExamen.set({ procesoId, fecha: leida });
+        const cFecha = this.formGroup3.get('fechaExamen');
+        if (leida.origen === 'EXAMEN' && cFecha && !cFecha.disabled && !String(cFecha.value ?? '').trim()) {
+          cFecha.markAsDirty();
+          cFecha.setValue(leida.fecha);
+          fechaPuesta = `<br>Fecha del examen leída del certificado: <b>${fechaCorta(leida.fecha)}</b> `
+            + '(quedó en «Fecha realización del examen»; revísala).';
+        }
+      }
+      Swal.close();
+      await Swal.fire({
+        icon: quedoEnEquipo(subido) ? 'info' : 'success',
+        title: quedoEnEquipo(subido) ? 'Examen guardado en el equipo, falta subir' : 'Examen cargado',
+        html: `<b>${mergedName}</b><br>Ahora puedes registrar el concepto médico.${fechaPuesta}`,
+        confirmButtonText: 'Ok',
+      });
+      if (llave === this.claveSalud()) this.proponerConceptoNoApto();
+    } catch (err: unknown) {
+      Swal.close();
+      await Swal.fire({ icon: 'error', title: 'No se pudo cargar el examen',
+        text: mensajeDeErrorLog('examen', err, 'Revisa la conexión e inténtalo de nuevo. El concepto no se tocó.') });
+    } finally {
+      this.subiendoExamen.set(false);
+    }
+  }
+
+  /**
+   * Proceso al que pertenece el PDF del examen (`proceso_id` en gestión
+   * documental, pedido #14). Es el que edita Salud ocupacional: el último de la
+   * persona (el guardado va sin `proceso_id` y ms-hr lo resuelve igual). Si no
+   * lo hay, el de la contratación en curso.
+   */
+  private procesoIdExamen(): number | null {
+    return this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso?.id
+      ?? this.procesoContratacion()?.id
+      ?? null;
+  }
+
+  /**
+   * Enlaza el PDF recién subido al examen del proceso (`documento_id`, V63):
+   * es la prueba de que el examen de ESTA contratación está cargado. Si falla
+   * no pasa nada grave: el bloqueo también acepta un PDF tipo 32 subido desde
+   * que se abrió el proceso.
+   */
+  private async enlazarPdfExamen(cedula: string, documentoId: unknown, procesoId?: number | null): Promise<void> {
+    const id = Number(documentoId);
+    if (!Number.isFinite(id) || id <= 0) return;
+    // Solo `documento_id`: enlazar el PDF no manda concepto, restricciones ni
+    // fecha (el backend solo toca lo que viene). `proceso_id` lo ata al proceso
+    // EXACTO aunque la persona tenga otro más reciente.
+    const body: any = { numero_documento: cedula, examen_medico: { documento_id: id } };
+    if (procesoId != null) body.proceso_id = procesoId;
+    if (this.modificacionForzada()) {
+      body.modificacion_forzada = true;
+      body.modificado_por = this.usuarioActual();
+    }
+    try {
+      await firstValueFrom(this.registroProceso.updateProcesoByDocumento(body, 'PATCH'));
+    } catch (e) {
+      console.warn('[examen] no se pudo enlazar el PDF al proceso:', e);
     }
   }
 
@@ -3075,13 +4621,18 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   onFileSelected(evt: any, index: number): void {
     const f: File | undefined = evt?.target?.files?.[0];
     const files = [...(this.examFiles() ?? [])];
+    // Mismo input para volver a elegir el mismo archivo tras quitarlo.
+    if (evt?.target) evt.target.value = '';
+    if (!this.puedeAdjuntarExamen()) {
+      Swal.fire('Faltan campos obligatorios', this.textoFaltantesCargaExamen(), 'info');
+      return;
+    }
     if (f && this.isPdf(f)) {
+      // Solo se adjunta en pantalla: se sube con «Cargar examen», aparte del
+      // concepto.
       files[index] = f;
       this.examFiles.set(files);
-      // Elegir el PDF ES guardarlo: se une con los demás y se sube.
-      this.examFilesPendientes = true;
-      this.autoSalud.programar();
-    } else {
+    } else if (f) {
       Swal.fire('Archivo inválido', 'Seleccione un PDF válido.', 'warning');
     }
   }
@@ -3125,259 +4676,69 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   // ───────── Tabla ─────────
   /**
    * Cerrar contratación del día: el cierre cubre a TODAS las personas
-   * contratadas HOY. Navega al Reporte de Contratación con `auto=hoy`, que
-   * descarga del sistema la base de contratados del día, la adjunta como
-   * Cruce Diario y dispara la validación automáticamente — el usuario solo
-   * agrega ARL/traslados si aplica, elige sede y envía. No depende del
-   * candidato seleccionado en el pipeline.
+   * contratadas HOY. Desde el 24-nov-2026 abre la pantalla propia del cierre
+   * (`/dashboard/hiring/cierre-contratacion`: quién está completo, qué le falta,
+   * cerrar y descargar el paquete) en vez del Reporte de Contratación, que quedó
+   * solo para enviar el reporte del Excel. No depende del candidato seleccionado.
    */
   irACerrarContratacion(): void {
-    this.router.navigate(['/dashboard/hiring/hiring-report'], { queryParams: { auto: 'hoy' } });
+    this.router.navigate(['/dashboard/hiring/cierre-contratacion']);
   }
 
+  /**
+   * Línea de tiempo de la persona (pedido #13): todo lo que ha pasado con ella,
+   * en orden. Es la misma que abre la ficha del candidato.
+   */
+  abrirLineaTiempo(): void {
+    const ced = this.candidatoSeleccionado()?.numero_documento || this.numeroDocumento;
+    if (!ced) return;
+    abrirLineaTiempoPersona(this.dialog, { documento: String(ced), nombre: this.nombreCandidato || null });
+  }
+
+  /**
+   * Historial laboral (28-nov-2026): bloqueos (NO APLICA y Reporte 901) arriba y dos vistas, Vacantes y
+   * Contratos. El diálogo carga todo; aquí solo se abre con la persona y el borrado de procesos.
+   */
   mostrarTabla(): void {
     const ced = this.candidatoSeleccionado()?.numero_documento || this.numeroDocumento;
     if (!ced) return;
 
-    Swal.fire({
-      icon: 'info',
-      title: 'Cargando registros…',
-      allowOutsideClick: false,
-      didOpen: () => Swal.showLoading(),
+    const ref = abrirHistorialLaboral(this.dialog, {
+      documento: String(ced),
+      nombre: this.nombreCandidato || null,
+      onEliminar: (row: any) => this.eliminarProcesoDelHistorial(row),
     });
 
-    const cedPedida = String(ced);
-    this.registroProceso.listProcesosMiniByDocumento(cedPedida).subscribe({
-      next: (rows: any) => {
-        Swal.close();
-
-        // Si mientras respondía el servidor el operador cambió de persona, no
-        // abrir el historial de la anterior con el nombre de la nueva.
-        const cedActual = String(
-          this.candidatoSeleccionado()?.numero_documento || this.numeroDocumento || ''
-        );
-        if (cedActual && cedActual !== cedPedida) return;
-
-        const data = Array.isArray(rows) ? rows : (rows ? [rows] : []);
-
-        // Regla de negocio: SOLO puede haber UN proceso CONTRATADO (el contrato
-        // activo más reciente). Los datos llegan ordenados del más reciente al
-        // más antiguo, así que el PRIMER contratado activo que se encuentra es
-        // el vigente; cualquier otro contratado posterior en la lista (un
-        // contrato anterior) se muestra como RETIRADO.
-        let contratadoAsignado = false;
-
-        const mappedData = data.map((row: any) => {
-          const apl = String(row.aplica_o_no_aplica || '').toUpperCase();
-          row._motivo = '';
-
-          // Estado del flujo con semáforo. RETIRADO tiene prioridad si el contrato fue dado de baja.
-          // CONTRATADO exige contrato REAL (contratado=true o fecha_ingreso): una fila de
-          // contrato con solo el código reservado NO cuenta (misma regla que el header,
-          // ver contrato.rules.ts) y cae al estado del flujo (prueba técnica, etc.).
-          if (row.contrato_activo === false) {
-            row._estado = 'RETIRADO';
-            row._motivo = row.motivo_retiro || '';
-          } else if (esContratoRealMini(row)) {
-            if (!contratadoAsignado) {
-              row._estado = 'CONTRATADO';
-              contratadoAsignado = true;
-            } else {
-              // Ya hay un contratado vigente: este es un contrato anterior.
-              row._estado = 'RETIRADO';
-              row._motivo = row.motivo_retiro || '';
-            }
-          } else if (row.rechazado === true || apl === 'NO_APLICA' || apl === 'NO APLICA') {
-            row._estado = '911';
-            row._motivo = row.motivo_no_aplica || row.detalle || '';
-          } else if (row.no_paso_prueba_tecnica === true) {
-            row._estado = 'NO PASÓ PRUEBA';
-            row._motivo = row.motivo_no_paso_prueba_tecnica || '';
-          } else if (row.no_se_presento_prueba_tecnica === true) {
-            row._estado = 'NO SE PRESENTÓ';
-            row._motivo = row.motivo_no_se_presento_prueba_tecnica || '';
-          } else if (row.paso_prueba_tecnica === true) {
-            row._estado = 'PASÓ PRUEBA';
-          } else if (row.prueba_tecnica === true) {
-            row._estado = 'PRUEBA TÉCNICA';
-          } else if (apl === 'EN_ESPERA') {
-            row._estado = 'ESPERA VACANTE';
-            row._motivo = row.motivo_espera || '';
-          } else if (apl === 'APLICA') {
-            row._estado = 'EN PROGRESO';
-          } else {
-            row._estado = '';
-          }
-
-          // Fecha de la ENTREVISTA: cuándo se entrevistó realmente (entrevistado_at),
-          // no cuándo se creó el turno. Si el turno se creó anoche pero la entrevista
-          // se hizo hoy, debe verse HOY. Cae a created_at para procesos antiguos.
-          row._fecha_entrevista = row.entrevistado_at || row.entrevista_created_at || null;
-
-          // Fecha de ingreso
-          row._ingreso_date = row.contrato_fecha_ingreso || row.ingreso_at || null;
-
-          // Resultado de la prueba técnica en su PROPIA columna, independiente del
-          // estado: así se ve el resultado aunque el estado sea RETIRADO/CONTRATADO.
-          row._prueba = row.no_paso_prueba_tecnica === true
-            ? 'NO PASÓ'
-            : row.no_se_presento_prueba_tecnica === true
-              ? 'NO SE PRESENTÓ'
-              : row.paso_prueba_tecnica === true ? 'PASÓ' : '';
-
-          // Resultado del EXAMEN MÉDICO en su propia columna, igual que el de la
-          // prueba: se ve aunque el estado sea CONTRATADO o RETIRADO.
-          row._examen = row.no_paso_examen_medico === true
-            ? 'NO PASÓ'
-            : row.no_se_presento_examen_medico === true
-              ? 'NO SE PRESENTÓ'
-              : row.paso_examen_medico === true ? 'PASÓ' : '';
-
-          row._fecha_resultado_examen =
-            row.no_paso_examen_medico_at || row.no_se_presento_examen_medico_at
-            || row.paso_examen_medico_at || null;
-
-          // Fecha de la prueba PROGRAMADA en la publicación (vacante). Se muestra para
-          // los procesos de prueba técnica, tengan o no resultado aún.
-          row._fecha_prueba_publicacion = row.vacante_fecha_prueba || null;
-
-          // Cuándo se REGISTRÓ el resultado de la prueba (pasó / no pasó / no se
-          // presentó). Solo existe cuando ya hay resultado.
-          row._fecha_resultado_prueba =
-            row.no_paso_prueba_tecnica_at || row.no_se_presento_prueba_tecnica_at
-            || row.paso_prueba_tecnica_at || null;
-
-          // Motivo COMBINADO: el del estado (retiro / no aplica / espera) MÁS el de la
-          // prueba técnica cuando existen los dos, para que ninguno se pierda. Si el
-          // estado ya es "NO PASÓ PRUEBA", _motivo ya es el de la prueba: no se duplica.
-          const motivoPrueba = row.no_paso_prueba_tecnica === true
-            ? (row.motivo_no_paso_prueba_tecnica || '')
-            : row.no_se_presento_prueba_tecnica === true
-              ? (row.motivo_no_se_presento_prueba_tecnica || '')
-              : '';
-          if (motivoPrueba) {
-            row._motivo = (row._motivo && row._motivo !== motivoPrueba)
-              ? `${row._motivo} · Prueba técnica: ${motivoPrueba}`
-              : motivoPrueba;
-          }
-
-          // Igual con el motivo del examen médico: se suma sin pisar lo anterior.
-          const motivoExamen = row.no_paso_examen_medico === true
-            ? (row.motivo_no_paso_examen_medico || '')
-            : row.no_se_presento_examen_medico === true
-              ? (row.motivo_no_se_presento_examen_medico || '')
-              : '';
-          if (motivoExamen) {
-            row._motivo = row._motivo
-              ? `${row._motivo} · Examen médico: ${motivoExamen}`
-              : `Examen médico: ${motivoExamen}`;
-          }
-
-          return row;
-        });
-
-        const columns: ColumnDefinition[] = [
-          // Orden solicitado: Oficina, Entrevista, Estado, Empresa, Finca, Fecha prueba,
-          // Resultado prueba, Fecha resultado de la prueba, Motivo, Ingreso, Retiro.
-          { name: 'oficina', header: 'Oficina', type: 'text', width: '90px' },
-          { name: '_fecha_entrevista', header: 'Entrevista', type: 'date', width: '100px' },
-          {
-            name: '_estado', header: 'Estado', type: 'status', width: '120px',
-            statusConfig: {
-              'CONTRATADO':       { color: '#fff', background: '#2E7D32' },
-              'RETIRADO':         { color: '#fff', background: '#78909C' },
-              '911':              { color: '#fff', background: '#C62828' },
-              'PRUEBA TÉCNICA':   { color: '#fff', background: '#1565C0' },
-              'PASÓ PRUEBA':      { color: '#fff', background: '#2E7D32' },
-              'NO PASÓ PRUEBA':   { color: '#fff', background: '#C62828' },
-              'NO SE PRESENTÓ':   { color: '#fff', background: '#EF6C00' },
-              'ESPERA VACANTE':   { color: '#000', background: '#FFD54F' },
-              'EN PROGRESO':      { color: '#fff', background: '#00897B' },
-            }
-          },
-          { name: 'empresa_usuaria_solicita', header: 'Empresa', type: 'text', width: '130px' },
-          { name: 'finca', header: 'Finca', type: 'text', width: '110px' },
-          {
-            name: '_fecha_prueba_publicacion', header: 'Fecha prueba',
-            type: 'date', dateFormat: 'dd/MM/yyyy', width: '110px',
-          },
-          {
-            name: '_prueba', header: 'Resultado prueba', type: 'status', width: '130px',
-            statusConfig: {
-              'PASÓ':           { color: '#fff', background: '#2E7D32' },
-              'NO PASÓ':        { color: '#fff', background: '#C62828' },
-              'NO SE PRESENTÓ': { color: '#fff', background: '#EF6C00' },
-            }
-          },
-          {
-            name: '_fecha_resultado_prueba', header: 'Fecha resultado de la prueba',
-            type: 'date', dateFormat: 'dd/MM/yyyy HH:mm', width: '160px',
-          },
-          {
-            name: '_examen', header: 'Resultado examen', type: 'status', width: '130px',
-            statusConfig: {
-              'PASÓ':           { color: '#fff', background: '#2E7D32' },
-              'NO PASÓ':        { color: '#fff', background: '#C62828' },
-              'NO SE PRESENTÓ': { color: '#fff', background: '#EF6C00' },
-            }
-          },
-          {
-            name: '_fecha_resultado_examen', header: 'Fecha resultado del examen',
-            type: 'date', dateFormat: 'dd/MM/yyyy HH:mm', width: '160px',
-          },
-          { name: '_motivo', header: 'Motivo', type: 'text', width: '160px' },
-          { name: '_ingreso_date', header: 'Ingreso', type: 'date', width: '95px' },
-          { name: 'fecha_retiro', header: 'Retiro', type: 'date', width: '95px' },
-        ];
-
-        const ref = this.dialog.open(TableDialogComponent, {
-          maxWidth: '95vw',
-          height: '92vh',
-          maxHeight: '95vh',
-          data: {
-            title: `Historial laboral de ${this.nombreCandidato || ced}`,
-            rows: mappedData,
-            columns,
-            pageSize: 12,
-            pageSizeOptions: [12, 24, 36],
-            tableTitle: 'Historial laboral',
-            // Borrado por fila: cada registro es una entrevista/proceso.
-            eliminarTooltip: 'Eliminar este proceso (entrevista, contrato y antecedentes). NO borra el candidato ni su formulario.',
-            onEliminar: (row: any) => this.eliminarProcesoDelHistorial(row),
-          },
-          panelClass: 'table-dialog',
-        });
-
-        // Si se borró algún proceso, el candidato abierto pudo quedarse sin
-        // entrevista o con otra distinta: se recarga para no mostrar datos
-        // de algo que ya no existe.
-        ref.afterClosed().subscribe(huboBorrados => {
-          if (huboBorrados && this.candidatoSeleccionado()?.numero_documento) {
-            this.recargarCandidato();
-          }
-        });
-      },
-      error: (err) => {
-        Swal.close();
-        console.error(err);
-        Swal.fire('Error', 'No fue posible cargar la tabla.', 'error');
-      },
+    // Si se borró algún proceso, el candidato abierto pudo quedarse sin
+    // entrevista o con otra distinta: se recarga para no mostrar datos
+    // de algo que ya no existe.
+    ref.afterClosed().subscribe(huboBorrados => {
+      if (huboBorrados && this.candidatoSeleccionado()?.numero_documento) {
+        this.recargarCandidato();
+      }
     });
   }
 
   // ───────── Cámara ─────────
   async openCamera(): Promise<void> {
-    const initialPreview = this.fotoDataUrl() || this.fotoDoc()?.file_url || this.getBioUrl('foto') || null;
 
     const ref = this.dialog.open<
       CameraDialogComponent,
-      { initialPreviewUrl?: string | null },
+      CameraDialogData,
       { file: File; previewUrl: string } | undefined
     >(CameraDialogComponent, {
       width: '720px',
       maxWidth: '95vw',
       disableClose: true,
-      data: { initialPreviewUrl: initialPreview },
+      data: {
+        // Sin foto inicial: "Tomar foto" / "Volver a tomar" abren DIRECTO la cámara.
+        // Antes el diálogo abría mostrando la foto guardada —que ahí no carga
+        // (necesita la sesión) y salía en negro— y había que pulsar Repetir.
+        // Para ver la foto actual está "Ver".
+        initialPreviewUrl: null,
+        // Solo para el registro de la verificación por IA de la foto.
+        numeroDocumento: String(this.candidatoSeleccionado()?.numero_documento ?? this.numeroDocumento ?? ''),
+      },
     });
 
     const result = await firstValueFrom(ref.afterClosed());
@@ -3395,9 +4756,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
 
     try {
       Swal.fire({ title: 'Subiendo foto...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-      await this.uploadFotoWithRetry(String(numero), result.file);
+      const fotoSubida = await this.uploadFotoWithRetry(String(numero), result.file);
       Swal.close();
-      await Swal.fire('Éxito', 'Foto subida correctamente', 'success');
+      if (quedoEnEquipo(fotoSubida)) await Swal.fire('Guardada en el equipo', 'La foto falta subirla: se enviará cuando vuelva la red.', 'info');
+      else await Swal.fire('Éxito', 'Foto subida correctamente', 'success');
       await this.refreshBiometriaForCandidate(String(numero));
       // La foto entró por otro servicio: invalidar el expediente cacheado y
       // releer con force para que el doc 89 traiga la versión recién subida.
@@ -3406,6 +4768,14 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       await this.refreshDocsDelCandidato(String(numero), true);
     } catch (err: any) {
       Swal.close();
+      // 422 FOTO_NO_VALIDA: ms-hr la descartó (no es foto de carné). No queda
+      // guardada, así que tampoco se deja en pantalla como si lo estuviera.
+      if (err?.status === 422 && err?.error?.codigo === 'FOTO_NO_VALIDA') {
+        this.liberarPreviewFoto();
+        this.fotoDataUrl.set(null);
+        await Swal.fire('Foto descartada', String(err.error.detail || 'La foto no cumple las condiciones de una foto de carné.'), 'warning');
+        return;
+      }
       // Se muestra en lenguaje natural; el detalle técnico va a la consola.
       await Swal.fire('No se pudo subir la foto', mensajeDeErrorLog('pipeline/foto', err,
         'No se pudo subir la foto. Intenta de nuevo.'), 'error');
@@ -3464,7 +4834,22 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
 
   /** Nombre legible de un soporte. El expediente lo manda en `title`. */
   nombreDoc(d: ServerDocInfo | null | undefined): string {
-    return (d?.title || d?.fileName || 'Soporte sin nombre').toString();
+    return (tituloSinResultados(d?.title) || d?.fileName || 'Soporte sin nombre').toString();
+  }
+
+  /**
+   * Qué examen del soporte fue APTO y cuál NO APTO. Lo dice el título (cargas
+   * desde el 15-oct); para uno anterior enlazado al proceso, lo guardado en él.
+   */
+  resultadosDoc(d: ServerDocInfo | null | undefined): ResultadoDeExamen[] {
+    const delTitulo = resultadosDesdeTitulo(d?.title);
+    if (delTitulo.length) return delTitulo;
+    const em: any = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso?.examen_medico;
+    if (d?.id == null || em?.documento_id == null || Number(em.documento_id) !== Number(d.id)) return [];
+    const parse = (v: unknown) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } };
+    const exams = parse(em.examenes);
+    const res = parse(em.resultados);
+    return resultadosMarcados(Array.isArray(exams) ? exams : [], Array.isArray(res) ? res : []);
   }
 
   /** Extensión en mayúsculas, para el distintivo de la tarjeta. */
@@ -3647,7 +5032,7 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   }
 
   verArl(): void {
-    const doc = this.arlDoc();
+    const doc = this.arlDocDelProceso();
     if (!doc || !doc.file_url) {
       this.snack.open('No hay ARL disponible.', 'OK', { duration: 2500 });
       return;
@@ -3778,38 +5163,38 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       if (cedula !== this.cedulaAtendida) return;
       this.biometria.set(null);
     }
+    await this.pintarBiometriaEnEquipo(cedula);
+  }
+
+  /** Lo capturado sin red no está en el servidor: sin esto la tarjeta diría «Sin registrar». */
+  private async pintarBiometriaEnEquipo(cedula: string): Promise<void> {
+    const locales = await this.contratacionOffline.biometriaEnEquipo(cedula);
+    if (cedula !== this.cedulaAtendida) return;
+    if (locales.huella) this.huellaDataUrl.set(locales.huella);
+    if (locales.firma) this.firmaDataUrl.set(locales.firma);
+    if (locales.foto) this.fotoDataUrl.set(locales.foto);
   }
 
   /**
    * Elige el documento QUE ES DEL TITULAR, no el primero de la lista.
    *
-   * El backend guarda `owner_id = "<cedula>"` para CC y `"x<cedula>"` para
-   * cualquier otro tipo, justamente para no mezclar a dos titulares que
-   * comparten número. Pero la lectura expande las tres formas
-   * (`<ced>`, `x<ced>`, `X<ced>`), así que `getDocuments(cedula)` puede
-   * devolver documentos de AMBAS personas. Quedarse con `docs[0]` a ciegas
-   * mostraba el examen médico, la ARL o la FOTO del otro titular.
+   * Identidad = (tipo, número) (ADR-010). Con el tipo, ms-documents ya devuelve solo lo de
+   * esa pareja, pero mientras queden datos viejos también trae lo guardado sin tipo (y, si no
+   * es CC, lo de `x<número>`). Quedarse con `docs[0]` a ciegas mostraba el examen médico, la
+   * ARL o la FOTO de otra persona con el mismo número: manda `esDocDelTitular` (el tipo de la
+   * fila; en lo viejo sin tipo, la x de antes).
    *
    * Si ningún documento trae `owner_id` (payload viejo) se conserva el
    * comportamiento anterior: es preferible mostrar algo a romper la pantalla.
    */
-  private elegirDocDelTitular(docs: ServerDocInfo[], cedula: string): ServerDocInfo | null {
+  private elegirDocDelTitular(docs: ServerDocInfo[], cedula: string,
+    tipoDoc: unknown = this.candidatoSeleccionado()?.tipo_doc): ServerDocInfo | null {
     if (!Array.isArray(docs) || docs.length === 0) return null;
-
-    const ced = String(cedula || '').trim().replace(/^[xX]/, '');
-    // Solo letras antes de comparar: en BD conviven 'CC', 'C.C' y 'C.C.' para
-    // la misma persona, y con comparacion cruda un 'C.C' se tomaba por
-    // extranjero y se le buscaban los documentos con prefijo "x".
-    const esperado = String(this.candidatoSeleccionado()?.tipo_doc || 'CC')
-      .toUpperCase().replace(/[^A-Z]/g, '') === 'CC' ? ced : `x${ced}`;
 
     const conOwner = docs.filter(d => (d as any)?.owner_id != null);
     if (conOwner.length === 0) return docs[0];
 
-    const propios = conOwner.filter(
-      d => String((d as any).owner_id).trim().toLowerCase() === esperado.toLowerCase()
-    );
-    return propios[0] ?? null;
+    return conOwner.find(d => esDocDelTitular(d, cedula, tipoDoc)) ?? null;
   }
 
   /**
@@ -3825,12 +5210,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
    */
   private async refreshDocsDelCandidato(cedula: string, force = false): Promise<void> {
     try {
-      const docs: ServerDocInfo[] = await firstValueFrom(
-        this.docSvc.getDocumentosDeCandidato(cedula, { force })
+      const todos: ServerDocInfo[] = await firstValueFrom(
+        this.docSvc.getDocumentosDeCandidato(cedula, {
+          force,
+          // La pareja (tipo, número) de la ficha (ADR-010).
+          tipoDoc: this.candidatoSeleccionado()?.['tipo_doc'] as string | undefined,
+        })
       );
       // La respuesta pudo demorar y el operador ya cambió de persona: escribir
       // acá pondría el examen, la ARL y la FOTO de otra cédula en pantalla.
       if (cedula !== this.cedulaAtendida) return;
+      // El examen y la ARL del contrato anterior no son los del proceso en curso.
+      const curso = cursoDeDocumentos(this.candidatoSeleccionado());
+      const esDeOtroContrato = filtroOtroContrato(curso, todos);
+      const docs = (todos ?? []).filter((d: any) => !esDeOtroContrato(d));
       const delTipo = (t: number) =>
         this.elegirDocDelTitular(docs.filter((d: any) => Number(d?.type) === t), cedula);
       this.examenMedicoDoc.set(delTipo(32));
@@ -3843,14 +5236,28 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
             .sort((x: any, y: any) => String(y?.uploaded_at ?? '').localeCompare(String(x?.uploaded_at ?? ''))),
       );
       this.arlDoc.set(delTipo(30));
+      this.arlDocs.set(
+        docs.filter((d: any) => Number(d?.type) === 30)
+            .sort((x: any, y: any) => String(y?.uploaded_at ?? '').localeCompare(String(x?.uploaded_at ?? ''))),
+      );
       this.fotoDoc.set(delTipo(89));
+      // Soporte de «Apto con restricciones»: solo los del proceso en curso.
+      const tipoSoporte = await this.tipoSoporteRestricciones();
+      if (cedula !== this.cedulaAtendida) return;
+      const procesoSoporte = this.procesoIdExamen();
+      this.soportesRestriccion.set(tipoSoporte == null ? [] : docs
+        .filter((d: any) => Number(d?.type) === tipoSoporte
+          && (procesoSoporte == null || d?.proceso_id == null || String(d.proceso_id) === String(procesoSoporte)))
+        .sort((x: any, y: any) => String(y?.uploaded_at ?? '').localeCompare(String(x?.uploaded_at ?? ''))));
     } catch {
       // El fallo de una consulta vieja tampoco debe borrar lo del candidato actual.
       if (cedula !== this.cedulaAtendida) return;
       this.examenMedicoDoc.set(null);
       this.examenDocs.set([]);
       this.arlDoc.set(null);
+      this.arlDocs.set([]);
       this.fotoDoc.set(null);
+      this.soportesRestriccion.set([]);
     }
   }
 
@@ -3901,29 +5308,32 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   // 🤖 FORZAR ANTECEDENTES (acceso rápido del pipeline)
   // =========================================================
 
+  /** Las 8 fuentes y su reparto bloqueante/opcional: ver antecedentes-forzado.rules.ts. */
+  private static readonly FUENTES_ANTECEDENTES = FUENTES_ANTECEDENTES;
+
   /**
-   * Las 8 fuentes de la cola, con el mismo reparto bloqueante/opcional que
-   * declara `/EstadosRobots/cola/config`. Se listan aquí —y no se derivan de la
-   * respuesta— para poder nombrar en el resumen una fuente que el backend
-   * devuelve en `null` porque nunca se consultó.
+   * Cola de antecedentes vista DESPUÉS de cargar al candidato (forzado y su
+   * vigilancia en segundo plano). Va en una señal aparte y no dentro de
+   * `candidatoSeleccionado`: re-setear el candidato cada vez que un robot
+   * responde dispararía los effects del pipeline mientras el operador trabaja.
    */
-  private static readonly FUENTES_ANTECEDENTES: ReadonlyArray<{
-    key: keyof EstadoColaAntecedentes; label: string; bloqueante: boolean;
-  }> = [
-    { key: 'estado_adress',              label: 'ADRES (EPS)',            bloqueante: true },
-    { key: 'estado_policivo',            label: 'Policivos / Rama',       bloqueante: true },
-    { key: 'estado_procuraduria',        label: 'Procuraduría',           bloqueante: true },
-    { key: 'estado_contraloria',         label: 'Contraloría',            bloqueante: true },
-    { key: 'estado_ofac',                label: 'OFAC',                   bloqueante: true },
-    { key: 'estado_sisben',              label: 'Sisbén',                 bloqueante: true },
-    { key: 'estado_fondo_pension',       label: 'Fondo de pensión',       bloqueante: false },
-    { key: 'estado_medidas_correctivas', label: 'Medidas correctivas',    bloqueante: false },
-  ];
+  private readonly colaAntecedentesViva = signal<{ doc: string; cola: EstadoColaAntecedentes } | null>(null);
+  private vigilanciaColaTimer: ReturnType<typeof setTimeout> | null = null;
+  private pipelineDestruido = false;
+  private readonly limpiarVigilanciaCola = this.destroyRef.onDestroy(() => {
+    this.pipelineDestruido = true;
+    if (this.vigilanciaColaTimer) clearTimeout(this.vigilanciaColaTimer);
+    this.vigilanciaColaTimer = null;
+  });
 
   /** Punto verde del acceso: las 6 fuentes BLOQUEANTES ya consultadas. */
   readonly antecedentesCompletosUI = computed<boolean>(() => {
     const cand = this.candidatoSeleccionado();
-    const cola = (cand?.['cola_antecedentes'] ?? cand?.['colaAntecedentes']) as
+    const doc = String(cand?.['numero_documento'] ?? '').trim();
+    const viva = this.colaAntecedentesViva();
+    const cola = (viva && viva.doc === doc
+      ? viva.cola
+      : (cand?.['cola_antecedentes'] ?? cand?.['colaAntecedentes'])) as
       EstadoColaAntecedentes | null | undefined;
     if (!cola) return false;
     return RecruitmentPipelineComponent.FUENTES_ANTECEDENTES
@@ -3938,17 +5348,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   }
 
   /**
-   * Re-abre las 8 fuentes y espera a que los robots pasen.
+   * Re-abre las 8 fuentes y acompaña al operador mientras los robots pasan.
    *
-   * Lo que hace de verdad: `forzar-consulta-antecedentes` deja las 8 en
-   * SIN_CONSULTAR y devuelve enseguida —el trabajo es asíncrono—. El worker
-   * poll-ea la cola cada 15 s, así que en vez de despedir al operador con un
-   * "en unos minutos estará", se sondea la cola hasta ~40 s y se le dice fuente
-   * por fuente en qué quedó.
+   * `forzar-consulta-antecedentes` deja las 8 en SIN_CONSULTAR y devuelve
+   * enseguida: el trabajo lo hace la flota de las VMs, que tarda MINUTOS por
+   * fuente, no segundos. El aviso enseña el avance en vivo hasta que las 6
+   * obligatorias respondan o pase ESPERA_AVISO_MS; se puede soltar antes con
+   * «Seguir trabajando», y lo que falte se dice como «consultando ahora» / «en
+   * fila», no como un fallo (antes esperaba 21 s y decía «Ninguna fuente se
+   * pudo consultar»: ver antecedentes-forzado.rules.ts). Antecedentes vigila lo
+   * forzado y pinta PDF y dato cuando llegan; el punto verde de este acceso lo
+   * sigue `vigilarColaEnSegundoPlano`.
    *
-   * No se promete resultado: hoy las fuentes sin robot que las consulte vuelven
-   * BLOQUEADO en segundos, y eso se muestra tal cual. Un antecedente que nadie
-   * verificó no puede pintarse como verificado.
+   * No se promete resultado: un antecedente que nadie verificó no se pinta
+   * como verificado, y lo BLOQUEADO se muestra tal cual.
    */
   async forzarAntecedentesRapido(): Promise<void> {
     const cand = this.candidatoSeleccionado();
@@ -3982,16 +5395,20 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         numero_documento: doc,
         tipo_doc: (cand?.['tipo_doc'] as string) || null,
       }));
+      // Antecedentes vigila estas 8 y, según el robot vaya respondiendo, trae el
+      // PDF nuevo y pone el dato de hoy en su tarjeta (aunque ya tuviera uno).
+      this.robotsSvc.registrarForzado(doc,
+        RecruitmentPipelineComponent.FUENTES_ANTECEDENTES.map((f) => String(f.key).replace(/^estado_/, '')));
 
-      Swal.update({
-        title: 'Esperando a los robots…',
-        text: 'Las fuentes se van resolviendo una a una.',
-      });
-      const cola = await this.esperarRobots(doc);
+      const { cola, soltado } = await this.esperarRobots(doc);
 
-      Swal.close();
-      if (cola) this.reflejarColaAntecedentes(cand!, cola);
-      await this.resumenAntecedentes(doc, cola);
+      this.cargarRegimenExcepcion(doc, (cand?.['tipo_doc'] as string) || null, true);
+      if (!clasificarCola(cola).obligatoriasCerradas) {
+        this.vigilarColaEnSegundoPlano(doc, cola, Date.now());
+      }
+      // «Seguir trabajando» = el operador ya leyó en qué iba; no se le vuelve a
+      // interrumpir con el resumen.
+      if (!soltado) await this.resumenAntecedentes(doc, cola);
     } catch (err) {
       Swal.close();
       await Swal.fire('Error', mensajeDeErrorLog(
@@ -4002,23 +5419,34 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
   }
 
   /**
-   * Sondea la cola hasta que ninguna fuente siga pendiente, o hasta el tope.
+   * Aviso con el avance en vivo hasta que las 6 obligatorias tengan respuesta,
+   * pase ESPERA_AVISO_MS o el operador lo suelte («Seguir trabajando»).
    *
-   * El tope existe porque una fuente puede quedarse en cola de verdad —sin
-   * ningún robot que la atienda—: dejar el spinner girando para siempre sería
-   * mentirle al operador de otra forma.
+   * No espera a las opcionales (fondo de pensión, medidas correctivas): no
+   * frenan el proceso y, si ningún robot las atiende, retendrían al operador
+   * el tope entero para nada.
    */
-  private async esperarRobots(doc: string): Promise<EstadoColaAntecedentes | null> {
-    // 21 s: por encima de una vuelta completa del worker (poll cada 15 s), así
-    // que si HAY robot atendiendo se ve el resultado aquí mismo. Si no lo hay,
-    // esperar más no cambia nada —lo pendiente se resuelve cuando pase la
-    // flota— y dejar al operador mirando un spinner sería peor que decírselo.
-    const INTENTOS = 7;
-    const ESPERA_MS = 3000;
+  private async esperarRobots(doc: string): Promise<{ cola: EstadoColaAntecedentes | null; soltado: boolean }> {
+    const inicio = Date.now();
     let ultima: EstadoColaAntecedentes | null = null;
+    let cerrado = false;
+    let soltado = false;
 
-    for (let i = 0; i < INTENTOS; i++) {
-      await new Promise((r) => setTimeout(r, ESPERA_MS));
+    const modal = Swal.fire({
+      title: 'Esperando a los robots…',
+      html: progresoForzadoHtml(doc, clasificarCola(null), 0),
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      confirmButtonText: 'Seguir trabajando',
+      confirmButtonColor: '#111827',
+    }).then((r) => {
+      cerrado = true;
+      soltado = r.isConfirmed;
+    });
+
+    while (!cerrado && !this.pipelineDestruido && Date.now() - inicio < ESPERA_AVISO_MS) {
+      await Promise.race([new Promise((r) => setTimeout(r, SONDEO_AVISO_MS)), modal]);
+      if (cerrado || this.pipelineDestruido) break;
       try {
         ultima = await firstValueFrom(this.robotsSvc.getEstadoColaAntecedentes(doc));
       } catch (err) {
@@ -4027,28 +5455,43 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         console.warn('[antecedentes] sondeo falló', err);
         continue;
       }
-      if (ultima && !this.quedanPendientes(ultima)) return ultima;
+      if (ultima) this.colaAntecedentesViva.set({ doc, cola: ultima });
+      const c = clasificarCola(ultima);
+      if (c.obligatoriasCerradas) break;
+      if (!cerrado) Swal.update({ html: progresoForzadoHtml(doc, c, Date.now() - inicio) });
     }
-    return ultima;
-  }
-
-  private quedanPendientes(cola: EstadoColaAntecedentes): boolean {
-    return RecruitmentPipelineComponent.FUENTES_ANTECEDENTES.some((f) => {
-      const e = String(cola[f.key] ?? '').toUpperCase();
-      return e === 'SIN_CONSULTAR' || e === 'EN_PROGRESO';
-    });
+    if (!cerrado) Swal.close();
+    await modal;
+    return { cola: ultima, soltado };
   }
 
   /**
-   * Deja la cola nueva dentro del candidato en memoria.
-   *
-   * Referencia NUEVA y `refrescoSilencioso`: es el mismo motivo que en
-   * `marcarContacto` —con la misma referencia la señal no notifica— y además
-   * evita relanzar la cascada entera por un cambio que ya tenemos en la mano.
+   * Sigue la cola del candidato tras soltar el aviso, solo para el punto verde
+   * del acceso (las tarjetas las actualiza Antecedentes por su cuenta). Corta
+   * al cerrarse las obligatorias, al cambiar de candidato, al salir del
+   * pipeline o a los VIGILANCIA_MS.
    */
-  private reflejarColaAntecedentes(cand: Record<string, any>, cola: EstadoColaAntecedentes): void {
-    this.refrescoSilencioso = true;
-    this.candidatoSeleccionado.set({ ...cand, cola_antecedentes: cola });
+  private vigilarColaEnSegundoPlano(doc: string, ultima: EstadoColaAntecedentes | null, inicio: number): void {
+    if (this.vigilanciaColaTimer) clearTimeout(this.vigilanciaColaTimer);
+    this.vigilanciaColaTimer = setTimeout(async () => {
+      this.vigilanciaColaTimer = null;
+      const sigueEnPantalla = () => !this.pipelineDestruido
+        && String(this.candidatoSeleccionado()?.['numero_documento'] ?? '').trim() === doc;
+      if (!sigueEnPantalla()) return;
+
+      let cola: EstadoColaAntecedentes | null = null;
+      try {
+        cola = await firstValueFrom(this.robotsSvc.getEstadoColaAntecedentes(doc));
+      } catch (err) {
+        console.warn('[antecedentes] vigilancia de la cola falló', err);
+      }
+      if (!sigueEnPantalla()) return;
+
+      if (cola && firmaCola(cola) !== firmaCola(ultima)) this.colaAntecedentesViva.set({ doc, cola });
+      if (cola && clasificarCola(cola).obligatoriasCerradas) return;
+      if (Date.now() - inicio >= VIGILANCIA_MS) return;
+      this.vigilarColaEnSegundoPlano(doc, cola ?? ultima, inicio);
+    }, SONDEO_VIGILANCIA_MS);
   }
 
   /** Resumen fuente por fuente de cómo quedó la pasada. */
@@ -4057,46 +5500,15 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
       await Swal.fire({
         icon: 'info',
         title: 'Encolado',
-        html: `Las 8 fuentes de <b>${doc}</b> quedaron en cola, pero no se pudo leer `
-          + 'en qué quedaron. Míralo en la pestaña <b>Antecedentes</b>.',
+        html: `Las 8 fuentes de <b>${doc}</b> quedaron pedidas, pero no se pudo leer `
+          + 'en qué van. Míralo en la pestaña <b>Antecedentes</b>: se actualiza sola.',
         confirmButtonColor: '#111827',
       });
       return;
     }
 
-    const consultadas: string[] = [];
-    const bloqueadas: string[] = [];
-    const enCola: string[] = [];
-
-    for (const f of RecruitmentPipelineComponent.FUENTES_ANTECEDENTES) {
-      const estado = String(cola[f.key] ?? '').toUpperCase();
-      if (estado === 'FINALIZADO') consultadas.push(f.label);
-      else if (estado === 'BLOQUEADO') bloqueadas.push(f.label);
-      else enCola.push(f.label);
-    }
-
-    const lista = (titulo: string, items: string[], color: string) => items.length
-      ? `<p style="margin:.35rem 0;"><b style="color:${color}">${titulo}</b><br>${items.join(', ')}</p>`
-      : '';
-
-    await Swal.fire({
-      icon: bloqueadas.length || enCola.length ? 'warning' : 'success',
-      title: consultadas.length ? 'Antecedentes consultados' : 'Ninguna fuente se pudo consultar',
-      html: lista('Consultados', consultadas, '#15803d')
-        + lista('Bloqueados · verificar a mano', bloqueadas, '#b45309')
-        + lista('Siguen en cola', enCola, '#6b7280')
-        + (bloqueadas.length
-          ? '<p style="margin:.75rem 0 0;">Lo <b>bloqueado</b> es el robot diciendo '
-            + '"lo intenté y no pude": esas fuentes hay que consultarlas manualmente.</p>'
-          : '')
-        + (enCola.length
-          ? '<p style="margin:.5rem 0 0;">Lo que sigue <b>en cola</b> quedó pedido: '
-            + 'ningún robot lo ha atendido todavía. Se resuelve solo cuando pase la '
-            + 'flota —míralo más tarde en <b>Antecedentes</b>—, y mientras tanto '
-            + '<b>verifícalo a mano</b> si el proceso no puede esperar.</p>'
-          : ''),
-      confirmButtonColor: '#111827',
-    });
+    const aviso = resumenForzado(clasificarCola(cola));
+    await Swal.fire({ ...aviso, confirmButtonColor: '#111827' });
   }
 
   // =========================================================
@@ -4113,7 +5525,10 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
     // ser un turno nuevo sin proceso — caso CC 1097727446, ver contrato.rules).
     // Leer entrevistas[0] a secas decía "sin código de contrato" a personas
     // contratadas y ofrecía re-generar carnets que ya existían.
-    const proc0 = procesoDelContrato(cand) ?? procesoVigente(cand);
+    // Con un contrato anterior manda el proceso en curso: el carné del contrato anterior
+    // no es el de este (se genera de nuevo).
+    const curso = contratoEnCurso(cand);
+    const proc0 = (curso ? procesoVigente(cand) : null) ?? procesoDelContrato(cand) ?? procesoVigente(cand);
     const contratoBE = proc0?.contrato;
 
     const carnetGenerado = contratoBE?.carnet_generado === true;
@@ -4135,12 +5550,14 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         try {
           Swal.fire({ title: 'Buscando carnet...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
           const cedulaQuery = String(cand.numero_documento ?? '').trim();
-          const docsResp = await firstValueFrom(this.docSvc.getDocuments(cedulaQuery, 102));
+          const docsResp = await firstValueFrom(
+            this.docSvc.getDocuments(cedulaQuery, 102, undefined, undefined, cand?.tipo_doc ?? null));
           const docs = Array.isArray(docsResp) ? docsResp : (docsResp?.results || []);
-          // Misma regla del titular que examen/ARL/foto: el GET expande
-          // <ced>/x<ced> y puede traer el carnet del OTRO titular (CC vs CE).
+          // Misma regla del titular que examen/ARL/foto: lo viejo sin tipo puede ser del
+          // OTRO titular del mismo número (CC vs CE).
           const carnetDoc = this.elegirDocDelTitular(
-            docs.filter((d: any) => Number(d?.type) === 102), cedulaQuery,
+            docs.filter((d: any) => Number(d?.type) === 102 && !esDocumentoDeOtroContrato(d, cursoDeDocumentos(cand, proc0?.id))),
+            cedulaQuery, cand?.tipo_doc,
           );
 
           Swal.close();
@@ -4670,15 +6087,22 @@ export class RecruitmentPipelineComponent implements AfterViewInit {
         
         // tipo_documento del candidato para prefijo "x" en non-CC.
         const tipoDocCarnet = (cand?.tipo_doc ?? undefined) as string | undefined;
-        await firstValueFrom(
+        const carnetSubido = await firstValueFrom(
           codigoContrato
-            ? this.docSvc.guardarDocumento(`carnet_${row.CEDULA}.pdf`, cedula, 102, pdfFile, codigoContrato, tipoDocCarnet)
-            : this.docSvc.guardarDocumento(`carnet_${row.CEDULA}.pdf`, cedula, 102, pdfFile, undefined, tipoDocCarnet)
+            ? this.docSvc.guardarDocumento(`carnet_${row.CEDULA}.pdf`, cedula, 102, pdfFile, codigoContrato, tipoDocCarnet, proc0?.id ?? null)
+            : this.docSvc.guardarDocumento(`carnet_${row.CEDULA}.pdf`, cedula, 102, pdfFile, undefined, tipoDocCarnet, proc0?.id ?? null)
         );
-        backMsg = '<br><br><small style="color:green;">El carnet también se guardó correctamente en el historial del candidato.</small>';
+        backMsg = quedoEnEquipo(carnetSubido)
+          ? '<br><br><small>El carnet quedó guardado en el equipo, falta subirlo al historial del candidato.</small>'
+          : '<br><br><small style="color:green;">El carnet también se guardó correctamente en el historial del candidato.</small>';
       } catch (err) {
         console.error('Error guardando carnet en el backend', err);
-        backMsg = '<br><br><small style="color:red;">El carnet se descargó, pero hubo un error al guardarlo en el historial.</small>';
+        // 409 = el carné no está chuleado para la requisición de esta persona: se dice por qué.
+        const motivo = (err as { status?: number; error?: { error?: string } })?.status === 409
+          ? (err as { error?: { error?: string } }).error?.error ?? '' : '';
+        backMsg = motivo
+          ? `<br><br><small style="color:red;">El carnet se descargó, pero no se guardó: ${motivo.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)}</small>`
+          : '<br><br><small style="color:red;">El carnet se descargó, pero hubo un error al guardarlo en el historial.</small>';
       }
 
       // Guardar bandera en backend INMEDIATAMENTE

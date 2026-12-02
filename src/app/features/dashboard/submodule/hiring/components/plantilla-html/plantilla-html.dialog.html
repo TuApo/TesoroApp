@@ -14,7 +14,10 @@
           Lo <span class="ph-leyenda ph-leyenda-bd">subrayado en azul</span> son datos de la persona: al {{ requiereFirma() ? 'guardar' : 'consolidar' }},
           lo que escribas ahí también queda guardado en su registro.
         }
-        @if (requiereFirma()) {
+        @if (data.editarFirmado) {
+          <strong>Ya firmado por el trabajador:</strong> lo que cambies se consolida como versión nueva con su misma
+          firma, y queda registrado quién cambió qué (también en una hoja al final del PDF).
+        } @else if (requiereFirma()) {
           <strong>Requiere la firma del trabajador:</strong> no se consolida aquí. Queda en el expediente cuando él lo
           firma (por correo con «Solicitar firma» o en este equipo con «Firmar»), con lo que dejes diligenciado.
         }
@@ -39,6 +42,10 @@
         <mat-icon>fact_check</mat-icon> Confirmar referencias ({{ sugeridas() }})
       </button>
     }
+    @if (data.editarFirmado) {
+      <input class="ph-motivo" type="text" maxlength="500" placeholder="Motivo del cambio (queda en el historial)"
+             [value]="motivo()" (input)="motivo.set($any($event.target).value)" [disabled]="guardando()" />
+    }
     <button mat-stroked-button type="button" (click)="cancelar()" [disabled]="guardando()">
       <mat-icon>logout</mat-icon> Salir
     </button>
@@ -47,7 +54,10 @@
             [attr.title]="faltanTemporal().length ? 'Faltan datos de la temporal: ' + faltanTemporalTexto()
               : sinResponder().length ? 'Falta responder: ' + sinResponder().join(', ')
               : faltanComentarios() ? 'Faltan los comentarios de ' + faltanComentarios() + ' referencia(s): confírmalos o escríbelos' : null">
-      @if (requiereFirma()) {
+      @if (data.editarFirmado) {
+        <mat-icon>{{ guardando() ? 'hourglass_empty' : 'history_edu' }}</mat-icon>
+        {{ guardando() ? 'Re-consolidando…' : 'Guardar cambios y re-consolidar' }}
+      } @else if (requiereFirma()) {
         <mat-icon>{{ guardando() ? 'hourglass_empty' : 'save' }}</mat-icon>
         {{ guardando() ? 'Guardando…' : 'Guardar (se consolida al firmar)' }}
       } @else {

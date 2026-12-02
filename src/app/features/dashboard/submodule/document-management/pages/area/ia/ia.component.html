@@ -1,0 +1,60 @@
+<section class="ia">
+  <header>
+    <h1>Preguntar a los expedientes</h1>
+    <p>Busca por significado en el texto de los documentos. Cada resultado cita su documento y solo ves los que tu rol puede ver.</p>
+  </header>
+
+  @if (estado(); as e) {
+    @if (e.mensaje) { <p class="ia__aviso" role="status"><mat-icon aria-hidden="true">info</mat-icon>{{ e.mensaje }}</p> }
+    @if (cobertura(); as c) { <p class="ia__nota">{{ c }}</p> }
+  }
+
+  <form class="ia__form" (ngSubmit)="preguntar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ia__pregunta"><mat-label>Tu pregunta</mat-label>
+      <textarea matInput rows="2" name="pregunta" maxlength="1000" [(ngModel)]="pregunta"></textarea></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula (opcional)</mat-label>
+      <input matInput name="cedula" inputmode="numeric" [(ngModel)]="cedula" /></mat-form-field>
+    <button mat-flat-button type="submit" [disabled]="enviando()"><mat-icon>search</mat-icon>Preguntar</button>
+  </form>
+
+  @if (error(); as e) { <p class="ia__error" role="alert">{{ e }}</p> }
+
+  @if (respuesta(); as r) {
+    @if (r.mensaje) { <p class="ia__aviso" role="status"><mat-icon aria-hidden="true">info</mat-icon>{{ r.mensaje }}</p> }
+    @if (r.respuesta) {
+      <div class="ia__respuesta">@for (l of lineas(r); track $index) { <p>{{ l }}</p> }</div>
+    }
+    @if (r.fuentes.length) {
+      <h2>Fuentes</h2>
+      <ol class="ia__fuentes">
+        @for (f of r.fuentes; track f.n) {
+          <li>
+            <strong>[{{ f.n }}] {{ f.tipo }} · cédula {{ f.cedula }} · documento {{ f.documentoId }}@if (f.pagina) { · página {{ f.pagina }} }</strong>
+            @if (f.seccion) { <small>{{ f.seccion }}</small> }
+            <p>{{ f.texto }}</p>
+          </li>
+        }
+      </ol>
+    }
+  }
+
+  @if (restricciones(); as lista) {
+    <h2>Tipos restringidos</h2>
+    <p class="ia__nota">Solo los roles indicados ven estos tipos en las preguntas y resúmenes. Deja vacío y guarda para quitar la restricción.</p>
+    @if (errorRestriccion(); as e) { <p class="ia__error" role="alert">{{ e }}</p> }
+    <ul class="ia__restricciones">
+      @for (r of lista; track r.tipoId) {
+        <li>
+          <span>{{ r.tipo }}</span>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Roles</mat-label>
+            <input matInput [ngModel]="rolesDe(r)" [ngModelOptions]="{ standalone: true }" (ngModelChange)="editar(r.tipoId, $event)" /></mat-form-field>
+          <button mat-stroked-button type="button" (click)="guardarRoles(r)">Guardar</button>
+        </li>
+      }
+    </ul>
+  }
+
+  <h2>Mis últimas consultas</h2>
+  <app-tabla-estandar id="area-ia-consultas" titulo="Mis consultas" modulo="Gestión Documental"
+    [datos]="consultas()" [columnas]="columnas" [filaId]="idConsulta" vacio="Aún no has hecho consultas." />
+</section>

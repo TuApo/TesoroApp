@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '@/environments/environment';
 import { ColumnaTabla, TABLA_ESTANDAR } from '@/app/shared/components/tabla-estandar';
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
+import { CAMPO_CONFIRMACION_BAJA, esBajaSinPermiso, MENSAJE_BAJA_SIN_PERMISO } from '../recruitment-pipeline/baja-contrato.rules';
 
 interface ActivoRow {
   numero_documento: string;
@@ -105,6 +106,9 @@ export class ManageContractsComponent implements OnInit {
           <label>Fecha de Retiro General:</label>
           <input type="date" id="swal-fecha-baja-masiva" class="swal2-input" value="${new Date().toISOString().split('T')[0]}">
         </div>
+        <div style="text-align: left; font-size: 13px; color: #b91c1c;">
+          También se darán de baja los contratos que el trabajador ya firmó: para volver a contratarlos tendrán que firmar otra vez.
+        </div>
       `,
       focusConfirm: false,
       showCancelButton: true,
@@ -123,6 +127,7 @@ export class ManageContractsComponent implements OnInit {
       
       const errores: string[] = [];
       let exitosos = 0;
+      let sinPermiso = false;
 
       // Executing in chunks/sequential or parallel (Promise.allSettled)
       const requests = this.selection.selected.map(cand => {
@@ -131,17 +136,22 @@ export class ManageContractsComponent implements OnInit {
           contrato_detalle: {
             contrato_activo: false,
             fecha_retiro: formValues
-          }
+          },
+          // Baja masiva elegida contrato por contrato y avisada arriba: incluye los firmados
+          // (sin esto ms-hr responde 409 CONTRATO_FIRMADO; ver baja-contrato.rules.ts).
+          [CAMPO_CONFIRMACION_BAJA]: true,
         };
         // Using Promise to capture individual errors
         return firstValueFrom(this.registroProceso.updateProcesoByDocumento(payload as any))
           .then(() => { exitosos++; })
-          .catch(() => { errores.push(cand.numero_documento); });
+          .catch((err) => { if (esBajaSinPermiso(err)) sinPermiso = true; errores.push(cand.numero_documento); });
       });
 
       await Promise.allSettled(requests);
 
-      if (errores.length === 0) {
+      if (sinPermiso && exitosos === 0) {
+        Swal.fire('Sin permiso para dar de baja', MENSAJE_BAJA_SIN_PERMISO, 'warning');
+      } else if (errores.length === 0) {
         Swal.fire('¡Proceso completado!', `Se dieron de baja ${exitosos} contratos exitosamente.`, 'success');
       } else {
         Swal.fire('Advertencia', `Se dieron de baja ${exitosos} contratos, pero hubo error en ${errores.length} registros (${errores.join(', ')}).`, 'warning');

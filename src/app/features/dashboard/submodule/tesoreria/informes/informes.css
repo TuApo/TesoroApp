@@ -1,0 +1,170 @@
+/* Tablero de informes de tesorería. */
+
+/* ── Filtro de persona ── */
+
+.inf-rotulo {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.inf-campo-persona app-buscador-persona { display: block; }
+
+.inf-persona {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--tsr-verde);
+  border-radius: 6px;
+  background: var(--tsr-verde-suave);
+  min-width: 0;
+}
+
+.inf-persona > mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; }
+.inf-persona .inf-quien { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inf-persona .inf-cedula { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.inf-persona button {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--tsr-texto);
+  cursor: pointer;
+}
+
+.inf-persona button:hover { background: var(--surface-3); }
+.inf-persona button:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 1px; }
+.inf-persona button mat-icon { font-size: 17px; width: 17px; height: 17px; }
+
+.inf-ayuda-chips { font-size: 12px; }
+
+/* ── Contenido ── */
+
+.inf-contenido { transition: opacity .15s ease; }
+.inf-contenido.refrescando { opacity: .55; }
+
+.inf-descripcion {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--tsr-texto);
+  overflow-wrap: anywhere;
+}
+
+.inf-descripcion mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; color: var(--muted); }
+
+.tsr-cargando { margin-bottom: 16px; }
+
+/* Siete indicadores: base más corta que la del historial para que quepan en un renglón de escritorio. */
+.tes-totales { --tes-base-cifra: 165px; }
+
+/* Dos columnas en escritorio, una en pantallas estrechas. La serie diaria ocupa todo el ancho. */
+.inf-rejilla {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.inf-rejilla > * { min-width: 0; }
+.inf-rejilla > .ancha { grid-column: 1 / -1; }
+
+/* ── Personas con más valor ── */
+
+.inf-top { margin-bottom: 0; }
+
+.inf-top-nota,
+.inf-top-vacio {
+  margin: -6px 0 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.inf-top-vacio { margin: 0; padding: 30px 12px; text-align: center; font-size: 13.5px; }
+
+.inf-top-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inf-top-lista li + li { border-top: 1px solid var(--border); }
+
+.inf-top-fila {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 9px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tsr-texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inf-top-fila:hover { background: var(--surface-2); }
+.inf-top-fila:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: -2px; }
+
+.inf-top-fila .puesto {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.inf-top-fila .inf-datos { display: grid; gap: 2px; min-width: 0; }
+.inf-top-fila .inf-quien { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inf-top-fila .inf-cedula { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.inf-top-fila .barra {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.inf-top-fila .barra > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--tes-serie);
+}
+
+.inf-top-fila .monto { font-weight: 700; font-size: 13.5px; }
+
+@media (max-width: 900px) {
+  .inf-rejilla { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inf-contenido { transition: none; }
+}
+
+/* 20-nov: filtros específicos plegados en «Más filtros». */
+.inf-mas-filtros { margin-top: 10px; border-top: 1px solid var(--border, #e3e8f0); padding-top: 8px; }
+.inf-mas-filtros > summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-muted, var(--muted)); list-style: none; padding: 4px 0; }
+.inf-mas-filtros > summary::-webkit-details-marker { display: none; }
+.inf-mas-filtros[open] > summary { margin-bottom: 6px; }

@@ -1,0 +1,388 @@
+<div class="fin-pagina ed">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga">
+        <a class="ed-miga" routerLink="/dashboard/contabilidad/comprobantes">Comprobantes</a>
+        <mat-icon>chevron_right</mat-icon>
+        {{ id() ? 'Editar borrador' : 'Nuevo' }}
+      </div>
+      <h1>{{ id() ? 'Borrador ' + tipo() : 'Nuevo comprobante' }}</h1>
+      <div class="ed-estado">
+        @if (copiaDe()) { <span class="fin-chip fin-chip--info"><mat-icon>content_copy</mat-icon> Copia de {{ copiaDe() }}</span> }
+        @if (sucio()) {
+          <span class="fin-chip fin-chip--warn">Cambios sin guardar</span>
+        } @else if (guardadoEn()) {
+          <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Guardado {{ horaGuardado() }}</span>
+        } @else if (id()) {
+          <span class="fin-chip">Borrador guardado</span>
+        }
+        @if (creadoPor()) { <span class="fin-mute">Registró {{ creadoPor() }}</span> }
+      </div>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (id()) {
+        <a class="fin-btn fin-btn--sm" [routerLink]="['/dashboard/contabilidad/comprobantes', id()]"><mat-icon>visibility</mat-icon> Ver</a>
+      }
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="nuevo()" matTooltip="Empezar otro comprobante (Alt N)">
+        <mat-icon>add</mat-icon> Nuevo
+      </button>
+    </div>
+  </header>
+
+  @if (carga() === 'cargando') {
+    <div class="fin-card ed-cargando" aria-busy="true">
+      <div class="fin-esqueleto" style="width: 40%"></div>
+      <div class="fin-esqueleto"></div>
+      <div class="fin-esqueleto" style="width: 85%"></div>
+      <div class="fin-esqueleto" style="width: 70%"></div>
+    </div>
+  } @else if (carga() === 'error') {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon>
+      <span class="ed-hueco">{{ errorCarga() }}</span>
+      <a class="fin-btn fin-btn--sm" routerLink="/dashboard/contabilidad/comprobantes">Volver al listado</a>
+    </div>
+  } @else {
+    @if (avisoPeriodo(); as a) {
+      <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>lock_clock</mat-icon><span>{{ a }}</span></div>
+    }
+
+    <div class="ed-cuerpo">
+      <div class="ed-principal">
+        <!-- ── Cabecera ─────────────────────────────────────────────── -->
+        <section class="fin-card ed-cab" aria-label="Datos del comprobante">
+          <div class="ed-cab__rejilla">
+            <label class="fin-campo">
+              <span>Tipo</span>
+              <select class="fin-select" (change)="ponerCabecera('tipo', $any($event.target).value)">
+                @if (!tipo()) { <option value="" selected disabled>Elija…</option> }
+                @for (t of tiposActivos(); track t.codigo) {
+                  <option [value]="t.codigo" [selected]="t.codigo === tipo()">{{ t.codigo }} · {{ t.nombre }}</option>
+                }
+              </select>
+            </label>
+            <label class="fin-campo">
+              <span class="ed-cab__etq">
+                Fecha
+                @if (infoPeriodo(); as ip) {
+                  @if (ip.conocido) {
+                    <em class="ed-per" [class.ed-per--mal]="!!avisoPeriodo()">{{ avisoPeriodo() ? 'Período no abierto' : 'Período abierto' }}</em>
+                  }
+                }
+              </span>
+              <input type="date" class="fin-input" [class.fin-input--error]="!!avisoPeriodo() || !fecha()" [value]="fecha()"
+                     (change)="ponerCabecera('fecha', $any($event.target).value)" />
+            </label>
+            <label class="fin-campo ed-cab__desc">
+              <span>Descripción</span>
+              <input id="ed-descripcion" class="fin-input" [value]="descripcion()" (input)="ponerCabecera('descripcion', $any($event.target).value)"
+                     (keydown.enter)="bajarALineas($event)" placeholder="Qué registra este comprobante" maxlength="500" autocomplete="off" />
+            </label>
+          </div>
+          @if (verNota()) {
+            <label class="fin-campo ed-cab__nota">
+              <span>Nota interna</span>
+              <textarea class="fin-textarea" rows="2" [value]="nota()" (input)="ponerCabecera('nota', $any($event.target).value)"
+                        placeholder="Soporte, aclaraciones para quien revise…"></textarea>
+            </label>
+          } @else {
+            <button type="button" class="fin-enlace ed-cab__mas" (click)="verNota.set(true)"><mat-icon>add</mat-icon> Agregar nota</button>
+          }
+        </section>
+
+        <!-- ── Líneas ───────────────────────────────────────────────── -->
+        <section class="fin-card ed-lineas" aria-label="Líneas del comprobante">
+          <div class="fin-card__cab">
+            <h2><mat-icon>view_list</mat-icon> Líneas <span class="fin-chip">{{ numLineas() }}</span></h2>
+            <div class="ed-lineas__acc">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="pegarDesdePortapapeles()"
+                      matTooltip="Bloque de Excel con: cuenta · NIT (o vacío) · CC · descripción · débito · crédito. También puede pulsar Ctrl+V sobre la rejilla.">
+                <mat-icon>content_paste</mat-icon> Pegar de Excel
+              </button>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="cuadrar()" [disabled]="semaforo() !== 'mal'"
+                      matTooltip="Pone la diferencia en la última línea">
+                <mat-icon>balance</mat-icon> Cuadrar
+              </button>
+            </div>
+          </div>
+
+          <div class="ed-rejilla-env">
+            <div #rejilla class="ed-rejilla" [class.ed-rejilla--base]="hayBase()" role="table" aria-label="Líneas del comprobante"
+                 (keydown)="teclaRejilla($event)" (paste)="alPegar($event)">
+              <div class="ed-fila ed-fila--cab" role="row">
+                <span class="ed-c-n" role="columnheader">#</span>
+                <span class="ed-c-cuenta" role="columnheader">Cuenta</span>
+                <span class="ed-c-tercero" role="columnheader">Tercero</span>
+                <span class="ed-c-cc" role="columnheader">C. costo</span>
+                <span class="ed-c-doc" role="columnheader">Documento</span>
+                <span class="ed-c-desc" role="columnheader">Descripción</span>
+                @if (hayBase()) { <span class="ed-c-base ed-num" role="columnheader">Base</span> }
+                <span class="ed-c-deb ed-num" role="columnheader">Débito</span>
+                <span class="ed-c-cred ed-num" role="columnheader">Crédito</span>
+                <span class="ed-c-quitar" aria-hidden="true"></span>
+              </div>
+
+              @for (f of filas(); track f.clave; let i = $index) {
+                @let nivel = nivelFila(f.clave);
+                <div class="ed-fila" role="row" [class.ed-fila--error]="nivel === 'ERROR'" [class.ed-fila--aviso]="nivel === 'AVISO'">
+                  <div class="ed-c-n" role="cell">
+                    <span class="ed-n">{{ i + 1 }}</span>
+                    @if (nivel) {
+                      <mat-icon class="ed-n__ico" [matTooltip]="textoHallazgosFila(f.clave)" matTooltipClass="ed-tip"
+                                [attr.aria-label]="textoHallazgosFila(f.clave)">{{ nivel === 'ERROR' ? 'error' : 'warning' }}</mat-icon>
+                    }
+                  </div>
+
+                  <div class="ed-celda ed-c-cuenta" role="cell" [attr.data-fila]="f.clave" data-campo="cuenta">
+                    <span class="ed-etq">Cuenta</span>
+                    <app-fin-selector-cuenta [codigo]="f.cuenta" (codigoChange)="ponerCodigo(f.clave, $event)" (elegida)="elegirCuenta(f.clave, $event)"
+                                             [error]="conError(f.clave, 'cuenta') || (!!f.cuenta && cuentasCargadas() && !f.info)"
+                                             placeholder="Código o nombre" />
+                    @if (f.info; as c) {
+                      <small class="ed-sub" [title]="c.nombre">{{ c.nombre }}</small>
+                      @if (c.exige_tercero || c.exige_cc || c.exige_documento || c.exige_base) {
+                        <small class="ed-exige">
+                          Exige
+                          @if (c.exige_tercero) { <b [class.ed-exige--ok]="!!f.terceroId">tercero</b> }
+                          @if (c.exige_cc) { <b [class.ed-exige--ok]="!!f.cc.trim()">CC</b> }
+                          @if (c.exige_documento) { <b [class.ed-exige--ok]="!!f.documento.trim()">documento</b> }
+                          @if (c.exige_base) { <b [class.ed-exige--ok]="f.base !== null">base</b> }
+                        </small>
+                      }
+                    } @else if (f.cuenta && cuentasCargadas()) {
+                      <small class="ed-sub ed-sub--mal">No existe o está inactiva</small>
+                    }
+                  </div>
+
+                  <div class="ed-celda ed-c-tercero" role="cell" [attr.data-fila]="f.clave" data-campo="tercero"
+                       [class.ed-req]="f.info?.exige_tercero" [class.ed-falta]="f.info?.exige_tercero && !f.terceroId">
+                    <span class="ed-etq">Tercero</span>
+                    <app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="ponerTercero(f.clave, $event)"
+                                              (elegido)="elegirTercero(f.clave, $event)" [etiqueta]="f.terceroEtiqueta"
+                                              [error]="conError(f.clave, 'tercero')"
+                                              [placeholder]="f.info?.exige_tercero ? 'Obligatorio · NIT o nombre' : 'NIT o nombre'" />
+                  </div>
+
+                  <div class="ed-celda ed-c-cc" role="cell" [attr.data-fila]="f.clave" data-campo="cc"
+                       [class.ed-req]="f.info?.exige_cc" [class.ed-falta]="f.info?.exige_cc && !f.cc.trim()">
+                    <span class="ed-etq">Centro de costo</span>
+                    @if (ccs().length) {
+                      <select class="ed-input" [class.ed-input--mal]="conError(f.clave, 'cc')" [attr.aria-label]="'Centro de costo, línea ' + (i + 1)"
+                              (change)="ponerTexto(f.clave, 'cc', $any($event.target).value)">
+                        <option value="" [selected]="!f.cc">{{ f.info?.exige_cc ? 'Elija…' : '—' }}</option>
+                        @for (v of ccs(); track v.codigo) {
+                          <option [value]="v.codigo" [selected]="v.codigo === f.cc.toUpperCase()">{{ v.codigo }} · {{ v.nombre }}</option>
+                        }
+                        @if (f.cc && !ccValidos().has(f.cc.toUpperCase())) {
+                          <option [value]="f.cc" selected>{{ f.cc }} (no existe)</option>
+                        }
+                      </select>
+                    } @else {
+                      <input class="ed-input" [class.ed-input--mal]="conError(f.clave, 'cc')" [value]="f.cc" autocomplete="off"
+                             [attr.aria-label]="'Centro de costo, línea ' + (i + 1)" (input)="ponerTexto(f.clave, 'cc', $any($event.target).value)" />
+                    }
+                  </div>
+
+                  <div class="ed-celda ed-c-doc" role="cell" [attr.data-fila]="f.clave" data-campo="documento"
+                       [class.ed-req]="f.info?.exige_documento" [class.ed-falta]="f.info?.exige_documento && !f.documento.trim()">
+                    <span class="ed-etq">Documento</span>
+                    <input class="ed-input" [class.ed-input--mal]="conError(f.clave, 'documento')" [value]="f.documento" autocomplete="off"
+                           [placeholder]="f.info?.exige_documento ? 'Obligatorio' : 'Factura, CE…'" maxlength="60"
+                           [attr.aria-label]="'Documento, línea ' + (i + 1)" (input)="ponerTexto(f.clave, 'documento', $any($event.target).value)" />
+                  </div>
+
+                  <div class="ed-celda ed-c-desc" role="cell" [attr.data-fila]="f.clave" data-campo="descripcion">
+                    <span class="ed-etq">Descripción</span>
+                    <input class="ed-input" [value]="f.descripcion" autocomplete="off" [placeholder]="descripcion() || 'Detalle de la línea'"
+                           [attr.aria-label]="'Descripción, línea ' + (i + 1)" (input)="ponerTexto(f.clave, 'descripcion', $any($event.target).value)" />
+                  </div>
+
+                  @if (hayBase()) {
+                    <div class="ed-celda ed-c-base" role="cell" [attr.data-fila]="f.clave" data-campo="base"
+                         [class.ed-req]="f.info?.exige_base" [class.ed-falta]="f.info?.exige_base && f.base === null">
+                      <span class="ed-etq">Base gravable</span>
+                      <input class="ed-input ed-num" inputmode="decimal" autocomplete="off" [value]="f.baseTxt"
+                             [class.ed-input--mal]="montoMal(f.baseTxt, f.base) || conError(f.clave, 'base')"
+                             [placeholder]="f.info?.exige_base ? 'Obligatoria' : ''" [attr.aria-label]="'Base gravable, línea ' + (i + 1)"
+                             (input)="escribirMonto(f.clave, 'base', $any($event.target).value)" (blur)="salirMonto(f.clave, 'base')"
+                             (focus)="$any($event.target).select()" />
+                    </div>
+                  }
+
+                  <div class="ed-celda ed-c-deb" role="cell" [attr.data-fila]="f.clave" data-campo="debito">
+                    <span class="ed-etq">Débito</span>
+                    <input class="ed-input ed-num" inputmode="decimal" autocomplete="off" placeholder="0" [value]="f.debitoTxt"
+                           [class.ed-input--mal]="montoMal(f.debitoTxt, f.debito) || conError(f.clave, 'debito')"
+                           [attr.aria-label]="'Débito, línea ' + (i + 1)"
+                           (input)="escribirMonto(f.clave, 'debito', $any($event.target).value)" (blur)="salirMonto(f.clave, 'debito')"
+                           (focus)="$any($event.target).select()" />
+                  </div>
+
+                  <div class="ed-celda ed-c-cred" role="cell" [attr.data-fila]="f.clave" data-campo="credito">
+                    <span class="ed-etq">Crédito</span>
+                    <input class="ed-input ed-num" inputmode="decimal" autocomplete="off" placeholder="0" [value]="f.creditoTxt"
+                           [class.ed-input--mal]="montoMal(f.creditoTxt, f.credito) || conError(f.clave, 'debito')"
+                           [attr.aria-label]="'Crédito, línea ' + (i + 1)"
+                           (input)="escribirMonto(f.clave, 'credito', $any($event.target).value)" (blur)="salirMonto(f.clave, 'credito')"
+                           (focus)="$any($event.target).select()" />
+                  </div>
+
+                  <div class="ed-c-quitar" role="cell">
+                    <button type="button" class="ed-mini" tabindex="-1" (click)="duplicarFila(f.clave)" matTooltip="Duplicar línea"
+                            [attr.aria-label]="'Duplicar línea ' + (i + 1)"><mat-icon>content_copy</mat-icon></button>
+                    <button type="button" class="ed-mini ed-mini--quitar" tabindex="-1" (click)="quitarFila(f.clave)" matTooltip="Quitar línea"
+                            [attr.aria-label]="'Quitar línea ' + (i + 1)"><mat-icon>close</mat-icon></button>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="ed-lineas__pie">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarFila()"><mat-icon>add</mat-icon> Agregar línea</button>
+            <span class="ed-atajos">
+              <span><kbd>Enter</kbd> avanza (salta a lo que exige la cuenta)</span>
+              <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> línea nueva</span>
+              <span><kbd>Supr</kbd> quita fila vacía</span>
+              <span><kbd>Ctrl</kbd>+<kbd>S</kbd> guarda</span>
+              <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> contabiliza</span>
+            </span>
+          </div>
+        </section>
+      </div>
+
+      <!-- ── Lateral: validación y vista previa ──────────────────────── -->
+      <aside class="ed-lateral" aria-label="Revisión">
+        <section class="fin-card ed-val" aria-live="polite">
+          <div class="fin-card__cab">
+            <h3><mat-icon>fact_check</mat-icon> Validación</h3>
+            @if (validando()) {
+              <span class="fin-chip"><span class="ed-giro" aria-hidden="true"></span> Validando</span>
+            } @else if (errores()) {
+              <span class="fin-chip fin-chip--danger">{{ errores() }} error(es)</span>
+            } @else if (avisos()) {
+              <span class="fin-chip fin-chip--warn">{{ avisos() }} aviso(s)</span>
+            } @else if (validacion() && numLineas()) {
+              <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> En orden</span>
+            }
+          </div>
+          <ul class="ed-hall">
+            @for (h of hallazgos(); track $index) {
+              <li class="ed-hall__item" [class.ed-hall__item--error]="h.nivel === 'ERROR'">
+                <mat-icon>{{ h.nivel === 'ERROR' ? 'error' : 'warning' }}</mat-icon>
+                <span>
+                  @if (h.numero) {
+                    <button type="button" class="fin-enlace ed-hall__linea" (click)="irAHallazgo(h)">Línea {{ h.numero }}</button>
+                  }
+                  {{ h.texto }}
+                </span>
+              </li>
+            } @empty {
+              <li class="ed-hall__vacio">
+                @if (numLineas() === 0) {
+                  <mat-icon>edit_note</mat-icon> Escriba las líneas: la validación corre sola mientras edita.
+                } @else if (validacion()) {
+                  <mat-icon>verified</mat-icon> Cuadra y cumple lo que exige cada cuenta.
+                } @else {
+                  <mat-icon>hourglass_top</mat-icon> Validando…
+                }
+              </li>
+            }
+          </ul>
+        </section>
+
+        <section class="fin-card ed-previa" [class.ed-previa--abierta]="previaAbierta()">
+          <button type="button" class="ed-previa__cab" (click)="previaAbierta.set(!previaAbierta())" [attr.aria-expanded]="previaAbierta()">
+            <mat-icon>preview</mat-icon>
+            <span class="ed-hueco">Vista previa del asiento</span>
+            <span class="fin-chip">{{ previa().length }} cuenta(s)</span>
+            <mat-icon class="ed-previa__flecha">expand_more</mat-icon>
+          </button>
+          <div class="ed-previa__cuerpo">
+            <div class="ed-previa__meta">
+              <strong>{{ tipoActual()?.nombre ?? tipo() }}</strong> · {{ fechaCorta(fecha()) }}
+              <div class="fin-mute">{{ descripcion() || 'Sin descripción' }}</div>
+            </div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla ed-previa__tabla">
+                <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  @for (g of previa(); track g.codigo) {
+                    <tr [class.ed-previa__cr]="g.credito > g.debito">
+                      <td>
+                        <span class="fin-mono">{{ g.codigo || '—' }}</span>
+                        <div class="ed-previa__nom">{{ g.nombre }}@if (g.lineas > 1) {<span class="fin-mute"> · {{ g.lineas }} líneas</span>}</div>
+                      </td>
+                      <td class="fin-cifra">{{ cifra(g.debito, true) }}</td>
+                      <td class="fin-cifra">{{ cifra(g.credito, true) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="3" class="fin-mute ed-previa__vacia">Aún no hay líneas con cuenta o valor.</td></tr>
+                  }
+                </tbody>
+                @if (previa().length) {
+                  <tfoot>
+                    <tr>
+                      <td>{{ cuadra() ? 'Sumas iguales' : 'Sumas' }}</td>
+                      <td class="fin-cifra">{{ cifra(totalDebito()) }}</td>
+                      <td class="fin-cifra">{{ cifra(totalCredito()) }}</td>
+                    </tr>
+                  </tfoot>
+                }
+              </table>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ── Barra de totales (pegada abajo) ──────────────────────────────── -->
+    <div class="ed-barra" role="region" aria-label="Totales y acciones">
+      <div class="ed-tot">
+        <div class="ed-tot__item">
+          <span>Σ Débitos</span>
+          <strong class="fin-cifra">{{ pesos(totalDebito(), { decimales: true }) }}</strong>
+        </div>
+        <div class="ed-tot__item">
+          <span>Σ Créditos</span>
+          <strong class="fin-cifra">{{ pesos(totalCredito(), { decimales: true }) }}</strong>
+        </div>
+        <div class="ed-tot__item ed-dif" [class.ed-dif--ok]="semaforo() === 'ok'" [class.ed-dif--mal]="semaforo() === 'mal'">
+          <span><i class="ed-semaforo" aria-hidden="true"></i> Diferencia</span>
+          <strong class="fin-cifra">
+            @switch (semaforo()) {
+              @case ('ok') { Cuadra }
+              @case ('vacio') { — }
+              @default { {{ pesos(diferencia() < 0 ? -diferencia() : diferencia(), { decimales: true }) }} }
+            }
+          </strong>
+          @if (semaforo() === 'mal') {
+            <small>{{ diferencia() > 0 ? 'Falta al crédito' : 'Falta al débito' }}</small>
+          }
+        </div>
+      </div>
+
+      @if (aviso(); as a) {
+        <div class="ed-aviso" [class.ed-aviso--ok]="a.tono === 'ok'" [class.ed-aviso--warn]="a.tono === 'warn'"
+             [class.ed-aviso--error]="a.tono === 'error'" role="status">
+          <mat-icon>{{ a.tono === 'ok' ? 'check_circle' : a.tono === 'error' ? 'error' : a.tono === 'warn' ? 'warning' : 'info' }}</mat-icon>
+          <span>{{ a.texto }}</span>
+          <button type="button" class="ed-mini" (click)="aviso.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+        </div>
+      }
+
+      <div class="ed-acciones">
+        <button type="button" class="fin-btn fin-btn--peligro" (click)="descartar()" [disabled]="ocupado()">
+          <mat-icon>delete_outline</mat-icon> <span class="ed-txt">Descartar</span>
+        </button>
+        <button type="button" class="fin-btn" (click)="guardar()" [disabled]="ocupado()">
+          <mat-icon>save</mat-icon> {{ guardando() && !contabilizando() ? 'Guardando…' : 'Guardar borrador' }} <kbd class="ed-kbd">Ctrl S</kbd>
+        </button>
+        <button type="button" class="fin-btn fin-btn--exito" (click)="contabilizar()" [disabled]="ocupado() || !cuadra()"
+                [matTooltip]="cuadra() ? 'Guarda y contabiliza (Ctrl+Shift+Enter)' : 'Debe cuadrar para contabilizar'">
+          <mat-icon>task_alt</mat-icon> {{ contabilizando() ? 'Contabilizando…' : 'Contabilizar' }}
+        </button>
+      </div>
+    </div>
+  }
+</div>

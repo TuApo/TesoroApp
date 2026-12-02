@@ -1,0 +1,50 @@
+<section class="fin-card nd-bloque" aria-label="Informe de aportes por usuaria">
+  <h2><mat-icon>summarize</mat-icon> Informe de aportes por usuaria
+    @if (datos()?.['rotulo']; as r) { <span [class]="'fin-chip ' + chipRotulo(r)" style="font-size:14px;padding:4px 12px;font-weight:800">{{ r }}</span> }
+  </h2>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (cargando() && !datos()) { <div class="fin-esqueleto" style="height:80px"></div> }
+
+  @if (datos(); as d) {
+    @if (d['plazo']; as pl) {
+      <p class="fin-mute">Plazo de entrega:
+        @if (pl['estado'] === 'CALCULADO') { {{ fecha(pl['fecha_limite']) }} @if (pl['norma']) { · {{ pl['norma'] }} } }
+        @else { <span class="fin-chip fin-chip--warn">{{ pl['estado'] }}</span> <span class="es-mono">{{ pl['motivo'] }}</span> }
+      </p>
+    }
+
+    @if (d['estado'] === 'SIN_PLANILLA') {
+      <div class="fin-vacio">No hay planilla vigente de este mes: genérela arriba para ver el informe.</div>
+    } @else {
+      <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+        <span>Rótulo {{ d['rotulo'] }}: sale del estado de la planilla ({{ d['estado_planilla'] }}). PAGADO solo aparece cuando la planilla está pagada en un operador real.</span></div>
+
+      @if (d['control']; as c) {
+        <p class="fin-mute">Control: informe {{ pesos(c['total_informe']) }} · líneas de planilla {{ pesos(c['total_lineas_planilla']) }} · total planilla (con parafiscales) {{ pesos(c['total_aportes_planilla']) }}
+          <span [class]="'fin-chip ' + (c['concilia'] ? 'fin-chip--ok' : 'fin-chip--danger')">{{ c['concilia'] ? 'Concilia' : 'No concilia' }}</span></p>
+      }
+
+      <div class="es-acciones" style="padding-left:0">
+        <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Guarda la huella de cada usuaria'">
+          <button type="button" class="fin-btn" (click)="sellar()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>verified</mat-icon> Sellar informe</button>
+        </span>
+      </div>
+
+      @for (u of usuarias(); track u['usuaria']) {
+        <h3 class="es-subtitulo" style="padding-left:0">{{ usuariaTexto(u['usuaria']) }}
+          <span [class]="'fin-chip ' + chipRotulo(u['rotulo'])" style="font-weight:800">{{ u['rotulo'] }}</span>
+          <span class="es-hueco"></span><span class="fin-cifra">{{ pesos(u['total']) }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="csv(u['usuaria'])" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> CSV</button></h3>
+        @if (selloDe(u['usuaria']); as s) { <p class="es-mono fin-mute" style="margin:0 0 6px">Sello: {{ s }}</p> }
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Documento</th><th class="fin-cifra">Pensión</th><th class="fin-cifra">FSP</th><th class="fin-cifra">Salud</th><th class="fin-cifra">ARL</th><th class="fin-cifra">Total</th><th>Prorrateo</th></tr></thead>
+          <tbody>@for (t of u['trabajadores']; track t['empleado_numero']) {
+            <tr><td class="es-mono">{{ t['empleado_tipo'] }} {{ t['empleado_numero'] }}</td><td class="fin-cifra">{{ pesos(t['pension']) }}</td><td class="fin-cifra">{{ pesos(t['fsp']) }}</td><td class="fin-cifra">{{ pesos(t['salud']) }}</td><td class="fin-cifra">{{ pesos(t['arl']) }}</td><td class="fin-cifra">{{ pesos(t['total']) }}</td>
+              <td>@if (t['prorrateo']) { <span class="fin-chip fin-chip--warn" matTooltip="Reparto por lo devengado en cada usuaria: lo decide la empresa, ninguna norma lo fija">{{ t['prorrateo'] }}</span> }</td></tr>
+          }</tbody>
+        </table></div>
+      }
+    }
+  }
+</section>

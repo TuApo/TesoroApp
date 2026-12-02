@@ -1,0 +1,268 @@
+<app-pagina-parametrizacion titulo="Resumen de vacantes"
+  descripcion="Cadena de configuración de vacantes: qué falta para que una vacante pueda resolver su labor, y el estado de pago y casino por centro."
+  icono="rule_settings">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo" class="btn-refresh">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <!-- Avisos de estado de la parametrización (en la vieja iban sobre todas las pestañas). -->
+  @if (sinConciliar() > 0) {
+    <div class="aviso aviso-warn">
+      <mat-icon>link_off</mat-icon>
+      <span>
+        <strong>{{ sinConciliar() }}</strong> mapeos cargo → área no están enlazados con el
+        maestro de cargos. Se conservó el nombre original; concílialos desde la pestaña
+        <a [routerLink]="rutaLabor" [queryParams]="{ pestana: 'cargo-area' }"><em>Cargo → Área</em></a>
+        cuando el cargo exista en Cargos.
+      </span>
+    </div>
+  }
+  @if (esquemasVacios().length) {
+    <div class="aviso aviso-info">
+      <mat-icon>pending_actions</mat-icon>
+      <span>
+        Esquemas declarados sin reglas cargadas:
+        <strong>{{ codigosEsquemasVacios() }}</strong>.
+        Mientras no tengan reglas, el resolutor devuelve <code>REGLA_LABOR_NO_ENCONTRADA</code>
+        en vez de inventar una labor.
+      </span>
+    </div>
+  }
+
+  <mat-tab-group class="param-tabs" animationDuration="150ms" mat-stretch-tabs="false">
+
+    <!-- ─────────────── CADENA DE CONFIGURACIÓN ─────────────── -->
+    <mat-tab label="Cadena de configuración">
+      <div class="tab-body">
+        <p class="tab-hint cadena-intro">
+          Los eslabones en el orden en que hay que configurarlos. El orden importa:
+          sin centro de costo no hay configuración de puesto, y sin ésta el sistema no
+          puede resolver la labor de una vacante. <strong>Producto finca</strong> es la
+          excepción: es un catálogo aparte —llena el campo «Producto finca» del formulario,
+          que es opcional y por defecto queda en «No aplica»— y no bloquea nada si está vacío.
+        </p>
+
+        @if (primerPasoVacio(); as paso) {
+          <div class="aviso aviso-warn">
+            <mat-icon>flag</mat-icon>
+            <span>
+              Siguiente paso: <strong>{{ paso.n }}. {{ paso.titulo }}</strong> está vacío.
+            </span>
+          </div>
+        }
+
+        <ol class="cadena">
+          @for (paso of cadena(); track paso.n) {
+            <li class="cadena-paso"
+                [class.paso-vacio]="paso.conteo === 0"
+                [class.paso-ok]="paso.conteo !== null && paso.conteo > 0">
+              <div class="paso-num">{{ paso.n }}</div>
+              <div class="paso-texto">
+                <div class="paso-titulo">
+                  {{ paso.titulo }}
+                  @if (paso.conteo === null) {
+                    <span class="paso-badge badge-nd">sin dato</span>
+                  } @else if (paso.conteo === 0) {
+                    <span class="paso-badge badge-vacio">vacío</span>
+                  } @else {
+                    <span class="paso-badge badge-ok">{{ paso.conteo }}</span>
+                  }
+                </div>
+                <div class="paso-detalle">{{ paso.detalle }}</div>
+              </div>
+              <div class="paso-accion">
+                <a mat-stroked-button [routerLink]="paso.ruta" [queryParams]="paramsPaso(paso)">
+                  <mat-icon>edit_note</mat-icon> Administrar
+                </a>
+              </div>
+            </li>
+          }
+        </ol>
+
+        <p class="tab-hint">
+          Cada eslabón se administra en su propia pantalla del módulo Parametrización; aquí solo
+          se enlazan. Duplicar su CRUD crearía dos sitios donde editar el mismo maestro.
+        </p>
+
+        <!-- ── PAGO Y CASINO POR CENTRO ──
+             No es un eslabón más de la cadena de la LABOR: es la otra mitad de lo que
+             imprime el documento (cuándo se paga y qué casino hay). Va aquí porque es
+             donde se ve de un vistazo a qué centro le falta algo. -->
+        <section class="pago-resumen-sec">
+          <header class="docs-cab">
+            <mat-icon class="docs-cab-icono">payments</mat-icon>
+            <div class="docs-cab-texto">
+              <div class="docs-cab-titulo">Grupos de pago, fechas de pago y casino</div>
+              <div class="docs-cab-sub">
+                Un centro habilitado por fila, con sus grupos, el calendario de cada grupo y el
+                casino que le resulta <strong>con su origen</strong>. En <span class="pago-leyenda pago-leyenda-mal">rojo</span>
+                los centros sin grupos o sin casino; en <span class="pago-leyenda pago-leyenda-aviso">ámbar</span>
+                los que tienen un calendario vencido.
+              </div>
+            </div>
+            <span class="grow"></span>
+            @if (cargandoResumenPago()) { <mat-spinner diameter="18"></mat-spinner> }
+          </header>
+
+          <div class="tab-actions">
+            <!-- Filtros ENCADENADOS: la temporal recorta las empresas y la empresa recorta
+                 los centros; elegir un centro rellena hacia arriba los otros dos. -->
+            <app-smart-select class="filtro-pago"
+              label="Temporal" icono="apartment"
+              [formControl]="filtrosCadena.ctrlTemporal"
+              [opciones]="filtrosCadena.opcionesTemporal()"
+              [valor]="valorTemporalFiltro" [etiqueta]="etiquetaTemporalFiltro"
+              placeholderBuscar="Buscar temporal…"
+              vacio="No hay temporales."
+              (cambio)="filtrarCadena('temporal', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-pago"
+              label="Empresa usuaria" icono="business"
+              [formControl]="filtrosCadena.ctrlEmpresa"
+              [opciones]="filtrosCadena.opcionesEmpresa()"
+              [valor]="valorEmpresaFiltro" [etiqueta]="etiquetaEmpresaFiltro"
+              placeholderBuscar="Buscar empresa…"
+              vacio="Esta temporal no tiene empresas en el alcance."
+              (cambio)="filtrarCadena('empresa', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-centro-pago"
+              label="Centro de costo" icono="agriculture"
+              [formControl]="filtrosCadena.ctrlCentro"
+              [opciones]="filtrosCadena.opcionesCentro()"
+              [valor]="valorCentroFiltro" [etiqueta]="etiquetaCentroFiltro" [detalle]="detalleCentroFiltro"
+              placeholderBuscar="Buscar por finca o empresa…"
+              vacio="No hay centros con ese filtro."
+              (cambio)="filtrarCadena('centro', $event)">
+            </app-smart-select>
+
+            @if (filtrosCadena.hayFiltro) {
+              <button mat-button (click)="limpiarFiltrosCadena()">
+                <mat-icon>filter_alt_off</mat-icon><span>Quitar filtros</span>
+              </button>
+            }
+
+            <span class="grow"></span>
+            <button mat-stroked-button (click)="cargarResumenPago()">
+              <mat-icon>refresh</mat-icon><span>Actualizar</span>
+            </button>
+          </div>
+
+          @if (centrosPagoIncompletos() || centrosPagoVencidos()) {
+            <div class="aviso aviso-warn">
+              <mat-icon>warning</mat-icon>
+              <span>
+                @if (centrosPagoIncompletos()) {
+                  <strong>{{ centrosPagoIncompletos() }}</strong> centro(s) sin grupos de pago o sin casino.
+                }
+                @if (centrosPagoVencidos()) {
+                  <strong>{{ centrosPagoVencidos() }}</strong> con calendario vencido: avisa, no impide publicar.
+                }
+              </span>
+            </div>
+          }
+
+          @if (!resumenPagoFiltrado().length) {
+            <div class="aviso aviso-info">
+              <mat-icon>info</mat-icon>
+              <span>
+                @if (resumenPago().length) {
+                  Ningún centro coincide con el filtro.
+                } @else {
+                  Todavía no hay centros habilitados con pago y casino que resumir.
+                }
+              </span>
+            </div>
+          } @else {
+            <app-tabla-estandar
+              id="vacantes-parametrizacion-resumen-pago"
+              titulo="Resumen de pago y casino"
+              modulo="Parametrización de vacantes"
+              vacio="Ningún centro coincide con el filtro."
+              [datos]="filasResumenPago()"
+              [columnas]="columnasResumenPago"
+              [filaId]="idFilaResumenPago"
+              [filaClase]="claseFilaResumenPago">
+
+              <ng-template tablaCelda="centro" let-f>
+                <div class="pago-centro-nombre">
+                  {{ f.c.finca || ('Centro ' + f.c.centro_costo_id) }}
+                  @if (f.c.sin_grupos || f.c.sin_casino) {
+                    <span class="paso-badge badge-vacio">incompleto</span>
+                  }
+                </div>
+                <div class="pago-centro-sub">
+                  {{ f.c.empresa_nombre || '—' }} · {{ f.c.ccostos || '' }}
+                  @if (f.c.casino_centro_codigo) {
+                    <br>Casino del centro: <strong>{{ f.c.casino_centro_codigo }}</strong>
+                  }
+                </div>
+              </ng-template>
+
+              <ng-template tablaCelda="grupo" let-f>
+                @if (f.g) {
+                  {{ f.g.numero }} · {{ f.g.nombre }}
+                } @else {
+                  <strong>Sin grupos de pago.</strong> Sin esto no hay fechas de pago que imprimir.
+                }
+              </ng-template>
+
+              <ng-template tablaCelda="calendario" let-f>
+                @if (f.g) {
+                  @if (f.g.calendario_codigo) {
+                    <span>{{ f.g.calendario_codigo }}</span>
+                    @if (f.g.calendario_estado === 'VENCIDO') {
+                      <span class="paso-badge badge-vacio">vencido</span>
+                    }
+                  } @else {
+                    <span class="pago-falta">Sin calendario</span>
+                  }
+                }
+              </ng-template>
+
+              <ng-template tablaCelda="casino" let-f>
+                @if (f.g) {
+                  @if (f.g.politica_casino_codigo) {
+                    {{ f.g.politica_casino_codigo }}
+                  } @else {
+                    <span class="pago-falta">Sin casino</span>
+                  }
+                  @if (f.g.casino_error) {
+                    <div class="pago-falta">{{ f.g.casino_error }}</div>
+                  }
+                }
+              </ng-template>
+
+              <ng-template tablaCelda="origen" let-f>
+                @if (f.g?.casino_origen) {
+                  <span class="doc-chip">{{ $any(origenCasinoTxt)[f.g.casino_origen] }}</span>
+                } @else {
+                  —
+                }
+              </ng-template>
+
+              <ng-template tablaAcciones let-f>
+                <a mat-icon-button [routerLink]="rutaPagoCasino" [queryParams]="paramsCentroPago(f.c)"
+                   [matTooltip]="f.g ? 'Grupos y calendario de este centro' : 'Asignarle grupos de pago'">
+                  <mat-icon>edit_calendar</mat-icon>
+                </a>
+                @if (f.g) {
+                  <a mat-icon-button [routerLink]="rutaPagoCasino" [queryParams]="paramsCentroCasino(f.c)"
+                     matTooltip="Casino de este centro">
+                    <mat-icon>restaurant</mat-icon>
+                  </a>
+                }
+              </ng-template>
+            </app-tabla-estandar>
+            <p class="tab-hint">
+              El casino se resuelve en el backend por precedencia:
+              <strong>centro + grupo</strong> → <strong>por defecto del grupo</strong> →
+              <strong>todo el centro</strong>. La columna «Origen» dice cuál ganó.
+            </p>
+          }
+        </section>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

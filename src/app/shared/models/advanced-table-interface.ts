@@ -41,6 +41,12 @@ export interface ColumnDefinition {
   stickyEnd?: boolean;
   align?: Align;
   placeholder?: string;
+  /**
+   * Texto plano de la celda (copiar, exportar a Excel, buscar y ordenar) cuando
+   * el valor es un objeto que la pantalla pinta con su propia plantilla.
+   * Sin esto, un objeto sale como `[object Object]`.
+   */
+  text?: (value: any, row: any) => string;
 }
 
 /** Tipo para tags de filtros activos */

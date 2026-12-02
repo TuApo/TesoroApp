@@ -15,7 +15,7 @@
 
 import jsPDF from 'jspdf';
 import { sanitizedString, sanitizeWinAnsi } from './winansi.util';
-import { salarioContratoCO, SMMLV_VIGENTE } from './salario.util';
+import { salarioAcordado, salarioContratoCO, salarioDelContrato, SMMLV_VIGENTE } from './salario.util';
 
 export type Empresa = 'APOYO LABORAL SAS' | 'TU ALIANZA SAS';
 
@@ -36,7 +36,8 @@ export interface BuildContratoAdministrativoOpts {
   nombreCompletoLogin: string;
   /**
    * Salario minimo del año de creacion del contrato (Parametrizacion de vacantes ›
-   * Salario minimo). Si llega, es el salario impreso; `null` = sin configuracion.
+   * Salario minimo): respaldo cuando no hay salario acordado y referencia del rotulo
+   * "S.M.M.L.V"; `null` = sin configuracion.
    */
   salarioMinimo?: number | null;
 }
@@ -57,6 +58,14 @@ interface EmpresaConfig {
   fechaEmisionPlantilla: string;
   /** firma escaneada del representante legal/empleador (relativa a public/) */
   firmaEmpleadorPath: string;
+  /** [ancho, alto] en mm de esa firma si no es la de la caja de firmas (crece hacia arriba) */
+  firmaEmpleadorTam?: [number, number];
+  /**
+   * Testigo con el rótulo «Nombre y No. de identificación» y el número con puntos, sin
+   * «C.C.» (novedad de Apoyo 2026-11-10: no todo testigo tiene cédula de ciudadanía).
+   * Sin la marca (Tu Alianza) sigue «TESTIGO» / «C.C. <número>».
+   */
+  testigoNoIdentificacion?: boolean;
 }
 
 const EMPRESA_CONFIGS: Record<string, EmpresaConfig> = {
@@ -72,6 +81,8 @@ const EMPRESA_CONFIGS: Record<string, EmpresaConfig> = {
     versionPlantilla: 'V1',
     fechaEmisionPlantilla: 'Mayo 16-24',
     firmaEmpleadorPath: 'firma/FirmaMayra.png',
+    firmaEmpleadorTam: [46, 19.7], // firma + sello (233x100 px)
+    testigoNoIdentificacion: true,
   },
   'TU ALIANZA SAS': {
     logoPath: 'logos/Logo_TA.png',
@@ -84,7 +95,8 @@ const EMPRESA_CONFIGS: Record<string, EmpresaConfig> = {
     codigoPlantilla: 'ADTA24084',
     versionPlantilla: 'V1',
     fechaEmisionPlantilla: 'Mayo 16-24',
-    firmaEmpleadorPath: 'firma/heidyTorres.png',
+    firmaEmpleadorPath: 'firma/firmaselloalianza.jpeg',
+    firmaEmpleadorTam: [45, 17], // firma + sello (217x82 px)
   },
 };
 
@@ -97,6 +109,12 @@ function resolveEmpresa(empresa: string): EmpresaConfig | null {
 }
 
 const s = (v: any): string => sanitizedString(v);
+
+/** Número de documento con separador de miles: "1019034641" → "1.019.034.641"; otros formatos, tal cual. */
+function numeroDocConPuntos(v: any): string {
+  const t = s(v).trim();
+  return /^\d+$/.test(t) ? t.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : t;
+}
 
 /** Convierte fecha ISO o Date a dd/mm/yyyy. Devuelve string vacío si no parsea. */
 function fechaCO(input: any): string {
@@ -535,15 +553,16 @@ function renderDatosBasicos(
   const cargo = cargoDeVacante(o.vacante) || s(o.vacante?.cargo);
   // El salario se imprime en cifra + letras ("$ 2.500.000 DOS MILLONES ... PESOS
   // M/C"): antes salia el valor crudo del serializer ("1750905.00"). Manda el
-  // minimo del año del contrato (2026-09-16); sin configuracion, el de la vacante
-  // y, si esta no trae salario, el minimo legal, que es el piso de ley.
-  const salario = o.salarioMinimo != null
-    ? salarioContratoCO(o.salarioMinimo, 'M/C', o.salarioMinimo)
-    : salarioContratoCO(
-      o.vacante?.salario ??
-        o.candidato?.entrevistas?.[0]?.proceso?.vacante_salario ??
-        o.candidato?.entrevistas?.[0]?.proceso?.contrato?.salario
-    ) || salarioContratoCO(SMMLV_VIGENTE);
+  // ACORDADO (2026-10-14: el del proceso puesto al remitir, el de la vacante o el
+  // del contrato) y, sin el, el minimo del año del contrato; "S.M.M.L.V" solo si
+  // el valor es ese minimo.
+  const proceso = o.candidato?.entrevistas?.[0]?.proceso;
+  const minimoAnio = o.salarioMinimo ?? null;
+  const salario = salarioContratoCO(
+    salarioDelContrato(salarioAcordado(proceso?.vacante_salario, o.vacante?.salario, proceso?.contrato?.salario), minimoAnio),
+    'M/C',
+    minimoAnio ?? SMMLV_VIGENTE,
+  );
 
   // fecha de iniciación: viene del proceso/contrato o de la vacante
   const fechaIngresoISO =
@@ -715,7 +734,11 @@ function renderFirmas(
   // Firma del EMPLEADOR (representante legal): siempre la imagen estática del
   // archivo de la empresa correspondiente (Mayra para Apoyo, Heidy para Tu Alianza).
   if (cfg.firmaEmpleadorPath) {
-    try { doc.addImage(cfg.firmaEmpleadorPath, 'PNG', xL + 4, y, sigImgW, sigImgH); }
+    const [firmaW, firmaH] = cfg.firmaEmpleadorTam ?? [sigImgW, sigImgH];
+    // con tamaño propio, alineada con los rótulos de la columna (xL)
+    const firmaX = cfg.firmaEmpleadorTam ? xL : xL + 4;
+    const firmaFormato = cfg.firmaEmpleadorPath.toLowerCase().endsWith('.png') ? 'PNG' : 'JPEG';
+    try { doc.addImage(cfg.firmaEmpleadorPath, firmaFormato, firmaX, y + sigImgH - firmaH, firmaW, firmaH); }
     catch { /* firma opcional */ }
   }
   // Firma del TRABAJADOR: biometría del candidato (base64 vía opts).
@@ -773,10 +796,12 @@ function renderFirmas(
   }
   doc.line(xL, yT + 6, xL + colW - 4, yT + 6);
   doc.setFont('helvetica', 'bold');
-  doc.text('TESTIGO', xL, yT + 10);
+  // ~46 mm a 6,5 pt: cabe en la columna (colW - 4 ≈ 96 mm).
+  doc.text(cfg.testigoNoIdentificacion ? 'TESTIGO - Nombre y No. de identificación' : 'TESTIGO', xL, yT + 10);
   doc.setFont('helvetica', 'normal');
   doc.text(s(o.nombreCompletoLogin) || 'ANDREA SOTELO JIMENEZ', xL, yT + 13);
-  doc.text(`C.C. ${s(o.user?.numero_de_documento ?? '1019034641')}`, xL, yT + 16);
+  const documentoTestigo = o.user?.numero_de_documento ?? '1019034641';
+  doc.text(cfg.testigoNoIdentificacion ? numeroDocConPuntos(documentoTestigo) : `C.C. ${s(documentoTestigo)}`, xL, yT + 16);
 }
 
 export function buildContratoAdministrativoPdf(

@@ -1,11 +1,10 @@
 import {
-  Component, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, effect, inject, signal, viewChild
+  Component, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, inject, signal
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, formatDate } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
-import { Observable } from 'rxjs';
+import { Observable, firstValueFrom, of, switchMap, throwError } from 'rxjs';
 
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatButtonModule } from '@angular/material/button';
@@ -20,20 +19,31 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatMenuModule } from '@angular/material/menu';
 
 import {
-  ColumnaTabla, TABLA_ESTANDAR, TablaEstandarComponent
+  ColumnaTabla, TABLA_ESTANDAR
 } from '../../../../../../shared/components/tabla-estandar';
 import { AfiliacionesFiltersBarComponent } from '../../components/filters/afiliaciones-filters-bar.component';
 import { SelectionModel } from '@angular/cdk/collections';
 import { PegadoMasivoDialogComponent } from '../../components/pegado-masivo/pegado-masivo-dialog.component';
+import { CargaMasivaSoportesDialogComponent } from '../../components/carga-masiva-soportes/carga-masiva-soportes-dialog.component';
 import { DatosAfiliacionDialogComponent } from '../../components/datos-afiliacion/datos-afiliacion-dialog.component';
 import { AfiliacionesGestionService, BaseFechaGestion } from '../../services/afiliaciones-gestion.service';
-import { AfiliacionPdfService } from '../../services/afiliacion-pdf.service';
+import { NgxExtendedPdfViewerModule } from 'ngx-extended-pdf-viewer';
+import { VisorDocumentoDialogComponent, VisorDocumentoDialogData } from './visor-documento-dialog.component';
+import { etiquetaRegimenAdres, regimenAdresClass } from '../../models/regimen-adres';
 import { PlantillaEpsService } from '../../services/plantilla-eps.service';
+import { DiagnosticoGeneracion, EstadoDocumentoEps } from '../../models/plantilla-eps.models';
+import { TramiteEpsService, EtapaTramite } from '../../services/tramite-eps.service';
+import { TramiteEpsPanelComponent } from '../../components/tramite-eps/tramite-eps-panel.component';
+import { CasoAfiliacionComponent } from '../../components/caso-afiliacion/caso-afiliacion.component';
+import {
+  DiagnosticoEpsDialogComponent, DiagnosticoEpsDialogData, DiagnosticoEpsDialogResult
+} from '../../components/diagnostico-eps/diagnostico-eps-dialog.component';
 import {
   ContratacionRow, CasoDetalle, CedulaDoc, MasivoResult, Validador, Canal,
-  Expediente, DocumentoExpediente, GrupoDoc
+  Expediente, DocumentoExpediente, GrupoDoc, EstadoTramiteFila
 } from '../../models/afiliaciones-dashboard.models';
 
 /** 'aaaa-mm-dd' (o ISO con hora) → Date local, igual que el DatePipe; así ordena como fecha. */
@@ -63,10 +73,13 @@ interface PreviewDoc {
   abierto: boolean;
   cargando: boolean;
   error?: boolean;
+  /** Motivo legible del fallo (archivo perdido en disco, 404, sin sesión…). */
+  errorMsg?: string;
   mime: string;
   kind: PreviewKind;
   objectUrl?: string;
-  safeUrl?: SafeResourceUrl;
+  /** El PDF se le pasa a pdf.js tal cual; el iframe no pinta PDF en Electron ni en Android. */
+  blob?: Blob;
 }
 
 /**
@@ -86,8 +99,8 @@ interface PreviewDoc {
     MatCheckboxModule, MatButtonModule, MatIconModule, MatChipsModule,
     MatTooltipModule, MatSelectModule, MatFormFieldModule, MatInputModule,
     MatSlideToggleModule, MatButtonToggleModule, MatSnackBarModule, MatProgressBarModule,
-    MatDialogModule,
-    AfiliacionesFiltersBarComponent,
+    MatDialogModule, MatMenuModule,
+    AfiliacionesFiltersBarComponent, TramiteEpsPanelComponent, CasoAfiliacionComponent, NgxExtendedPdfViewerModule,
     ...TABLA_ESTANDAR
   ],
   templateUrl: './confirmacion-ingresos.html',
@@ -95,14 +108,16 @@ interface PreviewDoc {
 })
 export class ConfirmacionIngresos implements OnDestroy {
   private svc = inject(AfiliacionesGestionService);
-  private pdf = inject(AfiliacionPdfService);
   private plantillaSvc = inject(PlantillaEpsService);
+  private tramiteSvc = inject(TramiteEpsService);
   private snack = inject(MatSnackBar);
   private dialog = inject(MatDialog);
-  private sanitizer = inject(DomSanitizer);
   private cdr = inject(ChangeDetectorRef);
 
   tablePage$ = this.svc.tablePage$;
+  /** Aviso cuando la carga del listado falló (en vez de mostrarlo como «0 registros»). */
+  errorTabla = this.svc.errorTabla;
+  reintentarTabla(): void { this.svc.refresh(); }
   page$ = this.svc.page$;
   soloListos$ = this.svc.soloListos$;
   baseFecha$ = this.svc.baseFecha$;
@@ -136,7 +151,6 @@ export class ConfirmacionIngresos implements OnDestroy {
   caso$: Observable<CasoDetalle> | null = null;
   detailCanal: Canal = 'LLAMADA';
   detailNota = '';
-  docLoading = false;
 
   // ── Listado en la tabla estándar (modo servidor) ───────────────────
   //
@@ -144,17 +158,10 @@ export class ConfirmacionIngresos implements OnDestroy {
   // en tarjetas. El backend pagina y filtra, pero no ordena por columna ni busca por texto
   // desde la tabla (la búsqueda está en la barra de filtros), así que ninguna columna ordena.
 
-  private readonly tabla = viewChild(TablaEstandarComponent);
-  private readonly paginaServicio = toSignal(this.svc.page$);
-
-  /**
-   * En modo servidor la tabla lleva su propio número de página: cuando el servicio vuelve a
-   * la primera (cambio de filtro), se le avisa para que el paginador no se quede atrás.
-   */
-  private readonly sincronizarPagina = effect(() => {
-    const p = this.paginaServicio()?.page ?? 0;
-    this.tabla()?.pagina.set(p);
-  });
+  // La página la sincroniza la propia tabla con el input `paginaServidor` (lo aplica con
+  // `untracked` para no realimentarse). Antes se hacía desde aquí, con un effect que escribía
+  // en el signo interno `pagina` de la tabla en CADA emisión de `page$`: dos dueños para el
+  // mismo estado, y el paginador se quedaba clavado en la primera página.
 
   readonly columnas: ColumnaTabla<ContratacionRow>[] = sinOrden<ContratacionRow>([
     { id: 'numero_documento', header: 'Documento', valor: r => r.numero_documento ?? '',
@@ -169,8 +176,22 @@ export class ConfirmacionIngresos implements OnDestroy {
       formato: r => fechaCorta(r.fecha_firma_contrato), prioridad: 2 },
     { id: 'fecha_ingreso', header: 'Ingreso', valor: r => aFecha(r.fecha_ingreso),
       formato: r => fechaCorta(r.fecha_ingreso) },
+    // Trámite EPS (V70): en qué va la afiliación y quién la movió por última vez. El texto de
+    // `valor` es el que sale en «Copiar tabla» y «Excel».
+    { id: 'estado_tramite', header: 'Estado afil.', valor: r => this.tramite(r).etiqueta },
+    { id: 'tramite_responsable', header: 'Responsable', minAncho: '140px',
+      valor: r => {
+        const t = this.tramite(r);
+        if (!t.usuario && !t.fecha) return '';
+        return [t.usuario, t.fecha ? formatDate(t.fecha, 'dd/MM/yyyy HH:mm', 'es-CO') : ''].filter(Boolean).join(' · ');
+      } },
+    // EPS del contrato: es la que decide qué formato de afiliación se genera. La de ADRES,
+    // que ya estaba, dice dónde figura la persona HOY y puede no coincidir.
+    { id: 'eps', header: 'EPS', valor: r => r.eps ?? '', formato: r => r.eps || '-', prioridad: 2 },
+    { id: 'afp', header: 'AFP', valor: r => r.afp ?? '', formato: r => r.afp || '-', prioridad: 3 },
     { id: 'adres_eps', header: 'EPS (ADRES)', valor: r => r.adres_eps ?? '', formato: r => r.adres_eps || '-', prioridad: 3 },
     { id: 'adres_estado', header: 'Estado (ADRES)', valor: r => r.adres_estado ?? '', prioridad: 3 },
+    { id: 'adres_regimen', header: 'Régimen (ADRES)', valor: r => etiquetaRegimenAdres(r.adres_regimen), prioridad: 3 },
     { id: 'traslado', header: 'Traslado EPS', prioridad: 3,
       valor: r => (r.resumen?.traslado_codigo ? (r.resumen.traslado_estado || 'Sin estado') : '') },
     { id: 'docs', header: 'Docs', prioridad: 3,
@@ -196,10 +217,10 @@ export class ConfirmacionIngresos implements OnDestroy {
   }
   private repintarSeleccion() { this.claseFila = this.crearClaseFila(); }
 
-  // ── Generación del formato de afiliación (PDF) ─────────────────────
+  // ── Filas visibles y estado de las acciones masivas ──────────────────
 
   /**
-   * Filas de la página visible, por candidato. El PDF masivo las reusa para no volver a pedir al
+   * Filas de la página visible, por candidato. El documento EPS masivo las reusa para no volver a pedir al
    * servidor a quien ya está en pantalla (la selección sobrevive al cambio de página, así que las
    * que falten sí se piden una a una).
    */
@@ -212,64 +233,170 @@ export class ConfirmacionIngresos implements OnDestroy {
       this.filasEnPantalla = new Map(
         (p.rows || []).filter(r => r.candidato_id != null).map(r => [r.candidato_id!, r]));
       this.repescarSeleccion(p.rows || []);
+      // La página trae el trámite recién leído: lo refrescado a mano ya no hace falta.
+      if (this.tramiteRefrescado().size) this.tramiteRefrescado.set(new Map());
+      // El trámite ya viene en las filas: aquí basta el estado del documento EPS.
+      this.refrescarEstadoEps((p.rows || []).map(r => r.id).filter(id => id != null), false);
     });
   }
 
-  /** Formato de una persona: la fila ya trae todo, no hace falta ir al servidor. */
-  generarPdfFila(row: ContratacionRow) {
-    if (this.pdfGenerando) return;
-    this.pdfGenerando = true;
-    this.pdf.generarIndividual(row, { usuario: this.usuarioActual() })
-      .then(() => this.snack.open('Formato de afiliación generado', 'Cerrar', { duration: 3000 }))
-      .catch(() => this.snack.open('No se pudo generar el PDF', 'Cerrar', { duration: 4000 }))
-      .finally(() => { this.pdfGenerando = false; this.cdr.markForCheck(); });
+  // ── Estado del documento EPS por fila: rojo / amarillo / verde ─────────
+
+  /** proceso_id → estado. Se pide por página visible y se refresca tras generar. */
+  readonly estadoEps = signal(new Map<number, EstadoDocumentoEps>());
+
+  /**
+   * Refresca el estado del documento EPS de esos contratos y, salvo `conTramite = false`, el del
+   * trámite (columnas «Estado afil.» y «Responsable»). Lo llaman el panel del trámite y el
+   * expediente al emitir `(cambio)`, y las acciones masivas tras subir o generar.
+   */
+  refrescarEstadoEps(ids: number[], conTramite = true) {
+    if (!ids.length) return;
+    if (conTramite) this.refrescarTramite(ids);
+    this.plantillaSvc.estadoDocumentos(ids).subscribe({
+      next: lista => {
+        const m = new Map(this.estadoEps());
+        for (const e of lista) m.set(e.procesoId, e);
+        this.estadoEps.set(m);
+        this.cdr.markForCheck();
+      },
+      error: () => { /* sin estado: el botón queda en su color neutro */ },
+    });
   }
 
-  /** Formato masivo de lo que esté seleccionado en la tabla. */
-  generarPdfSeleccion() {
-    if (!this.selected.size || this.pdfGenerando) return;
-    const ids = this.selectedIds;
-    const tope = AfiliacionesGestionService.MAX_FILAS_PDF;
-    const pedidos = ids.slice(0, tope);
-    if (ids.length > tope) {
-      this.snack.open(
-        `Se seleccionaron ${ids.length}; el PDF se genera con los primeros ${tope}`,
-        'Cerrar', { duration: 6000 });
-    }
+  // ── Trámite EPS en la tabla: «Estado afil.» y «Responsable» ─────────────
 
+  private static readonly TRAMITE: Record<string, { txt: string; cls: string }> = {
+    POR_ENVIAR:    { txt: 'Por remitir',   cls: 'tram-chip--pend' },
+    RADICADA:      { txt: 'Remitido',      cls: 'tram-chip--rem' },
+    CON_RESPUESTA: { txt: 'Respuesta EPS', cls: 'tram-chip--resp' },
+    RECHAZADA:     { txt: 'Rechazado',     cls: 'tram-chip--mal' },
+    CONFIRMADA:    { txt: 'Afiliado',      cls: 'tram-chip--ok' },
+  };
+
+  /**
+   * proceso_id → trámite releído tras un `(cambio)`. Manda sobre lo que trajo la página
+   * hasta que llega la siguiente (que ya lo trae fresco).
+   */
+  readonly tramiteRefrescado = signal(new Map<number, EstadoTramiteFila>());
+
+  /** Trámite vigente de la fila: el refrescado si lo hay, si no el que vino en /contratos. */
+  tramite(r: ContratacionRow): { estado: string | null; etiqueta: string; cls: string; usuario: string | null; fecha: string | null } {
+    const f = this.tramiteRefrescado().get(r.id);
+    const estado = (f ? f.estado_tramite : r.estado_tramite) || null;
+    const def = estado ? ConfirmacionIngresos.TRAMITE[estado] : null;
+    return {
+      estado,
+      etiqueta: def?.txt ?? (estado ? estado : 'Sin trámite'),
+      cls: def?.cls ?? 'tram-chip--sin',
+      usuario: estado ? ((f ? f.estado_tramite_usuario : r.estado_tramite_usuario) || null) : null,
+      fecha: estado ? ((f ? f.estado_tramite_fecha : r.estado_tramite_fecha) || null) : null,
+    };
+  }
+
+  private refrescarTramite(ids: number[]) {
+    const unicos = [...new Set(ids.filter(id => id != null))];
+    if (!unicos.length) return;
+    this.svc.estadoTramite(unicos).subscribe({
+      next: lista => {
+        const m = new Map(this.tramiteRefrescado());
+        const llegaron = new Map(lista.map(e => [e.proceso_id, e]));
+        // Los que no vuelven no tienen trámite (o se lo quitaron): se marcan como tal.
+        for (const id of unicos) {
+          m.set(id, llegaron.get(id) ?? { proceso_id: id, estado_tramite: null, estado_tramite_usuario: null, estado_tramite_fecha: null });
+        }
+        this.tramiteRefrescado.set(m);
+        this.cdr.markForCheck();
+      },
+      error: () => { /* se queda lo que trajo la página */ },
+    });
+  }
+
+  /**
+   * Color del botón: mientras no hay trámite, el del documento (rojo / amarillo / verde);
+   * con trámite abierto, el de su etapa (azul remitido, naranja con respuesta, verde oscuro
+   * afiliado, rojo oscuro rechazado). "Por remitir" conserva el verde del documento.
+   */
+  claseDocEps(row: ContratacionRow): string {
+    const e = this.estadoEps().get(row.id);
+    if (!e) return 'doc-eps';
+    if (e.tramiteEstado && e.tramiteEstado !== 'POR_ENVIAR') return 'doc-eps doc-eps--t-' + e.tramiteEstado.toLowerCase().replace('_', '-');
+    return 'doc-eps doc-eps--' + e.estado.toLowerCase().replace('_', '-');
+  }
+
+  private static readonly ETIQUETA_TRAMITE: Record<string, string> = {
+    POR_ENVIAR: 'trámite abierto, por remitir', RADICADA: 'remitido a la EPS', CON_RESPUESTA: 'con respuesta de la EPS',
+    CONFIRMADA: 'afiliado', RECHAZADA: 'rechazado por la EPS',
+  };
+
+  tooltipDocEps(row: ContratacionRow): string {
+    const e = this.estadoEps().get(row.id);
+    if (!e) return 'Generar documento EPS (plantilla parametrizada)';
+    const tram = e.tramiteEstado ? ` · Trámite: ${ConfirmacionIngresos.ETIQUETA_TRAMITE[e.tramiteEstado] ?? e.tramiteEstado} (detalle en «Ver»)` : '';
+    return this.tooltipDocumento(e) + tram;
+  }
+
+  private tooltipDocumento(e: EstadoDocumentoEps): string {
+    if (e.estado === 'GENERADO') {
+      const fecha = e.generadoAt ? formatDate(e.generadoAt, 'dd/MM/yyyy HH:mm', 'es-CO') : '';
+      return `Documento EPS generado${e.veces > 1 ? ` ${e.veces} veces` : ''} · último ${fecha}`
+        + (e.generadoPor ? ` por ${e.generadoPor}` : '')
+        + (e.puedeGenerar ? '. Clic para generarlo de nuevo.' : `. Hoy no se puede regenerar: ${e.motivo}`);
+    }
+    if (e.estado === 'PUEDE') return `Listo para generar (${e.plantillaNombre})`;
+    return `No se puede generar: ${e.motivo}`;
+  }
+
+  // ── Soportes EPS en lote ────────────────────────────────────────────────
+
+  etapaLote: EtapaTramite = 'REMISION';
+
+  /**
+   * Sube varios archivos a la vez a los trámites de los contratos marcados: cada archivo va al
+   * de la cédula que trae en el nombre. En tandas de 12 MB (tope de ms-hr por petición).
+   */
+  async subirLote(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const archivos = Array.from(input.files ?? []);
+    input.value = '';
+    if (!archivos.length) return;
+    if (!this.selected.size) { this.snack.open('Marca primero los contratos del lote', 'Cerrar', { duration: 4000 }); return; }
     this.pdfGenerando = true;
     this.cdr.markForCheck();
-    this.svc.cargarFilas(pedidos, this.filasEnPantalla).subscribe({
-      next: rows => this.emitirPdf(rows, pedidos.length, 'Selección de la tabla'),
-      error: () => {
-        this.pdfGenerando = false;
-        this.snack.open('No se pudieron cargar los datos para el PDF', 'Cerrar', { duration: 4000 });
-        this.cdr.markForCheck();
+    try {
+      const rows = await firstValueFrom(this.svc.cargarFilas(this.selectedIds, this.filasEnPantalla));
+      const procesos = rows.map(r => r.id).filter(id => id != null);
+      let cargados = 0;
+      const detalles: string[] = [];
+      for (const tanda of TramiteEpsService.tandas(archivos)) {
+        const r = await firstValueFrom(this.tramiteSvc.subirLote(procesos, this.etapaLote, tanda, null, true));
+        cargados += r.cargados;
+        detalles.push(...r.detalles);
       }
-    });
+      this.refrescarEstadoEps(procesos);
+      this.snack.open(`${cargados} de ${archivos.length} soporte(s) cargado(s)`
+        + (detalles.length ? ` · ${detalles.slice(0, 3).join(' · ')}${detalles.length > 3 ? ` (+${detalles.length - 3})` : ''}` : ''),
+        'Cerrar', { duration: detalles.length ? 12000 : 4000 });
+      if (detalles.length) console.warn('[soportes EPS en lote]', detalles);
+    } catch (err) {
+      const e = (err as { error?: { error?: string } })?.error?.error;
+      this.snack.open(e || 'No se pudieron subir los soportes', 'Cerrar', { duration: 6000 });
+    } finally {
+      this.pdfGenerando = false;
+      this.cdr.markForCheck();
+    }
   }
 
-  /** Cierre común de los PDF masivos: avisa de lo que no se pudo resolver y descarga. */
-  private emitirPdf(rows: ContratacionRow[], pedidos: number, origen: string) {
-    if (!rows.length) {
-      this.pdfGenerando = false;
-      this.snack.open('No se pudo resolver ninguna de las personas seleccionadas', 'Cerrar', { duration: 5000 });
-      this.cdr.markForCheck();
-      return;
+  /** Cuántos de los marcados están en cada estado (para el botón masivo). */
+  resumenEstadoSeleccion(): { rojo: number; amarillo: number; verde: number } {
+    const r = { rojo: 0, amarillo: 0, verde: 0 };
+    for (const row of this.filasEnPantalla.values()) {
+      if (row.candidato_id == null || !this.selected.has(row.candidato_id)) continue;
+      const e = this.estadoEps().get(row.id);
+      if (!e) continue;
+      if (e.estado === 'NO_PUEDE') r.rojo++; else if (e.estado === 'PUEDE') r.amarillo++; else r.verde++;
     }
-    this.pdf.generarMasivo(rows, {
-      usuario: this.usuarioActual(),
-      origen: `${origen} · ${rows.length} de ${pedidos} solicitadas`
-    })
-      .then(() => {
-        const faltan = pedidos - rows.length;
-        this.snack.open(
-          `Formato de afiliación generado (${rows.length} personas)`
-          + (faltan > 0 ? ` — ${faltan} sin datos, quedaron fuera` : ''),
-          'Cerrar', { duration: faltan > 0 ? 7000 : 4000 });
-      })
-      .catch(() => this.snack.open('No se pudo generar el PDF', 'Cerrar', { duration: 4000 }))
-      .finally(() => { this.pdfGenerando = false; this.cdr.markForCheck(); });
+    return r;
   }
 
   // ── Generación del documento EPS desde plantilla parametrizada ────────
@@ -277,46 +404,146 @@ export class ConfirmacionIngresos implements OnDestroy {
   docEpsGenerando: number | null = null;
 
   /**
-   * Genera el documento de afiliación según la plantilla configurada para la EPS/temporal/sexo
-   * del candidato. El PDF lo produce el servidor con flying-saucer y se abre en nueva pestaña.
+   * Documento EPS de una persona según la plantilla de su EPS / temporal / sexo. Primero se
+   * pide el diagnóstico: si no se puede, el diálogo dice exactamente por qué (EPS sin
+   * plantilla, contrato sin EPS, plantilla desactivada…) en vez de un "no hay plantilla" mudo.
    */
   generarDocEps(row: ContratacionRow) {
     if (this.docEpsGenerando) return;
     const procesoId = row.id;
     this.docEpsGenerando = procesoId;
     this.cdr.markForCheck();
+    const fin = () => { this.docEpsGenerando = null; this.cdr.markForCheck(); };
 
-    this.plantillaSvc.generarPdf(procesoId).subscribe({
-      next: blob => {
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank');
-        setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        this.snack.open('Documento EPS generado ✓', 'Cerrar', { duration: 3000 });
-        this.docEpsGenerando = null;
-        this.cdr.markForCheck();
+    this.plantillaSvc.diagnosticar([procesoId]).subscribe({
+      next: ([d]) => {
+        if (!d?.puedeGenerar) {
+          fin();
+          this.mostrarDiagnostico(d ? [d] : [], true);
+          return;
+        }
+        this.plantillaSvc.generarPdf(procesoId).subscribe({
+          next: blob => {
+            this.abrirPdf(blob, `Documento EPS · ${row.nombre_completo || row.numero_documento || ''}`,
+              `documento_eps_${row.numero_documento || procesoId}.pdf`, d.plantillaNombre);
+            this.refrescarEstadoEps([procesoId]);
+            const avisos = d.avisos?.length ? ' — ' + d.avisos.join(' ') : '';
+            this.snack.open(`Documento EPS generado (${d.plantillaNombre})${avisos}`, 'Cerrar',
+              { duration: avisos ? 9000 : 3000 });
+            fin();
+          },
+          error: err => { fin(); this.errorDocEps(err); }
+        });
       },
-      error: (err) => {
-        const msg = err.status === 404
-          ? 'No hay plantilla configurada para esta EPS / temporal / sexo'
-          : 'Error generando el documento';
-        this.snack.open(msg, 'Cerrar', { duration: 5000 });
-        this.docEpsGenerando = null;
-        this.cdr.markForCheck();
+      error: err => { fin(); this.errorDocEps(err); }
+    });
+  }
+
+  /** Documento EPS de lo marcado en la tabla: diagnóstico de todos, y un PDF con los que se puedan. */
+  generarDocEpsSeleccion() {
+    if (!this.selected.size || this.pdfGenerando) return;
+    const tope = PlantillaEpsService.MAX_MASIVO;
+    const ids = this.selectedIds.slice(0, tope);
+    if (this.selected.size > tope) {
+      this.snack.open(`Se seleccionaron ${this.selected.size}; el documento EPS se arma con los primeros ${tope}`,
+        'Cerrar', { duration: 6000 });
+    }
+    this.pdfGenerando = true;
+    this.cdr.markForCheck();
+    const fin = () => { this.pdfGenerando = false; this.cdr.markForCheck(); };
+
+    this.svc.cargarFilas(ids, this.filasEnPantalla).subscribe({
+      next: rows => {
+        const procesos = rows.map(r => r.id).filter(id => id != null);
+        if (!procesos.length) {
+          fin();
+          this.snack.open('No se pudo resolver ninguna de las personas seleccionadas', 'Cerrar', { duration: 5000 });
+          return;
+        }
+        this.plantillaSvc.diagnosticar(procesos).subscribe({
+          next: diags => {
+            fin();
+            this.mostrarDiagnostico(diags, false);
+          },
+          error: err => { fin(); this.errorDocEps(err); }
+        });
+      },
+      error: () => {
+        fin();
+        this.snack.open('No se pudieron cargar los datos de la selección', 'Cerrar', { duration: 4000 });
       }
     });
   }
 
-  /** Nombre del operador para el pie del PDF; si no se puede leer, el pie va sin él. */
-  private usuarioActual(): string | undefined {
-    try {
-      const raw = localStorage.getItem('user');
-      if (!raw) return undefined;
-      const u = JSON.parse(raw);
-      return u?.nombre || u?.name || u?.username || u?.usuario || u?.correo || u?.email || undefined;
-    } catch {
-      return undefined;
-    }
+  /** Diálogo con el diagnóstico; si el usuario sigue, genera (individual o masivo). */
+  private mostrarDiagnostico(diags: DiagnosticoGeneracion[], individual: boolean) {
+    const ref = this.dialog.open<DiagnosticoEpsDialogComponent, DiagnosticoEpsDialogData, DiagnosticoEpsDialogResult>(
+      DiagnosticoEpsDialogComponent, { data: { diagnosticos: diags, individual }, autoFocus: false });
+    ref.afterClosed().subscribe(ok => {
+      if (!ok?.length) return;
+      this.pdfGenerando = true;
+      this.cdr.markForCheck();
+      this.plantillaSvc.generarMasivo(ok).subscribe({
+        next: blob => {
+          this.abrirPdf(blob, `Documentos EPS · ${ok.length} personas`, 'documentos_eps.pdf');
+          this.refrescarEstadoEps(ok);
+          this.snack.open(`Documento EPS generado (${ok.length} personas)`, 'Cerrar', { duration: 4000 });
+          this.pdfGenerando = false;
+          this.cdr.markForCheck();
+        },
+        error: err => { this.pdfGenerando = false; this.cdr.markForCheck(); this.errorDocEps(err); }
+      });
+    });
   }
+
+  /** El servidor responde 422 con el diagnóstico: se muestra el motivo exacto. */
+  private async errorDocEps(err: unknown) {
+    const d = await PlantillaEpsService.leerDiagnostico(err);
+    const lista = Array.isArray(d) ? d : d ? [d] : [];
+    if (lista.length && lista.some(x => x?.motivo)) {
+      this.mostrarDiagnostico(lista, lista.length === 1);
+      return;
+    }
+    const status = (err as { status?: number })?.status;
+    const msg = status === 0 ? 'Sin conexión con el servidor: no se pudo generar el documento EPS'
+      : status === 403 ? 'No tienes permiso para generar documentos EPS'
+      : `Error del servidor generando el documento EPS (HTTP ${status ?? '?'})`;
+    this.snack.open(msg, 'Cerrar', { duration: 6000 });
+  }
+
+  // ── Visor de documentos dentro de la app ──────────────────────────────
+
+  /**
+   * Hay un visor de PDF abierto en diálogo. ngx-extended-pdf-viewer solo admite un visor vivo a
+   * la vez, así que mientras tanto el del panel de detalle se oculta.
+   */
+  readonly visorModalAbierto = signal(false);
+
+  /** Se sube cuando el trámite cambia, para que el expediente del caso se recargue. */
+  versionCaso = 0;
+
+  /**
+   * Abre el visor en diálogo. Sustituye a los `window.open(blob:)` de antes, que el bloqueador
+   * de ventanas emergentes (la ventana se abría tras una petición asíncrona, sin gesto del
+   * usuario), Electron (`setWindowOpenHandler` → deny) y el WebView de Android descartaban sin
+   * aviso: «pulso el botón y no pasa nada».
+   */
+  private abrirVisor(data: VisorDocumentoDialogData) {
+    this.visorModalAbierto.set(true);
+    const ref = this.dialog.open(VisorDocumentoDialogComponent, {
+      data, width: '1100px', maxWidth: '96vw', panelClass: 'visor-documento-panel', autoFocus: false,
+    });
+    ref.afterClosed().subscribe(() => this.visorModalAbierto.set(false));
+  }
+
+  private abrirPdf(blob: Blob, titulo: string, nombre: string, subtitulo?: string | null) {
+    this.abrirVisor({ titulo, subtitulo, nombreArchivo: nombre, fuente: of(blob) });
+  }
+
+
+  /** Régimen en ADRES (V65): etiqueta corta y clase del chip; excepción resaltada. */
+  readonly etiquetaRegimenAdres = etiquetaRegimenAdres;
+  readonly regimenAdresClass = regimenAdresClass;
 
   /** Clase de color para el chip de estado ADRES. */
   adresEstadoClass(estado?: string): string {
@@ -328,6 +555,7 @@ export class ConfirmacionIngresos implements OnDestroy {
   }
 
   validadores: Validador[] = ['AFILIACIONES', 'COORDINADOR', 'NOMINA', 'PAGO_SEGURIDAD'];
+
   canales: Canal[] = ['LLAMADA', 'CORREO', 'WHATSAPP'];
   resultados = ['CONTACTADO', 'NO_CONTESTA', 'PENDIENTE', 'RECHAZADO'];
 
@@ -368,6 +596,22 @@ export class ConfirmacionIngresos implements OnDestroy {
       : { width: '1140px', maxWidth: '95vw', autoFocus: false, restoreFocus: true }
     ).afterClosed().subscribe(r => {
       if (r?.procesados) { this.clearSelection(); this.svc.refresh(); }
+    });
+  }
+
+  // ── Carga masiva de soportes EPS (zip por cédula) ───────────────────
+  /**
+   * Sube los soportes de los 3 tipos del trámite EPS (remisión, respuesta, afiliación) para
+   * muchas personas a la vez desde un .zip: cada documento se asigna por la cédula que trae en
+   * el nombre. No depende de la selección: la lista de personas sale de los archivos.
+   */
+  abrirCargaMasivaSoportes() {
+    const movil = typeof window !== 'undefined' && window.innerWidth < 768;
+    this.dialog.open(CargaMasivaSoportesDialogComponent, movil
+      ? { width: '100vw', maxWidth: '100vw', height: '100dvh', panelClass: 'cm-dialog-movil', autoFocus: false, restoreFocus: true, disableClose: true }
+      : { width: '1140px', maxWidth: '95vw', autoFocus: false, restoreFocus: true, disableClose: true }
+    ).afterClosed().subscribe((r?: { cargados: number; procesos: number[] }) => {
+      if (r?.cargados) { this.refrescarEstadoEps(r.procesos); this.svc.refresh(); }
     });
   }
 
@@ -503,7 +747,11 @@ export class ConfirmacionIngresos implements OnDestroy {
   expedienteCargando = false;
   /** Grupo de documentos que se está mostrando en la ficha. */
   grupoDoc: GrupoDoc = 'CEDULA';
-  grupos: GrupoDoc[] = ['CEDULA', 'ADRES', 'TRASLADO'];
+  grupos: GrupoDoc[] = ['CEDULA', 'ADRES', 'TRASLADO', 'OTROS'];
+  /** Documentos de cualquier otro tipo (contrato, exámenes, ARL, policivos…). */
+  otrosDocs: DocumentoExpediente[] = [];
+  otrosCargando = false;
+  private otrosPedidosPara: string | null = null;
 
   /**
    * Vistas previas ya descargadas, por documento+versión. Se cachean porque el binario viaja
@@ -513,15 +761,47 @@ export class ConfirmacionIngresos implements OnDestroy {
   private previews = new Map<string, PreviewDoc>();
 
   grupoLabel(g: GrupoDoc): string {
-    return g === 'CEDULA' ? 'Cédula' : g === 'ADRES' ? 'ADRES' : 'Traslado EPS';
+    return g === 'CEDULA' ? 'Cédula' : g === 'ADRES' ? 'ADRES'
+         : g === 'TRASLADO' ? 'Traslado EPS' : 'Otros';
   }
   grupoIcono(g: GrupoDoc): string {
-    return g === 'CEDULA' ? 'badge' : g === 'ADRES' ? 'health_and_safety' : 'swap_horiz';
+    return g === 'CEDULA' ? 'badge' : g === 'ADRES' ? 'health_and_safety'
+         : g === 'TRASLADO' ? 'swap_horiz' : 'folder_open';
+  }
+
+  /** Cambiar de pestaña; «Otros» se pide a gestión documental la primera vez que se abre. */
+  verGrupo(g: GrupoDoc): void {
+    this.grupoDoc = g;
+    if (g === 'OTROS') this.cargarOtros();
+  }
+
+  /**
+   * Todo lo que la persona tiene en gestión documental, menos lo que ya muestran las otras
+   * pestañas. Se pide una sola vez por cédula y solo si el usuario abre «Otros»: son hasta
+   * 20 tipos por persona y no hace falta traerlos para quien solo viene a confirmar.
+   */
+  private cargarOtros(): void {
+    const cedula = this.expediente?.cedula || this.detailRow?.numero_documento || '';
+    if (!cedula || this.otrosPedidosPara === cedula) return;
+    this.otrosPedidosPara = cedula;
+    this.otrosCargando = true;
+    this.otrosDocs = [];
+    this.svc.documentosDelDueno(cedula).subscribe(docs => {
+      const yaVistos = new Set(['CEDULA', 'ADRES', 'SOLICITUD_TRASLADO_EPS', 'TRASLADOS']);
+      this.otrosDocs = docs
+        .filter(d => !yaVistos.has((d.tipo || '').toUpperCase()))
+        .sort((a, b) => (a.tipo || '').localeCompare(b.tipo || ''));
+      this.otrosCargando = false;
+      this.cdr.markForCheck();
+    });
   }
 
   private cargarExpediente(candidatoId: number) {
     this.expedienteCargando = true;
     this.expediente = null;
+    this.otrosDocs = [];
+    this.otrosPedidosPara = null;
+    this.docEnVista = null;
     this.liberarPreviews();
     this.svc.getExpediente(candidatoId).subscribe({
       next: exp => {
@@ -546,15 +826,28 @@ export class ConfirmacionIngresos implements OnDestroy {
 
   /** Documentos de un grupo, ya ordenados por el backend (más recientes primero). */
   docsDe(grupo: GrupoDoc): DocumentoExpediente[] {
+    if (grupo === 'OTROS') return this.otrosDocs;
     return (this.expediente?.documentos || []).filter(d => d.grupo === grupo);
   }
 
   /** Cuántos documentos tiene la persona en ese grupo (el listado puede venir topado). */
   totalDe(grupo: GrupoDoc): number {
+    if (grupo === 'OTROS') return this.otrosDocs.length;
     return this.expediente?.conteos?.find(c => c.grupo === grupo)?.total ?? this.docsDe(grupo).length;
   }
   hayMasDe(grupo: GrupoDoc): number {
     return Math.max(0, this.totalDe(grupo) - this.docsDe(grupo).length);
+  }
+
+  /**
+   * Documento que se está viendo en el panel de la derecha. El visor dejó de ir debajo de
+   * cada tarjeta —una tira ancha que empujaba la lista hacia abajo— y pasó a ser un panel
+   * fijo: se elige en la lista y se ve al lado, sin perder de vista el resto del expediente.
+   */
+  docEnVista: DocumentoExpediente | null = null;
+
+  esEnVista(d: DocumentoExpediente): boolean {
+    return !!this.docEnVista && this.claveDoc(this.docEnVista) === this.claveDoc(d);
   }
 
   private claveDoc(d: DocumentoExpediente): string {
@@ -572,13 +865,22 @@ export class ConfirmacionIngresos implements OnDestroy {
    */
   togglePreview(d: DocumentoExpediente) {
     const clave = this.claveDoc(d);
-    const actual = this.previews.get(clave);
-    if (actual) {
-      actual.abierto = !actual.abierto;
+    // Volver a pulsar el que ya se está viendo lo cierra; pulsar otro cambia el panel.
+    if (this.esEnVista(d)) {
+      const abierta = this.previews.get(clave);
+      if (abierta) abierta.abierto = false;
+      this.docEnVista = null;
       this.cdr.markForCheck();
       return;
     }
-    if (!d.document_id) return;
+    this.docEnVista = d;
+    const actual = this.previews.get(clave);
+    if (actual) {
+      actual.abierto = true;
+      this.cdr.markForCheck();
+      return;
+    }
+    if (!d.document_id) { this.docEnVista = null; return; }
 
     const entrada: PreviewDoc = { abierto: true, cargando: true, mime: d.mime || '', kind: this.kindDe(d) };
     this.previews.set(clave, entrada);
@@ -588,14 +890,15 @@ export class ConfirmacionIngresos implements OnDestroy {
       next: blob => {
         entrada.cargando = false;
         entrada.objectUrl = URL.createObjectURL(blob);
-        entrada.safeUrl = this.sanitizer.bypassSecurityTrustResourceUrl(entrada.objectUrl);
+        entrada.blob = blob;
         // El mime de la metadata a veces viene vacío o mentido; el del blob es el real.
         if (blob.type) { entrada.mime = blob.type; entrada.kind = this.kindDeMime(blob.type, d.archivo); }
         this.cdr.markForCheck();
       },
-      error: () => {
+      error: async e => {
         entrada.cargando = false;
         entrada.error = true;
+        entrada.errorMsg = await VisorDocumentoDialogComponent.mensajeError(e);
         this.cdr.markForCheck();
       }
     });
@@ -616,18 +919,15 @@ export class ConfirmacionIngresos implements OnDestroy {
     });
   }
 
-  /** Abre el documento en una pestaña aparte (útil para PDFs largos). */
-  abrirEnPestana(d: DocumentoExpediente) {
-    const p = this.previews.get(this.claveDoc(d));
-    if (p?.objectUrl) { window.open(p.objectUrl, '_blank'); return; }
+  /** Abre el documento en el visor grande (útil para PDFs largos). Antes era una pestaña aparte. */
+  ampliarDoc(d: DocumentoExpediente) {
     if (!d.document_id) return;
-    this.svc.descargarDocumento(d.document_id, d.version_id ?? null).subscribe({
-      next: blob => {
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank');
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      },
-      error: () => this.snack.open('No se pudo abrir el documento', 'Cerrar', { duration: 4000 })
+    const p = this.previews.get(this.claveDoc(d));
+    this.abrirVisor({
+      titulo: d.tipo || this.grupoLabel(d.grupo),
+      subtitulo: d.archivo || null,
+      nombreArchivo: d.archivo || null,
+      fuente: p?.blob ? of(p.blob) : this.svc.descargarDocumento(d.document_id, d.version_id ?? null),
     });
   }
 
@@ -720,28 +1020,25 @@ export class ConfirmacionIngresos implements OnDestroy {
     return docs.reduce((mejor, d) => this.docTimestamp(d) > this.docTimestamp(mejor) ? d : mejor);
   }
 
-  /** Busca el documento (cédula/ADRES), descarga el binario con auth y lo abre en pestaña nueva. */
+  /**
+   * Busca el documento (cédula/ADRES) y lo muestra en el visor. El diálogo se abre en el acto y
+   * la búsqueda + descarga corre dentro: si falla, el motivo se ve ahí (antes, un 500 de
+   * ms-documents o un «sin documento» quedaban en un snack fugaz o en nada).
+   */
   private abrirDoc(row: ContratacionRow, obs: Observable<CedulaDoc>, label: string) {
-    if (row.candidato_id == null || this.docLoading) return;
-    this.docLoading = true;
-    obs.subscribe(doc => {
+    if (row.candidato_id == null) return;
+    const fuente = obs.pipe(switchMap(doc => {
       const d = (doc.found ? this.docMasReciente(doc.documentos || []) : null) || {};
       const id = d.document_id ?? d.documentId ?? null;
       const versionId = d.version_id ?? d.versionId ?? null;
-      if (!id) {
-        this.docLoading = false;
-        this.snack.open(`Sin ${label} para esta persona`, 'Cerrar', { duration: 4000 });
-        return;
-      }
-      this.svc.descargarDocumento(id, versionId).subscribe({
-        next: blob => {
-          this.docLoading = false;
-          const url = URL.createObjectURL(blob);
-          window.open(url, '_blank');
-          setTimeout(() => URL.revokeObjectURL(url), 60000);
-        },
-        error: () => { this.docLoading = false; this.snack.open(`No se pudo abrir el ${label}`, 'Cerrar', { duration: 4000 }); }
-      });
+      if (!id) return throwError(() => new Error(`Esta persona no tiene ${label} cargada.`));
+      return this.svc.descargarDocumento(id, versionId);
+    }));
+    this.abrirVisor({
+      titulo: `${label.charAt(0).toUpperCase()}${label.slice(1)} · ${row.nombre_completo || ''}`.trim(),
+      subtitulo: row.numero_documento ? `Documento ${row.numero_documento}` : null,
+      nombreArchivo: `${label === 'cédula' ? 'cedula' : 'adres'}_${row.numero_documento || row.candidato_id}.pdf`,
+      fuente,
     });
   }
 }

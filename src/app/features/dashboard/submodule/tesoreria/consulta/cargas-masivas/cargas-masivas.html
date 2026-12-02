@@ -1,0 +1,56 @@
+<div class="tsr-pagina">
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Cargas masivas</h1>
+      <p>
+        Actualiza los saldos con la plantilla de nómina (viendo el cruce antes de tocar nada), carga a las personas que
+        se retiraron (con lo que quedó debiendo cada una) y descarga la base de saldos del programa.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <a class="tsr-boton" routerLink="/dashboard/tesoreria/consulta/retirados-con-saldo">
+        <mat-icon>person_remove</mat-icon> Retirados con saldo
+      </a>
+    </div>
+  </header>
+
+  <!-- Sin mini tablero (D1, 16-nov): Nathalia aprobó la pantalla así. -->
+  @if (sinPermiso()) {
+    <app-tes-solo-administra que="actualizar ni descargar saldos" />
+  }
+
+  <div class="tes-pestanas" role="tablist" aria-label="Tareas de cargas masivas" (keydown)="alTeclear($event)">
+    @for (p of pestanas; track p.id) {
+      <button type="button" class="tes-pestana" role="tab" [id]="'cm-pestana-' + p.id"
+              [attr.aria-selected]="pestana() === p.id" [attr.aria-controls]="'cm-panel-' + p.id"
+              [attr.tabindex]="pestana() === p.id ? 0 : -1" (click)="abrir(p.id)">
+        <mat-icon>{{ p.icono }}</mat-icon> {{ p.etiqueta }}
+      </button>
+    }
+  </div>
+
+  <!-- La actualización de saldos se conserva al cambiar de pestaña: no se pierde un cruce a medias. -->
+  <div role="tabpanel" id="cm-panel-saldos" aria-labelledby="cm-pestana-saldos" [hidden]="pestana() !== 'saldos'">
+    <app-tes-actualizacion-saldos (sinPermiso)="sinPermiso.set(true)" (verCargas)="abrir('historial')" />
+  </div>
+
+  <!-- Cargar retirados nace al abrirla y se conserva oculta: no se pierde una revisión a medias. Tiene su propio permiso. -->
+  <div role="tabpanel" id="cm-panel-retirados" aria-labelledby="cm-pestana-retirados" [hidden]="pestana() !== 'retirados'">
+    @if (retiradosAbierta()) {
+      <app-tes-carga-retirados />
+    }
+  </div>
+
+  @if (pestana() === 'base') {
+    <div role="tabpanel" id="cm-panel-base" aria-labelledby="cm-pestana-base">
+      <app-tes-base-saldos (sinPermiso)="sinPermiso.set(true)" />
+    </div>
+  }
+
+  <!-- El historial se crea al abrirlo: así siempre trae lo último, incluida la carga recién hecha. -->
+  @if (pestana() === 'historial') {
+    <div role="tabpanel" id="cm-panel-historial" aria-labelledby="cm-pestana-historial">
+      <app-tes-historial-cargas (sinPermiso)="sinPermiso.set(true)" />
+    </div>
+  }
+</div>

@@ -1,0 +1,225 @@
+<div class="tsr-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Historial de tesorería</h1>
+      <p>
+        Todas las autorizaciones y ejecuciones de todas las personas: mercado, feria, calamidad y programado, hechas
+        en la web o en el programa de escritorio. Busca por cédula o nombre, elige fechas y estado, y descarga a Excel.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <button type="button" class="tsr-boton" id="hist-actualizar" (click)="cargar()" [disabled]="cargando()">
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+      <button type="button" class="tsr-boton principal" id="hist-excel" (click)="descargarExcel()"
+              [disabled]="!puedeDescargar()" [attr.aria-busy]="descargando()"
+              title="Descarga a Excel todos los registros del filtro, no solo la página que se ve">
+        <mat-icon>download</mat-icon>
+        {{ descargando() ? 'Generando Excel…' : 'Descargar Excel' }}
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Filtros ── -->
+  <section class="tsr-tarjeta" aria-label="Filtros del historial">
+    <form class="tes-filtros" (submit)="buscarYa($event)" novalidate autocomplete="off">
+
+      <div class="tsr-campo doble">
+        <label for="hist-texto">Cédula o nombre</label>
+        <div class="tes-con-boton">
+          <input #campoTexto id="hist-texto" type="search" inputmode="search" spellcheck="false"
+                 placeholder="Ej.: 1099999001 o PEREZ"
+                 [value]="texto()" (input)="alEscribirTexto(campoTexto.value)" />
+          <button type="submit" class="tsr-boton" aria-label="Buscar">
+            <mat-icon>search</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="hist-desde">Desde</label>
+        <app-tes-campo-fecha idCampo="hist-desde" [valor]="desde()" (cambio)="ponerDesde($event)" />
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="hist-hasta">Hasta</label>
+        <app-tes-campo-fecha idCampo="hist-hasta" [valor]="hasta()" (cambio)="ponerHasta($event)" />
+      </div>
+
+      <div class="tsr-campo">
+        <label for="hist-estado">Estado</label>
+        <select #campoEstado id="hist-estado" (change)="ponerEstado(campoEstado.value)">
+          <option value="" [selected]="!estado()">Todos</option>
+          @for (e of estadosDisponibles; track e) {
+            <option [value]="e" [selected]="e === estado()">{{ etiquetaEstado(e) }}</option>
+          }
+        </select>
+      </div>
+    </form>
+
+    @if (errorRango(); as er) {
+      <p class="tes-error-campo" role="alert">{{ er }}</p>
+    }
+
+    @if (filtrosDelEnlace().length) {
+      <p class="tes-nota hist-enlace" id="hist-filtros-enlace" role="status">
+        <mat-icon>link</mat-icon>
+        <span>
+          También filtrado por lo que traía el enlace:
+          @for (f of filtrosDelEnlace(); track f; let ultimo = $last) {
+            <strong>{{ f }}</strong>{{ ultimo ? (terminaEnPunto(f) ? '' : '.') : ' · ' }}
+          }
+          <button type="button" class="tes-enlace" (click)="quitarFiltrosDelEnlace()">Quitar</button>
+        </span>
+      </p>
+    }
+
+    <div class="tes-pie-filtros">
+      <span>
+        @if (filtrosPuestos() === 0) {
+          Sin filtros: todas las personas y todas las fechas, lo más reciente primero.
+        } @else {
+          {{ filtrosPuestos() === 1 ? '1 filtro puesto' : filtrosPuestos() + ' filtros puestos' }}.
+          @if (!texto().trim()) { Sin cédula se ve a todas las personas. }
+        }
+      </span>
+      @if (filtrosPuestos() > 0) {
+        <button type="button" class="tsr-boton pequeno" (click)="limpiarFiltros()">
+          <mat-icon>filter_alt_off</mat-icon> Limpiar filtros
+        </button>
+      }
+    </div>
+  </section>
+
+  <!-- ── Avisos ── -->
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar el historial' }}</span>
+        <span class="detalle">{{ textoDeError(e) }}</span>
+        <div class="tes-reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="cargar()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (aviso(); as av) {
+    <div class="tsr-alerta info" role="status">
+      <mat-icon>info</mat-icon>
+      <div><span class="detalle">{{ av }}</span></div>
+    </div>
+  }
+
+  @if (errorDescarga(); as ed) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">
+          {{ ed.codigo === 'DEMASIADAS_FILAS' ? 'Son demasiados registros para un solo Excel' : 'No se descargó el Excel' }}
+        </span>
+        <span class="detalle">{{ textoDeError(ed) }}</span>
+      </div>
+    </div>
+  }
+
+  @if (descargaHecha(); as dh) {
+    <div class="tsr-alerta info" role="status">
+      <mat-icon>task_alt</mat-icon>
+      <div><span class="detalle">{{ dh }}</span></div>
+    </div>
+  }
+
+  @if (errorLibranza(); as el) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>print_disabled</mat-icon>
+      <div>
+        <span class="titulo">No se imprimió la libranza</span>
+        <span class="detalle">{{ el }}</span>
+      </div>
+    </div>
+  }
+
+  <!-- ── Tabla (con un error a la vista no se enseña una tabla vacía que parezca «sin resultados») ── -->
+  <section class="tsr-tarjeta" [class.tes-escondido]="!!error()">
+
+    <div class="tes-opciones hist-columnas" role="group" aria-label="Columnas opcionales">
+      <span class="rotulo">Más columnas</span>
+      @for (c of columnasOpcionales; track c.id) {
+        <button type="button" class="tes-chip" [attr.aria-pressed]="extras().includes(c.id)" (click)="alternarColumna(c.id)">
+          <mat-icon>{{ extras().includes(c.id) ? 'check' : 'add' }}</mat-icon> {{ c.etiqueta }}
+        </button>
+      }
+    </div>
+
+    <app-tabla-estandar
+      id="tesoreria-historial"
+      titulo="Historial de tesorería"
+      modulo="Tesorería"
+      vacio="No hay movimientos con estos filtros."
+      [busqueda]="false"
+      [datos]="filas()"
+      [columnas]="columnas()"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [seleccionable]="false"
+      [pegable]="false"
+      [descargable]="false"
+      [cargando]="cargando()"
+      [totalServidor]="total()"
+      [paginaServidor]="pagina()"
+      [filasPorPagina]="porPagina()"
+      [opcionesPorPagina]="[25, 50, 100, 200]"
+      (paginaCambio)="paginar($event)"
+      (ordenCambio)="ordenar($event)"
+      (filaClick)="verDetalle($event)">
+
+      <ng-template tablaCelda="tipo_operacion" let-m>
+        <span class="hist-tipo">{{ etiquetaTipo(m.tipo_operacion, m.concepto) }}</span>
+        @if (conceptoOriginal(m); as original) {
+          <span class="hist-sub" [title]="'Concepto registrado: ' + original">{{ original }}</span>
+        }
+      </ng-template>
+
+      <ng-template tablaCelda="monto_autorizado" let-m>
+        <span class="hist-celda-monto">
+          <span class="tes-cifra hist-monto">{{ pesos(m.monto_autorizado) }}</span>
+          @if (m.atipica) {
+            <mat-icon class="hist-atipica" title="Monto atípico (error de digitación): no suma en los informes"
+                      aria-label="Monto atípico (error de digitación): no suma en los informes">report_problem</mat-icon>
+          }
+        </span>
+      </ng-template>
+
+      <ng-template tablaCelda="monto_ejecutado" let-m>
+        <span class="tes-cifra" [class.tes-tenue]="m.monto_ejecutado === null || m.monto_ejecutado === undefined">
+          {{ pesos(m.monto_ejecutado) }}
+        </span>
+      </ng-template>
+
+      <ng-template tablaCelda="observacion" let-m>
+        <span class="hist-observacion" [title]="m.observacion || ''">{{ m.observacion || '—' }}</span>
+      </ng-template>
+
+      <!-- R4-T6: autorización y su ÚNICO código de ejecución (autorización + «-EJ») en la misma celda. -->
+      <ng-template tablaCelda="codigo_autorizacion" let-m>
+        <span class="tes-mono">{{ m.codigo_autorizacion || '—' }}@if (codigoEjecucion(m.codigo_autorizacion, m.codigo_ejecucion); as ej) { · {{ ej }} }</span>
+      </ng-template>
+
+      <ng-template tablaAcciones let-m>
+        @if (puedeReimprimir(m)) {
+          <button type="button" class="hist-accion" (click)="reimprimirLibranza(m)"
+                  [disabled]="imprimiendo() !== null"
+                  [title]="imprimiendo() === m.id ? 'Generando la libranza…' : 'Reimprimir libranza'"
+                  [attr.aria-label]="'Reimprimir libranza de ' + (m.nombre || m.numero_documento)">
+            <mat-icon>{{ imprimiendo() === m.id ? 'hourglass_top' : 'print' }}</mat-icon>
+          </button>
+        }
+      </ng-template>
+    </app-tabla-estandar>
+  </section>
+</div>

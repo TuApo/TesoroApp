@@ -1,0 +1,134 @@
+/*
+ * Ventana «Editar condiciones» de los productos especiales (R4-T4). Va DESPUÉS de tesoreria-comun.css y de
+ * compartido/estilos/estructura.css (campos, botones, chips, alertas). Solo tokens del tema: claro y oscuro.
+ * A 390 px: los campos van en una columna y los botones a todo el ancho; nada se sale por los lados.
+ */
+:host {
+  display: block;
+  color: var(--tsr-texto);
+  /* Gris de ayudas y unidades: en claro el --muted (#6B778C) da 4,1–4,3:1 sobre los paneles; se usa --text-2.
+     En oscuro sigue el --muted (ya pasa). */
+  --pe-tenue: light-dark(var(--text-2), var(--muted));
+}
+
+.cpe-titulo { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; font-weight: 700; }
+.cpe-titulo mat-icon { flex: none; }
+
+.cpe-contenido { font-size: 14px; overflow-x: hidden; }
+
+.cpe-grupo {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 10px 14px 4px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.cpe-grupo[data-grupo='supera'] { border-left-color: var(--warn-border); }
+.cpe-grupo[data-grupo='dentro'] { border-left-color: var(--ok-border); }
+.cpe-grupo legend {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 6px; font-weight: 700; font-size: 14px; color: var(--text);
+}
+.cpe-grupo legend mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--text-2); }
+.cpe-grupo[disabled] { opacity: .75; }
+
+.cpe-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 2px 16px;
+  align-items: start;
+}
+.cpe-campo { min-width: 0; margin-bottom: 12px; }
+.cpe-campo .ayuda { font-size: 12px; color: var(--pe-tenue); line-height: 1.4; }
+.cpe-campo.cpe-cambio > label,
+.cpe-campo.cpe-cambio .cpe-interruptor-etiqueta,
+.cpe-campo.cpe-cambio .cpe-rotulo { color: var(--info-fg); }
+.cpe-campo.cpe-cambio > label::after,
+.cpe-campo.cpe-cambio .cpe-interruptor-etiqueta::after,
+.cpe-campo.cpe-cambio .cpe-rotulo::after { content: ' · cambiado'; font-weight: 500; }
+
+.cpe-fijo {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--text);
+}
+.cpe-fijo mat-icon { flex: none; font-size: 16px; width: 16px; height: 16px; margin-top: 1px; color: var(--muted); }
+.cpe-fijo-ayuda { color: var(--pe-tenue); }
+
+.cpe-con-unidad { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cpe-con-unidad input { flex: 1 1 auto; min-width: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.cpe-unidad { flex: none; color: var(--pe-tenue); font-size: 13px; white-space: nowrap; }
+.tsr-campo.con-error input { border-color: var(--danger-fg); }
+
+/* Selector PERSONA / GENERAL y los sí/no ocupan la fila entera en pantallas angostas (auto-fit lo resuelve). */
+.cpe-comparar, .cpe-si-no { display: flex; flex-direction: column; gap: 5px; }
+.cpe-rotulo { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.cpe-opciones { margin: 0; }
+.cpe-opciones .tes-chip { max-width: 100%; }
+
+/* Interruptor (el mismo dibujo que el de campo-condicion). */
+.cpe-interruptor {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 34px; max-width: 100%; padding: 0;
+  border: 0; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.cpe-interruptor:disabled { cursor: not-allowed; opacity: .75; }
+.cpe-interruptor:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 3px; border-radius: 8px; }
+.cpe-pista {
+  position: relative; flex: none;
+  width: 40px; height: 22px; border-radius: 999px;
+  background: var(--surface-4, var(--surface-3));
+  border: 1px solid var(--border-strong);
+  box-sizing: border-box;
+  transition: background .15s ease;
+}
+.cpe-perilla {
+  position: absolute; top: 2px; left: 2px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3);
+  transition: transform .15s ease;
+}
+.cpe-interruptor[aria-checked='true'] .cpe-pista { background: var(--tsr-verde); border-color: var(--tsr-verde); }
+.cpe-interruptor[aria-checked='true'] .cpe-perilla { transform: translateX(18px); }
+.cpe-interruptor-texto { display: flex; flex-direction: column; min-width: 0; }
+.cpe-interruptor-etiqueta { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.cpe-interruptor-valor { font-weight: 700; }
+
+.cpe-aviso {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 0 0 12px; padding: 8px 12px; border-radius: 8px;
+  background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-border);
+  font-size: 13px; line-height: 1.45;
+}
+.cpe-aviso mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; }
+
+.cpe-vista {
+  margin: 0 0 6px; padding: 10px 14px;
+  border: 1px dashed var(--info-border); border-radius: 10px;
+  background: var(--info-bg); color: var(--text);
+}
+.cpe-vista h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 13.5px; color: var(--info-fg); }
+.cpe-vista h3 mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.cpe-vista p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.cpe-error { margin-top: 10px; }
+.cpe-revisa { margin: 8px 0 0; }
+
+.cpe-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px 16px; }
+.cpe-cuantos { font-size: 13px; color: var(--pe-tenue); }
+.cpe-contenido .tes-nota { color: var(--pe-tenue); }
+.cpe-espacio { flex: 1 1 auto; }
+
+@media (max-width: 560px) {
+  .cpe-grupo { padding: 8px 10px 2px; }
+  .cpe-acciones { padding: 10px 16px 14px; }
+  .cpe-acciones #cpe-cancelar, .cpe-acciones #cpe-guardar { flex: 1 1 40%; justify-content: center; }
+  .cpe-espacio { display: none; }
+  .cpe-cuantos { flex-basis: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cpe-pista, .cpe-perilla { transition: none; }
+}

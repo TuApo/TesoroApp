@@ -11,10 +11,56 @@
       <p class="hero-date">{{ fechaHoy }}</p>
     </div>
     <div class="hero-icon">
-      <mat-icon>dashboard</mat-icon>
+      <mat-icon>{{ navidad() ? 'star' : 'dashboard' }}</mat-icon>
     </div>
   </div>
 </header>
+
+@if (escena3d() || mostrarNovena()) {
+  <section class="navidad-banda" [class.navidad-banda--sin-escena]="!escena3d()" aria-label="Navidad">
+    @if (escena3d(); as escena) {
+      <div class="navidad-escena">
+        @defer (on viewport) {
+          @if (escena === 'velitas') { <app-velitas-3d /> } @else { <app-belen-3d /> }
+        } @placeholder {
+          <div class="navidad-espera"></div>
+        }
+      </div>
+    }
+    @if (mostrarNovena()) {
+      <div class="navidad-lateral">
+        <article class="novena" data-html2canvas-ignore>
+          <h2 class="novena-titulo">Novena de Aguinaldos</h2>
+          @switch (novena.fase) {
+            @case ('antes') {
+              <p class="novena-texto">{{ novena.faltan === 1 ? 'Empieza mañana' : 'Empieza en ' + novena.faltan + ' días' }}</p>
+              <p class="novena-nota">Del 16 al 24 de diciembre</p>
+            }
+            @case ('en-curso') {
+              <p class="novena-texto">Hoy es el día {{ novena.dia }} de 9</p>
+              <p class="novena-nota">Del 16 al 24 de diciembre</p>
+            }
+            @case ('despues') {
+              <p class="novena-texto">{{ novena.reyesEn === 0 ? 'Hoy llegan los Reyes' : 'Los Reyes llegan en ' + novena.reyesEn + (novena.reyesEn === 1 ? ' día' : ' días') }}</p>
+              <p class="novena-nota">Feliz Navidad</p>
+            }
+          }
+          <ol class="novena-dias" aria-label="Días de la novena">
+            @for (dia of diasNovena; track dia) {
+              <li [class.prendido]="diaPrendido(dia)" [class.hoy]="esDiaActual(dia)">
+                <i></i><span>{{ dia }}</span>
+              </li>
+            }
+          </ol>
+        </article>
+        <figure class="estampita" data-html2canvas-ignore>
+          <blockquote>{{ versiculo.texto }}</blockquote>
+          <figcaption>{{ versiculo.cita }} · Reina-Valera 1909</figcaption>
+        </figure>
+      </div>
+    }
+  </section>
+}
 
 <!-- Dashboard section -->
 <app-home-dashboard></app-home-dashboard>

@@ -1,0 +1,67 @@
+<section class="teb-vista" aria-label="Quién recibió el bono (modo prueba)">
+  <app-tes-modo-prueba [compacto]="true"
+    detalle="Quién recibió el bono y la carta de autorización a un tercero (auditoría de la fiduciaria). No frena entregar ni imprimir." />
+
+  @if (registrando()) {
+    <p class="teb-nota" role="status">Registrando quién recibió el bono…</p>
+  } @else if (cargando() && !datos()) {
+    <p class="teb-nota" role="status">Buscando quién recibió el bono…</p>
+  } @else if (noDisponible()) {
+    <p class="teb-nota"><mat-icon inline>info</mat-icon> El registro de quién recibe el bono todavía no está activo en el servidor.</p>
+  } @else {
+    @if (vigente(); as v) {
+      <p class="teb-recibio">
+        <mat-icon inline>how_to_reg</mat-icon>
+        <strong>{{ v.texto || 'Entrega registrada' }}</strong>
+        <span class="teb-sub">{{ fechaHora(v.registrada_en) }}@if (v.registrada_por) { · {{ v.registrada_por }} }</span>
+        @if (v.con_carta) {
+          <button type="button" class="tsr-boton pequeno" (click)="verCarta(v)"><mat-icon>description</mat-icon> Ver carta</button>
+        }
+      </p>
+      @if ((datos()?.registros?.length ?? 0) > 1) {
+        <p class="teb-nota"><mat-icon inline>history</mat-icon> Hay {{ datos()!.registros.length }} registros; vale el más reciente. No se borran ni se cambian.</p>
+      }
+    } @else if (ejecutada()) {
+      <p class="teb-nota">Todavía no se registró quién recibió este bono.</p>
+    } @else {
+      <p class="teb-nota">El bono todavía no se ha entregado: quién lo recibe se registra al ejecutarlo.</p>
+    }
+
+    @if (error(); as e) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="detalle">{{ e }}</span>
+          @if (fallido()) {
+            <div class="teb-acciones">
+              <button type="button" class="tsr-boton pequeno" (click)="reintentar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          }
+        </div>
+      </div>
+    }
+    @if (aviso(); as a) {
+      <div class="tsr-alerta info" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div>
+    }
+
+    @if (puedeRegistrar()) {
+      @if (editando()) {
+        <app-tes-entrega-formulario [bono]="bono()" [cartaObligatoria]="datos()?.carta_obligatoria ?? true" [sinLetrero]="true"
+                                    [ocupado]="registrando()" (cambio)="formulario.set($event)" />
+        <div class="teb-acciones">
+          <button type="button" class="tsr-boton pequeno" (click)="editando.set(false)" [disabled]="registrando()">Cancelar</button>
+          <button type="button" class="tsr-boton principal pequeno" (click)="guardarFormulario()"
+                  [disabled]="registrando() || !!faltaFormulario()">
+            <mat-icon>save</mat-icon> Guardar quién recibió
+          </button>
+        </div>
+      } @else {
+        <div class="teb-acciones">
+          <button type="button" class="tsr-boton pequeno" (click)="editando.set(true)">
+            <mat-icon>how_to_reg</mat-icon> {{ vigente() ? 'Guardar otro registro (o la carta)' : 'Registrar quién recibió' }}
+          </button>
+        </div>
+      }
+    }
+  }
+</section>

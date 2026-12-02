@@ -1,0 +1,548 @@
+<div class="fin-pagina cx">
+  <input #archivoInput type="file" accept=".xml,.zip" multiple hidden (change)="alElegir($event)" />
+
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>inventory</mat-icon> Operación · Cuentas por pagar</div>
+      <h1>Facturas de compra</h1>
+      <p>Bandeja de facturas electrónicas recibidas. Revise la cuenta sugerida y su porqué, mire el asiento con la retención calculada y cause.
+        Arrastre XML o ZIP sobre la bandeja para recibir más.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar la bandeja"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="elegirArchivos()" [disabled]="subiendo()">
+        <mat-icon>upload_file</mat-icon> Subir XML / ZIP
+      </button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="causarAltaConfianza()" [disabled]="trabajando() || !resumen().n"
+              [matTooltip]="'Causa solo las de confianza ≥ ' + porcentaje(umbralContabilizar()) + ' con regla del proveedor'">
+        <mat-icon>bolt</mat-icon> Causar las de alta confianza <span class="cx-cuenta-lote">{{ resumen().lote }}</span>
+      </button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="cx-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Resumen por confianza (también filtra) ─────────────────────── -->
+  <section class="cx-resumen" aria-label="Facturas por causar según la confianza de la sugerencia">
+    <button type="button" class="cx-res" [class.activo]="filtroEstado() === 'pendientes' && !filtroNivel()"
+            (click)="filtroEstado.set('pendientes'); filtroNivel.set('')">
+      <span class="cx-res__t">Por causar</span>
+      <span class="cx-res__n">{{ resumen().n }}</span>
+      <span class="cx-res__p fin-cifra">{{ pesos(resumen().total) }}</span>
+    </button>
+    @for (n of niveles; track n) {
+      <button type="button" class="cx-res cx-res--{{ n }}" [class.activo]="filtroNivel() === n"
+              (click)="filtroEstado.set('pendientes'); filtroNivel.set(filtroNivel() === n ? '' : n)" [matTooltip]="nivelAyuda(n)">
+        <span class="cx-res__t"><i class="cx-punto"></i>{{ nivelTexto(n) }}</span>
+        <span class="cx-res__n">{{ resumen()[n] }}</span>
+        <span class="cx-res__p">
+          @switch (n) {
+            @case ('alta') { ≥ {{ porcentaje(umbralContabilizar()) }} · {{ resumen().lote }} en lote }
+            @case ('media') { {{ porcentaje(umbralBandeja()) }} – {{ porcentaje(umbralContabilizar()) }} }
+            @default { &lt; {{ porcentaje(umbralBandeja()) }} · doble revisión }
+          }
+        </span>
+      </button>
+    }
+  </section>
+
+  <!-- ── Filtros ────────────────────────────────────────────────────── -->
+  <div class="cx-barra">
+    <div class="cx-pestanas" role="tablist" aria-label="Estado de las facturas">
+      @for (e of estadosFiltro; track e.id) {
+        <button type="button" role="tab" class="cx-pestana" [class.activa]="filtroEstado() === e.id" [attr.aria-selected]="filtroEstado() === e.id"
+                (click)="filtroEstado.set(e.id)">
+          {{ e.nombre }} <span class="cx-pestana__n">{{ conteos()[e.id] }}</span>
+        </button>
+      }
+    </div>
+    <div class="cx-buscar">
+      <mat-icon>search</mat-icon>
+      <input class="fin-input" type="search" placeholder="Proveedor, NIT, número o CUFE" [value]="texto()"
+             (input)="texto.set($any($event.target).value)" aria-label="Buscar facturas" />
+    </div>
+  </div>
+
+  @if (ultima(); as u) {
+    <div class="fin-aviso cx-ultima" [class.fin-aviso--ok]="u.entryId" [class.fin-aviso--info]="!u.entryId" role="status">
+      <mat-icon>{{ u.entryId ? 'task_alt' : 'how_to_reg' }}</mat-icon>
+      <span class="cx-flex">{{ u.texto }}</span>
+      @if (u.entryId) {
+        <button type="button" class="fin-btn fin-btn--sm" (click)="verAsiento(u.entryId, u.numero)"><mat-icon>receipt_long</mat-icon> Ver asiento</button>
+      }
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="ultima.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+    </div>
+  }
+
+  <!-- ── Bandeja: lista + detalle ───────────────────────────────────── -->
+  <div class="cx-cuerpo" [class.cx-cuerpo--drop]="arrastrando()"
+       (dragover)="alArrastrar($event)" (dragleave)="alSalirArrastre($event)" (drop)="alSoltar($event)">
+    @if (arrastrando() || subiendo()) {
+      <div class="cx-soltar" aria-live="polite">
+        <mat-icon>{{ subiendo() ? 'hourglass_top' : 'file_download' }}</mat-icon>
+        <strong>{{ subiendo() ? 'Recibiendo archivos…' : 'Suelte aquí los XML o ZIP' }}</strong>
+        <span>Se leen como factura electrónica (UBL 2.1), se valida su calidad y entran a la bandeja.</span>
+      </div>
+    }
+
+    <!-- Lista -->
+    <section class="fin-card cx-lista" aria-label="Facturas recibidas">
+      <div class="cx-lista__cab">
+        <span><b>{{ visibles().length }}</b> {{ visibles().length === 1 ? 'factura' : 'facturas' }}</span>
+        @if (cargando()) { <span class="fin-mute">Cargando…</span> }
+      </div>
+      <div class="cx-lista__items" #lista role="listbox" aria-label="Bandeja de facturas de compra"
+           [attr.aria-activedescendant]="selId() ? 'cx-' + selId() : null">
+        @if (cargando() && !facturas().length) {
+          @for (i of [1, 2, 3, 4, 5]; track i) {
+            <div class="cx-item cx-item--esq"><div class="fin-esqueleto" style="width: 70%"></div><div class="fin-esqueleto" style="width: 45%"></div><div class="fin-esqueleto" style="width: 55%"></div></div>
+          }
+        } @else {
+          @for (f of visibles(); track f.id) {
+            @let n = nivel(f.confianza);
+            <button type="button" class="cx-item" role="option" [id]="'cx-' + f.id" [attr.data-id]="f.id"
+                    [class.activo]="f.id === selId()" [attr.aria-selected]="f.id === selId()" (click)="seleccionar(f.id)">
+              <span class="cx-item__sem cx-tono--{{ n }}" aria-hidden="true"></span>
+              <span class="cx-item__l1">
+                <strong>{{ f.proveedor_nombre || ('NIT ' + f.proveedor_nit) }}</strong>
+                <span class="fin-cifra">{{ pesos(f.total) }}</span>
+              </span>
+              <span class="cx-item__l2"><span class="fin-mono">{{ f.numero }}</span> · {{ fecha(f.fecha) }} · NIT {{ nit(f.proveedor_nit) }}</span>
+              <span class="cx-item__l3">
+                <span class="cx-conf cx-conf--{{ n }}" [matTooltip]="nivelAyuda(n)"><i></i>{{ porcentaje(f.confianza) }} · {{ nivelTexto(n) }}</span>
+                @if (f.estado === 'EN_REVISION') {
+                  <span class="fin-chip fin-chip--warn" [matTooltip]="'Primera aprobación de ' + (f.revision_por || '—') + (f.revision_en ? ' · ' + fechaHora(f.revision_en) : '')"><mat-icon>how_to_reg</mat-icon> 1.ª aprobación</span>
+                } @else if (f.estado !== 'RECIBIDA') { <span [class]="estadoChip(f.estado)">{{ estadoTexto(f.estado) }}</span> }
+                @if (f.radian_estado && f.radian_estado !== 'SIN_EVENTOS') { <span [class]="radianChip(f.radian_estado)">{{ radianTexto(f.radian_estado) }}</span> }
+                @if (causableEnLote(f)) { <mat-icon class="cx-rayo" matTooltip="Entra en la causación en lote">bolt</mat-icon> }
+              </span>
+            </button>
+          } @empty {
+            <div class="fin-vacio cx-vacio">
+              <mat-icon>{{ facturas().length ? 'filter_alt_off' : 'move_to_inbox' }}</mat-icon>
+              @if (facturas().length) {
+                <h3>Nada con estos filtros</h3>
+                <p>Pruebe con otro estado o limpie la búsqueda.</p>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="filtroEstado.set('todas'); filtroNivel.set(''); texto.set('')">Ver todas</button>
+              } @else {
+                <h3>La bandeja está vacía</h3>
+                <p>Arrastre aquí los XML de las facturas electrónicas de sus proveedores (o un ZIP con varias).</p>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="elegirArchivos()"><mat-icon>upload_file</mat-icon> Subir XML / ZIP</button>
+              }
+            </div>
+          }
+        }
+      </div>
+      <div class="cx-lista__pie"><kbd>↑</kbd> <kbd>↓</kbd> moverse · <kbd>Enter</kbd> causar · <kbd>D</kbd> descartar</div>
+    </section>
+
+    <!-- Detalle -->
+    <section class="cx-detalle" aria-live="polite" aria-label="Detalle de la factura">
+      @if (errorDetalle()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div>
+      }
+
+      @if (detalle(); as d) {
+        <div class="cx-detalle__contenido" [class.cx-atenuado]="cargandoDetalle()">
+          <!-- Cabecera del documento -->
+          <div class="fin-card cx-cab">
+            <div class="cx-cab__fila">
+              <div class="cx-cab__prov">
+                <button type="button" class="fin-enlace cx-cab__nombre" (click)="verProveedor(d)" matTooltip="Ver el proveedor">
+                  {{ d.proveedor_nombre || ('NIT ' + d.proveedor_nit) }}
+                </button>
+                <span class="fin-mono fin-mute">NIT {{ nit(d.proveedor_nit) }}</span>
+              </div>
+              <div class="cx-cab__chips">
+                <span [class]="estadoChip(d.estado)">{{ estadoTexto(d.estado) }}</span>
+                <span [class]="radianChip(d.radian_estado)">{{ radianTexto(d.radian_estado) }}</span>
+              </div>
+            </div>
+            <div class="cx-cab__doc">
+              <span>{{ d.tipo === 'FACTURA' ? 'Factura' : d.tipo }} <b class="fin-mono">{{ d.numero }}</b></span>
+              <span>Fecha <b>{{ fecha(d.fecha) }}</b></span>
+              @if (d.vencimiento) {
+                @let dv = diasParaVencer(d);
+                <span>Vence <b>{{ fecha(d.vencimiento) }}</b>
+                  @if (dv !== null && !d.entry_id) {
+                    <span class="cx-vence" [class.fin-neg]="dv < 0">({{ dv < 0 ? 'vencida hace ' + (-dv) + ' d' : dv === 0 ? 'hoy' : 'en ' + dv + ' d' }})</span>
+                  }
+                </span>
+              }
+              @if (d.entry_id) {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="verAsiento(d.entry_id, d.numero)"><mat-icon>receipt_long</mat-icon> Ver asiento</button>
+              }
+            </div>
+            <div class="cx-cab__cifras">
+              <div><span>Subtotal</span><b class="fin-cifra">{{ pesos(d.subtotal) }}</b></div>
+              <div><span>IVA</span><b class="fin-cifra">{{ pesos(d.iva) }}</b></div>
+              <div class="cx-cab__total"><span>Total</span><b class="fin-cifra">{{ pesos(d.total) }}</b></div>
+            </div>
+          </div>
+
+          <div class="cx-dos">
+            <!-- Sugerencia con su porqué -->
+            @let nd = nivel(d.confianza);
+            <div class="fin-card cx-sug">
+              <div class="fin-card__cab">
+                <h3><mat-icon>auto_awesome</mat-icon> Cuenta sugerida</h3>
+                <span class="cx-conf cx-conf--{{ nd }}" [matTooltip]="nivelAyuda(nd)"><i></i>{{ nivelTexto(nd) }}</span>
+              </div>
+              <div class="fin-card__cuerpo cx-sug__cuerpo">
+                <div class="cx-medidor" [attr.aria-label]="'Confianza ' + porcentaje(d.confianza)">
+                  <div class="cx-medidor__barra">
+                    <i class="cx-tono--{{ nd }}" [style.width.%]="(d.confianza ?? 0) * 100"></i>
+                    <b class="cx-medidor__marca" [style.left.%]="umbralBandeja() * 100" [matTooltip]="'Umbral de bandeja ' + porcentaje(umbralBandeja())"></b>
+                    <b class="cx-medidor__marca" [style.left.%]="umbralContabilizar() * 100" [matTooltip]="'Umbral para causar ' + porcentaje(umbralContabilizar())"></b>
+                  </div>
+                  <span class="cx-medidor__valor">{{ porcentaje(d.confianza) }}</span>
+                </div>
+                <div class="cx-sug__cuenta">
+                  <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(d.cuenta_sugerida)">{{ d.cuenta_sugerida || '—' }}</button>
+                  <span>{{ d.cuenta_nombre || nombreCuenta(d.cuenta_sugerida) }}</span>
+                  @if (d.cc_sugerido) { <span class="fin-chip">CC {{ d.cc_sugerido }}</span> }
+                </div>
+                <div class="cx-porque">
+                  <mat-icon>lightbulb</mat-icon>
+                  <div><strong>¿Por qué esta cuenta?</strong><span>{{ d.explicacion || 'Sin explicación registrada' }}</span></div>
+                </div>
+                @if (conRegla(d)) {
+                  <span class="fin-chip fin-chip--ok cx-regla"><mat-icon>{{ d.regla_origen === 'HOMOLOGACION' ? 'swap_horiz' : 'history' }}</mat-icon> {{ reglaTexto(d.regla_origen) }}</span>
+                } @else {
+                  <span class="fin-chip fin-chip--warn cx-regla"><mat-icon>help_outline</mat-icon> Sin regla que respalde la cuenta</span>
+                }
+                @if (pendiente() && !causableEnLote(d)) {
+                  <span class="fin-ayuda">No entra en la causación en lote: {{ motivoRevision(d) }}.</span>
+                }
+              </div>
+            </div>
+
+            <!-- Formulario de causación -->
+            <div class="fin-card cx-form">
+              <div class="fin-card__cab">
+                <h3><mat-icon>edit_note</mat-icon> Causación</h3>
+                @if (pendiente() && difiereDeSugerencia()) {
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="restaurarSugerencia()"><mat-icon>undo</mat-icon> Sugerencia</button>
+                }
+              </div>
+              <div class="fin-card__cuerpo cx-form__cuerpo">
+                @if (pendiente()) {
+                  <div class="fin-campo">
+                    <span>Cuenta de gasto o costo</span>
+                    <app-fin-selector-cuenta [codigo]="form().cuenta" (codigoChange)="cambiarForm({ cuenta: $event })"
+                                             placeholder="Código o nombre" [error]="!form().cuenta" />
+                    @if (form().cuenta && form().cuenta !== d.cuenta_sugerida) {
+                      <span class="fin-ayuda">{{ nombreCuenta(form().cuenta) || 'Cuenta elegida a mano' }}</span>
+                    }
+                  </div>
+                  <label class="fin-campo">
+                    <span>Centro de costo</span>
+                    <select class="fin-select" [value]="form().cc" (change)="cambiarForm({ cc: $any($event.target).value })">
+                      <option value="">Sin centro de costo</option>
+                      @for (c of centrosCosto(); track c.codigo) { <option [value]="c.codigo" [selected]="c.codigo === form().cc">{{ c.codigo }} · {{ c.nombre }}</option> }
+                      @if (form().cc && !centrosCosto().some(c => c.codigo === form().cc)) { <option [value]="form().cc" selected>{{ form().cc }}</option> }
+                    </select>
+                  </label>
+                  <div class="fin-campo">
+                    <span id="cx-tipo-et">Tipo de operación</span>
+                    <div class="cx-segmento" role="radiogroup" aria-labelledby="cx-tipo-et">
+                      @for (t of tipos; track t.codigo) {
+                        <button type="button" role="radio" class="cx-segmento__op" [class.activo]="form().tipo === t.codigo" [attr.aria-checked]="form().tipo === t.codigo"
+                                (click)="cambiarForm({ tipo: t.codigo })" [matTooltip]="t.ayuda">{{ t.nombre }}</button>
+                      }
+                    </div>
+                  </div>
+                  <label class="fin-campo">
+                    <span>Nota (opcional)</span>
+                    <textarea class="fin-textarea cx-nota" rows="2" placeholder="Queda en el comprobante" [value]="nota()" (input)="nota.set($any($event.target).value)"></textarea>
+                  </label>
+                } @else {
+                  <dl class="cx-leido">
+                    <div><dt>Cuenta</dt><dd><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(d.cuenta_sugerida)">{{ d.cuenta_sugerida }}</button> {{ nombreCuenta(d.cuenta_sugerida) }}</dd></div>
+                    <div><dt>Centro de costo</dt><dd>{{ d.cc_sugerido || '—' }}</dd></div>
+                    <div><dt>Operación</dt><dd>{{ d.tipo_operacion || '—' }}</dd></div>
+                  </dl>
+                  <p class="fin-ayuda">
+                    @switch (d.estado) {
+                      @case ('CAUSADA') { Ya está causada: para corregirla, reverse el comprobante desde el asiento. }
+                      @case ('RECLAMADA') { Se envió reclamo (031): no se causa. }
+                      @case ('DESCARTADA') { Descartada: no se contabiliza. }
+                    }
+                  </p>
+                }
+              </div>
+            </div>
+          </div>
+
+          <!-- Vista previa del asiento con la retención -->
+          @if (pendiente()) {
+            <div class="fin-card cx-asiento">
+              <div class="fin-card__cab">
+                <h3><mat-icon>receipt_long</mat-icon> Vista previa del asiento</h3>
+                @if (cargandoPrevia()) {
+                  <span class="fin-mute cx-calculando"><mat-icon>autorenew</mat-icon> Calculando…</span>
+                } @else if (previa()) {
+                  @if (totalesPrevia().cuadra) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Cuadra</span> }
+                  @else { <span class="fin-chip fin-chip--danger">Descuadre</span> }
+                }
+              </div>
+              @if (errorPrevia()) {
+                <div class="fin-card__cuerpo"><div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div></div>
+              }
+              @if (previa(); as p) {
+                <div class="fin-tabla-envoltura cx-asiento__tabla" [class.cx-atenuado]="cargandoPrevia()">
+                  <table class="fin-tabla">
+                    <thead>
+                      <tr><th>Cuenta</th><th>Descripción</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr>
+                    </thead>
+                    <tbody>
+                      @for (l of p.lineas; track $index) {
+                        <tr [class.cx-linea--ret]="l.cuenta.startsWith('2365')" [class.cx-linea--pagar]="l.cuenta.startsWith('22')">
+                          <td class="cx-td-cuenta">
+                            <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(l.cuenta)">{{ l.cuenta }}</button>
+                            <span class="cx-sub">{{ nombreCuenta(l.cuenta) }}</span>
+                          </td>
+                          <td>
+                            {{ l.descripcion }}
+                            <span class="cx-marcas">
+                              @if (l.cc) { <span class="fin-chip">CC {{ l.cc }}</span> }
+                              @if (l.base_impuesto) { <span class="fin-chip">Base {{ pesos(l.base_impuesto) }}</span> }
+                              @if (l.vencimiento) { <span class="fin-chip">Vence {{ fecha(l.vencimiento) }}</span> }
+                            </span>
+                          </td>
+                          <td class="fin-cifra">{{ cifra(l.debito, true) }}</td>
+                          <td class="fin-cifra">{{ cifra(l.credito, true) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                    <tfoot>
+                      <tr><td colspan="2">Sumas iguales</td><td class="fin-cifra">{{ cifra(totalesPrevia().debitos) }}</td><td class="fin-cifra">{{ cifra(totalesPrevia().creditos) }}</td></tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                <div class="fin-card__cuerpo cx-ret">
+                  <h4 class="cx-subtitulo"><mat-icon>calculate</mat-icon> Retención en la fuente · paso a paso del motor</h4>
+                  @if (p.retencion.operacion.tercero; as t) {
+                    <div class="cx-tercero-fiscal">
+                      <span class="fin-chip">{{ t.tipo_persona === 'NATURAL' ? 'Persona natural' : 'Persona jurídica' }}</span>
+                      <span class="fin-chip" [class.fin-chip--info]="t.declarante">{{ t.declarante ? 'Declarante' : 'No declarante' }}</span>
+                      @if (t.autorretenedor) { <span class="fin-chip fin-chip--violeta">Autorretenedor</span> }
+                      @if (t.gran_contribuyente) { <span class="fin-chip fin-chip--violeta">Gran contribuyente</span> }
+                    </div>
+                  }
+                  @for (r of p.retencion.lineas; track r.concepto) {
+                    <div class="cx-ret__item" [class.cx-ret__item--pend]="!r.calculable">
+                      <div class="cx-ret__cab">
+                        <strong>{{ r.nombre }}</strong>
+                        <span class="fin-chip fin-mono">{{ r.concepto }}</span>
+                        @if (r.tarifa !== null) { <span class="fin-chip fin-chip--info">Tarifa {{ r.tarifa }} %</span> }
+                        @if (!r.aplica) { <span class="fin-chip">No aplica</span> }
+                        <span class="fin-cifra cx-ret__valor">{{ pesos(r.valor) }}</span>
+                      </div>
+                      <ol class="cx-pasos">
+                        @for (paso of r.explicacion; track $index) { <li>{{ paso }}</li> }
+                      </ol>
+                      @if (r.parametros.length) {
+                        <div class="cx-params">
+                          <span class="fin-mute">Parámetros usados:</span>
+                          @for (x of r.parametros; track x.clave) {
+                            <button type="button" class="fin-chip fin-chip--info cx-param" (click)="verParametro(x.clave)"
+                                    [matTooltip]="(x.norma || 'Sin norma') + ' · ' + x.alcance + ' v' + x.version">{{ x.clave }} = {{ x.valor }}</button>
+                          }
+                        </div>
+                      }
+                      @if (r.pendiente) {
+                        <div class="fin-aviso fin-aviso--warn cx-ret__pend">
+                          <mat-icon>pending_actions</mat-icon>
+                          <span class="cx-flex">{{ r.pendiente }}</span>
+                          @if (clavePendiente(r.pendiente); as clave) {
+                            <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro(clave)"
+                                    [matTooltip]="usuario()?.es_admin ? 'Validarlo en Parametrización' : 'Solo un administrador de Contabilidad puede validarlo: pídale que lo revise'">Ver parámetro</button>
+                          }
+                          @if (usuario() && !usuario()!.es_admin) {
+                            <span class="fin-ayuda cx-ret__admin">Validar el parámetro es tarea de un administrador de Contabilidad.</span>
+                          }
+                        </div>
+                      }
+                    </div>
+                  } @empty {
+                    <p class="fin-mute">El motor no encontró retenciones para esta operación.</p>
+                  }
+
+                  <div class="cx-neto">
+                    <div><span>Total factura</span><b class="fin-cifra">{{ pesos(d.total) }}</b></div>
+                    <div><span>Retención</span><b class="fin-cifra fin-neg">{{ pesos(-p.retencion.total_retenciones) }}</b></div>
+                    <div class="cx-neto__final"><span>Neto a pagar al proveedor</span><b class="fin-cifra">{{ pesos(p.neto_a_pagar) }}</b></div>
+                  </div>
+                </div>
+              } @else if (!errorPrevia()) {
+                <div class="fin-card__cuerpo"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="margin-top: 8px"></div><div class="fin-esqueleto" style="margin-top: 8px; width: 60%"></div></div>
+              }
+            </div>
+          } @else if (d.entry_id) {
+            <div class="fin-card cx-causada">
+              <mat-icon>verified</mat-icon>
+              <div class="cx-flex"><strong>Causada</strong><span class="fin-mute">El asiento quedó contabilizado con la retención y el linaje al XML original.</span></div>
+              <button type="button" class="fin-btn fin-btn--primario fin-btn--sm" (click)="verAsiento(d.entry_id, d.numero)"><mat-icon>receipt_long</mat-icon> Ver asiento</button>
+            </div>
+          }
+
+          <!-- Acciones (siempre a la mano) -->
+          @if (aprobacion(); as ap) {
+            <div class="fin-aviso cx-doble" [class.fin-aviso--info]="!ap.misma" [class.fin-aviso--warn]="ap.misma" role="status">
+              <mat-icon>{{ ap.paso === 1 ? 'group_add' : ap.misma ? 'person_off' : 'how_to_reg' }}</mat-icon>
+              <div class="cx-flex">
+                @if (ap.paso === 1) {
+                  <strong>Requiere dos aprobaciones</strong>
+                  <span>Esta factura pide dos personas (confianza por debajo de {{ porcentaje(umbralBandeja()) }} o una propuesta de causación asistida en franja doble): su «Causar» es la primera aprobación y no contabiliza; la segunda debe darla otra persona.</span>
+                } @else {
+                  <strong>Primera aprobación de {{ ap.primera }}@if (ap.en) { · {{ fechaHora(ap.en) }} }</strong>
+                  <span>{{ ap.misma ? 'Usted ya dio la primera aprobación: falta una segunda persona.' : 'Su aprobación es la segunda: al confirmar se contabiliza.' }}</span>
+                }
+              </div>
+            </div>
+          }
+          @if (pendiente()) {
+            <div class="cx-acciones">
+              @if (bloqueoCausar(); as b) {
+                <span class="cx-acciones__aviso"><mat-icon>info</mat-icon><span>{{ b }}</span></span>
+              } @else {
+                <span class="cx-acciones__aviso cx-acciones__aviso--ok"><mat-icon>check_circle</mat-icon><span>{{ aprobacion()?.paso === 1 ? 'Listo para la primera aprobación' : 'Listo para causar' }} · neto {{ pesos(previa()?.neto_a_pagar ?? d.total) }}</span></span>
+              }
+              <button type="button" class="fin-btn fin-btn--peligro" (click)="descartar()" [disabled]="trabajando()">
+                <mat-icon>block</mat-icon> Descartar <kbd class="cx-kbd">D</kbd>
+              </button>
+              <button type="button" class="fin-btn fin-btn--exito" (click)="causar()" [disabled]="!!bloqueoCausar() || trabajando() || cargandoPrevia()">
+                <mat-icon>{{ aprobacion()?.paso === 1 ? 'how_to_reg' : 'task_alt' }}</mat-icon>
+                {{ aprobacion()?.paso === 1 ? 'Primera aprobación' : aprobacion()?.paso === 2 ? 'Segunda aprobación y causar' : 'Causar' }}
+                <kbd class="cx-kbd cx-kbd--claro">Enter</kbd>
+              </button>
+            </div>
+          }
+
+          <div class="cx-dos cx-dos--abajo">
+            <!-- RADIAN (receptor) -->
+            <div class="fin-card">
+              <div class="fin-card__cab">
+                <h3><mat-icon>verified_user</mat-icon> Eventos RADIAN</h3>
+                <span class="fin-mute cx-nota-cab">como receptor</span>
+              </div>
+              <div class="fin-card__cuerpo">
+                <ol class="cx-radian">
+                  @for (ev of eventosRadian; track ev.codigo) {
+                    @let hecho = radianHecho(ev.estado);
+                    <li [class.hecho]="hecho">
+                      <span class="cx-radian__punto"><mat-icon>{{ hecho ? 'check' : ev.icono }}</mat-icon></span>
+                      <span class="cx-radian__txt"><b class="fin-mono">{{ ev.codigo }}</b> {{ ev.nombre }}</span>
+                      @if (!hecho) {
+                        <button type="button" class="fin-btn fin-btn--sm" [disabled]="!radianHabilitado(ev.codigo)" (click)="radian(ev.codigo)">Registrar</button>
+                      }
+                    </li>
+                  }
+                </ol>
+                @if (d.radian_estado === 'RECLAMADA') {
+                  <div class="fin-aviso fin-aviso--error"><mat-icon>report</mat-icon><span>Se registró reclamo (031)@if (d.radian_concepto) { · concepto {{ d.radian_concepto }} {{ conceptoReclamo(d.radian_concepto) }} }: la factura queda rechazada como título valor.</span></div>
+                } @else {
+                  <div class="cx-reclamo">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" [disabled]="!radianHabilitado('031')" (click)="radian('031')">
+                      <mat-icon>report</mat-icon> Reclamo 031
+                    </button>
+                    <span class="fin-ayuda">Pide concepto y motivo. No aplica después de la aceptación (033).</span>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <!-- Documento canónico: calidad, linaje, original -->
+            @if (d.canonico; as c) {
+              <div class="fin-card">
+                <div class="fin-card__cab">
+                  <h3><mat-icon>description</mat-icon> Documento canónico</h3>
+                  <span class="fin-chip">{{ sobre()?.source_format || 'UBL' }} · {{ c.estado }}</span>
+                </div>
+                <div class="fin-card__cuerpo cx-canon">
+                  <div class="cx-calidad">
+                    <span class="cx-calidad__t">Calidad</span>
+                    <div class="cx-calidad__barra"><i class="cx-tono--{{ calidadTono(c.quality_score) === 'ok' ? 'alta' : calidadTono(c.quality_score) === 'warn' ? 'media' : 'baja' }}" [style.width.%]="c.quality_score ?? 0"></i></div>
+                    <b class="fin-cifra">{{ c.quality_score ?? '—' }}/100</b>
+                  </div>
+                  @if (hallazgos().length) {
+                    <ul class="cx-hallazgos">
+                      @for (h of hallazgos(); track $index) {
+                        <li><span class="fin-chip fin-chip--warn">{{ h.codigo }}</span><span class="cx-flex">{{ h.mensaje }}</span>@if (h.peso) { <span class="fin-mute fin-cifra">−{{ h.peso }}</span> }</li>
+                      }
+                    </ul>
+                  } @else {
+                    <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Sin hallazgos de calidad</span>
+                  }
+
+                  @if (lineasDocumento().length) {
+                    <div class="fin-tabla-envoltura cx-lineas-doc">
+                      <table class="fin-tabla">
+                        <thead><tr><th>#</th><th>Descripción</th><th class="fin-cifra">Cant.</th><th class="fin-cifra">Precio</th><th class="fin-cifra">Subtotal</th></tr></thead>
+                        <tbody>
+                          @for (l of lineasDocumento(); track $index) {
+                            <tr><td class="fin-mute">{{ l.linea ?? $index + 1 }}</td><td>{{ l.descripcion || '—' }}</td><td class="fin-cifra">{{ cifra(l.cantidad ?? null) }}</td>
+                              <td class="fin-cifra">{{ cifra(l.precio ?? null) }}</td><td class="fin-cifra">{{ cifra(l.subtotal ?? null) }}</td></tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+
+                  <h4 class="cx-subtitulo"><mat-icon>account_tree</mat-icon> Linaje</h4>
+                  <ol class="cx-linaje">
+                    @for (p of linaje(); track $index) {
+                      <li><b>{{ p.paso }}</b> <span class="fin-mute">{{ pasoTexto(p) }}</span></li>
+                    }
+                    <li><b>documento canónico</b> <span class="fin-mute">calidad {{ c.quality_score ?? '—' }} · {{ c.estado }}</span></li>
+                    <li><b>bandeja CxP</b> <span class="fin-mute">{{ estadoTexto(d.estado) }}</span></li>
+                    @if (d.entry_id) {
+                      <li><b>asiento</b> <button type="button" class="fin-enlace" (click)="verAsiento(d.entry_id, d.numero)">ver comprobante</button></li>
+                    }
+                  </ol>
+
+                  @if (archivoOriginal(); as a) {
+                    <div class="cx-original">
+                      <div class="cx-original__txt">
+                        <span class="cx-calidad__t">Archivo original</span>
+                        <span>{{ a.nombre || 'XML recibido' }}</span>
+                        <span class="fin-mono cx-sha" [matTooltip]="a.sha">sha256 {{ corto(a.sha, 10) }}</span>
+                      </div>
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(a.sha, 'sha256')" aria-label="Copiar sha256" matTooltip="Copiar sha256"><mat-icon>content_copy</mat-icon></button>
+                      <button type="button" class="fin-btn fin-btn--sm" (click)="descargarOriginal()" [disabled]="!a.archivoId"
+                              [matTooltip]="a.archivoId ? 'Descargar el archivo tal como llegó' : 'El documento no tiene archivo de ingesta asociado'">
+                        <mat-icon>download</mat-icon> Original
+                      </button>
+                    </div>
+                  }
+                  @if (d.cufe) {
+                    <div class="cx-original">
+                      <div class="cx-original__txt">
+                        <span class="cx-calidad__t">CUFE</span>
+                        <span class="fin-mono cx-sha" [matTooltip]="d.cufe">{{ corto(d.cufe, 14) }}</span>
+                      </div>
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(d.cufe, 'CUFE')" aria-label="Copiar CUFE" matTooltip="Copiar CUFE"><mat-icon>content_copy</mat-icon></button>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      } @else if (cargandoDetalle()) {
+        <div class="fin-card cx-esq"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+      } @else if (!cargando() && visibles().length) {
+        <div class="fin-card fin-vacio"><mat-icon>touch_app</mat-icon><h3>Elija una factura</h3><p>Use ↑ y ↓ para recorrer la bandeja.</p></div>
+      }
+    </section>
+  </div>
+</div>

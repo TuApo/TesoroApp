@@ -28,6 +28,7 @@ import {
   normalizarTexto,
 } from '../../../../core/services/permissions.service';
 import { getLocalStorageItem, setLocalStorageItem } from '../../../../core/utils/safe-storage';
+import { BuscadorModulosService, ResultadoDeModulo } from '../../../../core/services/buscador-modulos.service';
 import { QuickSearchService } from '../../submodule/dynamic-forms/services/quick-search.service';
 import {
   QuickSearchField,
@@ -37,7 +38,7 @@ import {
 } from '../../submodule/dynamic-forms/models/quick-search.models';
 
 /** Qué es una fila del desplegable (decide el icono, el destino y el orden). */
-type SmartTipo = 'modulo' | 'formulario' | 'registro' | 'ia';
+type SmartTipo = 'modulo' | 'formulario' | 'registro' | 'ia' | 'delModulo';
 
 /** Fila del desplegable. */
 interface SmartItem {
@@ -60,6 +61,8 @@ interface SmartItem {
   registroId?: number;
   /** Solo las pantallas del menú se guardan como "recientes". */
   recordar?: boolean;
+  /** Fila aportada por el módulo abierto: se ejecuta en vez de navegar a `ruta`. */
+  accion?: () => void;
 }
 
 /** Cabeceras de los bloques del desplegable. */
@@ -109,6 +112,7 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly quickSearch = inject(QuickSearchService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly buscadorModulo = inject(BuscadorModulosService);
 
   /** Pantalla del asistente conversacional. */
   private readonly RUTA_IA = '/dashboard/herramientas-ia/asistente';
@@ -151,6 +155,33 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
   /** Última respuesta del backend; trae el texto con el que se pidió (ver `remotoVigente`). */
   private readonly remoto = signal<QuickSearchResult | null>(null);
 
+  /** Última respuesta del buscador del módulo abierto, con el texto con el que se pidió. */
+  private readonly remotoModulo = signal<{ q: string; filas: ResultadoDeModulo[] } | null>(null);
+  /** Hay una búsqueda del módulo abierto en vuelo. */
+  private readonly buscandoModulo = signal<boolean>(false);
+
+  readonly placeholder = computed(
+    () => this.buscadorModulo.activo()?.placeholder ?? 'Buscar módulo, formulario, registro o preguntar a la IA…',
+  );
+  /** Filas del módulo abierto para el texto actual: las locales y las del servidor. */
+  private readonly delModulo = computed<SmartItem[]>(() => {
+    const buscador = this.buscadorModulo.activo();
+    if (!buscador) return [];
+    const texto = this.consulta().trim();
+    const remoto = this.remotoModulo();
+    const remotas = remoto && remoto.q === texto ? remoto.filas : [];
+    return [...buscador.locales(texto), ...remotas].map((f) => ({
+      tipo: 'delModulo' as const,
+      grupo: f.grupo,
+      primeroDelGrupo: false,
+      titulo: f.titulo,
+      detalle: f.detalle ?? '',
+      icono: f.icono,
+      simbolo: false,
+      accion: f.accion,
+    }));
+  });
+
   /** Cada tecla pasa por aquí: se debouncea y solo la última consulta llega al backend. */
   private readonly tecleo = new Subject<string>();
 
@@ -167,6 +198,7 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
     this.atajo.set(/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K');
     window.addEventListener('resize', this.onResize);
     this.escucharTecleo();
+    this.escucharTecleoModulo();
   }
 
   ngOnDestroy(): void {
@@ -200,6 +232,34 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
       .subscribe((res) => {
         this.buscando.set(false);
         this.remoto.set(res);
+        this.activo.set(0);
+      });
+  }
+
+  /** Búsqueda en el servidor del módulo abierto; va aparte para que un fallo no toque la otra. */
+  private escucharTecleoModulo(): void {
+    this.tecleo
+      .pipe(
+        debounceTime(this.ESPERA_REMOTA_MS),
+        map((v) => v.trim()),
+        distinctUntilChanged(),
+        switchMap((q) => {
+          const buscador = this.buscadorModulo.activo();
+          if (!buscador || q.length < this.MIN_REMOTO) {
+            this.buscandoModulo.set(false);
+            return of({ q, filas: [] as ResultadoDeModulo[] });
+          }
+          this.buscandoModulo.set(true);
+          return buscador.remotos(q).pipe(
+            catchError(() => of([] as ResultadoDeModulo[])),
+            map((filas) => ({ q, filas })),
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((r) => {
+        this.buscandoModulo.set(false);
+        this.remotoModulo.set(r);
         this.activo.set(0);
       });
   }
@@ -260,12 +320,14 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
     const texto = this.consulta().trim();
     const grupoModulos = texto ? GRUPO_RESULTADOS : GRUPO_MODULOS;
     const modulos = this.resultados().map((m) => this.deModulo(m, grupoModulos));
-    if (!texto) return this.marcarGrupos(modulos);
+    const delModulo = this.delModulo();
+    if (!texto) return this.marcarGrupos([...delModulo, ...modulos]);
 
     const res = this.remotoVigente();
     const formularios = (res?.forms ?? []).map((f) => this.deFormulario(f));
     const registros = (res?.records ?? []).map((r) => this.deRegistro(r));
-    const delSistema = [...modulos, ...formularios, ...registros];
+    // Lo del módulo abierto va primero: quien busca un NIT dentro de Contabilidad busca eso.
+    const delSistema = [...delModulo, ...modulos, ...formularios, ...registros];
 
     if (!this.puedeIa()) return this.marcarGrupos(delSistema);
 
@@ -423,6 +485,8 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
     this.activo.set(0);
     this.remoto.set(null);
     this.buscando.set(false);
+    this.remotoModulo.set(null);
+    this.buscandoModulo.set(false);
     this.tecleo.next('');
     this.enfocarCampo();
   }
@@ -455,6 +519,12 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
   // ── Navegación ────────────────────────────────────────────────────────────────
 
   ejecutar(item: SmartItem): void {
+    if (item.accion) {
+      this.limpiarYCerrar();
+      item.accion();
+      return;
+    }
+
     if (item.tipo === 'ia') {
       const pregunta = this.consulta().trim();
       this.limpiarYCerrar();
@@ -479,6 +549,8 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
     this.consulta.set('');
     this.remoto.set(null);
     this.buscando.set(false);
+    this.remotoModulo.set(null);
+    this.buscandoModulo.set(false);
     // Vaciar también el flujo: si no, `distinctUntilChanged` se quedaría con el último
     // texto y volver a escribir lo mismo no dispararía la búsqueda.
     this.tecleo.next('');
@@ -562,6 +634,10 @@ export class SmartMenuComponent implements OnInit, OnDestroy {
       if (!compacto) this.abierto.set(false);
     }
   }
+
+  /** Hay alguna búsqueda en el servidor en curso (módulo abierto o formularios). */
+  readonly buscandoAlgo = computed(() => this.buscando() || this.buscandoModulo());
+  readonly textoBuscando = computed(() => this.buscadorModulo.activo() ? 'Buscando…' : 'Buscando formularios y registros…');
 
   esActivo(i: number): boolean {
     return this.activo() === i;

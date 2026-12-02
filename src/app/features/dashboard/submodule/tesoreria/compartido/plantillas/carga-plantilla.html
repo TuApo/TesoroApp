@@ -1,0 +1,70 @@
+@switch (paso()) {
+  @case ('capturando') {
+    <app-tes-captura-plantilla [definicion]="definicion()" [filasIniciales]="filas()" [conPlantilla]="conPlantilla()"
+                               (cambio)="alCambiar($event)" />
+    <div class="cg-pie">
+      <button type="button" class="tsr-boton principal" (click)="revisar()" [disabled]="!paraEnviar().length">
+        <mat-icon>fact_check</mat-icon> Revisar antes de {{ textoEnviar().toLowerCase() }}
+      </button>
+      <span class="tes-tenue">
+        @if (paraEnviar().length) {
+          {{ paraEnviar().length === 1 ? '1 fila lista' : conMiles(paraEnviar().length) + ' filas listas' }}
+          @if (noSeEnvian()) { · {{ conMiles(noSeEnvian()) }} no se enviarán (con error o repetidas) }
+        } @else {
+          Pega, digita o abre un Excel en la tabla. Nada se envía hasta que lo revises y confirmes.
+        }
+      </span>
+    </div>
+  }
+
+  @case ('terminado') {
+    @if (resultado(); as r) {
+      <div class="tsr-alerta cg-resultado" role="status"
+           [class.info]="r.tono === 'ok'" [class.aviso]="r.tono === 'aviso' || r.tono === 'incierto'" [class.critica]="r.tono === 'error'">
+        <mat-icon>{{ r.tono === 'ok' ? 'check_circle' : r.tono === 'error' ? 'error' : r.tono === 'incierto' ? 'help' : 'warning' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ r.titulo }}</span>
+          @for (l of r.lineas; track $index) { <span class="detalle">{{ l }}</span> }
+        </div>
+      </div>
+      <div class="cg-pie">
+        <button type="button" class="tsr-boton" (click)="otra()">
+          <mat-icon>{{ r.tono === 'ok' || r.tono === 'aviso' ? 'add' : 'edit' }}</mat-icon>
+          {{ r.tono === 'ok' || r.tono === 'aviso' ? 'Otra carga' : 'Volver a la tabla' }}
+        </button>
+      </div>
+    }
+  }
+
+  @default {
+    <!-- Revisión: exactamente lo que se va a enviar, y lo que no. -->
+    <section class="cg-revision" aria-labelledby="cg-titulo-revision">
+      <h3 id="cg-titulo-revision"><mat-icon>fact_check</mat-icon> Revisa lo que se va a {{ textoEnviar().toLowerCase() }}</h3>
+      <div class="tsr-cifras tes-totales cg-cifras">
+        <div class="tsr-cifra buena"><span class="valor">{{ conMiles(paraEnviar().length) }}</span><span class="etiqueta">Se envían</span></div>
+        <div class="tsr-cifra" [class.mala]="(analisis()?.conError ?? 0) > 0">
+          <span class="valor">{{ conMiles(analisis()?.conError ?? 0) }}</span><span class="etiqueta">Con error: no se envían</span>
+        </div>
+        <div class="tsr-cifra" [class.aviso]="(analisis()?.repetidas ?? 0) > 0">
+          <span class="valor">{{ conMiles(analisis()?.repetidas ?? 0) }}</span><span class="etiqueta">Repetidas</span>
+        </div>
+      </div>
+      @if (advertencia(); as a) {
+        <p class="tsr-alerta aviso cg-advertencia" role="note"><mat-icon>warning</mat-icon><span>{{ a }}</span></p>
+      }
+      <app-tabla-estandar [id]="'tesoreria-carga-' + definicion().id" [titulo]="definicion().titulo" modulo="Tesorería"
+                          [datos]="paraEnviar()" [columnas]="columnas()" [filaId]="idFila" [filasPorPagina]="50"
+                          [seleccionable]="false" [pegable]="false" vacio="No hay filas para enviar." />
+      <div class="cg-pie">
+        <button type="button" class="tsr-boton" (click)="volver()" [disabled]="paso() === 'enviando'">
+          <mat-icon>arrow_back</mat-icon> Volver a la tabla
+        </button>
+        <button type="button" class="tsr-boton principal" (click)="confirmar()" [disabled]="paso() === 'enviando' || !paraEnviar().length"
+                [attr.aria-busy]="paso() === 'enviando'">
+          <mat-icon>{{ paso() === 'enviando' ? 'hourglass_top' : 'send' }}</mat-icon>
+          {{ paso() === 'enviando' ? 'Enviando…' : 'Sí, ' + textoEnviar().toLowerCase() + ' ' + conMiles(paraEnviar().length) }}
+        </button>
+      </div>
+    </section>
+  }
+}

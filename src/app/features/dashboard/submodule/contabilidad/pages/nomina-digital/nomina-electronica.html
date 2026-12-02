@@ -1,0 +1,239 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>badge</mat-icon> Operación · Nómina digital</div>
+      <h1>Nómina electrónica</h1>
+      <p>Un documento por trabajador y mes de pago, armado con las mismas líneas del asiento y la dispersión. Se transmite dentro de los
+        10 primeros días hábiles del mes siguiente al pago. Lo que la nómina no trae aparece como faltante: no se rellena con otro dato.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar">
+        <mat-icon>refresh</mat-icon></button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="ocupado() === 'generar'">
+        <mat-icon>{{ ocupado() === 'generar' ? 'hourglass_top' : 'auto_mode' }}</mat-icon> Generar el mes</button>
+    </div>
+  </div>
+
+  <nav class="nd-nav" aria-label="Nómina digital">
+    <a routerLink="../../nomina"><mat-icon>badge</mat-icon> Liquidaciones y asiento</a>
+    <a routerLink="../electronica" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>receipt</mat-icon> Nómina electrónica</a>
+    <a routerLink="../pila" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>health_and_safety</mat-icon> PILA</a>
+    <a routerLink="../conciliacion" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>rule_folder</mat-icon> Conciliación</a>
+  </nav>
+
+  <div class="nd-filtros">
+    <label>Mes de pago
+      <input class="fin-input" type="month" [value]="mes()" (change)="cambiarMes($any($event.target).value)" />
+    </label>
+    <label>Mostrar
+      <select class="fin-select" [value]="filtro()" (change)="filtro.set($any($event.target).value)">
+        <option value="TODOS">Todos los documentos</option>
+        <option value="FALTANTES">Con datos faltantes</option>
+        <option value="AJUSTE">Notas de ajuste y documentos que las requieren</option>
+      </select>
+    </label>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  @if (datos(); as d) {
+    @if (d.configuracion.modo === 'SIMULADO') {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>science</mat-icon>
+        <span>Modo SIMULADO: los envíos no van a la DIAN y no tienen valor legal, y el CUNE se calcula con un PIN de pruebas. Ningún documento sale a
+          un transporte real hasta que las plantillas XML estén aprobadas y exista el transporte de la DIAN.
+          @if (xmlPendiente()) { Hoy las plantillas siguen pendientes de validación: el simulador recibe cada documento sin XML. }</span></div>
+    }
+
+    <div class="nd-kpis">
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Ventana de transmisión</span>
+        <span class="nd-kpi__v"><span [class]="ventanaChip()">{{ ventanaTexto() }}</span></span>
+        @if (d.ventana.inicio) {
+          <span class="nd-kpi__p">{{ fecha(d.ventana.inicio) }} al {{ fecha(d.ventana.fin) }} · tareas hasta el {{ fecha(d.ventana.ultimo_habil) }}</span>
+        }
+        @if (d.ventana.pendiente_validacion) {
+          <span class="nd-marca" [matTooltip]="d.ventana.norma ?? ''"><mat-icon>gpp_maybe</mat-icon> Plazo por validar (cómputo de días hábiles)</span>
+        }
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Documentos vigentes</span>
+        <span class="nd-kpi__v">{{ vigentes().length }}</span>
+        <span class="nd-kpi__p">{{ aceptados() }} aceptados por la DIAN · {{ simulados() }} solo en el simulador · {{ porAjustar() }} requieren ajuste</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Con datos faltantes</span>
+        <span class="nd-kpi__v">{{ conFaltantes() }}</span>
+        <span class="nd-kpi__p">No se pueden emitir hasta completar la fuente</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Total del comprobante</span>
+        <span class="nd-kpi__v fin-cifra">{{ pesos(n(d.total_vigente)) }}</span>
+        <span class="nd-kpi__p">Devengados menos deducciones</span>
+      </div>
+    </div>
+
+    @if (generacion(); as g) {
+      <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+        <span>{{ g.documentos }} documentos: {{ g.nuevos }} nuevos, {{ g.actualizados }} actualizados, {{ g.sin_cambios }} sin cambios,
+          {{ g.requieren_ajuste }} requieren nota de ajuste, {{ g.anulados }} anulados@if (g.retirados_de_simulacion) {, {{ g.retirados_de_simulacion }} retirados de la simulación}.
+          @if (g.liquidaciones_sin_fecha_pago.length) {
+            <b>{{ g.liquidaciones_sin_fecha_pago.length }} liquidación(es) sin fecha de pago no entran a ningún mes</b>
+            ({{ sinFecha(g) }}).
+          }
+        </span></div>
+    }
+
+    @if (resultado(); as r) {
+      <div class="fin-aviso" [class.fin-aviso--ok]="r.nivel === 'ok'" [class.fin-aviso--warn]="r.nivel === 'warn'" [class.fin-aviso--error]="r.nivel === 'error'" role="status">
+        <mat-icon>{{ r.nivel === 'ok' ? 'check_circle' : r.nivel === 'warn' ? 'science' : 'error' }}</mat-icon><span>{{ r.texto }}</span></div>
+    }
+
+    @if (faltantes().length) {
+      <section class="fin-card nd-bloque" aria-label="Datos que faltan en las fuentes">
+        <h2><mat-icon>report</mat-icon> Datos que faltan en las fuentes</h2>
+        <ul class="nd-lista">
+          @for (f of faltantes(); track f[0]) {
+            <li><b>{{ f[1] }}</b><span>{{ f[0] }}</span></li>
+          }
+        </ul>
+      </section>
+    }
+
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead>
+          <tr>
+            <th>Trabajador</th><th>Documento</th><th>Número</th><th>Estado</th>
+            <th class="nd-num">Devengados</th><th class="nd-num">Deducciones</th><th class="nd-num">Total</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (x of documentos(); track x.id) {
+            <tr class="nd-fila" tabindex="0" (click)="alternar(x)" (keydown.enter)="alternar(x)" (keydown.space)="$event.preventDefault(); alternar(x)"
+                [class.fin-fila--sel]="abierto() === x.id" [attr.aria-expanded]="abierto() === x.id">
+              <td><strong>{{ x.empleado_nombre ?? x.empleado_numero }}</strong><span class="fin-mute fin-mono"> {{ x.empleado_numero }}</span>
+                @if (historico(x)) { <span class="fin-chip">histórico</span> }
+                @if (notaEnCurso(x)) { <span class="fin-chip fin-chip--info">nota en curso</span> }</td>
+              <td>{{ doc(x) }}</td>
+              <td class="fin-mono">{{ x.numero ?? '—' }}</td>
+              <td>
+                <span [class]="ESTADO[x.estado].chip"><mat-icon>{{ ESTADO[x.estado].icono }}</mat-icon>{{ ESTADO[x.estado].texto }}</span>
+                @if (x.faltantes.length) { <span class="fin-chip fin-chip--warn" [matTooltip]="x.faltantes.join(' · ')">{{ x.faltantes.length }} faltante(s)</span> }
+                @if (x.requiere_ajuste) { <span class="fin-chip fin-chip--danger" [matTooltip]="x.motivo ?? ''">requiere ajuste</span> }
+                @if (x.fuera_de_ventana) { <span class="fin-chip fin-chip--warn" matTooltip="Se envió fuera del plazo de transmisión">fuera de plazo</span> }
+              </td>
+              <td class="nd-num">{{ pesos(n(x.devengados)) }}</td>
+              <td class="nd-num">{{ pesos(n(x.deducciones)) }}</td>
+              <td class="nd-num"><b>{{ pesos(n(x.total)) }}</b></td>
+              <td (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()" (keydown.space)="$event.stopPropagation()">
+                <div class="nd-acciones">
+                  @if (puedeEmitir(x)) {
+                    @if (reemitible(x)) {
+                      <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="emitir(x)" [disabled]="ocupado() === x.id + ':emitir'"
+                        matTooltip="Recalcula el CUNE con el mismo número. Úselo si el envío dice que el PIN o la especificación cambiaron"><mat-icon>tag</mat-icon> Volver a emitir</button>
+                    } @else {
+                      <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="emitir(x)" [disabled]="ocupado() === x.id + ':emitir'"><mat-icon>tag</mat-icon> Emitir</button>
+                    }
+                  }
+                  @if (puedeEnviar(x)) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="enviar(x)" [disabled]="ocupado() === x.id + ':enviar'"><mat-icon>send</mat-icon> Enviar</button>
+                  }
+                  @if (puedeAnular(x)) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="anularNota(x)" [disabled]="ocupado() === x.id + ':anular'"><mat-icon>cancel</mat-icon> Anular nota</button>
+                  }
+                  @if (puedeConsultar(x)) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="consultar(x)" [disabled]="ocupado() === x.id + ':consultar'"><mat-icon>sync</mat-icon> Consultar</button>
+                  }
+                  @if (puedeAjustar(x)) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="nota(x, 'REEMPLAZAR')"><mat-icon>swap_horiz</mat-icon> Reemplazar</button>
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="nota(x, 'ELIMINAR')"><mat-icon>delete_sweep</mat-icon> Eliminar</button>
+                  }
+                </div>
+              </td>
+            </tr>
+            @if (abierto() === x.id) {
+              <tr class="nd-detalle">
+                <td colspan="8">
+                  @if (detalle(); as dt) {
+                    <div class="nd-grid2">
+                      <div>
+                        <h3 class="fin-mute">Devengados</h3>
+                        <table class="nd-mini">
+                          <tbody>
+                            @for (e of dt.contenido?.devengados ?? []; track e.elemento) {
+                              <tr><td>{{ e.nombre }}@if (e.cantidad) { <span class="fin-mute"> · {{ e.cantidad }}</span> }
+                                @for (nv of e.novedades ?? []; track $index) {
+                                  <div class="fin-mute">{{ nv.novedad }} {{ nv.desde ? fecha(nv.desde) : 'sin fecha' }} – {{ nv.hasta ? fecha(nv.hasta) : 'sin fecha' }}</div>
+                                }</td>
+                                <td class="nd-num">{{ pesos(n(e.valor)) }}</td></tr>
+                            }
+                          </tbody>
+                        </table>
+                        <h3 class="fin-mute">Deducciones</h3>
+                        <table class="nd-mini">
+                          <tbody>
+                            @for (e of dt.contenido?.deducciones ?? []; track e.elemento) {
+                              <tr><td>{{ e.nombre }}</td><td class="nd-num">{{ pesos(n(e.valor)) }}</td></tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                      <div>
+                        <h3 class="fin-mute">Documento</h3>
+                        <table class="nd-mini">
+                          <tbody>
+                            <tr><th>Liquidaciones</th><td>{{ liquidacionesDe(dt) }}</td></tr>
+                            <tr><th>Fechas de pago</th><td>{{ fechasPagoDe(dt) }}</td></tr>
+                            @if (dt.contenido?.predecesor; as p) { <tr><th>Ajusta a</th><td class="fin-mono">{{ p.numero }}</td></tr> }
+                            <tr><th>Especificación</th><td>{{ dt.especificacion_estado ?? 'sin emitir' }}</td></tr>
+                            @if (dt.cune) { <tr><th>{{ cunePrueba(dt) ? 'CUNE de prueba' : 'CUNE' }}</th><td class="nd-cune">{{ dt.cune }}</td></tr> }
+                          </tbody>
+                        </table>
+                        @if (dt.soporte_firmado) {
+                          @if (esAdmin()) {
+                            <button type="button" class="fin-btn fin-btn--sm" (click)="descargarSoporte(dt)" [disabled]="ocupado() === dt.id + ':soporte'"
+                              [matTooltip]="dt.ambiente_emision === 'HABILITACION' ? 'El XML firmado que la DIAN aceptó en habilitación (de prueba, sin validez)' : 'El XML firmado que la DIAN aceptó, tal como salió'">
+                              <mat-icon>verified</mat-icon> {{ dt.ambiente_emision === 'HABILITACION' ? 'XML firmado de prueba' : 'XML firmado' }}</button>
+                          } @else {
+                            <p class="fin-mute">Hay XML firmado de este documento: lo descargan los administradores.</p>
+                          }
+                        }
+                        @if (dt.faltantes.length) {
+                          <h3 class="fin-mute">Faltantes</h3>
+                          <ul class="nd-lista">@for (f of dt.faltantes; track $index) { <li class="nd-obs--error"><mat-icon>report</mat-icon>{{ f }}</li> }</ul>
+                        }
+                        @if (dt.respuesta) {
+                          <h3 class="fin-mute">Respuesta del transporte</h3>
+                          <ul class="nd-lista">@for (m of dt.respuesta.mensajes; track $index) { <li>{{ m }}</li> }</ul>
+                        }
+                        <h3 class="fin-mute">Historia</h3>
+                        <ul class="nd-lista">
+                          @for (ev of dt.eventos; track $index) { <li><span class="fin-mute">{{ fechaHora(ev.en) }}</span> <b>{{ ev.evento }}</b> {{ ev.detalle }}</li> }
+                        </ul>
+                      </div>
+                    </div>
+                  } @else {
+                    <div class="fin-esqueleto"></div>
+                  }
+                </td>
+              </tr>
+            }
+          } @empty {
+            <tr><td colspan="8" class="fin-vacio">
+              @if (filtro() === 'TODOS') { Sin documentos para {{ mes() }}. Genere el mes cuando las liquidaciones pagadas en él estén recibidas. }
+              @else { Ningún documento cumple este filtro en {{ mes() }}. }
+            </td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <p class="fin-ayuda">Transporte: {{ d.configuracion.modo }} · ambiente {{ d.configuracion.ambiente }} · prefijo {{ d.configuracion.prefijo }} ·
+      PIN {{ d.configuracion.pin_configurado ? 'referenciado por entorno' : 'sin configurar' }}.</p>
+  } @else if (cargando()) {
+    <div class="fin-card nd-bloque" aria-busy="true"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 60%"></div></div>
+  }
+</div>

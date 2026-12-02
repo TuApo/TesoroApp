@@ -5,7 +5,42 @@
 </ng-template>
 <br />
 
-<div class="seccion" [formGroup]="antecedentes" (focusout)="autoAntecedentes.alSalirDeCampo()">
+<!-- Re-consulta las 8 fuentes: es el mismo "Forzar antecedentes" del pipeline. -->
+<!-- Contrato firmado: se ven los antecedentes con los que se firmó (pedido 2026-11-28). -->
+@if (sellado; as s) {
+  <div class="aviso-sello" role="status">
+    <mat-icon>lock</mat-icon>
+    <div>
+      <b>Contrato firmado el {{ s.label }}.</b>
+      Se muestran los antecedentes consultados hasta la firma: son los del contrato y no cambian.
+      @if (posterioresALaFirma > 0) {
+        Hay {{ posterioresALaFirma }} {{ posterioresALaFirma === 1 ? 'consulta posterior' : 'consultas posteriores' }}
+        a la firma en el expediente de la persona, que no hacen parte de este contrato.
+      }
+      @if (!s.puedeModificar) {
+        Solo Jefe de Área, Gerencia o Administración pueden volver a consultarlos o cambiar sus respuestas.
+      }
+    </div>
+  </div>
+}
+<div class="antecedentes-toolbar">
+  <button mat-stroked-button type="button"
+    [disabled]="!candidatoSeleccionado()?.numero_documento || actualizandoAntecedentes() || !editableAntecedentes"
+    [matTooltip]="!editableAntecedentes
+      ? 'Contrato firmado: solo Jefe de Área, Gerencia o Administración pueden volver a consultar'
+      : (candidatoSeleccionado()?.numero_documento ? 'Volver a pedirle a los robots las 8 fuentes de antecedentes' : 'Selecciona primero un candidato')"
+    (click)="actualizarAntecedentes.emit()">
+    <mat-icon>{{ actualizandoAntecedentes() ? 'hourglass_empty' : 'refresh' }}</mat-icon>
+    {{ actualizandoAntecedentes() ? 'Actualizando…' : 'Actualizar antecedentes' }}
+  </button>
+  @if (avisoReconsulta) {
+    <span class="aviso-reconsulta" role="status">
+      <mat-icon>autorenew</mat-icon>{{ avisoReconsulta }}
+    </span>
+  }
+</div>
+
+<div class="seccion" [class.sellado]="!editableAntecedentes" [formGroup]="antecedentes" (focusout)="autoAntecedentes.alSalirDeCampo()">
   @for (fld of fields; track $index; let i = $index) {
     <div class="input-container" [attr.data-estado]="estadoTarjeta(fld)">
 
@@ -18,11 +53,29 @@
         <span class="tarjeta-titulo">
           {{ fld.label }}
           @if (fld.required) {
-            <span class="req-star" matTooltip="Obligatorio: elige una opción para poder guardar">*</span>
+            <span class="req-star" [matTooltip]="fld.type === 'number' ? 'Obligatorio: escribe la cantidad (0 si nunca ha cotizado)' : 'Obligatorio: elige una opción para poder guardar'">*</span>
           }
         </span>
         <span class="tarjeta-punto" [attr.data-estado]="estadoTarjeta(fld)"></span>
       </div>
+
+      <!-- El documento a la vista: primera página del PDF; clic = abrirlo. -->
+      <app-miniatura-pdf class="tarjeta-mini"
+        [fuente]="$any(uploadedFiles)[fld.key]?.file"
+        [cargando]="!!$any(uploadedFiles)[fld.key]?.loading"
+        [titulo]="fld.label"
+        (abrir)="verArchivo(fld.key)"
+        (texto)="alLeerPdf(fld, $event)" />
+
+      <!-- Por qué la tarjeta está amarilla o roja, en palabras. -->
+      @if (motivosTarjeta(fld); as motivos) {
+        @if (motivos.length) {
+          <div class="tarjeta-motivos" [attr.data-estado]="estadoTarjeta(fld)">
+            <mat-icon class="tarjeta-motivos-icon">{{ estadoTarjeta(fld) === 'advertencia' ? 'error' : 'warning_amber' }}</mat-icon>
+            <span>{{ motivos.join(' · ') }}</span>
+          </div>
+        }
+      }
 
       <mat-form-field appearance="outline" class="example-full-width">
         @switch (fld.type) {
@@ -70,8 +123,10 @@
           <!-- ===== NÚMERO ===== -->
           @case ('number') {
             <ng-container>
-              <input matInput type="number" [formControlName]="controlName(fld)" placeholder="Sin consultar"
-                min="1" step="1" inputmode="numeric"
+              <!-- 0 es respuesta válida (nunca ha cotizado): por eso min="0". -->
+              <input matInput type="number" [formControlName]="controlName(fld)"
+                [placeholder]="fld.placeholder || 'Sin consultar'" [attr.aria-label]="fld.label"
+                min="0" step="1" inputmode="numeric"
                 pattern="[0-9]*" (keydown)="onlyInteger($event)" />
                 <div matSuffix class="acciones-suffix" (click)="$event.stopPropagation()" aria-label="Acciones del campo">
                   <button mat-icon-button [matMenuTriggerFor]="menu" aria-label="Opciones PDF">
@@ -81,20 +136,25 @@
             </ng-container>
             }
           }
-          @if (fld.required) {
+          @if (fld.required && fld.type === 'number') {
+            <mat-error>{{ antecedentes.get(controlName(fld))?.hasError('pattern') ? 'Solo números enteros desde 0' : 'Escribe la cantidad (0 si nunca ha cotizado)' }}</mat-error>
+          } @else if (fld.required) {
             <mat-error>Elige una opción para poder guardar</mat-error>
           }
         </mat-form-field>
         <!-- Menú por campo (referencia local por iteración) -->
         <mat-menu #menu="matMenu">
           <button mat-menu-item (click)="verArchivo(fld.key)">Ver PDF</button>
-          <button mat-menu-item>
-            <label [for]="'fileInput_' + fld.key" style="cursor: pointer; margin-bottom: 0;">
-              Subir PDF
-              <input type="file" [id]="'fileInput_' + fld.key" style="display: none;"
-                (change)="subirArchivo($event, fld.key)" accept=".pdf" />
-              </label>
-            </button>
+          <!-- Contrato firmado: los PDF con los que se firmó no se reemplazan. -->
+          @if (!sellado) {
+            <button mat-menu-item>
+              <label [for]="'fileInput_' + fld.key" style="cursor: pointer; margin-bottom: 0;">
+                Subir PDF
+                <input type="file" [id]="'fileInput_' + fld.key" style="display: none;"
+                  (change)="subirArchivo($event, fld.key)" accept=".pdf" />
+                </label>
+              </button>
+          }
           </mat-menu>
           <!-- Nombre del archivo + fecha + Cola Robots -->
           <div class="field-meta">
@@ -104,11 +164,23 @@
                 [ngClass]="{ 'text-danger': $any(uploadedFiles)[fld.key].fileName === 'Adjuntar documento' || !!$any(uploadedFiles)[fld.key].error }"
                 style="margin-bottom: 0;">
                 {{ $any(uploadedFiles)[fld.key].fileName }}
-                @if ($any(uploadedFiles)[fld.key].updatedAtLabel) {
+                @if (!vigenciaDe(fld) && $any(uploadedFiles)[fld.key].updatedAtLabel) {
                   &nbsp;•&nbsp;
                   <span class="text-muted">
                     Actualizado: {{ $any(uploadedFiles)[fld.key].updatedAtLabel }}
                   </span>
+                }
+              </small>
+            }
+            <!-- Punto 5: cuándo consultó el robot esta fuente y hasta cuándo vale. -->
+            @if (vigenciaDe(fld); as vig) {
+              <small class="vigencia" [attr.data-vigencia]="vig.estado"
+                [matTooltip]="vig.estado === 'vencido' ? 'La consulta ya no está vigente: hay que volver a consultarla' : (vig.estado === 'por-vencer' ? 'Vence en 3 días o menos' : 'Consulta vigente')">
+                <span class="vigencia-punto"></span>
+                @if (vig.consultadoLabel) { Consultado el {{ vig.consultadoLabel }} }
+                @if (vig.hastaLabel) {
+                  @if (vig.consultadoLabel) { · }
+                  {{ vig.estado === 'vencido' ? 'venció el' : 'vigente hasta' }} {{ vig.hastaLabel }}
                 }
               </small>
             }
@@ -166,13 +238,39 @@
               </span>
             </div>
           }
+          <!-- Pedido #6: salud según ADRES, solo en la tarjeta EPS. Informa, no bloquea. -->
+          @if (fld.key === 'eps' && (saludAdres || excepcionPdfAdres)) {
+            @if (saludAdres?.excepcion; as rx) {
+              <div class="adres-salud adres-salud--excepcion" role="note">
+                <mat-icon class="adres-salud-icon">health_and_safety</mat-icon>
+                <span>
+                  <span class="adres-salud-chip">Régimen especial/excepción</span>
+                  @if (detalleExcepcion(rx); as det) { <span class="adres-salud-det">{{ det }}</span> }
+                </span>
+              </div>
+            } @else if (excepcionPdfAdres) {
+              <div class="adres-salud adres-salud--excepcion" role="note">
+                <mat-icon class="adres-salud-icon">health_and_safety</mat-icon>
+                <span>
+                  <span class="adres-salud-chip">Régimen especial/excepción</span>
+                  <span class="adres-salud-det">Según la observación del PDF de ADRES</span>
+                </span>
+              </div>
+            } @else if (saludAdres?.sinRegistro) {
+              <div class="adres-salud adres-salud--verificar" role="note"
+                   matTooltip="Puede ser de un régimen especial o de excepción, que no reporta a ADRES">
+                <mat-icon class="adres-salud-icon">info</mat-icon>
+                <span>Verificar afiliación: ADRES sin registro</span>
+              </div>
+            }
+          }
           <!-- Documento vencido. Va en UNA sola línea: antes era un bloque rojo
                con el botón debajo que duplicaba el alto de la tarjeta y
                desalineaba toda la fila. -->
-          @if (isOlderThan(fld.key, 15)) {
+          @if (consultaVencida(fld)) {
             <div class="doc-warning">
               <mat-icon class="warn-icon">schedule</mat-icon>
-              <span class="doc-warning-txt">Vencido · más de 15 días</span>
+              <span class="doc-warning-txt">{{ vigenciaDe(fld) ? 'Consulta vencida' : 'Vencido · más de 15 días' }}</span>
               <!-- Re-consulta SOLO esta fuente (el botón del pipeline re-abre las 8). -->
               @if (puedeForzarFuente(fld.key)) {
                 <button type="button" class="btn-forzar-fuente"

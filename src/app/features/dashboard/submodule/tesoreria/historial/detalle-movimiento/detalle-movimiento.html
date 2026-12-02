@@ -1,0 +1,123 @@
+<h2 mat-dialog-title class="dm-titulo">
+  <span class="dm-nombre">{{ m.nombre || 'Sin nombre' }}</span>
+  <span class="dm-documento">C.C. {{ m.numero_documento }}</span>
+</h2>
+
+<mat-dialog-content class="dm-contenido">
+
+  <div class="dm-chips">
+    <span class="tsr-chip azul">{{ tipo }}</span>
+    <span class="tsr-chip" [class]="'tsr-chip ' + claseEstado">{{ estado }}</span>
+    @if (m.giro_estado) {
+      <span class="tsr-chip gris">Giro: {{ m.giro_estado === 'GIRADO' ? 'girado' : 'pendiente' }}</span>
+    }
+    @if (m.temporal) { <span class="dm-dato-suelto">{{ m.temporal }}</span> }
+    @if (m.finca) { <span class="dm-dato-suelto">· {{ m.finca }}</span> }
+  </div>
+
+  @if (m.atipica) {
+    <div class="tsr-alerta aviso" role="note">
+      <mat-icon>report_problem</mat-icon>
+      <div>
+        <span class="titulo">Monto atípico</span>
+        <span class="detalle">
+          El valor de este movimiento es imposible (un error de digitación). Se muestra, pero no entra en los
+          totales ni en los informes.
+        </span>
+      </div>
+    </div>
+  }
+
+  <section class="dm-bloque" aria-labelledby="dm-aut">
+    <h3 id="dm-aut"><mat-icon>verified_user</mat-icon> Autorización</h3>
+    <dl class="dm-rejilla">
+      <div><dt>Valor autorizado</dt><dd class="dm-cifra">{{ pesos(m.monto_autorizado) }}</dd></div>
+      <div><dt>Cuotas</dt><dd>{{ m.cuotas || '—' }}</dd></div>
+      <div><dt>Fecha y hora</dt><dd>{{ fechaHora(m.autorizado_en) || '—' }}</dd></div>
+      <div><dt>Autorizado por</dt><dd>{{ m.autorizado_por || '—' }}</dd></div>
+      <div><dt>Sede</dt><dd>{{ etiquetaSede(m.sede_autorizacion) || '—' }}</dd></div>
+      <div><dt>Código</dt><dd class="tes-mono">{{ m.codigo_autorizacion || '—' }}</dd></div>
+      @if (conceptoOriginal(); as c) {
+        <div><dt>Concepto registrado</dt><dd>{{ c }}</dd></div>
+      }
+      @if (m.forma_pago) {
+        <div><dt>Forma de pago</dt><dd>{{ etiquetaFormaPago(m.forma_pago) }}</dd></div>
+      }
+      @if (m.vence_en) {
+        <div><dt>Vence</dt><dd>{{ fechaCorta(m.vence_en) }}</dd></div>
+      }
+      <div><dt>Registrado desde</dt><dd>{{ origen }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="dm-bloque" aria-labelledby="dm-eje">
+    <h3 id="dm-eje"><mat-icon>point_of_sale</mat-icon> Ejecución</h3>
+    @if (ejecutada) {
+      <dl class="dm-rejilla">
+        <div><dt>Valor ejecutado</dt><dd class="dm-cifra">{{ pesos(m.monto_ejecutado) }}</dd></div>
+        <div><dt>Fecha y hora</dt><dd>{{ fechaHora(m.ejecutado_en) || '—' }}</dd></div>
+        <div><dt>Ejecutado por</dt><dd>{{ m.ejecutado_por || '—' }}</dd></div>
+        <div><dt>Sede</dt><dd>{{ etiquetaSede(m.sede_ejecucion) || '—' }}</dd></div>
+        <div>
+          <dt>Código</dt>
+          <dd class="tes-mono">{{ codigoDeEjecucion || '—' }}</dd>
+          @if (referenciaInterna) { <dd class="dm-ref-interna">{{ rotuloReferencia }}: <span class="tes-mono">{{ referenciaInterna }}</span></dd> }
+        </div>
+      </dl>
+      @if (textoDiferencia(); as td) { <p class="dm-nota">{{ td }}</p> }
+    } @else {
+      <p class="dm-nota">
+        @switch (m.estado) {
+          @case ('PENDIENTE') { Todavía no se ha ejecutado. }
+          @case ('ANULADA') { Se anuló: no se ejecutó. }
+          @default { Sin ejecución registrada. }
+        }
+      </p>
+    }
+  </section>
+
+  <section class="dm-bloque" aria-labelledby="dm-obs">
+    <h3 id="dm-obs"><mat-icon>notes</mat-icon> Observación</h3>
+    <p class="dm-observacion">{{ m.observacion || 'Sin observación.' }}</p>
+  </section>
+
+  @if (m.id) {
+    <!-- T10 (modo prueba): foto/escaneo de la libranza firmada o firma en pantalla; opcional. -->
+    <section class="dm-bloque" aria-labelledby="dm-firma">
+      <h3 id="dm-firma"><mat-icon>draw</mat-icon> Libranza firmada</h3>
+      <app-tes-firmas-libranza [transaccionId]="m.id" momento="DESPUES" (guardada)="firmaGuardada.set(true)" />
+    </section>
+    @if (ejecutada) {
+      <!-- R4-T7 d / R4-T8 (modo prueba): quién recibió el bono y la carta de autorización a un tercero. -->
+      <section class="dm-bloque" aria-labelledby="dm-entrega">
+        <h3 id="dm-entrega"><mat-icon>how_to_reg</mat-icon> Quién recibió el bono</h3>
+        <app-tes-entrega-bono [transaccionId]="m.id" [bono]="bonoParaCarta" />
+      </section>
+    } @else if (pendiente) {
+      <!-- R4-T8 (modo prueba): si otra persona va a reclamar el bono, la carta para llenar y firmar en papel. -->
+      <section class="dm-bloque" aria-labelledby="dm-carta">
+        <h3 id="dm-carta"><mat-icon>description</mat-icon> Carta de autorización a un tercero</h3>
+        <p class="dm-nota">Si otra persona va a reclamar el bono, imprime la carta para que el trabajador la llene y la firme.
+          Al entregarlo se carga el escaneo en «Lo reclama otra persona».</p>
+        <button type="button" class="tsr-boton pequeno" (click)="imprimirCarta()"><mat-icon>print</mat-icon> Carta para imprimir</button>
+      </section>
+    }
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions class="dm-acciones">
+  <button type="button" class="tsr-boton" (click)="cerrar('persona')">
+    <mat-icon>person_search</mat-icon> Ver todo lo de esta persona
+  </button>
+  @if (datos.puedeReimprimir) {
+    <!-- T-A2 (reunión 24-nov, modo prueba): verla antes de imprimir. -->
+    <button type="button" class="tsr-boton" (click)="cerrar('vista')" title="Ver la libranza antes de imprimirla">
+      <mat-icon>visibility</mat-icon> Vista previa
+    </button>
+    <button type="button" class="tsr-boton" (click)="cerrar('libranza')">
+      <mat-icon>print</mat-icon> {{ firmaGuardada() ? 'Reimprimir libranza con la firma' : 'Reimprimir libranza' }}
+    </button>
+  }
+  <span class="dm-espacio"></span>
+  <button type="button" class="tsr-boton principal" (click)="cerrar()">Cerrar</button>
+</mat-dialog-actions>

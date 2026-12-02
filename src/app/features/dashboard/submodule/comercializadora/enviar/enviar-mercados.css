@@ -1,0 +1,122 @@
+.en-paso {
+  all: unset; display: flex; gap: 10px; align-items: flex-start; cursor: pointer; width: 100%;
+}
+.en-paso:disabled { cursor: not-allowed; opacity: .6; }
+.en-paso:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 4px; border-radius: 6px; }
+.en-paso > span:last-child { display: flex; flex-direction: column; }
+
+.en-oficinas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+.en-oficina {
+  min-height: 112px !important; text-align: left; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+}
+.en-oficina:hover { border-color: var(--tsr-verde); }
+.en-oficina:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+.en-oficina.elegida { border-color: var(--tsr-verde); box-shadow: 0 0 0 2px var(--tsr-verde); }
+.en-oficina-nombre { font-size: 17px; font-weight: 700; }
+.en-oficina-dato { font-size: 13px; color: var(--muted); }
+.en-oficina-dato b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+.en-productos { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.en-productos h3 { font-size: 15px; margin: 0; }
+.en-buscar { max-width: 420px; margin: 0; }
+.en-sugerencias { list-style: none; margin: 0; padding: 0; max-width: 520px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.en-sugerencias button {
+  all: unset; display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--border);
+}
+.en-sugerencias li:last-child button { border-bottom: 0; }
+.en-sugerencias button:hover, .en-sugerencias button:focus-visible { background: var(--surface-2); }
+.en-producto { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.en-producto .mc-nombre { flex: 1 1 200px; }
+
+.en-barra {
+  position: sticky; bottom: 0; z-index: 5; margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end;
+  padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 -6px 18px rgb(0 0 0 / .06);
+}
+.en-barra > span { margin-right: auto; font-variant-numeric: tabular-nums; }
+
+.en-filtros { margin-bottom: 12px; }
+.en-filtros button.activo { background: var(--tsr-verde); color: #fff; border-color: var(--tsr-verde); }
+.en-lista { display: flex; flex-direction: column; gap: 12px; }
+.en-motivo { min-height: 34px; border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; flex: 1 1 220px; background: var(--surface); color: var(--text); }
+
+/* Ronda 2 (24-nov): línea de tiempo en «Envíos hechos» y aviso de lo que llegó elegido desde la vitrina. */
+.en-linea { padding: 6px 0 4px; }
+.en-preelegido { margin-bottom: 12px; }
+
+.en-devuelto { display: flex; gap: 6px; align-items: flex-start; color: var(--danger-fg, #B91C1C); }
+.en-devuelto mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; }
+
+/* ── Ronda 4 (R4-C3, 27-nov): cuántas unidades van y productos sueltos ─────────────────────────────── */
+/* Resumen del envío: pegado arriba en escritorio; en el celular no (taparía las tarjetas). */
+.en-resumen {
+  position: sticky; top: 8px; z-index: 6; margin: 4px 0 14px; padding: 10px 14px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--tsr-verde); box-shadow: 0 6px 18px rgb(0 0 0 / .06);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.en-resumen.vacio { border-color: var(--border); border-style: dashed; box-shadow: none; }
+.en-resumen-cab { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.en-resumen-total { margin: 0; font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.en-resumen.vacio .en-resumen-total { color: var(--muted); font-size: 14px; }
+.en-resumen-total mat-icon { font-size: 18px; width: 18px; height: 18px; flex: none; }
+.en-resumen-cab .tsr-boton { display: inline-flex; align-items: center; gap: 4px; }
+.en-resumen-cab .tsr-boton mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.en-resumen-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.en-resumen-lista li {
+  font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text); font-variant-numeric: tabular-nums; max-width: 100%; overflow-wrap: anywhere;
+}
+.en-resumen-lista li.en-resumen-mas { background: transparent; color: var(--muted); }
+
+/* «Unidades a enviar» con su contador y el subtotal */
+.en-cant { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.en-cant-rotulo { font-size: 12.5px; font-weight: 650; color: var(--text); }
+.en-cant .mc-contador input {
+  width: 76px; min-height: 42px; font-size: 18px; font-weight: 700; text-align: center; -moz-appearance: textfield; appearance: textfield;
+}
+.en-cant .mc-contador input::-webkit-outer-spin-button, .en-cant .mc-contador input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.en-cant-subtotal { font-size: 13.5px; font-weight: 650; color: var(--tsr-verde-texto, var(--tsr-verde)); font-variant-numeric: tabular-nums; }
+
+/* Productos sueltos: buscador + «Ver todos», lista con foto mini y los ya agregados */
+.en-productos { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.en-productos > p { margin: 0; }
+.en-buscador { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.en-buscador .en-buscar { flex: 1 1 260px; }
+.en-buscador .tsr-boton { display: inline-flex; align-items: center; gap: 6px; }
+.en-catalogo, .en-elegidos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.en-catalogo { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+.en-cat-item {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+}
+.en-cat-item:last-child { border-bottom: 0; }
+.en-cat-item .tsr-boton { display: inline-flex; align-items: center; gap: 2px; }
+.en-cat-item .tsr-boton mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.en-mini {
+  width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--border); background: #fff; display: grid; place-items: center;
+  overflow: hidden; flex: none;
+}
+.en-mini img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.en-mini mat-icon { font-size: 20px; width: 20px; height: 20px; color: #94A3B8; }
+.en-cat-texto { display: flex; flex-direction: column; min-width: 0; }
+.en-cat-texto b { font-size: 14px; overflow-wrap: anywhere; }
+.en-cat-texto small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.en-cat-precio { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 14px; white-space: nowrap; }
+.en-mas { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.en-producto { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.en-producto .en-cant { align-items: center; }
+.en-ayuda { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; }
+.en-ayuda mat-icon { font-size: 18px; width: 18px; height: 18px; flex: none; }
+.en-ayuda a { color: var(--tsr-verde-texto, var(--tsr-verde)); font-weight: 650; }
+
+@media (max-width: 720px) {
+  .en-resumen { position: static; }
+  .en-productos { padding: 12px; }
+  .en-buscador .tsr-boton { flex: 1 1 auto; justify-content: center; }
+  .en-cat-item { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .en-cat-item .en-cat-precio { grid-column: 2; grid-row: 2; }
+  .en-cat-item .tsr-boton { grid-column: 3; grid-row: 1 / span 2; }
+  .en-producto { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .en-producto .en-cant { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .en-producto .com-boton-fila { grid-column: 3; grid-row: 1; }
+}

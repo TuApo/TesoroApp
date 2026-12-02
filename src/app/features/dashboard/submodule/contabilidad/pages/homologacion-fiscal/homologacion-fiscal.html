@@ -1,0 +1,114 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">compare_arrows</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Homologación fiscal</h1>
+      <p>A qué concepto oficial va cada cuenta de esta empresa, año por año. Cada cuenta toma la regla de prefijo más largo: un prefijo específico gana sobre uno general
+        y ningún valor se cuenta dos veces.</p>
+    </div>
+    <div class="fin-encabezado__acciones es-barra">
+      <label>Importar CSV <input type="file" accept=".csv,.txt" (change)="importar($event)"></label>
+      <button type="button" class="fin-btn" (click)="exportar()"><mat-icon>download</mat-icon> Exportar CSV</button>
+    </div>
+  </header>
+
+  <nav class="es-pestanas" aria-label="Destinos">
+    @for (d of destinos; track d[0]) { <button type="button" [class.activa]="destino() === d[0]" [attr.aria-current]="destino() === d[0] ? 'page' : null" (click)="cambiarDestino(d[0])">{{ d[1] }}</button> }
+  </nav>
+  <div class="es-barra">
+    <label>{{ destino() === 'XBRL' ? 'Taxonomía' : destino() === 'ICA' ? 'Municipio' : 'Formato' }}
+      @if (destino() === 'F2516') {
+        <select class="fin-select" [value]="formato()" (change)="formato.set($any($event.target).value)"><option value="2516" [selected]="formato() === '2516'">2516</option><option value="2517" [selected]="formato() === '2517'">2517</option></select>
+      } @else if (destino() === 'XBRL') {
+        <select class="fin-select" [value]="formato()" (change)="formato.set($any($event.target).value)">@for (t of taxonomias; track t) { <option [value]="t" [selected]="t === formato()">{{ t }}</option> }</select>
+      } @else { <input class="fin-input" [value]="formato()" (change)="formato.set($any($event.target).value)" maxlength="20" aria-label="Formato"> }
+    </label>
+    <label>Año gravable <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+    <button type="button" class="fin-btn" (click)="verCobertura()"><mat-icon>rule</mat-icon> Cobertura</button>
+    <button type="button" class="fin-btn" (click)="validarTerceros()"><mat-icon>badge</mat-icon> Validar terceros</button>
+  </div>
+  <p class="es-nota">{{ ayuda() }}</p>
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>add_link</mat-icon> Nueva regla</h2>
+    <div class="es-formulario">
+      <label>Cuenta (prefijo) <input class="fin-input" [value]="cuenta()" (input)="cuenta.set($any($event.target).value)" inputmode="numeric"></label>
+      <label>{{ destino() === 'ICA' ? 'Actividad CIIU' : destino() === 'F2516' ? 'Renglón' : 'Concepto' }} <input class="fin-input" [value]="concepto()" (input)="concepto.set($any($event.target).value)"></label>
+      <label>{{ destino() === 'ICA' ? 'Tratamiento' : destino() === 'F2516' ? 'Hoja' : 'Columna' }}
+        @if (destino() === 'ICA') {
+          <select class="fin-select" [value]="columna()" (change)="columna.set($any($event.target).value)">
+            <option value="GRAVADO">Gravado</option><option value="EXCLUIDO">Excluido</option><option value="EXENTO">Exento</option><option value="NO_SUJETO">No sujeto</option><option value="DEVOLUCION">Devolución</option></select>
+        } @else { <input class="fin-input" [value]="columna()" (input)="columna.set($any($event.target).value)"> }
+      </label>
+      <label>Lado <select class="fin-select" [value]="lado()" (change)="lado.set($any($event.target).value)"><option value="DEBITO">Débito</option><option value="CREDITO">Crédito</option></select></label>
+      <label class="fin-check"><input type="checkbox" [checked]="soloLado()" (change)="soloLado.set($any($event.target).checked)"> Solo el lado natural</label>
+      <label>Desde (año) <input class="fin-input" type="number" [value]="desde()" (change)="desde.set(+$any($event.target).value)"></label>
+      <label>Hasta (año) <input class="fin-input" type="number" [value]="hasta() ?? ''" (change)="hasta.set($any($event.target).value ? +$any($event.target).value : null)"></label>
+      <label>Nota <input class="fin-input" [value]="nota()" (input)="nota.set($any($event.target).value)" maxlength="300"></label>
+    </div>
+    <div class="es-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="crear()" [disabled]="!cuenta() || !concepto()"><mat-icon>save</mat-icon> Guardar</button></div>
+  </section>
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>list</mat-icon> Reglas vigentes en {{ anio() }} · {{ destino() }} {{ formato() }}</h2>
+    <div class="fin-tabla-envoltura"><table class="fin-tabla">
+      <thead><tr><th>Cuenta</th><th>Concepto</th><th>Columna</th><th>Lado</th><th>Vigencia</th><th>Origen</th><th></th></tr></thead>
+      <tbody>@for (r of reglas(); track r['id']) {
+        <tr><td>{{ r['cuenta'] }} <span class="fin-mute">{{ r['cuenta_nombre'] }}</span></td><td>{{ r['concepto'] }}</td><td>{{ r['columna'] }}</td>
+          <td>{{ r['lado'] }}{{ r['solo_lado'] ? ' (solo)' : '' }}</td><td>{{ r['anio_desde'] }}–{{ r['anio_hasta'] ?? '…' }}</td><td>{{ r['origen'] }}</td>
+          <td><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="retirar(r)">Retirar</button></td></tr>
+      } @empty { <tr><td colspan="7"><div class="fin-vacio">{{ vacioReglas() }}</div></td></tr> }</tbody>
+    </table></div>
+  </section>
+
+  @if (cobertura(); as c) {
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>rule</mat-icon> Cobertura · {{ c['cobertura_pct'] ?? '—' }} % del valor homologado <span class="es-hueco"></span>
+        <label class="fin-check"><input type="checkbox" [checked]="soloSinHomologar()" (change)="soloSinHomologar.set($any($event.target).checked)"> Solo sin homologar</label></h2>
+      <p class="es-nota">{{ c['sin_homologar'] }} cuenta(s) sin homologar por {{ cifra(c['valor_sin_homologar']) }} · medida {{ c['medida'] }}
+        @if (c['candidatas']?.length) { · prefijos revisados {{ c['candidatas'].join(', ') }} }</p>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Cuenta</th><th class="fin-cifra">Neto</th><th class="fin-cifra">Terceros</th><th>Va a</th><th></th></tr></thead>
+        <tbody>@for (f of filasCobertura(); track f['cuenta']) {
+          <tr><td>{{ f['cuenta'] }} <span class="fin-mute">{{ f['nombre'] }}</span></td><td class="fin-cifra">{{ cifra(f['neto']) }}</td><td class="fin-cifra">{{ f['terceros'] }}</td>
+            <td>{{ f['homologada'] ? f['concepto'] + (f['columna'] ? ' · ' + f['columna'] : '') : 'Sin homologar' }}</td>
+            <td>@if (!f['homologada']) { <button type="button" class="fin-btn fin-btn--sm" (click)="homologarCuenta(f)">Homologar</button> }</td></tr>
+        }</tbody>
+      </table></div>
+    </section>
+  }
+
+  @if (terceros(); as t) {
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>badge</mat-icon> Terceros del año: {{ t['con_error'] }} con errores, {{ t['con_aviso'] }} con avisos de {{ t['terceros'] }}</h2>
+      @if (t['truncado']) { <p class="es-nota">Se muestran los primeros {{ t['filas'].length }} terceros, con los defectos primero.</p> }
+      @if (t['sin_tercero']?.['lineas']) { <p class="es-nota">{{ t['sin_tercero']['lineas'] }} grupo(s) de líneas sin tercero por {{ cifra(t['sin_tercero']['movimiento']) }}.</p> }
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Tercero</th><th class="fin-cifra">Movimiento</th><th>Defectos</th></tr></thead>
+        <tbody>@for (f of t['filas']; track f['party_id']) {
+          <tr><td>{{ f['nombre'] }}<div class="fin-mute">{{ f['tipo_documento'] }} {{ f['numero'] }}{{ f['dv'] ? '-' + f['dv'] : '' }}</div></td><td class="fin-cifra">{{ cifra(f['movimiento']) }}</td>
+            <td>@for (d of f['defectos']; track d['codigo']) { <div><span [class]="d['nivel'] === 'ERROR' ? 'fin-chip fin-chip--danger' : 'fin-chip fin-chip--warn'">{{ d['codigo'] }}</span> {{ d['mensaje'] }}</div> }</td></tr>
+        } @empty { <tr><td colspan="3"><div class="fin-vacio">Todos los terceros del año están completos.</div></td></tr> }</tbody>
+      </table></div>
+    </section>
+  }
+
+  @if (destino() === 'ICA') {
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>location_city</mat-icon> Sedes por municipio (ICA y ReteICA)</h2>
+      <p class="es-nota">El municipio de cada línea sale de su sede. La sede vacía es el municipio de las líneas sin sede; si no se configura, esas líneas quedan «sin municipio».</p>
+      <div class="es-formulario">
+        <label>Sede (vacío = líneas sin sede) <input class="fin-input" [value]="nuevaSede()" (input)="nuevaSede.set($any($event.target).value)" maxlength="40"></label>
+        <label>Municipio DANE (vacío = quitar) <input class="fin-input" [value]="nuevoMunicipio()" (input)="nuevoMunicipio.set($any($event.target).value)" maxlength="5" inputmode="numeric"></label>
+      </div>
+      <div class="es-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="fijarSede()"><mat-icon>save</mat-icon> Guardar sede</button></div>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Sede</th><th>Municipio</th><th>Actualizó</th></tr></thead>
+        <tbody>@for (s of sedes(); track s['sede']) {
+          <tr><td>{{ s['sede'] || '(líneas sin sede)' }}</td><td>{{ s['municipio_dane'] }} {{ s['municipio_nombre'] ?? '' }}</td><td>{{ s['actualizado_por'] }}</td></tr>
+        } @empty { <tr><td colspan="3"><div class="fin-vacio">Sin sedes configuradas.</div></td></tr> }</tbody>
+      </table></div>
+    </section>
+  }
+</div>

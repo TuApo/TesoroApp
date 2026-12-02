@@ -1,0 +1,176 @@
+<div class="se">
+  @if (informe(); as i) {
+    <p class="se-plazo" role="note">
+      <mat-icon>schedule</mat-icon>
+      @if (i.vencimiento_activo) {
+        <span>Un bono autorizado <strong>vence a los {{ i.plazo_dias }} días</strong> si nadie lo marca como ejecutado.
+          Si la cajera lo entregó y no lo marcó, sigue restando cupo hasta que venza.
+          @if (i.vencen_desde) {
+            Vencen solo los autorizados desde el <strong>{{ fechaHora(i.vencen_desde) }}</strong>; los de antes no vencen y siguen restando cupo.
+          }</span>
+      } @else {
+        <span>Hoy el vencimiento está <strong>apagado</strong>: un bono sin ejecutar no vence y sigue restando cupo.
+          Los de más de {{ i.plazo_dias }} días salen como «fuera de plazo».</span>
+      }
+      <a class="tes-enlace" routerLink="/dashboard/tesoreria/condiciones" [queryParams]="{ pestana: 'MERCADO' }">Cambiar el plazo</a>
+    </p>
+  }
+
+  <!-- ── Filtros ── -->
+  <section class="tsr-tarjeta" aria-label="Filtros de bonos sin ejecutar">
+    <div class="tes-opciones" role="group" aria-label="Plazo">
+      <span class="rotulo">Mostrar</span>
+      @for (p of plazos; track p.id) {
+        <button type="button" class="tes-chip" [attr.aria-pressed]="plazo() === p.id" (click)="ponerPlazo(p.id)">{{ p.etiqueta }}</button>
+      }
+    </div>
+    <div class="tes-filtros se-filtros">
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="se-desde">Autorizados desde</label>
+        <app-tes-campo-fecha idCampo="se-desde" [valor]="desde()" (cambio)="ponerDesde($event)" />
+      </div>
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="se-hasta">Hasta</label>
+        <app-tes-campo-fecha idCampo="se-hasta" [valor]="hasta()" (cambio)="ponerHasta($event)" />
+      </div>
+      <div class="tsr-campo">
+        <label for="se-cajera">Cajera (autorizó)</label>
+        <select #c id="se-cajera" (change)="ponerCajera(c.value)">
+          <option value="" [selected]="!cajera()">Todas</option>
+          @for (a of opciones()?.autorizadores ?? []; track a) { <option [value]="a" [selected]="a === cajera()">{{ a }}</option> }
+          @if (cajera() && !(opciones()?.autorizadores ?? []).includes(cajera())) { <option [value]="cajera()" selected>{{ cajera() }}</option> }
+        </select>
+      </div>
+      <div class="tsr-campo">
+        <label for="se-punto">Punto</label>
+        <select #p id="se-punto" (change)="ponerPunto(p.value)">
+          <option value="" [selected]="!punto()">Todos</option>
+          @for (s of opciones()?.sedes ?? []; track s) { <option [value]="s" [selected]="s === punto()">{{ etiquetaSede(s) }}</option> }
+          @if (punto() && !(opciones()?.sedes ?? []).includes(punto())) { <option [value]="punto()" selected>{{ etiquetaSede(punto()) }}</option> }
+        </select>
+      </div>
+      <div class="tsr-campo">
+        <label for="se-cedula">Cédula</label>
+        <input #ced id="se-cedula" type="search" inputmode="numeric" placeholder="Ej.: 1099999001" [value]="documento()"
+               (change)="ponerDocumento(ced.value)" (keydown.enter)="ponerDocumento(ced.value)" />
+      </div>
+    </div>
+    @if (errorRango(); as er) { <p class="tes-error-campo" role="alert">{{ er }}</p> }
+    <div class="tes-pie-filtros">
+      <span>{{ filtrosPuestos() ? (filtrosPuestos() === 1 ? '1 filtro puesto' : filtrosPuestos() + ' filtros puestos') : 'Todos los bonos sin ejecutar, el más viejo primero.' }}</span>
+      <span class="se-acciones">
+        @if (filtrosPuestos()) {
+          <button type="button" class="tsr-boton pequeno" (click)="limpiar()"><mat-icon>filter_alt_off</mat-icon> Limpiar</button>
+        }
+        <button type="button" class="tsr-boton pequeno principal" id="se-excel" (click)="descargarExcel()" [disabled]="descargando() || !informe()">
+          <mat-icon>download</mat-icon> {{ descargando() ? 'Generando…' : 'Excel' }}
+        </button>
+      </span>
+    </div>
+  </section>
+
+  @if (error(); as e) {
+    <div class="tsr-alerta" [class.critica]="!e.sinPermiso" [class.info]="e.sinPermiso" role="alert">
+      <mat-icon>{{ e.sinPermiso ? 'lock' : e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ e.sinPermiso ? 'Este informe es para quien administra tesorería' : 'No se pudo cargar el informe' }}</span>
+        <span class="detalle">{{ e.sinPermiso ? 'Pídele a tesorería el detalle de los bonos sin ejecutar de tu punto.' : textoDeError(e) }}</span>
+        @if (!e.sinPermiso) {
+          <div class="tes-reintento"><button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button></div>
+        }
+      </div>
+    </div>
+  }
+  @if (errorDescarga(); as ed) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon>
+      <div><span class="titulo">No se descargó el Excel</span><span class="detalle">{{ textoDeError(ed) }}</span></div></div>
+  }
+
+  @if (informe(); as i) {
+    <!-- ── Cifras ── -->
+    <section class="tsr-cifras tes-totales se-cifras" aria-label="Resumen de bonos sin ejecutar" [attr.aria-busy]="cargando()">
+      <div class="tsr-cifra">
+        <span class="valor">{{ pesos(i.resumen.monto) }}</span>
+        <span class="etiqueta">Sin ejecutar</span>
+        <span class="nota">{{ bonos(i.resumen.cantidad) }} · {{ conMiles(i.resumen.personas) || '0' }} personas</span>
+      </div>
+      @if (partes(); as p) {
+        <div class="tsr-cifra" data-cifra="vigentes">
+          <span class="valor">{{ pesos(p.vigentes.monto) }}</span>
+          <span class="etiqueta">Vigentes</span>
+          <span class="nota">{{ bonos(p.vigentes.cantidad) }} dentro del plazo</span>
+        </div>
+        <div class="tsr-cifra" data-cifra="fuera-de-plazo" [class.aviso]="p.fueraDePlazo.cantidad > 0">
+          <span class="valor">{{ pesos(p.fueraDePlazo.monto) }}</span>
+          <span class="etiqueta">Fuera de plazo</span>
+          <span class="nota">{{ notaFueraDePlazo(p.fueraDePlazo.cantidad, i.plazo_dias) }}</span>
+        </div>
+        <div class="tsr-cifra" data-cifra="vencidas" [class.mala]="p.vencidas.cantidad > 0">
+          <span class="valor">{{ pesos(p.vencidas.monto) }}</span>
+          <span class="etiqueta">Vencidas</span>
+          <span class="nota">{{ i.vencimiento_activo ? notaVencidas(p.vencidas.cantidad) : 'el vencimiento está apagado' }}</span>
+        </div>
+      }
+      <div class="tsr-cifra">
+        <span class="valor">{{ conMiles(i.resumen.autorizadores) || '0' }}</span>
+        <span class="etiqueta">Cajeras con pendientes</span>
+        <span class="nota">en {{ conMiles(i.resumen.sedes) || '0' }} puntos</span>
+      </div>
+      <div class="tsr-cifra" [class.aviso]="(i.resumen.mas_antigua_dias ?? 0) > i.plazo_dias">
+        <span class="valor">{{ i.resumen.mas_antigua_dias ?? '—' }}{{ i.resumen.mas_antigua_dias !== null ? ' días' : '' }}</span>
+        <span class="etiqueta">La más antigua</span>
+        <span class="nota">desde que se autorizó</span>
+      </div>
+    </section>
+
+    <!-- ── Gráficas ── -->
+    <section class="se-graficas" aria-label="Bonos sin ejecutar por cajera y por punto">
+      <app-tes-tarjeta-grafica titulo="Por cajera (quien autorizó)" icono="badge"
+        [nota]="'Bonos que nadie marcó como ejecutados: vigentes, fuera de plazo (más de ' + i.plazo_dias + ' días, no vencen) y vencidos. Toca una barra para ver solo esa cajera.'"
+        vacio="No hay bonos sin ejecutar con estos filtros."
+        [grafica]="porCajera()" [seleccionable]="true" (seleccion)="filtrarCajera($event)" />
+      <app-tes-tarjeta-grafica titulo="Por punto" icono="store"
+        nota="Dónde se quedan sin marcar. Toca una barra para ver solo ese punto."
+        vacio="No hay bonos sin ejecutar con estos filtros."
+        [grafica]="porPunto()" [seleccionable]="true" (seleccion)="filtrarPunto($event)" />
+    </section>
+
+    @if (i.por_antiguedad.length) {
+      <section class="tsr-tarjeta se-antiguedad" aria-label="Por antigüedad">
+        <h2><mat-icon>hourglass_bottom</mat-icon> Por antigüedad</h2>
+        <div class="se-tramos">
+          @for (t of i.por_antiguedad; track t.tramo) {
+            <div class="se-tramo" [attr.data-tramo]="t.tramo">
+              <span class="se-tramo-etq">{{ t.etiqueta }}</span>
+              <span class="se-tramo-n">{{ bonos(t.cantidad) }}</span>
+              <span class="se-tramo-m">{{ pesos(t.monto) }}</span>
+            </div>
+          }
+        </div>
+      </section>
+    }
+  }
+
+  <!-- ── Detalle ── -->
+  <section class="tsr-tarjeta" [class.tes-escondido]="!!error()">
+    <app-tabla-estandar
+      id="tesoreria-sin-ejecutar"
+      titulo="Bonos sin ejecutar (página visible)"
+      modulo="Tesorería"
+      vacio="No hay bonos sin ejecutar con estos filtros."
+      [busqueda]="false"
+      [datos]="informe()?.items ?? []"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [seleccionable]="false"
+      [pegable]="false"
+      [cargando]="cargando()"
+      [totalServidor]="informe()?.total ?? 0"
+      [paginaServidor]="pagina()"
+      [filasPorPagina]="porPagina()"
+      [opcionesPorPagina]="[25, 50, 100, 200]"
+      (paginaCambio)="paginar($event)"
+      (ordenCambio)="ordenar($event)" />
+  </section>
+</div>

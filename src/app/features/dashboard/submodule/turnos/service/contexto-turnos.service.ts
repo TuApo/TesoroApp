@@ -349,7 +349,10 @@ export class ContextoTurnosService {
     if (!token) return;
     this.canalOficina = conectarSse(this.api.urlEventosOficina(oficinaId), {
       token,
+      // Al conmutar entre nube y nodo el canal reabre: la cola se pide de nuevo a la base vigente.
+      onEstado: e => { if (e === 'conectado') this.programarRefresco(); },
       onEvento: (nombre, datos) => {
+        if (nombre === 'nodo-sincronizado') { this.programarRefresco(); return; }
         if (nombre === 'oficina-apoyo') {
           // Una oficina pide (o retira) apoyo: llega a TODAS las oficinas; el estado trae la lista completa.
           const a = datos as { oficina_id: string; oficina_nombre: string; activo: boolean; motivo: string | null; por: string | null };

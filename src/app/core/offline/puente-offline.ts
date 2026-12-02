@@ -41,6 +41,9 @@ interface FilaArchivo {
   stored_path: string;
 }
 
+import { CifradorSync, CifradorWebCrypto } from '../sync/almacen/cifrado-sync';
+import { detectarPlataforma } from '../security/plataforma.util';
+
 const BD = 'tuapo-offline';
 const VERSION = 1;
 const COLA = 'sync_queue';
@@ -121,7 +124,8 @@ function filtrarPorUsuario(filas: FilaCola[], estado: string, userId?: string | 
     // sólo la ve su dueño, para que un segundo usuario del mismo equipo no
     // reproduzca la cola del primero con SU token.
     .filter(f => !userId || !f.user_id || f.user_id === userId)
-    .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+    // Por id, el orden real de inserción: dos filas pueden compartir marca de tiempo.
+    .sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
 }
 
 async function borrarArchivosDe(t: IDBTransaction, requestId: number): Promise<void> {
@@ -149,6 +153,31 @@ function bytesABase64(bytes: Uint8Array): string {
     binario += String.fromCharCode(...bytes.subarray(i, i + TROZO));
   }
   return btoa(binario);
+}
+
+/**
+ * Caché de lecturas sellada en el APK (I7): ahí la precarga de contratación guarda fichas, biometría y
+ * vetados de terceros. Misma llave no extraíble que el motor de sync, en su base propia. El navegador
+ * no sella porque tampoco precarga datos de personas. La credencial `auth_offline_*` ya va cifrada por
+ * su dueño y no se toca: perder esta llave no debe dejar a nadie sin poder entrar.
+ */
+let cifradorCache: CifradorSync | null = null;
+let selloForzado: boolean | null = null;
+
+/** Solo pruebas: sellar como en el APK, con el cifrador que se pase. */
+export function sellarCacheParaPruebas(c: CifradorSync | null): void {
+  cifradorCache = c;
+  selloForzado = c ? true : null;
+}
+
+function sellaCache(url: string): boolean {
+  if (url.startsWith('auth_offline_')) return false;
+  return selloForzado ?? ['android', 'ios'].includes(detectarPlataforma());
+}
+
+function cifrador(): CifradorSync {
+  cifradorCache ??= new CifradorWebCrypto();
+  return cifradorCache;
 }
 
 /** Implementación IndexedDB con la forma exacta de `window.electron`. */
@@ -272,20 +301,31 @@ function puenteWeb() {
       },
 
       async cacheSave(payload: { url: string; data: string }) {
+        // Se sella antes de abrir la transacción: IndexedDB la confirma sola si se espera a otra cosa.
+        const sellado = sellaCache(payload.url);
+        const data = sellado ? await cifrador().cifrar(new TextEncoder().encode(payload.data), `cache:${payload.url}`) : payload.data;
         await tx(CACHE, 'readwrite', async t => {
-          t.objectStore(CACHE).put({ url: payload.url, data: payload.data, updated_at: new Date().toISOString() });
+          t.objectStore(CACHE).put({ url: payload.url, data, sellado, updated_at: new Date().toISOString() });
         });
         return { success: true };
       },
 
       async cacheGet(url: string) {
         const fila = await tx(CACHE, 'readonly', async t =>
-          await promesa(t.objectStore(CACHE).get(url) as IDBRequest<{ data: string } | undefined>));
+          await promesa(t.objectStore(CACHE).get(url) as IDBRequest<{ data: string; sellado?: boolean } | undefined>));
         if (!fila?.data) return null;
         try {
+          if (fila.sellado) {
+            return JSON.parse(new TextDecoder().decode(await cifrador().descifrar(fila.data, `cache:${url}`)));
+          }
+          // En el APK una fila en claro es de antes del sello: no se sirve y se quita. Es caché, no pendiente.
+          if (sellaCache(url)) {
+            await tx(CACHE, 'readwrite', async t => { t.objectStore(CACHE).delete(url); });
+            return null;
+          }
           return JSON.parse(fila.data);
         } catch {
-          // Igual que Electron: una fila corrupta se trata como "no hay caché".
+          // Igual que Electron: una fila corrupta (o sellada con otra llave) se trata como "no hay caché".
           return null;
         }
       },
@@ -309,25 +349,25 @@ function puenteWeb() {
         return { success: true, changes: borradas };
       },
 
+      /** Como en electron-db: la credencial para entrar sin red sobrevive (auth_offline_*). */
       async clearCache() {
-        await tx(CACHE, 'readwrite', async t => { t.objectStore(CACHE).clear(); });
-        return { success: true };
-      },
-
-      /** Sólo en logout explícito: se lleva la cola y los archivos con ella. */
-      async clearQueue() {
-        await tx([COLA, ARCHIVOS, SUBIDAS], 'readwrite', async t => {
-          t.objectStore(COLA).clear();
-          t.objectStore(ARCHIVOS).clear();
-          t.objectStore(SUBIDAS).clear();
+        await tx(CACHE, 'readwrite', async t => {
+          const claves = await promesa(t.objectStore(CACHE).getAllKeys() as IDBRequest<IDBValidKey[]>);
+          for (const k of claves) {
+            if (!(typeof k === 'string' && k.startsWith('auth_offline_'))) t.objectStore(CACHE).delete(k);
+          }
         });
         return { success: true };
       },
 
+      /** Lo pendiente de subir no se borra (I1, PLAN-OFFLINE-ESCRITORIO-MOVIL.md). */
+      async clearQueue() {
+        return { success: true, conservada: true };
+      },
+
       async clearUserData() {
         await this.clearCache();
-        await this.clearQueue();
-        return { success: true };
+        return { success: true, conservada: true };
       },
     },
 

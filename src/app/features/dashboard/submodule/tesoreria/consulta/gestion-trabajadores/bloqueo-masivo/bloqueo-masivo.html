@@ -1,0 +1,143 @@
+<h2 mat-dialog-title class="bm-titulo">Bloquear o desbloquear en lote</h2>
+
+<mat-dialog-content class="bm-contenido">
+  @if (aplicado(); as ap) {
+    <!-- ── Resultado ─────────────────────────────────────────────────────────────── -->
+    <p class="bm-exito" role="status" id="bm-aplicado">
+      <mat-icon>task_alt</mat-icon>
+      <span>
+        Lote aplicado: se {{ ap.accion === 'BLOQUEAR' ? 'bloquearon' : 'desbloquearon' }}
+        {{ personas(ap.conteo['CAMBIA'] ?? 0) }}.
+      </span>
+    </p>
+    <ul class="bm-conteo">
+      @for (g of gruposAplicado(); track g.codigo) {
+        <li>
+          <span class="bm-conteo__numero tes-cifra">{{ conMiles(g.cantidad) }}</span>
+          <span>{{ g.texto }}</span>
+          @if (g.cedulas.length) {
+            <span class="bm-cedulas tes-mono">
+              {{ g.cedulas.slice(0, visibles).join(', ') }}@if (g.cedulas.length > visibles) { … y {{ conMiles(g.cedulas.length - visibles) }} más}
+            </span>
+          }
+        </li>
+      }
+    </ul>
+    @if (ap.motor_usa_decisiones_web === false) {
+      <p class="tes-nota"><mat-icon>toggle_off</mat-icon><span>Recuerda: todavía no se aplica al autorizar (interruptor apagado).</span></p>
+    }
+  } @else {
+    <p class="tes-parrafo">
+      Pega las cédulas copiadas de Excel (una por renglón, o separadas por coma o espacio). Primero pulsa
+      <strong>«Revisar»</strong>: verás cuántas cambian, cuántas ya estaban así y cuáles no existen, sin tocar nada.
+      Después pulsa <strong>«Aplicar»</strong>.
+    </p>
+    @if (datos.motorUsaDecisionesWeb === false) {
+      <p class="tes-nota"><mat-icon>toggle_off</mat-icon><span>Lo que se decida aquí todavía no se aplica al autorizar (interruptor apagado).</span></p>
+    }
+
+    <form (submit)="revisar($event)" novalidate autocomplete="off">
+      <div class="tes-opciones bm-accion" role="group" aria-label="Qué hacer con las personas de la lista">
+        <span class="rotulo">Quiero</span>
+        <button type="button" class="tes-chip" id="bm-bloquear" [attr.aria-pressed]="accion() === 'BLOQUEAR'"
+                (click)="ponerAccion('BLOQUEAR')" [disabled]="enviando()">
+          <mat-icon>lock</mat-icon> Bloquear
+        </button>
+        <button type="button" class="tes-chip" id="bm-desbloquear" [attr.aria-pressed]="accion() === 'DESBLOQUEAR'"
+                (click)="ponerAccion('DESBLOQUEAR')" [disabled]="enviando()">
+          <mat-icon>lock_open</mat-icon> Desbloquear
+        </button>
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="intentado() && !!problemaLista()">
+        <label for="bm-cedulas">Cédulas (hasta {{ conMiles(maximo) }})</label>
+        <textarea #campoCedulas id="bm-cedulas" rows="7" spellcheck="false" class="tes-mono"
+                  placeholder="Pega aquí la columna de cédulas de Excel"
+                  [value]="texto()" (input)="ponerTexto(campoCedulas.value)" [disabled]="enviando()"></textarea>
+        <span class="ayuda" id="bm-leidas">
+          {{ cuantas() === 1 ? '1 cédula' : conMiles(cuantas()) + ' cédulas' }} para enviar@if (lectura().repetidas) { · {{ conMiles(lectura().repetidas) }} repetidas (se envían una vez)}.
+        </span>
+        @if (lectura().invalidas.length; as n) {
+          <span class="tes-error-campo" id="bm-invalidas">
+            {{ n === 1 ? 'Esto no se entiende como cédula y no se envía' : 'Estos ' + conMiles(n) + ' valores no se entienden como cédula y no se envían' }}:
+            {{ lectura().invalidas.slice(0, 20).join(', ') }}@if (n > 20) { …}. Solo cifras, o una X seguida de cifras.
+          </span>
+        }
+        @if (intentado() && problemaLista(); as pl) { <span class="tes-error-campo">{{ pl }}</span> }
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="intentado() && !!problemaMotivo()">
+        <label for="bm-motivo">Motivo <small>(queda en el historial de cada persona)</small></label>
+        <textarea #campoMotivo id="bm-motivo" rows="2" [maxLength]="motivoMaximo" [value]="motivo()"
+                  placeholder="Ej.: Orden de gerencia del 20-nov: retirados de la finca El Rosal."
+                  (input)="ponerMotivo(campoMotivo.value)" [disabled]="enviando()"></textarea>
+        <span class="ayuda bm-contador">{{ motivo().trim().length }}/{{ motivoMaximo }} · mínimo {{ motivoMinimo }}</span>
+        @if (intentado() && problemaMotivo(); as pm) { <span class="tes-error-campo">{{ pm }}</span> }
+      </div>
+
+      @if (!revision()) {
+        <div class="tes-botonera">
+          <button type="submit" class="tsr-boton principal" id="bm-revisar" [disabled]="!puedeRevisar()" [attr.aria-busy]="enviando()">
+            <mat-icon>fact_check</mat-icon> {{ enviando() ? 'Revisando…' : 'Revisar' }}
+          </button>
+          <span class="tes-tenue">Nada cambia todavía.</span>
+        </div>
+      }
+    </form>
+
+    @if (revision(); as rv) {
+      <!-- ── Revisión ──────────────────────────────────────────────────────────────── -->
+      <section class="bm-revision" aria-labelledby="bm-titulo-revision" id="bm-revision">
+        <h3 id="bm-titulo-revision"><mat-icon>fact_check</mat-icon> Así quedaría si aplicas</h3>
+        <ul class="bm-conteo">
+          @for (g of gruposRevision(); track g.codigo) {
+            <li [class.bm-conteo--principal]="g.codigo === 'CAMBIA'">
+              <span class="bm-conteo__numero tes-cifra">{{ conMiles(g.cantidad) }}</span>
+              <span>{{ g.texto }}</span>
+              @if (g.cedulas.length) {
+                <span class="bm-cedulas tes-mono">
+                  {{ g.cedulas.slice(0, visibles).join(', ') }}@if (g.cedulas.length > visibles) { … y {{ conMiles(g.cedulas.length - visibles) }} más}
+                </span>
+              }
+            </li>
+          } @empty {
+            <li>El servidor no devolvió el conteo.</li>
+          }
+        </ul>
+        @if (cambianEnRevision() > 0) {
+          <div class="tes-botonera">
+            <button type="button" class="tsr-boton" id="bm-aplicar" [class.peligro]="rv.accion === 'BLOQUEAR'"
+                    [class.principal]="rv.accion === 'DESBLOQUEAR'" (click)="aplicar()" [disabled]="enviando()"
+                    [attr.aria-busy]="enviando()">
+              <mat-icon>{{ rv.accion === 'BLOQUEAR' ? 'lock' : 'lock_open' }}</mat-icon>
+              {{ enviando() ? 'Aplicando…' : 'Aplicar: ' + verbo() + ' a ' + personas(cambianEnRevision()) }}
+            </button>
+            <span class="tes-tenue">Si cambias la lista o el motivo, hay que revisar de nuevo.</span>
+          </div>
+        } @else {
+          <p class="tes-nota"><mat-icon>info</mat-icon><span>Nadie cambiaría: no hay nada que aplicar.</span></p>
+        }
+      </section>
+    }
+  }
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica bm-error" role="alert" id="bm-error">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ revision() ? 'No se aplicó el lote' : 'No se pudo revisar la lista' }}</span>
+        <span class="detalle">{{ e.mensaje }}</span>
+      </div>
+    </div>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions class="bm-acciones">
+  @if (aplicado()) {
+    <button type="button" class="tsr-boton" (click)="otroLote()"><mat-icon>playlist_add</mat-icon> Hacer otro lote</button>
+  }
+  <span class="bm-espacio"></span>
+  <button type="button" class="tsr-boton principal" id="bm-cerrar" (click)="cerrar()" [disabled]="enviando()">
+    {{ aplicado() ? 'Listo' : 'Cerrar' }}
+  </button>
+</mat-dialog-actions>

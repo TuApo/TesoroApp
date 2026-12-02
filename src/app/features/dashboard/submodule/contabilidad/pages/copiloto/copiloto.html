@@ -1,0 +1,119 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>auto_awesome</mat-icon> Inteligencia</div>
+      <h1>Copiloto contable</h1>
+      <p>Pregunte por las cifras de la contabilidad, por la normativa verificada contra fuente primaria o pida un asiento. Las cifras salen de la base; en normativa la IA
+        <b>señala el pasaje</b> que, según ella, responde (no redacta: compruébelo leyéndolo) o se dice que no hay fuente; los asientos los <b>ordena</b> el copiloto con lo que usted escribió y los <b>aprueba</b> una persona.</p>
+    </div>
+    <div class="fin-encabezado__acciones ci-seg" role="tablist">
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'conversacion'" [class.activo]="vista() === 'conversacion'" (click)="vista.set('conversacion')">Conversación</button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'propuestas'" [class.activo]="vista() === 'propuestas'" (click)="vista.set('propuestas')">Propuestas por aprobar</button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'bitacora'" [class.activo]="vista() === 'bitacora'" (click)="vista.set('bitacora')">Bitácora</button>
+    </div>
+  </div>
+
+  @if (normativa(); as n) {
+    <div class="fin-aviso" [class.fin-aviso--info]="n.hay_fuente" [class.fin-aviso--warn]="!n.hay_fuente"><mat-icon>gavel</mat-icon>
+      <span>@if (n.documento; as d) { Normativa: <b>{{ d.nombre }}</b> ({{ d.version_ref ?? 'sin versión' }}, consultada el {{ fecha(d.fecha_consulta) }}) · {{ d.citables }} de {{ d.fragmentos }} pasajes citables. }
+        {{ n.nota }}</span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cargaAbierta.set(!cargaAbierta())">Cargar documento</button>
+    </div>
+    @if (cargaAbierta()) {
+      <section class="fin-card fin-card__cuerpo cp-carga">
+        <p class="fin-mute">Solo administradores. Pegue el contenido de <span class="fin-mono">docs/normativa-verificada-*.md</span> del frente normativa; reemplaza al vigente.</p>
+        <label class="fin-campo"><span>Versión (commit o etiqueta)</span><input class="fin-input" [value]="cargaVersion()" (input)="cargaVersion.set($any($event.target).value)" /></label>
+        <textarea class="fin-textarea" rows="6" [value]="cargaTexto()" (input)="cargaTexto.set($any($event.target).value)" aria-label="Contenido del documento"></textarea>
+        <div><button type="button" class="fin-btn fin-btn--primario" (click)="cargarNormativa()" [disabled]="!cargaTexto().trim()">Cargar</button></div>
+      </section>
+    }
+  }
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (vista() === 'conversacion') {
+    <section class="fin-card cp-entrada">
+      <textarea class="fin-textarea" rows="2" maxlength="500" placeholder="Escriba su pregunta (máximo 500 caracteres)" [value]="pregunta()"
+        (input)="pregunta.set($any($event.target).value)" (keydown.control.enter)="preguntar()" aria-label="Pregunta"></textarea>
+      <div class="cp-entrada__pie">
+        <div class="cp-ejemplos">@for (e of ejemplos; track e) { <button type="button" class="fin-chip" (click)="preguntar(e)">{{ e }}</button> }</div>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="preguntar()" [disabled]="preguntando() || !pregunta().trim()"><mat-icon>send</mat-icon> {{ preguntando() ? 'Pensando…' : 'Preguntar' }}</button>
+      </div>
+    </section>
+
+    @for (t of conversacion(); track t.turno_id) {
+      <article class="fin-card cp-turno">
+        <header class="cp-turno__cab"><mat-icon>person</mat-icon><b>{{ t.pregunta }}</b><span class="ci-flex"></span>
+          <span [class]="'fin-chip ' + (estados[t.estado]?.clase ?? '')">{{ textoEstado(t) }}</span>
+          @if (t.herramienta) { <span class="fin-chip">{{ etiqueta(t.herramienta) }}</span> }</header>
+        <div class="cp-turno__cuerpo">
+          <p class="cp-respuesta"><mat-icon>smart_toy</mat-icon> {{ t.respuesta }}</p>
+          @if (t.citas.length) {
+            <div class="cp-citas">
+              @for (c of t.citas; track $index) {
+                <blockquote class="cp-cita">
+                  <p>@for (s of segmentos(c); track $index) { @if (s.marcado) { <mark>{{ s.texto }}</mark> } @else { {{ s.texto }} } }</p>
+                  <footer><span class="fin-chip">{{ c.codigo }}</span> <span class="fin-mute">{{ c.estado_fuente }} · {{ c.documento }} {{ c.version }} · consultada {{ fecha(c.fecha_consulta) }}</span>
+                    @for (f of c.fuentes; track $index) { · <a class="fin-enlace" [href]="f.url" target="_blank" rel="noopener noreferrer">{{ f.clave ?? 'fuente' }}</a> }</footer>
+                  <p class="fin-mute cp-nat">{{ c.naturaleza }}</p>
+                </blockquote>
+              }
+            </div>
+          }
+          @if (t.resultado?.filas?.length) {
+            <div class="fin-tabla-envoltura cp-datos">
+              <p class="fin-mute">{{ t.resultado!.origen_cifras }}</p>
+              <table class="fin-tabla"><thead><tr>@for (c of t.resultado!.columnas!; track c) { <th>{{ etiqueta(c) }}</th> }</tr></thead>
+                <tbody>@for (f of t.resultado!.filas!.slice(0, 50); track $index) { <tr>@for (c of t.resultado!.columnas!; track c) { <td>{{ celda(c, f[c]) }}</td> }</tr> }</tbody></table>
+              @if (t.resultado!.truncado || t.resultado!.filas!.length > 50) { <p class="fin-mute">Se muestran las primeras filas: hay más resultados. Acote la pregunta o use «Pregúntele a sus libros».</p> }
+            </div>
+          }
+          @if (t.resultado?.propuesta; as p) {
+            <div class="cp-prop">
+              <p><b>Asiento propuesto</b> · {{ fecha(p.fecha) }} · {{ p.descripcion }}</p>
+              <div class="fin-aviso fin-aviso--warn"><mat-icon>swap_vert</mat-icon><span>{{ p.aviso ?? avisoDireccion }}</span></div>
+              <table class="fin-tabla ci-mini"><thead><tr><th>Cuenta</th><th>Tercero</th><th>CC</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>@for (l of p.lineas; track $index) { <tr><td><span class="fin-mono">{{ l.cuenta }}</span> {{ l.cuenta_nombre }}</td><td>{{ l.documento_tercero ?? '—' }}</td>
+                  <td>{{ l.cc ?? '—' }}</td><td class="fin-cifra">{{ pesos(l.debito) }}</td><td class="fin-cifra">{{ pesos(l.credito) }}</td></tr> }</tbody></table>
+              @if (t.decision) { <p class="fin-mute">{{ t.decision }}</p> } @else {
+                <div class="cp-prop__acc"><button type="button" class="fin-btn fin-btn--peligro" (click)="decidir(t.resultado!.accion_id!, false)">Rechazar</button>
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="decidir(t.resultado!.accion_id!, true)"><mat-icon>check</mat-icon> Aprobar (crea un borrador)</button></div>
+              }
+            </div>
+          }
+          @if (t.validacion.length && t.estado !== 'RESPONDIDA') {
+            <details class="cp-val"><summary>Por qué no hay respuesta verificada ({{ t.validacion.length }})</summary><ul>@for (v of t.validacion; track $index) { <li>{{ v }}</li> }</ul></details>
+          }
+          <p class="fin-mute cp-aviso">{{ t.aviso }}</p>
+        </div>
+      </article>
+    }
+  }
+
+  @if (vista() === 'propuestas') {
+    @for (a of acciones(); track a.id) {
+      <article class="fin-card cp-turno">
+        <header class="cp-turno__cab"><mat-icon>edit_note</mat-icon><b>{{ a.pregunta }}</b><span class="ci-flex"></span><span class="fin-mute">{{ a.propuesto_para }} · {{ fechaHora(a.creado_en) }}</span></header>
+        <div class="cp-turno__cuerpo cp-prop">
+          <p>{{ fecha(a.propuesta.fecha) }} · {{ a.propuesta.descripcion }}</p>
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>swap_vert</mat-icon><span>{{ a.propuesta.aviso ?? avisoDireccion }}</span></div>
+          <table class="fin-tabla ci-mini"><thead><tr><th>Cuenta</th><th>Tercero</th><th>CC</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+            <tbody>@for (l of a.propuesta.lineas; track $index) { <tr><td><span class="fin-mono">{{ l.cuenta }}</span> {{ l.cuenta_nombre }}</td><td>{{ l.documento_tercero ?? '—' }}</td>
+              <td>{{ l.cc ?? '—' }}</td><td class="fin-cifra">{{ pesos(l.debito) }}</td><td class="fin-cifra">{{ pesos(l.credito) }}</td></tr> }</tbody></table>
+          <div class="cp-prop__acc"><button type="button" class="fin-btn fin-btn--peligro" (click)="decidir(a.id, false)">Rechazar</button>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="decidir(a.id, true)"><mat-icon>check</mat-icon> Aprobar (crea un borrador)</button></div>
+        </div>
+      </article>
+    } @empty { <div class="fin-card fin-vacio">No hay propuestas pendientes.</div> }
+  }
+
+  @if (vista() === 'bitacora') {
+    <div class="fin-card fin-tabla-envoltura">
+      <table class="fin-tabla"><thead><tr><th>Cuándo</th><th>Quién</th><th>Pregunta</th><th>Herramienta</th><th>Estado</th><th>Rechazos de la guarda</th></tr></thead>
+        <tbody>@for (b of bitacora(); track b.id) {
+          <tr><td>{{ fechaHora(b.creado_en) }}</td><td>{{ b.usuario }}</td><td>{{ b.pregunta }}</td><td>{{ b.herramienta ?? '—' }}</td>
+            <td><span [class]="'fin-chip ' + (estados[b.estado]?.clase ?? '')">{{ estados[b.estado]?.texto ?? b.estado }}</span></td>
+            <td class="fin-mute">{{ (b.validacion ?? []).join(' · ') }}</td></tr>
+        } @empty { <tr><td colspan="6" class="fin-vacio">Sin turnos todavía.</td></tr> }</tbody></table>
+    </div>
+  }
+</div>

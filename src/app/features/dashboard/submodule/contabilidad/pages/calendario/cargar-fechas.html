@@ -1,0 +1,206 @@
+<div class="fd-velo" (click)="cerrar.emit()"></div>
+<section class="fd fd--ancho" role="dialog" aria-modal="true" aria-labelledby="cf-titulo">
+  <header class="fd__cab">
+    <h2 id="cf-titulo"><mat-icon>upload</mat-icon> Cargar tabla de vencimientos</h2>
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+  </header>
+
+  <ng-template #bloquePropuestas>
+    @if (confirmacion(); as c) {
+      <div class="fin-aviso fin-aviso--ok">
+        <mat-icon>task_alt</mat-icon>
+        <span>Quedó confirmada: <strong>{{ c.resultado.fechas }}</strong> fecha(s) de <strong>{{ c.nombre }}</strong> {{ c.anio }}.
+          El calendario se recalculó en todas las empresas que ya lo tenían generado.</span>
+      </div>
+      @if (resumenRecalculo().length) {
+        <div class="fin-tabla-envoltura cf-tabla">
+          <table class="fin-tabla">
+            <thead><tr><th>Empresa</th><th class="fin-cifra">Nuevas</th><th class="fin-cifra">Recalculadas</th><th class="fin-cifra">Siguen sin fecha</th></tr></thead>
+            <tbody>
+              @for (e of resumenRecalculo(); track e.empresa) {
+                <tr><td class="fin-mono">{{ e.empresa }}</td><td class="fin-cifra">{{ e.creadas }}</td><td class="fin-cifra">{{ e.recalculadas }}</td>
+                  <td class="fin-cifra" [class.fin-neg]="e.sin_fecha > 0">{{ e.sin_fecha }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="fin-ayuda">Ninguna empresa tenía generado el calendario de {{ c.anio }}: las fechas se usarán al generarlo.</p>
+      }
+    }
+    @if (errorPropuestas()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorPropuestas() }}</span></div>
+    }
+    @if (propuestas().length) {
+      <section class="cf-propuestas" aria-labelledby="cf-prop-titulo">
+        <h3 id="cf-prop-titulo"><mat-icon>rule</mat-icon> Propuestas por confirmar <span class="fin-chip fin-chip--warn">{{ propuestas().length }}</span></h3>
+        <p class="fin-ayuda">Una propuesta no cambia ningún plazo: al confirmarla otra persona se recalculan las empresas.</p>
+        <ul class="cf-propuestas__lista">
+          @for (p of propuestas(); track p.id) {
+            <li>
+              <div class="cf-prop__txt">
+                <strong>{{ nombreObligacion(p.obligacion) }} {{ p.anio }}</strong>
+                <span class="fin-chip">{{ p.tipo === 'EXTRAORDINARIO' ? 'Plazo extraordinario' : 'Tabla normal' }}</span>
+                @if (p.validar) { <span class="fin-chip fin-chip--info">Valida la regla</span> }
+                <small>{{ filas(p).length }} fecha(s) · {{ p.fuente }}</small>
+                <small>Propuso {{ p.propuesto_por }}, {{ fechaHora(p.propuesto_en) }}</small>
+              </div>
+              <div class="cf-prop__acciones">
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="filasAbiertas.set(filasAbiertas() === p.id ? null : p.id)" [attr.aria-expanded]="filasAbiertas() === p.id">
+                  <mat-icon>{{ filasAbiertas() === p.id ? 'expand_less' : 'expand_more' }}</mat-icon> Filas
+                </button>
+                <span class="cf-envoltura" [matTooltip]="esMia(p) ? 'Quien propone no confirma: debe hacerlo otra persona' : ''">
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="confirmar(p)" [disabled]="esMia(p) || ocupadaPropuesta() === p.id"><mat-icon>task_alt</mat-icon> Confirmar</button>
+                </span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirRechazo(p)" [disabled]="ocupadaPropuesta() === p.id"><mat-icon>block</mat-icon> Rechazar</button>
+              </div>
+              @if (rechazando() === p.id) {
+                <div class="cf-prop__rechazo">
+                  <label class="fin-campo"><span>Motivo del rechazo</span>
+                    <textarea class="fin-textarea" rows="2" maxlength="500" [value]="motivo()" (input)="motivo.set($any($event.target).value)"></textarea>
+                  </label>
+                  <div class="cf-prop__acciones">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="rechazando.set(null)">Cancelar</button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="rechazar(p)" [disabled]="!motivo().trim() || ocupadaPropuesta() === p.id">Rechazar propuesta</button>
+                  </div>
+                </div>
+              }
+              @if (filasAbiertas() === p.id) {
+                <div class="fin-tabla-envoltura cf-tabla cf-prop__filas">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Periodo</th><th>Dígitos</th><th>Fecha</th></tr></thead>
+                    <tbody>
+                      @for (f of filas(p); track $index) {
+                        <tr><td class="fin-cifra">{{ f.periodo }}</td><td class="fin-mono">{{ f.digitos || 'todos' }}{{ f.municipio ? ' · ' + f.municipio : '' }}</td><td>{{ fechaCorta(f.fecha) }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  </ng-template>
+
+  @if (resultado(); as r) {
+    <div class="fd__cuerpo">
+      <div class="fin-aviso fin-aviso--ok" role="status">
+        <mat-icon>task_alt</mat-icon>
+        <span><strong>Quedó propuesta, la confirma otra persona.</strong> {{ r.fechas }} fecha(s) de {{ elegida()?.nombre }} {{ anio() }} ({{ tipo() === 'NORMAL' ? 'tabla normal' : 'plazo extraordinario' }}).
+          Hasta entonces no cambia ningún plazo.</span>
+      </div>
+      <ng-container [ngTemplateOutlet]="bloquePropuestas" />
+    </div>
+    <footer class="fd__pie"><button type="button" class="fin-btn fin-btn--primario" (click)="cerrar.emit()">Listo</button></footer>
+  } @else {
+    <div class="fd__cuerpo">
+      <ng-container [ngTemplateOutlet]="bloquePropuestas" />
+      <div class="cf-rejilla">
+        <label class="fin-campo cf-obl">
+          <span>Obligación</span>
+          <select class="fin-select" (change)="elegir($any($event.target).value)">
+            <option value="" [selected]="!obligacion()" disabled>Elija la obligación…</option>
+            @if (opciones().pendientes.length) {
+              <optgroup label="Sin fecha (les falta la tabla)">
+                @for (o of opciones().pendientes; track o.codigo) {
+                  <option [value]="o.codigo" [selected]="o.codigo === obligacion()">{{ o.nombre }} · {{ textoAutoridad(o.autoridad) }}</option>
+                }
+              </optgroup>
+            }
+            <optgroup label="Todas las obligaciones">
+              @for (o of opciones().otras; track o.codigo) {
+                <option [value]="o.codigo" [selected]="o.codigo === obligacion()">{{ o.nombre }} · {{ textoAutoridad(o.autoridad) }}</option>
+              }
+            </optgroup>
+          </select>
+        </label>
+        <label class="fin-campo">
+          <span>Año</span>
+          <input type="number" class="fin-input fin-input--num" min="2020" max="2100" [value]="anio()" (input)="anio.set(+$any($event.target).value)" />
+        </label>
+        <div class="fin-campo">
+          <span>Tipo</span>
+          <div class="cf-segmento" role="radiogroup" aria-label="Tipo de fechas">
+            <button type="button" role="radio" [attr.aria-checked]="tipo() === 'NORMAL'" [class.activo]="tipo() === 'NORMAL'" (click)="tipo.set('NORMAL')">Normal</button>
+            <button type="button" role="radio" [attr.aria-checked]="tipo() === 'EXTRAORDINARIO'" [class.activo]="tipo() === 'EXTRAORDINARIO'" (click)="tipo.set('EXTRAORDINARIO')"
+                    matTooltip="Plazo extraordinario: gana sobre la tabla normal (p. ej. una ampliación por decreto)">Extraordinario</button>
+          </div>
+        </div>
+        <label class="fin-campo cf-fuente">
+          <span>Fuente / norma (obligatoria)</span>
+          <input class="fin-input" [class.fin-input--error]="!fuente().trim() && fechas().length > 0" [value]="fuente()" (input)="fuente.set($any($event.target).value)"
+                 placeholder="Ej.: Decreto 2229 de 2023, art. 1.6.1.13.2.12 — calendario 2026" />
+        </label>
+      </div>
+
+      @if (elegida(); as o) {
+        <p class="cf-regla">
+          <mat-icon>info</mat-icon>
+          <span><strong>{{ o.nombre }}</strong> ({{ o.periodicidad.toLowerCase() }}) vence {{ textoRegla() }}.
+            Periodos válidos: {{ rangoPeriodos()[0] === rangoPeriodos()[1] ? rangoPeriodos()[0] + ' (anual)' : rangoPeriodos()[0] + ' a ' + rangoPeriodos()[1] }}.
+            @if (o.estado_regla === 'PENDIENTE_VALIDACION') { La regla está <strong>pendiente de validación</strong>. }</span>
+        </p>
+      }
+
+      <div class="cf-pegar">
+        <div class="cf-pegar__cab">
+          <label for="cf-texto" class="cf-etiqueta">Pegue desde Excel: <kbd>periodo</kbd> <kbd>dígitos del NIT</kbd> <kbd>fecha dd/mm/aaaa</kbd> <span class="fin-mute">[municipio]</span></label>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="usarEjemplo()" [disabled]="!obligacion()"><mat-icon>auto_fix_high</mat-icon> Ejemplo</button>
+        </div>
+        <textarea id="cf-texto" class="fin-textarea fin-mono cf-texto" rows="7" [value]="texto()" (input)="texto.set($any($event.target).value)"
+                  placeholder="1	1	10/02/2026&#10;1	2	11/02/2026&#10;1	01-05	12/02/2026"></textarea>
+        <p class="fin-ayuda">
+          Columnas separadas por tabulador (así pega Excel) o «;». Rangos de dígitos como <code>01-05</code> o <code>96 a 00</code> se abren en una fila por
+          dígito. Con solo dos columnas (periodo, fecha) la fecha aplica a todos los NIT. La primera línea puede ser el encabezado.
+        </p>
+      </div>
+
+      @if (revision().length) {
+        <div class="cf-resumen">
+          <span class="fin-chip fin-chip--ok">{{ fechas().length }} fecha(s) listas</span>
+          @if (errores()) { <span class="fin-chip fin-chip--danger">{{ errores() }} línea(s) con error</span> }
+        </div>
+        <div class="fin-tabla-envoltura cf-tabla">
+          <table class="fin-tabla">
+            <thead><tr><th>Línea</th><th>Periodo</th><th>Dígitos</th><th>Fecha</th><th>Revisión</th></tr></thead>
+            <tbody>
+              @for (l of revision(); track l.linea) {
+                @if (l.error) {
+                  <tr class="cf-fila--error"><td class="fin-mono">{{ l.linea }}</td><td colspan="3" class="fin-mono cf-bruto">{{ l.texto }}</td><td>{{ l.error }}</td></tr>
+                } @else {
+                  @for (f of l.filas; track $index; let primero = $first) {
+                    <tr>
+                      <td class="fin-mono">{{ primero ? l.linea : '' }}</td>
+                      <td class="fin-cifra">{{ f.periodo }}</td>
+                      <td class="fin-mono">{{ f.digitos || 'todos' }}{{ f.municipio ? ' · ' + f.municipio : '' }}</td>
+                      <td>{{ fechaDia(f.fecha) }} <span class="fin-mute">{{ fechaCorta(f.fecha) }}</span></td>
+                      <td>@if (primero && l.avisos.length) { <span class="cf-aviso">{{ l.avisos.join(' · ') }}</span> } @else { <mat-icon class="cf-ok">check</mat-icon> }</td>
+                    </tr>
+                  }
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <label class="fin-check cf-validar">
+        <input type="checkbox" [checked]="validar()" (change)="validar.set($any($event.target).checked)" />
+        Dar la regla por validada con esta fuente (la obligación deja de estar «pendiente de validación»)
+      </label>
+
+      @if (error()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+      }
+    </div>
+    <footer class="fd__pie">
+      <span class="fin-ayuda fd__pie-ayuda"><mat-icon class="cf-candado">admin_panel_settings</mat-icon> Solo administradores. Queda propuesta: al confirmarla otra persona se recalculan todas las empresas.</span>
+      <button type="button" class="fin-btn" (click)="cerrar.emit()">Cancelar</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="enviar()" [disabled]="!puedeEnviar()">
+        <mat-icon>upload</mat-icon> {{ enviando() ? 'Enviando…' : 'Proponer ' + fechas().length + ' fecha(s)' }}
+      </button>
+    </footer>
+  }
+</section>

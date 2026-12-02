@@ -1,0 +1,92 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">traffic</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Cumplimiento por obligación</h1>
+      <p>Cada obligación tributaria del calendario con su vencimiento, su borrador y si la definición oficial (renglones, tarifas, formatos) ya está validada.
+        Contabilidad prepara y concilia; la presentación se hace en el portal de la DIAN o del municipio y aquí se registra el número.</p>
+    </div>
+    <div class="fin-encabezado__acciones es-barra">
+      <label>Año
+        <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)" aria-label="Año">
+          @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+        </select>
+      </label>
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar(anio())" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (datos()?.['aviso']) { <div class="fin-aviso fin-aviso--warn"><mat-icon>event_busy</mat-icon><span>{{ datos()?.['aviso'] }}</span></div> }
+
+  <div class="es-kpis">
+    @for (s of ['ROJO', 'AMARILLO', 'AZUL', 'VERDE', 'GRIS']; track s) {
+      <div class="fin-card es-kpi"><span><i class="es-semaforo es-semaforo--{{ s }}"></i>{{ textoSemaforo(s) }}</span><strong>{{ semaforos()[s] ?? 0 }}</strong></div>
+    }
+    <div class="fin-card es-kpi"><span>Definiciones pendientes</span><strong>{{ pendientes() }}</strong><small>de {{ definiciones().length }}</small></div>
+  </div>
+
+  <section class="fin-card es-seccion" aria-label="Obligaciones">
+    <h2><mat-icon>checklist</mat-icon> Obligaciones de {{ anio() }}</h2>
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Estado</th><th>Obligación</th><th>Período</th><th>Vence</th><th>Borrador</th><th>Definición oficial</th><th>Siguiente paso</th><th></th></tr></thead>
+        <tbody>
+          @if (cargando() && !obligaciones().length) { <tr><td colspan="8"><div class="fin-esqueleto"></div></td></tr> }
+          @for (o of obligaciones(); track o['id']) {
+            <tr>
+              <td><i class="es-semaforo es-semaforo--{{ o['semaforo'] }}"></i>{{ textoSemaforo(o['semaforo']) }}</td>
+              <td><strong>{{ o['nombre'] }}</strong><div class="fin-mute">{{ o['autoridad'] }}{{ o['formulario'] ? ' · ' + o['formulario'] : '' }}</div></td>
+              <td>{{ o['etiqueta'] }}</td>
+              <td>{{ o['vencimiento'] ? fecha(o['vencimiento']) : 'Sin fecha: cárguela en el calendario' }}
+                @if (o['aviso_reversa']; as ar) { <div class="fin-mute">{{ ar }}</div> }
+                @if (o['vencimiento_norma']?.['aviso']; as av) { <div class="fin-mute" [matTooltip]="o['vencimiento_norma']['supuesto']">{{ av }}</div> }
+                @if (o['dias_para_vencer'] !== null && o['semaforo'] !== 'VERDE') { <div class="fin-mute">{{ o['dias_para_vencer'] < 0 ? 'vencida hace ' + (-o['dias_para_vencer']) + ' d' : 'en ' + o['dias_para_vencer'] + ' d' }}</div> }
+              </td>
+              <td>
+                @if (o['borrador']; as b) {
+                  v{{ b['version'] }} · {{ b['estado'] }}
+                  <div class="fin-mute">{{ pesos(b['total_a_pagar']) }}{{ b['bloqueantes'] ? ' · ' + b['bloqueantes'] + ' bloqueante(s)' : '' }}</div>
+                } @else if (o['formatos']) {
+                  {{ o['formatos'].length }} formato(s)
+                } @else { <span class="fin-mute">Sin borrador</span> }
+              </td>
+              <td>
+                @if (o['definicion_vigente'] === true) { <span class="fin-chip fin-chip--ok">Vigente</span> }
+                @else if (o['definicion_vigente'] === false) { <span class="fin-chip fin-chip--warn" [matTooltip]="o['definicion']?.['norma'] ?? ''">Pendiente</span> }
+                @else { <span class="fin-mute">—</span> }
+              </td>
+              <td>{{ o['accion'] }}</td>
+              <td><button type="button" class="fin-btn fin-btn--sm" (click)="abrir(o)">Abrir</button></td>
+            </tr>
+          } @empty {
+            @if (!cargando()) { <tr><td colspan="8"><div class="fin-vacio">No hay obligaciones tributarias en el calendario de {{ anio() }}.</div></td></tr> }
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <app-fin-indicadores-regulatorios [anio]="anio()" />
+
+  <section class="fin-card es-seccion" aria-label="Definiciones">
+    <h2><mat-icon>gavel</mat-icon> Definiciones oficiales del frente</h2>
+    <p class="es-nota">Lo que prescriben la DIAN, los municipios o la Supersociedades no se inventa: mientras una definición esté pendiente, su borrador es solo un papel de trabajo
+      y su archivo sale como vista previa marcada.</p>
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Definición</th><th>Estado</th><th>Fuente que falta cargar</th><th></th></tr></thead>
+        <tbody>
+          @for (d of definiciones(); track d['clave']) {
+            <tr>
+              <td><strong>{{ d['nombre'] }}</strong><div class="es-mono fin-mute">{{ d['clave'] }}</div></td>
+              <td><span [class]="d['estado'] === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ d['estado'] }}</span></td>
+              <td>{{ d['norma'] }}</td>
+              <td>@if (esParametro(d['clave'])) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="irParametro(d['clave'])">Ver</button> }</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

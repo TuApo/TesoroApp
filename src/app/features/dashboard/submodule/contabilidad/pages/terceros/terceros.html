@@ -1,0 +1,436 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>groups</mat-icon> Terceros · Registro dorado del grupo</div>
+      <h1>Terceros</h1>
+      <p>Un NIT es un solo tercero para todas las empresas. Haga clic en un nombre para ver su ficha; los duplicados se fusionan con supervisión y las cuentas bancarias nuevas quedan bloqueadas hasta su doble aprobación.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="recargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Actualizar</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="nuevo()"><mat-icon>person_add</mat-icon> Nuevo tercero</button>
+    </div>
+  </header>
+
+  <!-- Pestañas -->
+  <div class="ter-pestanas" role="tablist" aria-label="Vistas de terceros">
+    <button type="button" role="tab" class="ter-pestana" [class.activa]="vista() === 'directorio'" [attr.aria-selected]="vista() === 'directorio'" (click)="verDirectorio()">
+      <mat-icon>contacts</mat-icon> Directorio <span class="ter-pestana__n">{{ filas().length }}</span>
+    </button>
+    <button type="button" role="tab" class="ter-pestana" [class.activa]="vista() === 'duplicados'" [attr.aria-selected]="vista() === 'duplicados'" (click)="verDuplicados()">
+      <mat-icon>content_copy</mat-icon> Posibles duplicados
+      @if (duplicados(); as d) { <span class="ter-pestana__n" [class.ter-pestana__n--warn]="d.length > 0">{{ d.length }}</span> }
+    </button>
+  </div>
+
+  @if (vista() === 'directorio') {
+    <section class="fin-card">
+      <div class="fin-card__cuerpo ter-filtros">
+        <label class="ter-buscar">
+          <mat-icon>search</mat-icon>
+          <input id="ter-buscar" type="search" class="fin-input" placeholder="NIT, cédula, nombre o correo…" autocomplete="off" spellcheck="false"
+                 [value]="q()" (input)="buscar($any($event.target).value)" aria-label="Buscar terceros" />
+          <kbd>/</kbd>
+        </label>
+        <div class="ter-roles" role="group" aria-label="Filtrar por rol">
+          <button type="button" class="ter-rol" [class.activo]="!rol()" (click)="filtrarRol('')">Todos</button>
+          @for (r of rolesFiltro; track r) {
+            <button type="button" class="ter-rol" [class.activo]="rol() === r" [attr.aria-pressed]="rol() === r" (click)="filtrarRol(r)">{{ nombreRol(r) }}</button>
+          }
+        </div>
+      </div>
+      @if (error()) { <div class="fin-aviso fin-aviso--error ter-aviso"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+    </section>
+
+    <app-tabla-estandar
+      id="fincore-terceros"
+      titulo="Terceros"
+      modulo="Contabilidad"
+      entidad="tercero"
+      [datos]="filas()"
+      [columnas]="columnas()"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [cargando]="cargando()"
+      [busqueda]="false"
+      [seleccionable]="false"
+      [vacio]="q() || rol() ? 'Ningún tercero coincide con la búsqueda. Pruebe con el NIT sin DV o parte del nombre.' : 'Aún no hay terceros. Cree el primero con «Nuevo tercero».'"
+      (filaClick)="ver($event)">
+
+      <ng-template tablaCelda="nombre" let-t>
+        <button type="button" class="fin-enlace ter-nombre" (click)="ver(t)" [matTooltip]="'Ver ficha de ' + t.nombre">{{ t.nombre }}</button>
+        @if (t.nombre_comercial) { <div class="ter-sub">{{ t.nombre_comercial }}</div> }
+      </ng-template>
+
+      <ng-template tablaCelda="perfil" let-t>
+        <span class="ter-flags">
+          <span [class]="t.declarante ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ t.declarante ? 'Declarante' : 'No declarante' }}</span>
+          @if (t.autorretenedor) { <span class="fin-chip fin-chip--info">Autorret.</span> }
+          @if (t.gran_contribuyente) { <span class="fin-chip fin-chip--violeta">Gran contrib.</span> }
+        </span>
+      </ng-template>
+
+      <ng-template tablaAcciones let-t>
+        <span class="ter-acciones">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="editar(t)" matTooltip="Editar" aria-label="Editar tercero"><mat-icon>edit</mat-icon></button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirCuentas(t)" matTooltip="Cuentas bancarias" aria-label="Cuentas bancarias"><mat-icon>account_balance</mat-icon></button>
+        </span>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else {
+    <!-- Posibles duplicados -->
+    <section class="fin-card">
+      <div class="fin-card__cab">
+        <h2><mat-icon>content_copy</mat-icon> Posibles duplicados</h2>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargarDuplicados()" [disabled]="cargandoDup()"><mat-icon>refresh</mat-icon> Volver a buscar</button>
+      </div>
+      <div class="fin-card__cuerpo">
+        <p class="fin-ayuda ter-ayuda">El servidor compara el nombre sin tipo societario (S.A.S., LTDA) y los números que difieren en un dígito (el DV pegado al NIT es el error más común). Fusionar deja un solo registro dorado; el otro queda marcado <strong>FUSIONADO</strong>, no se borra.</p>
+        @if (errorDup()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorDup() }}</span></div> }
+        @if (cargandoDup()) {
+          <div class="ter-esqueleto"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+        } @else {
+          @for (p of duplicados() ?? []; track p.a_id + p.b_id) {
+            <article class="ter-par">
+              <button type="button" class="ter-par__lado" (click)="verTercero(p.a_id, p.a_nombre)" matTooltip="Ver ficha">
+                <strong>{{ p.a_nombre }}</strong><span class="fin-mono">{{ nit(p.a_numero) }}</span>
+              </button>
+              <mat-icon class="ter-par__igual" aria-hidden="true">compare_arrows</mat-icon>
+              <button type="button" class="ter-par__lado" (click)="verTercero(p.b_id, p.b_nombre)" matTooltip="Ver ficha">
+                <strong>{{ p.b_nombre }}</strong><span class="fin-mono">{{ nit(p.b_numero) }}</span>
+              </button>
+              <div class="ter-par__motivo">
+                @if (puntajeDuplicado(p); as pct) { <span class="fin-chip fin-chip--violeta" matTooltip="Qué tan probable es que sean el mismo tercero">{{ pct }}</span> }
+                <span class="fin-chip fin-chip--warn">{{ motivoDuplicado(p) }}</span>
+              </div>
+              <button type="button" class="fin-btn fin-btn--sm ter-par__accion" (click)="abrirFusion(p)"><mat-icon>merge</mat-icon> Fusionar…</button>
+            </article>
+          } @empty {
+            <div class="fin-vacio"><mat-icon>verified</mat-icon><h3>Sin posibles duplicados</h3><span>El directorio está limpio según las reglas del servidor.</span></div>
+          }
+        }
+      </div>
+    </section>
+  }
+</div>
+
+<!-- ══ Editor de tercero ══════════════════════════════════════════════════ -->
+@if (editorAbierto()) {
+  <div class="fd-velo" (click)="cerrarEditor()"></div>
+  <section class="fd fd--ancho" role="dialog" aria-modal="true" aria-labelledby="ter-editor-titulo">
+    <header class="fd__cab">
+      <h2 id="ter-editor-titulo"><mat-icon>{{ editando() ? 'edit' : 'person_add' }}</mat-icon> {{ editando() ? 'Editar tercero' : 'Nuevo tercero' }}</h2>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarEditor()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+
+    <div class="fd__cuerpo">
+      <!-- Identificación -->
+      <fieldset class="ter-bloque">
+        <legend>Identificación</legend>
+        <div class="ter-rejilla">
+          <label class="fin-campo">
+            <span>Tipo de documento</span>
+            <select class="fin-select" [ngModel]="form().tipo_documento" (ngModelChange)="cambiarTipoDoc($event)" [disabled]="!!editando()">
+              @for (t of tiposDoc(); track t.codigo) {
+                <option [value]="t.codigo">{{ t.codigo }} · {{ t.nombre }}{{ t.estado !== 'VIGENTE' ? ' (por validar)' : '' }}</option>
+              }
+              @if (!tiposDoc().length) { <option value="31">31 · NIT</option><option value="13">13 · Cédula de ciudadanía</option> }
+            </select>
+          </label>
+          <label class="fin-campo">
+            <span>Número {{ form().tipo_documento === '31' ? '(el DV se calcula)' : '' }}</span>
+            <input id="ter-numero" class="fin-input fin-mono" [class.fin-input--error]="dvNoCoincide() || !!existente()" autocomplete="off" inputmode="numeric"
+                   [ngModel]="form().numero" (ngModelChange)="cambiarNumero($event)" [disabled]="!!editando()" placeholder="900814587" />
+          </label>
+          <div class="ter-dv" aria-live="polite">
+            @if (editando(); as ed) {
+              <span class="ter-dv__valor">{{ nit(ed.numero, ed.dv) }}</span>
+              <span class="fin-ayuda">El documento no se cambia; si está mal, cree el correcto y fusione.</span>
+            } @else if (consultandoDv()) {
+              <span class="fin-ayuda">Calculando…</span>
+            } @else if (infoDv(); as i) {
+              @if (form().tipo_documento === '31') {
+                <span class="ter-dv__valor">{{ i.formateado }}</span>
+                <span class="fin-ayuda">DV calculado: <strong>{{ i.dv }}</strong></span>
+              } @else {
+                <span class="ter-dv__valor">{{ nit(i.numero) }}</span>
+              }
+            } @else {
+              <span class="fin-ayuda">Escriba el número sin puntos; el DV se muestra al instante.</span>
+            }
+          </div>
+        </div>
+        @if (dvNoCoincide()) {
+          <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>El DV escrito ({{ numeroPartes().dvEscrito }}) no corresponde a ese NIT: debe ser <strong>{{ infoDv()?.dv }}</strong>.</span></div>
+        }
+        @if (existente(); as idExistente) {
+          <div class="fin-aviso fin-aviso--warn">
+            <mat-icon>warning</mat-icon>
+            <span>Ya existe un tercero con este número en el grupo.
+              <button type="button" class="fin-enlace" (click)="verTercero(idExistente, 'Tercero existente')">Ver su ficha</button> ·
+              <button type="button" class="fin-enlace" (click)="editarExistente(idExistente)">Editarlo</button>
+            </span>
+          </div>
+        }
+
+        <div class="ter-segmento" role="radiogroup" aria-label="Tipo de persona">
+          <button type="button" role="radio" [attr.aria-checked]="form().tipo_persona === 'JURIDICA'" [class.activo]="form().tipo_persona === 'JURIDICA'" (click)="cambiarPersona('JURIDICA')"><mat-icon>domain</mat-icon> Persona jurídica</button>
+          <button type="button" role="radio" [attr.aria-checked]="form().tipo_persona === 'NATURAL'" [class.activo]="form().tipo_persona === 'NATURAL'" (click)="cambiarPersona('NATURAL')"><mat-icon>person</mat-icon> Persona natural</button>
+        </div>
+
+        @if (form().tipo_persona === 'JURIDICA') {
+          <div class="ter-rejilla ter-rejilla--2">
+            <label class="fin-campo"><span>Razón social *</span>
+              <input class="fin-input" [ngModel]="form().razon_social" (ngModelChange)="campo('razon_social', $event)" placeholder="Como aparece en el RUT" /></label>
+            <label class="fin-campo"><span>Nombre comercial</span>
+              <input class="fin-input" [ngModel]="form().nombre_comercial" (ngModelChange)="campo('nombre_comercial', $event)" /></label>
+          </div>
+        } @else {
+          <div class="ter-rejilla ter-rejilla--2">
+            <label class="fin-campo"><span>Nombres *</span>
+              <input class="fin-input" [ngModel]="form().nombres" (ngModelChange)="campo('nombres', $event)" /></label>
+            <label class="fin-campo"><span>Apellidos</span>
+              <input class="fin-input" [ngModel]="form().apellidos" (ngModelChange)="campo('apellidos', $event)" /></label>
+          </div>
+        }
+      </fieldset>
+
+      <!-- Contacto -->
+      <fieldset class="ter-bloque">
+        <legend>Contacto</legend>
+        <div class="ter-rejilla ter-rejilla--3">
+          <label class="fin-campo"><span>Correo</span>
+            <input class="fin-input" type="email" [ngModel]="form().email" (ngModelChange)="campo('email', $event)" autocomplete="off" /></label>
+          <label class="fin-campo"><span>Correo de facturación</span>
+            <input class="fin-input" type="email" [ngModel]="form().email_facturacion" (ngModelChange)="campo('email_facturacion', $event)" autocomplete="off" /></label>
+          <label class="fin-campo"><span>Teléfono</span>
+            <input class="fin-input" type="tel" [ngModel]="form().telefono" (ngModelChange)="campo('telefono', $event)" /></label>
+          <label class="fin-campo ter-span-2"><span>Dirección</span>
+            <input class="fin-input" [ngModel]="form().direccion" (ngModelChange)="campo('direccion', $event)" /></label>
+          <label class="fin-campo"><span>Municipio (código DANE)</span>
+            <input class="fin-input fin-mono" list="ter-municipios" maxlength="5" [ngModel]="form().municipio_dane" (ngModelChange)="campo('municipio_dane', $event)" placeholder="11001" />
+            <datalist id="ter-municipios">
+              @for (m of municipios(); track m.codigo) { <option [value]="m.codigo">{{ m.nombre }}</option> }
+            </datalist>
+            @if (nombreMunicipio(form().municipio_dane); as nm) { <small class="fin-ayuda">{{ nm }}</small> }
+          </label>
+          <label class="fin-campo"><span>Código postal</span>
+            <input class="fin-input fin-mono" maxlength="6" inputmode="numeric" [ngModel]="form().codigo_postal" (ngModelChange)="campo('codigo_postal', $event)" />
+            <small class="fin-ayuda">Obligatorio para el vendedor de un documento soporte.</small></label>
+        </div>
+      </fieldset>
+
+      <!-- Tributario -->
+      <fieldset class="ter-bloque">
+        <legend>Perfil tributario</legend>
+        <div class="ter-rejilla ter-rejilla--2">
+          <label class="fin-campo"><span>Régimen</span>
+            <select class="fin-select" [ngModel]="form().regimen" (ngModelChange)="campo('regimen', $event)">
+              <option value="">Sin indicar</option>
+              @for (r of regimenes; track r.codigo) { <option [value]="r.codigo">{{ r.nombre }}</option> }
+            </select>
+          </label>
+          <label class="fin-campo"><span>Actividad económica (CIIU)</span>
+            <input class="fin-input fin-mono" [ngModel]="form().ciiu" (ngModelChange)="campo('ciiu', $event)" placeholder="8010, 7820…" /></label>
+        </div>
+        <div class="ter-casillas">
+          <label class="fin-check"><input type="checkbox" [ngModel]="form().declarante" (ngModelChange)="campo('declarante', $event)" /> Declarante de renta</label>
+          <label class="fin-check"><input type="checkbox" [ngModel]="form().autorretenedor" (ngModelChange)="campo('autorretenedor', $event)" /> Autorretenedor</label>
+          <label class="fin-check"><input type="checkbox" [ngModel]="form().gran_contribuyente" (ngModelChange)="campo('gran_contribuyente', $event)" /> Gran contribuyente</label>
+          <label class="fin-check"><input type="checkbox" [ngModel]="form().responsable_iva" (ngModelChange)="campo('responsable_iva', $event)" /> Responsable de IVA</label>
+          <label class="fin-check"><input type="checkbox" [ngModel]="form().obligado_facturar" (ngModelChange)="campo('obligado_facturar', $event)" /> Obligado a facturar</label>
+        </div>
+        <div class="fin-campo">
+          <span>Responsabilidades del RUT</span>
+          <div class="ter-chips" role="group" aria-label="Responsabilidades del RUT">
+            @for (r of responsabilidadesRut(); track r.codigo) {
+              <button type="button" class="ter-chip" [class.activo]="form().responsabilidades.includes(r.codigo)" [attr.aria-pressed]="form().responsabilidades.includes(r.codigo)"
+                      (click)="alternarLista('responsabilidades', r.codigo)">
+                <mat-icon>{{ form().responsabilidades.includes(r.codigo) ? 'check' : 'add' }}</mat-icon><span class="fin-mono">{{ r.codigo }}</span> {{ r.nombre }}
+              </button>
+            } @empty { <span class="fin-ayuda">Cargando el catálogo…</span> }
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Roles -->
+      <fieldset class="ter-bloque">
+        <legend>Roles en el grupo</legend>
+        <div class="ter-chips" role="group" aria-label="Roles">
+          @for (r of roles; track r.codigo) {
+            <button type="button" class="ter-chip" [class.activo]="form().roles.includes(r.codigo)" [attr.aria-pressed]="form().roles.includes(r.codigo)"
+                    (click)="alternarLista('roles', r.codigo)">
+              <mat-icon>{{ form().roles.includes(r.codigo) ? 'check' : 'add' }}</mat-icon> {{ r.nombre }}
+            </button>
+          }
+        </div>
+      </fieldset>
+
+      @if (errorForm()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+    </div>
+
+    <footer class="fd__pie">
+      <span class="fin-ayuda fd__pie-ayuda">
+        @if (nombreVista()) { <strong>{{ nombreVista() }}</strong> } @else { Falta el nombre }
+        · <kbd>Ctrl</kbd> + <kbd>Enter</kbd> guarda
+      </span>
+      <button type="button" class="fin-btn" (click)="cerrarEditor()">Cancelar</button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="guardar()" [disabled]="!formValido() || guardando()">
+        <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> {{ editando() ? 'Guardar cambios' : 'Crear tercero' }}
+      </button>
+    </footer>
+  </section>
+}
+
+<!-- ══ Cuentas bancarias ══════════════════════════════════════════════════ -->
+@if (cuentasDe(); as t) {
+  <div class="fd-velo" (click)="cerrarCuentas()"></div>
+  <section class="fd" role="dialog" aria-modal="true" aria-labelledby="ter-cuentas-titulo">
+    <header class="fd__cab">
+      <h2 id="ter-cuentas-titulo"><mat-icon>account_balance</mat-icon> Cuentas bancarias</h2>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarCuentas()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="fd__cuerpo">
+      <p class="ter-quien"><strong>{{ t.nombre }}</strong> · <span class="fin-mono">{{ nit(t.numero, t.dv) }}</span></p>
+
+      @if (cargandoCuentas() && !cuentas().length) { <div class="ter-esqueleto"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div> }
+      @for (c of cuentas(); track c.id) {
+        <article class="ter-cb" [class.ter-cb--activa]="c.estado === 'ACTIVA'" [class.ter-cb--llave]="esLlave(c)">
+          <mat-icon class="ter-cb__icono">{{ esLlave(c) ? 'key' : 'account_balance' }}</mat-icon>
+          <div class="ter-cb__datos">
+            @if (esLlave(c)) {
+              <strong>Llave Bre-B · {{ tipoLlave(c) }}</strong>
+              <span>Pago inmediato · <span class="fin-mono">{{ finalDestino(c) }}</span></span>
+            } @else {
+              <strong>{{ nombreBanco(c) }}</strong>
+              <span>{{ nombreTipoCuenta(c.tipo) }} · <span class="fin-mono">****{{ c.numero.slice(-4) }}</span></span>
+            }
+            @if (c.titular) { <span class="fin-ayuda">Titular: {{ c.titular }} {{ c.titular_documento ? '· ' + c.titular_documento : '' }}</span> }
+            <span class="fin-ayuda">Registró {{ c.creado_por ?? '—' }} · {{ fechaHora(fechaIso(c.creado_en)) }}</span>
+          </div>
+          <div class="ter-cb__estado">
+            <span [class]="c.estado === 'ACTIVA' ? 'fin-chip fin-chip--ok' : c.estado === 'PENDIENTE_APROBACION' ? 'fin-chip fin-chip--warn' : 'fin-chip fin-chip--danger'">
+              {{ c.estado === 'PENDIENTE_APROBACION' ? 'Pendiente de aprobación' : c.estado === 'ACTIVA' ? 'Activa' : c.estado }}
+            </span>
+            <span class="ter-cb__aprob" [matTooltip]="(c.aprobado_por ? '1.ª: ' + c.aprobado_por : 'Sin aprobaciones') + (c.aprobado2_por ? ' · 2.ª: ' + c.aprobado2_por : '')">
+              <span class="ter-cb__punto" [class.si]="aprobaciones(c) >= 1"></span><span class="ter-cb__punto" [class.si]="aprobaciones(c) >= 2"></span>
+              {{ aprobaciones(c) }} de 2 aprobaciones
+            </span>
+            @if (horasRestantes(c) > 0) {
+              <span class="fin-chip fin-chip--danger" [matTooltip]="'Bloqueada hasta ' + fechaHora(fechaIso(c.bloqueada_hasta))"><mat-icon>lock_clock</mat-icon> Bloqueada {{ horasRestantes(c) }} h más</span>
+            }
+            @if (c.estado === 'PENDIENTE_APROBACION') {
+              <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobarCuenta(c)"><mat-icon>verified</mat-icon> Aprobar</button>
+            }
+          </div>
+        </article>
+      } @empty {
+        @if (!cargandoCuentas()) { <p class="fin-ayuda">Este tercero no tiene cuentas bancarias registradas.</p> }
+      }
+
+      <h3 class="ter-sec">Agregar cuenta</h3>
+      <div class="fin-aviso fin-aviso--warn">
+        <mat-icon>lock_clock</mat-icon>
+        <span>La cuenta nueva queda <strong>BLOQUEADA {{ horasBloqueo() }} h</strong> para pagos y <strong>pendiente de doble aprobación</strong>: dos personas distintas entre sí y de quien la registra (control contra fraude por cambio de cuenta).</span>
+      </div>
+      <div class="ter-rejilla ter-rejilla--2">
+        <label class="fin-campo"><span>Banco *</span>
+          <select class="fin-select" [ngModel]="formCuenta().banco" (ngModelChange)="campoCuenta('banco', $event)">
+            <option value="">Elija el banco…</option>
+            @for (b of bancos(); track b.codigo) { <option [value]="b.codigo">{{ b.nombre }} ({{ b.codigo }})</option> }
+          </select>
+        </label>
+        <label class="fin-campo"><span>Tipo *</span>
+          <select class="fin-select" [ngModel]="formCuenta().tipo" (ngModelChange)="campoCuenta('tipo', $event)">
+            @for (x of tiposCuenta; track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }
+          </select>
+        </label>
+        <label class="fin-campo"><span>Número de cuenta *</span>
+          <input class="fin-input fin-mono" inputmode="numeric" autocomplete="off" [ngModel]="formCuenta().numero" (ngModelChange)="campoCuenta('numero', $event)" /></label>
+        <label class="fin-campo"><span>Documento del titular</span>
+          <input class="fin-input fin-mono" [ngModel]="formCuenta().titular_documento" (ngModelChange)="campoCuenta('titular_documento', $event)" /></label>
+        <label class="fin-campo ter-span-2"><span>Titular</span>
+          <input class="fin-input" [ngModel]="formCuenta().titular" (ngModelChange)="campoCuenta('titular', $event)" /></label>
+      </div>
+      @if (errorCuenta()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorCuenta() }}</span></div> }
+
+      <!-- Llave Bre-B: un destino más del tercero, con la misma doble aprobación y el mismo bloqueo por cambio. -->
+      <h3 class="ter-sec" id="ter-llave-titulo">Agregar llave Bre-B</h3>
+      <section class="ter-llave" aria-labelledby="ter-llave-titulo">
+        <div class="fin-aviso fin-aviso--info">
+          <mat-icon>verified_user</mat-icon>
+          <span>La llave queda <strong>pendiente de doble aprobación</strong>: dos personas distintas entre sí y de quien la registra. Hasta entonces no se le paga por Bre-B.</span>
+        </div>
+        @if (destinoActivo(); as act) {
+          <div class="fin-aviso fin-aviso--warn ter-llave__cambio">
+            <mat-icon>swap_horiz</mat-icon>
+            <span>Este tercero ya tiene un destino activo: {{ esLlave(act) ? 'llave Bre-B · ' + tipoLlave(act) : nombreBanco(act) }} <span class="fin-mono">{{ finalDestino(act) }}</span>.
+              Aprobar la llave es un <strong>cambio de destino</strong>: el anterior deja de usarse, también para los lotes por archivo, y la llave queda
+              <strong>bloqueada {{ horasBloqueo() }} h</strong> para pagos.</span>
+          </div>
+        } @else {
+          <p class="fin-ayuda ter-llave__nota">Si el tercero tuviera un destino activo (cuenta o llave), aprobar la llave sería un cambio de destino: el anterior dejaría de usarse
+            y la llave quedaría bloqueada {{ horasBloqueo() }} h para pagos.</p>
+        }
+        <div class="ter-llave__form">
+          <label class="fin-campo"><span>Tipo de llave *</span>
+            <select class="fin-select" [ngModel]="formLlave().tipo" (ngModelChange)="campoLlave('tipo', $event)">
+              @for (x of tiposLlave; track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }
+            </select>
+          </label>
+          <label class="fin-campo"><span>Llave *</span>
+            <input id="ter-llave-valor" class="fin-input fin-mono" [class.fin-input--error]="!!formaLlave()" autocomplete="off" spellcheck="false" maxlength="254"
+                   [attr.type]="formLlave().tipo === 'CORREO' ? 'email' : 'text'" [attr.inputmode]="formLlave().tipo === 'CORREO' ? 'email' : formLlave().tipo === 'CELULAR' ? 'tel' : 'numeric'"
+                   [attr.aria-invalid]="!!formaLlave()" [attr.aria-describedby]="formaLlave() ? 'ter-llave-forma' : null"
+                   [placeholder]="formLlave().tipo === 'CELULAR' ? '3XX XXX XXXX' : formLlave().tipo === 'DOCUMENTO' ? 'Solo dígitos' : 'nombre@dominio.co'"
+                   [ngModel]="formLlave().valor" (ngModelChange)="campoLlave('valor', $event)" (keydown.enter)="registrarLlave()" />
+          </label>
+          <button finEscritura type="button" class="fin-btn fin-btn--primario ter-llave__btn" (click)="registrarLlave()" [disabled]="!llaveValida() || registrandoLlave()">
+            <mat-icon>{{ registrandoLlave() ? 'hourglass_top' : 'key' }}</mat-icon> Registrar llave
+          </button>
+        </div>
+        @if (formaLlave(); as f) { <span id="ter-llave-forma" class="fin-ayuda ter-llave__forma">{{ f }}</span> }
+        @if (errorLlave()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorLlave() }}</span></div> }
+      </section>
+    </div>
+    <footer class="fd__pie">
+      <button type="button" class="fin-btn" (click)="cerrarCuentas()">Cerrar</button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="agregarCuenta()" [disabled]="!cuentaValida() || agregandoCuenta()">
+        <mat-icon>add_card</mat-icon> Registrar cuenta
+      </button>
+    </footer>
+  </section>
+}
+
+<!-- ══ Fusión ═════════════════════════════════════════════════════════════ -->
+@if (fusion(); as f) {
+  <div class="fd-velo" (click)="fusion.set(null)"></div>
+  <section class="fd" role="dialog" aria-modal="true" aria-labelledby="ter-fusion-titulo">
+    <header class="fd__cab">
+      <h2 id="ter-fusion-titulo"><mat-icon>merge</mat-icon> Fusionar terceros</h2>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="fusion.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="fd__cuerpo">
+      <p class="fin-ayuda ter-ayuda">Elija cuál queda como <strong>registro dorado</strong>. El otro se marca FUSIONADO y sus enlaces de origen (nómina, facturación, bancos) pasan al dorado. Nada se borra.</p>
+      <div class="ter-dorado" role="radiogroup" aria-label="Registro dorado">
+        <label class="ter-dorado__op" [class.activo]="f.dorado === 'a'">
+          <input type="radio" name="dorado" [checked]="f.dorado === 'a'" (change)="cambiarFusion({ dorado: 'a' })" />
+          <span><strong>{{ f.par.a_nombre }}</strong><span class="fin-mono">{{ nit(f.par.a_numero) }}</span></span>
+          @if (f.dorado === 'a') { <span class="fin-chip fin-chip--ok">Queda</span> } @else { <span class="fin-chip">Se fusiona</span> }
+        </label>
+        <label class="ter-dorado__op" [class.activo]="f.dorado === 'b'">
+          <input type="radio" name="dorado" [checked]="f.dorado === 'b'" (change)="cambiarFusion({ dorado: 'b' })" />
+          <span><strong>{{ f.par.b_nombre }}</strong><span class="fin-mono">{{ nit(f.par.b_numero) }}</span></span>
+          @if (f.dorado === 'b') { <span class="fin-chip fin-chip--ok">Queda</span> } @else { <span class="fin-chip">Se fusiona</span> }
+        </label>
+      </div>
+      <label class="fin-campo">
+        <span>Motivo (queda en la bitácora) *</span>
+        <textarea class="fin-textarea" rows="3" [ngModel]="f.motivo" (ngModelChange)="cambiarFusion({ motivo: $event })" placeholder="Ej.: el NIT del duplicado trae el DV pegado"></textarea>
+      </label>
+    </div>
+    <footer class="fd__pie">
+      <button type="button" class="fin-btn" (click)="fusion.set(null)">Cancelar</button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="confirmarFusion()" [disabled]="!f.motivo.trim() || fusionando()"><mat-icon>merge</mat-icon> Fusionar</button>
+    </footer>
+  </section>
+}

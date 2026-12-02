@@ -1,0 +1,472 @@
+@if (sinPermiso()) {
+  <app-tes-solo-administra que="cargar retirados" />
+} @else {
+  <!-- ── 1. La lista ── -->
+  <section class="tsr-tarjeta" aria-labelledby="cr-paso-1">
+    <h2 class="tes-paso" id="cr-paso-1"><span class="numero">1</span> Trae la lista de personas que se retiraron</h2>
+    <p class="tes-parrafo">
+      La plantilla tiene tres columnas: <strong>CEDULA</strong>, <strong>FECHA_RETIRO</strong> (DD/MM/AAAA) y
+      <strong>OBSERVACION</strong> (opcional). Sube el Excel o pega las filas en la tabla de la página; el programa
+      calcula cuánto quedó debiendo cada persona antes de que confirmes. Máximo {{ conMiles(maximoFilas) }} filas por carga.
+    </p>
+    <div class="tsr-alerta aviso" role="note">
+      <mat-icon>person_off</mat-icon>
+      <div>
+        <span class="titulo">Qué pasa al cargar</span>
+        <span class="detalle">
+          Las personas quedan <strong>RETIRADAS</strong> en la web y en la Tienda: no pueden pedir bonos hasta que reingresen
+          con un contrato o una nómina nuevos. Las que deben quedan en «Retirados con saldo».
+        </span>
+      </div>
+    </div>
+    <p class="tes-nota cr-escritorio">
+      <mat-icon>desktop_access_disabled</mat-icon>
+      <span>El programa de escritorio <strong>no ve</strong> estos retiros: allá la persona sigue como estaba.</span>
+    </p>
+
+    <div class="tes-opciones cr-modo" role="group" aria-label="De dónde salen las filas">
+      <button type="button" class="tes-chip" id="cr-modo-excel" [attr.aria-pressed]="modo() === 'excel'" (click)="cambiarModo('excel')"
+              [disabled]="enVuelo()">
+        <mat-icon>upload_file</mat-icon> Subir un Excel
+      </button>
+      <button type="button" class="tes-chip" id="cr-modo-web" [attr.aria-pressed]="modo() === 'web'" (click)="cambiarModo('web')"
+              [disabled]="enVuelo()">
+        <mat-icon>edit_note</mat-icon> Pegar en la página
+      </button>
+      <button type="button" class="tsr-boton pequeno cr-plantilla" id="cr-plantilla" (click)="descargarPlantilla()"
+              [disabled]="descargandoPlantilla()">
+        <mat-icon>download</mat-icon> {{ descargandoPlantilla() ? 'Descargando…' : 'Descargar plantilla' }}
+      </button>
+    </div>
+
+    @if (modo() === 'excel') {
+      <div class="cr-archivo">
+        <input #campoArchivo id="cr-archivo" type="file" accept=".xlsx,.xls" hidden (change)="elegirArchivo($event)" />
+        <button type="button" class="tsr-boton" (click)="campoArchivo.click()" [disabled]="enVuelo()">
+          <mat-icon>attach_file</mat-icon> {{ leyendo() ? 'Leyendo…' : nombreArchivo() ? 'Elegir otro Excel' : 'Elegir el Excel' }}
+        </button>
+        @if (nombreArchivo(); as n) {
+          <span class="cr-nombre-archivo" title="Archivo elegido">
+            <mat-icon>description</mat-icon> {{ n }}
+            <button type="button" (click)="quitarArchivo()" [disabled]="enVuelo()" aria-label="Quitar el archivo" title="Quitar el archivo">
+              <mat-icon>close</mat-icon>
+            </button>
+          </span>
+        } @else {
+          <span class="tes-tenue">Ningún archivo elegido (.xlsx).</span>
+        }
+      </div>
+    } @else {
+      <!-- Tabla común de plantillas: pegar desde Excel (con o sin títulos), abrir un Excel aquí, validación en vivo. -->
+      <app-tes-captura-plantilla [definicion]="plantilla" [filasIniciales]="filasTabla()" [conPlantilla]="false"
+                                 [deshabilitada]="enVuelo()" (cambio)="alCambiarTabla($event)" />
+    }
+
+    <p class="tes-nota cr-reglas">
+      <mat-icon>rule</mat-icon>
+      <span>
+        Cada cédula debe traer solo cifras, o una X seguida de cifras (PPT y extranjeros). La que traiga puntos, guiones,
+        letras u otros signos <strong>no se envía</strong> y sale como «Cédula inválida».
+      </span>
+    </p>
+
+    @if (problemaLista(); as pl) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div><span class="titulo">No se puede usar esta lista</span><span class="detalle">{{ pl }}</span></div>
+      </div>
+    } @else if (lectura(); as l) {
+      @if (l.filas.length || l.noEnviadas.length) {
+        <p class="tes-nota" role="status" id="cr-leidas">
+          <mat-icon>fact_check</mat-icon>
+          <span>
+            {{ l.filas.length === 1 ? '1 fila lista' : conMiles(l.filas.length) + ' filas listas' }} para revisar.
+            @if (l.noEnviadas.length) {
+              <strong>{{ l.noEnviadas.length === 1 ? '1 fila no se envía' : conMiles(l.noEnviadas.length) + ' filas no se envían' }}</strong>
+              porque la cédula no se entiende (se ven en la revisión).
+            }
+          </span>
+        </p>
+      }
+      @if (!l.filas.length && l.noEnviadas.length) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div>
+            <span class="titulo">Ninguna cédula se entiende</span>
+            <span class="detalle">Corrige las cédulas en el archivo o en la tabla: solo cifras, o una X seguida de cifras.</span>
+          </div>
+        </div>
+      }
+      @if (l.ignorados.length) {
+        <p class="tes-nota"><mat-icon>info</mat-icon><span>Se ignoraron las columnas {{ l.ignorados.join(', ') }}: no son de la plantilla.</span></p>
+      }
+    }
+    @if (notaArchivo(); as na) {
+      <p class="tes-nota" role="status"><mat-icon>info</mat-icon><span>{{ na }}</span></p>
+    }
+  </section>
+
+  <!-- ── 2. Motivo y revisión ── -->
+  <section class="tsr-tarjeta" aria-labelledby="cr-paso-2">
+    <h2 class="tes-paso" id="cr-paso-2"><span class="numero">2</span> Escribe el motivo y revisa</h2>
+    <div class="tsr-campo cr-motivo" [class.con-error]="motivoLimpio() !== '' && !motivoValido()">
+      <label for="cr-motivo">Motivo de la carga (queda como constancia de quién la hizo y por qué)</label>
+      <textarea #campoMotivo id="cr-motivo" rows="2" [attr.maxlength]="motivoMaximo" autocomplete="off" [disabled]="aplicando()"
+                placeholder="Ej.: Retiros de la primera quincena de noviembre según nómina"
+                [value]="motivo()" (input)="ponerMotivo(campoMotivo.value)"></textarea>
+      <span class="ayuda cr-cuenta">
+        {{ conMiles(motivoLimpio().length) || '0' }} / {{ conMiles(motivoMaximo) }} caracteres.
+        Obligatorio para cargar: de {{ motivoMinimo }} a {{ conMiles(motivoMaximo) }}.
+      </span>
+      @if (motivoLimpio() !== '' && motivoLimpio().length < motivoMinimo) {
+        <span class="tes-error-campo">Escribe al menos {{ motivoMinimo }} caracteres.</span>
+      }
+    </div>
+    <div class="tes-botonera cr-revisar">
+      <button type="button" class="tsr-boton principal" id="cr-revisar" (click)="revisar()" [disabled]="!puedeRevisar()"
+              [attr.aria-busy]="revisando()">
+        <mat-icon>fact_check</mat-icon>
+        {{ revisando() ? 'Revisando…' : revision() ? 'Revisar de nuevo' : 'Revisar' }}
+      </button>
+      <span class="tes-tenue">Revisar <strong>no cambia a nadie</strong>: muestra qué pasaría con cada fila y cuánto debe cada persona.</span>
+    </div>
+
+    @if (errorRevision(); as e) {
+      <div class="tsr-alerta critica cr-bloque" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ tituloErrorRevision() }}</span>
+          <span class="detalle">{{ textoDeError(e) }}</span>
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- ── Resultado de la carga ── -->
+  @if (resultado(); as h) {
+    <section class="tsr-tarjeta cr-hecho" role="status" aria-labelledby="cr-hecho">
+      <h2 class="tes-paso" id="cr-hecho"><mat-icon>check_circle</mat-icon>
+        {{ h.aplicadas === 1 ? 'Se cargó 1 retiro' : 'Se cargaron ' + (conMiles(h.aplicadas) || '0') + ' retiros' }} (carga {{ h.carga_id }})
+      </h2>
+      <p class="tes-parrafo">
+        En menos de un minuto se ven en
+        <a routerLink="/dashboard/tesoreria/consulta/retirados-con-saldo">Retirados con saldo</a>.
+        @if (h.resumen && h.resumen.con_deuda > 0) {
+          De ellas, {{ h.resumen.con_deuda === 1 ? '1 debe' : conMiles(h.resumen.con_deuda) + ' deben' }}
+          <strong>{{ pesos(h.resumen.deuda_total) }}</strong> en total.
+        }
+      </p>
+      @if (h.repetida) {
+        <p class="tes-nota"><mat-icon>info</mat-icon><span>Esta carga ya se había hecho con este mismo envío: no se cargó dos veces.</span></p>
+      }
+      <div class="tes-botonera">
+        <a class="tsr-boton" routerLink="/dashboard/tesoreria/consulta/retirados-con-saldo">
+          <mat-icon>person_remove</mat-icon> Ver retirados con saldo
+        </a>
+        <button type="button" class="tsr-boton" (click)="otraCarga()"><mat-icon>add</mat-icon> Hacer otra carga</button>
+      </div>
+    </section>
+  }
+
+  <!-- ── 3. Revisión y confirmación ── -->
+  @if (revision(); as r) {
+    <section class="tsr-tarjeta" aria-labelledby="cr-paso-3">
+      <h2 class="tes-paso" id="cr-paso-3"><span class="numero">3</span> Revisa el resultado y confirma</h2>
+
+      @if (desactualizada() || revisionVencida()) {
+        <div class="tsr-alerta aviso" role="status" id="cr-desactualizada">
+          <mat-icon>update</mat-icon>
+          <div>
+            <span class="titulo">Hay que revisar de nuevo</span>
+            <span class="detalle">
+              @if (revisionVencida()) {
+                Algo cambió en el servidor desde que revisaste (otra persona cargó o reingresó a alguien de la lista).
+              } @else {
+                Cambiaste la lista o el motivo después de revisar.
+              }
+              Revisa de nuevo antes de cargar: se carga exactamente lo que se revisó.
+            </span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="revisar()" [disabled]="!puedeRevisar()">
+                <mat-icon>fact_check</mat-icon> Revisar de nuevo
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <div class="tsr-cifras tes-totales cr-resumen">
+        <div class="tsr-cifra" [class.aviso]="r.resumen.retirar > 0">
+          <span class="valor">{{ conMiles(r.resumen.retirar) || '0' }}</span><span class="etiqueta">Se retirarán</span>
+        </div>
+        <div class="tsr-cifra"><span class="valor">{{ conMiles(r.resumen.ya_retirado) || '0' }}</span><span class="etiqueta">Ya estaban retiradas</span></div>
+        <div class="tsr-cifra" [class.mala]="r.resumen.no_existe > 0">
+          <span class="valor">{{ conMiles(r.resumen.no_existe) || '0' }}</span><span class="etiqueta">No existen</span>
+        </div>
+        <div class="tsr-cifra" [class.mala]="invalidas() > 0">
+          <span class="valor">{{ conMiles(invalidas()) || '0' }}</span><span class="etiqueta">Inválidas</span>
+        </div>
+        @if (r.resumen.ingreso_posterior > 0) {
+          <div class="tsr-cifra">
+            <span class="valor">{{ conMiles(r.resumen.ingreso_posterior) }}</span><span class="etiqueta">Reingresaron después</span>
+          </div>
+        }
+      </div>
+
+      <div class="tsr-alerta info cr-deuda" role="status" id="cr-deuda">
+        <mat-icon>account_balance_wallet</mat-icon>
+        <div>
+          <span class="titulo">
+            @if (r.resumen.retirar === 0) {
+              No hay nadie para retirar en esta lista.
+            } @else if (r.resumen.con_deuda > 0) {
+              De las que se retiran, {{ r.resumen.con_deuda === 1 ? '1 debe' : conMiles(r.resumen.con_deuda) + ' deben' }}
+              {{ pesos(r.resumen.deuda_total) }} en total.
+            } @else {
+              De las que se retiran, ninguna debe nada.
+            }
+          </span>
+          <span class="detalle">Es lo que quedaron debiendo: al cargar, quienes deben pasan a «Retirados con saldo».</span>
+        </div>
+      </div>
+
+      <div class="tes-opciones cr-vistas" role="group" aria-label="Qué filas ver">
+        <span class="rotulo">Ver</span>
+        @for (v of vistas(); track v.id) {
+          @if (v.id === 'todas' || v.cantidad > 0) {
+            <button type="button" class="tes-chip" [attr.aria-pressed]="vista() === v.id" (click)="vista.set(v.id)">
+              {{ v.etiqueta }} <span class="cr-cuenta-chip">{{ conMiles(v.cantidad) || '0' }}</span>
+            </button>
+          }
+        }
+      </div>
+
+      <div class="cr-tabla">
+        <app-tabla-estandar
+          id="tesoreria-carga-retirados-revision"
+          titulo="Revisión de retirados"
+          modulo="Tesorería"
+          busqueda="Buscar por cédula o nombre"
+          vacio="No hay filas de este tipo en la revisión."
+          [datos]="filasDeLaVista()"
+          [columnas]="columnas"
+          [filaId]="idFila"
+          [filaClase]="claseFila"
+          [seleccionable]="false"
+          [pegable]="false"
+          [filasPorPagina]="50" />
+      </div>
+
+      <div class="cr-confirmar">
+        @if (r.resumen.retirar > 0) {
+          <p class="tes-parrafo">
+            Cargar <strong>sí cambia</strong> el estado de
+            <strong>{{ r.resumen.retirar === 1 ? '1 persona' : conMiles(r.resumen.retirar) + ' personas' }}</strong>:
+            solo las filas «Se retirará», con la fecha que ves. Las demás no se cargan.
+          </p>
+          @if (!desactualizada() && !revisionVencida() && motivoLimpio().length < motivoMinimo) {
+            <p class="tes-error-campo" id="cr-falta-motivo">
+              Falta el motivo (paso 2): escríbelo y vuelve a revisar para poder cargar.
+            </p>
+          }
+        }
+
+        @if (errorAplicar(); as ea) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ ea.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div>
+              <span class="titulo">{{ tituloErrorAplicar() }}</span>
+              <span class="detalle">{{ ea.mensaje }}</span>
+              @if (aplicacionIncierta()) {
+                <span class="detalle">
+                  Puedes intentarlo de nuevo sin miedo: va el mismo envío y el servidor no carga dos veces. También puedes
+                  mirar «Cargas anteriores», abajo.
+                </span>
+                <div class="tes-reintento tes-botonera">
+                  <button type="button" class="tsr-boton pequeno" id="cr-reintentar" (click)="confirmar()" [disabled]="!puedeConfirmar()">
+                    <mat-icon>refresh</mat-icon> Intentar de nuevo
+                  </button>
+                  <button type="button" class="tsr-boton pequeno" (click)="cargarCargas()" [disabled]="cargandoCargas()">
+                    <mat-icon>history</mat-icon> Actualizar cargas anteriores
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="tes-botonera">
+          <button type="button" class="tsr-boton principal" id="cr-confirmar" (click)="confirmar()" [disabled]="!puedeConfirmar()"
+                  [attr.aria-busy]="aplicando()">
+            <mat-icon>person_off</mat-icon>
+            {{ aplicando() ? 'Cargando…' : 'Confirmar y cargar' }}
+            @if (!aplicando() && r.resumen.retirar > 0) {
+              ({{ r.resumen.retirar === 1 ? '1 retiro' : conMiles(r.resumen.retirar) + ' retiros' }})
+            }
+          </button>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- ── Cargas anteriores ── -->
+  <section class="tsr-tarjeta" aria-labelledby="cr-anteriores">
+    <div class="cr-titulo-seccion">
+      <h2 id="cr-anteriores"><mat-icon>history</mat-icon> Cargas anteriores</h2>
+      <button type="button" class="tsr-boton pequeno" (click)="cargarCargas()" [disabled]="cargandoCargas()">
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+    </div>
+    <p class="tes-parrafo">Cada carga queda guardada con quién la hizo y por qué. Ábrela para ver sus filas, o anúlala si fue un error.</p>
+
+    @if (avisoAnulada(); as aa) {
+      <div class="tsr-alerta info" role="status" id="cr-anulada">
+        <mat-icon>check_circle</mat-icon>
+        <div><span class="detalle">{{ aa }}</span></div>
+      </div>
+    }
+
+    @if (porAnular()?.desde === 'lista') {
+      <ng-container *ngTemplateOutlet="panelAnular" />
+    }
+
+    @if (errorCargas(); as e) {
+      @if (e.codigo === 'MIGRACION_PENDIENTE') {
+        <div class="tsr-alerta info" role="status">
+          <mat-icon>info</mat-icon>
+          <div>
+            <span class="titulo">Todavía no hay dónde guardar las cargas de retiros</span>
+            <span class="detalle">Al servidor le falta una actualización de su base de datos. Cuando esté, las cargas se verán aquí.</span>
+          </div>
+        </div>
+      } @else {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudieron traer las cargas anteriores' }}</span>
+            <span class="detalle">{{ textoDeError(e) }}</span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargarCargas()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+    } @else {
+      <app-tabla-estandar
+        id="tesoreria-carga-retirados-cargas"
+        titulo="Cargas de retirados"
+        modulo="Tesorería"
+        vacio="Todavía no se ha hecho ninguna carga de retirados."
+        textoDetalle="Ver"
+        [busqueda]="false"
+        [datos]="cargas()"
+        [columnas]="columnasCargas"
+        [filaId]="idCarga"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargandoCargas()"
+        [totalServidor]="totalCargas()"
+        [paginaServidor]="paginaCargas()"
+        [filasPorPagina]="porPaginaCargas()"
+        [opcionesPorPagina]="[25, 50, 100]"
+        (paginaCambio)="paginarCargas($event)"
+        (filaClick)="verCarga($event)">
+        <ng-template tablaAcciones let-c>
+          @if (!c.anulada) {
+            <button type="button" class="tes-enlace cr-enlace-peligro" (click)="pedirAnular(c, 'lista')" [disabled]="anulando()">
+              Anular carga
+            </button>
+          }
+        </ng-template>
+      </app-tabla-estandar>
+    }
+  </section>
+
+  @if (cargandoDetalle() && !detalle()) {
+    <div class="tsr-tarjeta tsr-cargando" role="status">Abriendo la carga…</div>
+  }
+
+  @if (errorDetalle(); as ed) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div><span class="titulo">No se pudo abrir la carga</span><span class="detalle">{{ textoDeError(ed) }}</span></div>
+    </div>
+  }
+
+  @if (detalle(); as d) {
+    <section class="tsr-tarjeta" id="cr-detalle" aria-labelledby="cr-detalle-titulo">
+      <div class="tsr-cabecera cr-cabecera-detalle">
+        <div>
+          <h2 id="cr-detalle-titulo">Carga {{ d.carga_id }}{{ d.anulada ? ' · anulada' : '' }}</h2>
+          <p>
+            Hecha por {{ d.por || '—' }} el {{ fechaHora(d.en) || '—' }} · {{ d.filas.length === 1 ? '1 fila' : conMiles(d.filas.length) + ' filas' }}
+            @if (d.motivo) { · «{{ d.motivo }}» }
+          </p>
+        </div>
+        <div class="tsr-acciones">
+          @if (!d.anulada) {
+            <button type="button" class="tsr-boton peligro" id="cr-anular-detalle" (click)="pedirAnular(d, 'detalle')" [disabled]="anulando()">
+              <mat-icon>undo</mat-icon> Anular carga
+            </button>
+          }
+          <button type="button" class="tsr-boton" (click)="cerrarDetalle()"><mat-icon>close</mat-icon> Cerrar</button>
+        </div>
+      </div>
+
+      @if (porAnular()?.desde === 'detalle') {
+        <ng-container *ngTemplateOutlet="panelAnular" />
+      }
+
+      <app-tabla-estandar
+        id="tesoreria-carga-retirados-detalle"
+        titulo="Carga de retirados"
+        modulo="Tesorería"
+        busqueda="Buscar por cédula o nombre"
+        vacio="Esta carga no tiene filas."
+        [datos]="d.filas"
+        [columnas]="columnasDetalle"
+        [filaId]="idFilaDetalle"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargandoDetalle()"
+        [filasPorPagina]="50" />
+    </section>
+  }
+
+  <!-- Confirmación de anular: pide el motivo; sale donde se pidió (lista o detalle). -->
+  <ng-template #panelAnular>
+    @if (porAnular(); as pa) {
+      <div class="tsr-alerta aviso cr-panel-anular" role="alertdialog" aria-labelledby="cr-anular-titulo">
+        <mat-icon>warning</mat-icon>
+        <div class="cr-panel-cuerpo">
+          <span class="titulo" id="cr-anular-titulo">
+            ¿Anular la carga {{ pa.carga_id }}{{ pa.filas ? ' (' + (pa.filas === 1 ? '1 fila' : conMiles(pa.filas) + ' filas') + ')' : '' }}?
+          </span>
+          <span class="detalle">
+            Sus retiros dejan de valer y las personas vuelven a como estaban antes de la carga. No se borra nada: la carga
+            queda en la lista como anulada.
+          </span>
+          <div class="tsr-campo cr-motivo-anular" [class.con-error]="motivoAnular().trim() !== '' && !motivoAnularValido()">
+            <label for="cr-motivo-anular">Motivo de la anulación</label>
+            <textarea #campoAnular id="cr-motivo-anular" rows="2" [attr.maxlength]="motivoMaximo" autocomplete="off"
+                      [disabled]="anulando()" placeholder="Ej.: Se subió el archivo de otra quincena"
+                      [value]="motivoAnular()" (input)="motivoAnular.set(campoAnular.value)"></textarea>
+            @if (motivoAnular().trim() !== '' && motivoAnular().trim().length < motivoMinimo) {
+              <span class="tes-error-campo">Escribe al menos {{ motivoMinimo }} caracteres.</span>
+            }
+          </div>
+          @if (errorAnular(); as ean) {
+            <span class="detalle cr-error-anular" role="alert"><strong>No se anuló:</strong> {{ ean.mensaje }}</span>
+          }
+          <div class="tes-reintento tes-botonera">
+            <button type="button" class="tsr-boton peligro" id="cr-si-anular" (click)="anular()" [disabled]="!motivoAnularValido() || anulando()"
+                    [attr.aria-busy]="anulando()">
+              <mat-icon>undo</mat-icon> {{ anulando() ? 'Anulando…' : 'Sí, anular la carga' }}
+            </button>
+            <button type="button" class="tsr-boton" (click)="cancelarAnular()" [disabled]="anulando()">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    }
+  </ng-template>
+}

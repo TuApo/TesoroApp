@@ -1,0 +1,385 @@
+<div class="td-velo" (click)="cerrar.emit()"></div>
+<aside class="td" role="dialog" aria-modal="true" aria-labelledby="td-titulo">
+  <!-- ══ TAREA ══════════════════════════════════════════════════════════════ -->
+  @if (vista().tipo === 'tarea') {
+    <header class="td-cab">
+      <span class="td-cab__icono" [class]="'td-cab__icono sem-fondo--' + semaforoTarea()" aria-hidden="true">
+        <mat-icon>{{ iconoEstadoTarea(tarea()?.estado) }}</mat-icon>
+      </span>
+      <div class="td-cab__txt">
+        <small>Tarea</small>
+        <h2 id="td-titulo">{{ tarea() ? pasoTarea(tarea()!) : 'Cargando…' }}</h2>
+      </div>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar (Esc)"><mat-icon>close</mat-icon></button>
+    </header>
+
+    <div class="td-cuerpo">
+      @if (cargando() && !tarea()) {
+        <div class="td-carga"><div class="fin-esqueleto" style="width: 60%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="height: 90px"></div></div>
+      } @else if (error()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+      } @else if (tarea(); as t) {
+        <div class="td-chips">
+          <span [class]="chipEstadoTarea(t.estado)"><mat-icon>{{ iconoEstadoTarea(t.estado) }}</mat-icon> {{ textoEstadoTarea(t.estado) }}</span>
+          <span class="sem-chip" [class]="'sem-chip sem--' + semaforoTarea()" [matTooltip]="semaforoTxt[semaforoTarea()]">
+            <span class="sem-punto"></span> {{ t.vence ? relativo(t.vence) : 'sin fecha' }}
+          </span>
+          <span class="fin-chip"><mat-icon>badge</mat-icon> {{ textoRol(t.rol) }}</span>
+          @if (exige()) { <span class="fin-chip fin-chip--warn" matTooltip="Para completarla hay que dejar evidencia"><mat-icon>attach_file</mat-icon> Exige evidencia</span> }
+          @if (t.origen === 'EVENTO') { <span class="fin-chip fin-chip--violeta"><mat-icon>bolt</mat-icon> Por evento</span> }
+        </div>
+
+        <dl class="td-datos">
+          @if (t.obligacion) {
+            <div class="td-datos__ancho">
+              <dt>Obligación</dt>
+              <dd>
+                <button type="button" class="fin-enlace" (click)="abrirInstancia()">{{ obligacion()?.nombre ?? t.obligacion }}</button>
+                <span class="fin-mute"> · {{ t.etiqueta }}</span>
+              </dd>
+            </div>
+          }
+          <div><dt>Vence la tarea</dt><dd>{{ largo(t.vence) }}</dd></div>
+          <div><dt>Vence la obligación</dt><dd>{{ largo(t.vencimiento) }}</dd></div>
+          <div><dt>Rol</dt><dd>{{ textoRol(t.rol) }}</dd></div>
+          <div>
+            <dt>Asignada a</dt>
+            <dd>
+              @if (t.asignado_nombre) { {{ t.asignado_nombre }}@if (esMia()) { <span class="fin-chip fin-chip--ok td-yo">Yo</span> } }
+              @else { <span class="fin-mute">Sin asignar (la toma quien tenga el rol)</span> }
+            </dd>
+          </div>
+          @if (suplentes()) { <div><dt>Suplente</dt><dd>{{ suplentes() }}</dd></div> }
+          @if (t.completada_en) { <div><dt>Completada</dt><dd>{{ fechaHora(t.completada_en) }} · {{ t.completada_por }}</dd></div> }
+          @if (t.referencia) { <div class="td-datos__ancho"><dt>Referencia</dt><dd class="fin-mono">{{ t.referencia }}</dd></div> }
+        </dl>
+
+        @if (bloqueada() && t.bloqueada_por.length) {
+          <div class="fin-aviso fin-aviso--warn td-bloqueo">
+            <mat-icon>lock</mat-icon>
+            <div>
+              <strong>Bloqueada por</strong>
+              <ul>@for (b of t.bloqueada_por; track b) { <li>{{ b }}</li> }</ul>
+            </div>
+          </div>
+        }
+
+        @if (errorAccion()) {
+          <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorAccion() }}</span></div>
+        }
+
+        @if (declaracion350(); as dp) {
+          <div class="fin-aviso fin-aviso--info td-declaracion">
+            <mat-icon>request_quote</mat-icon>
+            <span class="td-declaracion__txt">El borrador del formulario {{ dp.formulario }} de {{ t.etiqueta }} se arma desde el libro en Declaraciones: hoja {{ dp.formulario === '300' ? 'por sección' : 'por concepto' }}, cuadre y hallazgos.
+              Guardarlo, revisarlo, aprobarlo y registrar la presentación completa estos pasos.</span>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="prepararDeclaracion()"><mat-icon>edit_document</mat-icon> Preparar borrador</button>
+          </div>
+        }
+
+        <!-- Acciones -->
+        @if (t.estado !== 'HECHA' && t.estado !== 'CANCELADA') {
+          <div class="td-acciones">
+            @if (t.estado === 'PENDIENTE' || t.estado === 'VENCIDA') {
+              <button type="button" class="fin-btn" (click)="iniciar()" [disabled]="!!ocupado()"><mat-icon>play_arrow</mat-icon> Iniciar</button>
+            }
+            <button type="button" class="fin-btn fin-btn--exito" (click)="completar()" [disabled]="!!ocupado() || (conEvidencia() && exige() && !evidenciaValida())"
+                    [matTooltip]="bloqueada() ? 'Primero deben terminarse sus requisitos' : ''">
+              <mat-icon>task_alt</mat-icon> {{ ocupado() === 'completar' ? 'Completando…' : conEvidencia() ? 'Completar con evidencia' : 'Completar' }}
+            </button>
+            @if (!esMia() && identidad().ref) {
+              <button type="button" class="fin-btn fin-btn--fantasma" (click)="asignarme()" [disabled]="!!ocupado()"><mat-icon>person_add</mat-icon> Asignarme</button>
+            }
+            @if (!exige() && !conEvidencia()) {
+              <button type="button" class="fin-btn fin-btn--fantasma" (click)="conEvidencia.set(true)"><mat-icon>attach_file</mat-icon> Agregar evidencia</button>
+            }
+          </div>
+
+          <div class="td-asignar">
+            <label class="fin-campo td-asignar__sel">
+              <span>Reasignar a</span>
+              <select class="fin-select" (change)="reasignarA.set($any($event.target).value)" [disabled]="!asignables() || !!ocupado()">
+                <option value="" [selected]="!reasignarA()">{{ asignables() ? 'Elija la persona…' : (errorAsignables() ?? 'Cargando…') }}</option>
+                @for (a of opcionesAsignar(); track a.usuario_ref) {
+                  <option [value]="a.usuario_ref" [selected]="a.usuario_ref === reasignarA()">{{ nombreDe(a) }}{{ textoRoles(a) ? ' · ' + textoRoles(a) : '' }}</option>
+                }
+              </select>
+            </label>
+            <button type="button" class="fin-btn" (click)="reasignar()" [disabled]="!reasignarA() || !!ocupado()"><mat-icon>swap_horiz</mat-icon> {{ ocupado() === 'reasignar' ? 'Reasignando…' : 'Reasignar' }}</button>
+          </div>
+
+          <!-- Pago de la obligación desde la tarea «Pagar» [CAL-08] -->
+          @if (esPagar()) {
+            @if (pago(); as pg) {
+              <div class="fin-aviso fin-aviso--info td-pago-hecho">
+                <mat-icon>account_balance</mat-icon>
+                <div>
+                  <strong>Pago contabilizado {{ pg.numero }}</strong> · espera la conciliación con el banco.
+                  <div class="td-pago-hecho__datos">
+                    @if (pg.valor !== undefined) { <span class="fin-cifra">{{ pesos(pg.valor) }}</span> }
+                    @if (pg.fecha) { <span>· {{ fechaCorta(pg.fecha) }}</span> }
+                    @if (pg.referencia) { <span>· ref. <span class="fin-mono">{{ pg.referencia }}</span></span> }
+                    @if (pg.pagado_por) { <span>· {{ pg.pagado_por }}</span> }
+                  </div>
+                  <p class="td-pago-hecho__nota">La tarea se cierra sola cuando ese egreso se concilie con el extracto (al importarlo o a mano en Tesorería).</p>
+                  <div class="td-pago-hecho__acciones">
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="abrirComprobantePago()"><mat-icon>receipt_long</mat-icon> Ver comprobante</button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="irATesoreria()"><mat-icon>account_balance</mat-icon> Ir a Tesorería</button>
+                  </div>
+                </div>
+              </div>
+            } @else if (!conPago()) {
+              <div class="td-pagar">
+                <span class="fin-ayuda">Contabilice aquí el egreso: la tarea se cierra sola cuando el banco lo muestre conciliado. Si pagó por fuera, use «Completar».</span>
+                <span class="td-envoltura" [matTooltip]="bloqueada() ? 'Primero deben terminarse sus requisitos' : ''">
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="abrirPago()" [disabled]="bloqueada() || !!ocupado()"><mat-icon>payments</mat-icon> Pagar</button>
+                </span>
+              </div>
+            } @else {
+              <fieldset class="td-pago">
+                <legend><mat-icon>payments</mat-icon> Pago (comprobante de egreso)</legend>
+                <label class="fin-campo td-pago__ancho">
+                  <span>Cuenta bancaria</span>
+                  <select class="fin-select" (change)="pBanco.set($any($event.target).value)" [disabled]="!bancos()">
+                    <option value="" [selected]="!pBanco()" disabled>{{ bancos() ? (bancos()!.length ? 'Elija la cuenta…' : 'No hay cuentas bancarias activas') : 'Cargando…' }}</option>
+                    @for (b of bancos() ?? []; track b.id) {
+                      <option [value]="b.id" [selected]="b.id === pBanco()">{{ b.banco_nombre }} · {{ b.numero }} · PUC {{ b.cuenta_contable }}</option>
+                    }
+                  </select>
+                </label>
+                <div class="fin-campo">
+                  <span>Cuenta del pasivo que se paga</span>
+                  <app-fin-selector-cuenta [codigo]="pCuenta()" (codigoChange)="pCuenta.set($event)" placeholder="Código o nombre" />
+                  @if (pistaPasivo()) { <small class="fin-ayuda">Suele ser el grupo {{ pistaPasivo() }}.</small> }
+                </div>
+                <div class="fin-campo">
+                  <span>Tercero (entidad)</span>
+                  <app-fin-selector-tercero [terceroId]="pTercero()" (terceroIdChange)="pTercero.set($event)" placeholder="DIAN, municipio, fondo…" />
+                </div>
+                <label class="fin-campo">
+                  <span>Valor</span>
+                  <input class="fin-input fin-input--num" inputmode="decimal" [value]="pValor()" (input)="pValor.set($any($event.target).value)" placeholder="0" />
+                  @if (pValor().trim() && valorPago() === null) { <small class="td-error">No es un valor válido</small> }
+                  @else if (valorPago()) { <small class="fin-ayuda">{{ pesos(valorPago()) }}</small> }
+                </label>
+                <label class="fin-campo">
+                  <span>Fecha</span>
+                  <input type="date" class="fin-input" [value]="pFecha()" (change)="pFecha.set($any($event.target).value)" />
+                </label>
+                <label class="fin-campo td-pago__ancho">
+                  <span>Referencia (número de formulario o recibo)</span>
+                  <input class="fin-input fin-mono" [value]="pReferencia()" (input)="pReferencia.set($any($event.target).value)" placeholder="Ej.: 4907612345678" />
+                </label>
+                <p class="fin-ayuda td-pago__ancho">Se registra un comprobante de egreso (CE): débito a la cuenta del pasivo con el tercero, crédito a la cuenta contable del banco.</p>
+                <div class="td-pago__acciones td-pago__ancho">
+                  <button type="button" class="fin-btn fin-btn--fantasma" (click)="conPago.set(false)">Cancelar</button>
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="pagar()" [disabled]="!puedePagar()">
+                    <mat-icon>payments</mat-icon> {{ ocupado() === 'pagar' ? 'Contabilizando…' : 'Contabilizar pago' }}
+                  </button>
+                </div>
+              </fieldset>
+            }
+          }
+
+          @if (conEvidencia()) {
+            <fieldset class="td-evidencia">
+              <legend><mat-icon>attach_file</mat-icon> Evidencia {{ exige() ? '(obligatoria: al menos una)' : '(opcional)' }}</legend>
+              <label class="fin-campo"><span>Número de formulario</span>
+                <input class="fin-input fin-mono" [value]="evidencia().numero_formulario" (input)="ponerEvidencia('numero_formulario', $any($event.target).value)" placeholder="Ej.: 3502612345678" />
+              </label>
+              <label class="fin-campo"><span>Acuse / radicado</span>
+                <input class="fin-input fin-mono" [value]="evidencia().acuse" (input)="ponerEvidencia('acuse', $any($event.target).value)" />
+              </label>
+              <label class="fin-campo"><span>Recibo de pago</span>
+                <input class="fin-input fin-mono" [value]="evidencia().recibo_pago" (input)="ponerEvidencia('recibo_pago', $any($event.target).value)" />
+              </label>
+              <label class="fin-campo"><span>Soporte (enlace o nombre del archivo)</span>
+                <input class="fin-input" [value]="evidencia().soporte" (input)="ponerEvidencia('soporte', $any($event.target).value)" />
+              </label>
+              <label class="fin-campo td-evidencia__nota"><span>Nota</span>
+                <textarea class="fin-textarea" rows="2" [value]="evidencia().nota" (input)="ponerEvidencia('nota', $any($event.target).value)"></textarea>
+              </label>
+              <p class="fin-ayuda td-evidencia__nota">El servidor rechaza completar si la tarea exige evidencia y no llega ninguno de los cuatro primeros datos.</p>
+            </fieldset>
+          }
+        }
+
+        <!-- Sanción de extemporaneidad [CAL-09]: siempre estimada, nunca firmada; si no se puede estimar se dice por qué, jamás un cero. -->
+        <section class="td-seccion" aria-labelledby="td-sancion-titulo">
+          <h3 id="td-sancion-titulo"><mat-icon>gavel</mat-icon> Sanción estimada <span class="fin-chip fin-chip--warn">Estimación no firmada</span></h3>
+          @if (cargandoSancion() && !sancion()) {
+            <div class="fin-esqueleto" style="width: 50%"></div>
+          } @else if (errorSancion()) {
+            <p class="td-nota">{{ errorSancion() }}</p>
+          } @else if (sancion(); as s) {
+            @if (s.estimable) {
+              <p class="td-sancion__valor fin-cifra">{{ pesos(s.valor_estimado) }}</p>
+              <dl class="td-datos">
+                <div><dt>Meses o fracción</dt><dd>{{ s.meses_o_fraccion }}</dd></div>
+                <div><dt>Fecha de referencia</dt><dd>{{ fechaCorta(s.fecha_referencia) }}</dd></div>
+                <div><dt>Base (impuesto)</dt><dd class="fin-cifra">{{ pesos(s.base_impuesto) }}</dd></div>
+                <div><dt>Mínimo</dt><dd class="fin-cifra">{{ pesos(s.minimo) }}</dd></div>
+                <div><dt>Tope</dt><dd class="fin-cifra">{{ pesos(s.tope) }}</dd></div>
+              </dl>
+            } @else {
+              <p class="td-nota">{{ s.motivo || 'No estimable' }}</p>
+            }
+            @if (s.supuestos?.length) {
+              <ul class="td-sancion__lista">@for (x of s.supuestos; track x) { <li>{{ x }}</li> }</ul>
+            }
+            @if (s.parametros?.length) {
+              <p class="fin-ayuda">Parámetros: @for (p of s.parametros; track p.clave; let ultimo = $last) { <span class="fin-mono">{{ p.clave }}</span>{{ p.estado ? ' (' + p.estado + ')' : '' }}{{ ultimo ? '' : ' · ' }} }</p>
+            }
+          }
+        </section>
+
+        @if (t.estado === 'HECHA' && pago(); as pg) {
+          <p class="td-nota"><mat-icon>account_balance</mat-icon>
+            <span>Pagada con {{ pg.numero }}@if (pg.valor !== undefined) { por {{ pesos(pg.valor) }} } y conciliada con el banco.
+              <button type="button" class="fin-enlace" (click)="abrirComprobantePago()">Ver comprobante</button></span></p>
+        }
+        @if (evidenciaGuardada().length) {
+          <section class="td-seccion">
+            <h3><mat-icon>verified</mat-icon> Evidencia registrada</h3>
+            <dl class="td-datos">
+              @for (e of evidenciaGuardada(); track e.etiqueta) { <div><dt>{{ e.etiqueta }}</dt><dd>{{ e.valor }}</dd></div> }
+            </dl>
+          </section>
+        }
+
+        <!-- Pasos de la obligación [CAL-04/05] -->
+        @if (pasos().length) {
+          <section class="td-seccion">
+            <h3><mat-icon>account_tree</mat-icon> Pasos de la obligación</h3>
+            <ol class="td-pasos">
+              @for (p of pasos(); track p.id) {
+                <li [class.actual]="p.id === t.id">
+                  <button type="button" class="td-paso" (click)="abrirTarea(p)" [disabled]="p.id === t.id">
+                    <mat-icon [class]="'td-paso__icono td-paso__icono--' + p.estado.toLowerCase()">{{ iconoEstadoTarea(p.estado) }}</mat-icon>
+                    <span class="td-paso__txt">
+                      <strong>{{ pasoTarea(p) }}</strong>
+                      <small>{{ textoRol(p.rol) }} · {{ p.vence ? fechaCorta(p.vence) : 'sin fecha' }}@if (p.asignado_nombre) { · {{ p.asignado_nombre }} }</small>
+                    </span>
+                    @if (esRequisito(p) && p.estado !== 'HECHA') { <span class="fin-chip fin-chip--warn">requisito</span> }
+                  </button>
+                </li>
+              }
+            </ol>
+          </section>
+        }
+        @if (dependeObligaciones().length) {
+          <p class="td-nota"><mat-icon>link</mat-icon> Su primer paso espera a: {{ dependeTexto() }}.</p>
+        }
+
+        <!-- Comentarios [CAL-07] -->
+        <section class="td-seccion">
+          <h3><mat-icon>forum</mat-icon> Comentarios <span class="fin-chip">{{ t.comentarios?.length ?? 0 }}</span></h3>
+          <ul class="td-comentarios">
+            @for (c of t.comentarios ?? []; track $index) {
+              <li><div class="td-com__cab"><strong>{{ c.autor }}</strong><small>{{ fechaHora(c.creado_en) }}</small></div><p>{{ c.texto }}</p></li>
+            } @empty {
+              <li class="td-com--vacio">Sin comentarios.</li>
+            }
+          </ul>
+          <div class="td-comentar">
+            <textarea class="fin-textarea" rows="2" [value]="comentario()" (input)="comentario.set($any($event.target).value)" (keydown)="teclaComentario($event)"
+                      placeholder="Escriba un comentario (Ctrl + Enter para enviar)" aria-label="Nuevo comentario"></textarea>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="comentar()" [disabled]="!comentario().trim() || !!ocupado()"><mat-icon>send</mat-icon> Comentar</button>
+          </div>
+        </section>
+      }
+    </div>
+  } @else {
+    <!-- ══ OBLIGACIÓN (instancia) ═════════════════════════════════════════════ -->
+    @if (instancia(); as i) {
+      <header class="td-cab">
+        <span class="td-cab__icono" [class]="'td-cab__icono sem-fondo--' + semaforoInstancia(i)" aria-hidden="true"><mat-icon>event_note</mat-icon></span>
+        <div class="td-cab__txt">
+          <small>Obligación · {{ textoAutoridad(i.autoridad) }}</small>
+          <h2 id="td-titulo">{{ i.nombre }}</h2>
+        </div>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar (Esc)"><mat-icon>close</mat-icon></button>
+      </header>
+      <div class="td-cuerpo">
+        <div class="td-chips">
+          <span [class]="chipEstadoInstancia(i.estado)">{{ textoEstadoInstancia(i.estado) }}</span>
+          <span class="sem-chip" [class]="'sem-chip sem--' + semaforoInstancia(i)" [matTooltip]="semaforoTxt[semaforoInstancia(i)]">
+            <span class="sem-punto"></span> {{ i.vencimiento ? relativo(i.vencimiento) : 'sin fecha' }}
+          </span>
+          <span class="fin-chip fin-mono">{{ i.obligacion }}</span>
+          @if (i.formulario) { <span class="fin-chip fin-chip--info">Formulario {{ i.formulario }}</span> }
+        </div>
+
+        @if (i.estado === 'SIN_FECHA') {
+          <div class="fin-aviso fin-aviso--warn">
+            <mat-icon>event_busy</mat-icon>
+            <div class="td-sinfecha">
+              <span>{{ i.motivo_fecha }}</span>
+              @if (arreglo().tipo === 'tabla') {
+                <span class="td-envoltura" [matTooltip]="puedeCargar() ? '' : 'Solo un administrador de Contabilidad puede cargar tablas de vencimientos'">
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="cargarTabla.emit(i.obligacion)" [disabled]="!puedeCargar()">
+                    <mat-icon>{{ puedeCargar() ? 'upload' : 'lock' }}</mat-icon> Cargar la tabla
+                  </button>
+                </span>
+              } @else if (arreglo().tipo === 'parametro') {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro.emit(arreglo().parametro!)"><mat-icon>tune</mat-icon> Ver el parámetro</button>
+              }
+            </div>
+          </div>
+        } @else if (i.estado_regla === 'PENDIENTE_VALIDACION') {
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>rule</mat-icon><span>La regla de esta obligación o sus fechas están pendientes de validación: confirme el plazo con la norma.</span></div>
+        }
+
+        <dl class="td-datos">
+          <div><dt>Período</dt><dd>{{ i.etiqueta }}</dd></div>
+          <div><dt>Vence</dt><dd>{{ largo(i.vencimiento) }}</dd></div>
+          <div><dt>Periodicidad</dt><dd>{{ textoPeriodicidad(obligacion()?.periodicidad) }}</dd></div>
+          <div><dt>Autoridad</dt><dd>{{ textoAutoridad(i.autoridad) }}</dd></div>
+          @if (i.motivo_fecha && i.estado !== 'SIN_FECHA') { <div class="td-datos__ancho"><dt>Cómo se calculó</dt><dd>{{ i.motivo_fecha }}</dd></div> }
+          @if (i.norma) { <div class="td-datos__ancho"><dt>Norma</dt><dd>{{ i.norma }}</dd></div> }
+          @if (i.generador) { <div><dt>Borrador desde</dt><dd>{{ i.generador }}</dd></div> }
+          @if (i.sancion_ref) { <div><dt>Sanción</dt><dd>{{ i.sancion_ref }}</dd></div> }
+          @if (i.presentada_en) { <div><dt>Presentada</dt><dd>{{ fechaHora(i.presentada_en) }}</dd></div> }
+        </dl>
+
+        @if (evidenciaGuardada().length) {
+          <section class="td-seccion">
+            <h3><mat-icon>verified</mat-icon> Evidencia de presentación</h3>
+            <dl class="td-datos">
+              @for (e of evidenciaGuardada(); track e.etiqueta) { <div><dt>{{ e.etiqueta }}</dt><dd>{{ e.valor }}</dd></div> }
+            </dl>
+          </section>
+        }
+
+        <section class="td-seccion">
+          <h3><mat-icon>account_tree</mat-icon> Tareas <span class="fin-chip">{{ pasos().length }}</span></h3>
+          @if (pasos().length) {
+            <ol class="td-pasos">
+              @for (p of pasos(); track p.id) {
+                <li>
+                  <button type="button" class="td-paso" (click)="abrirTarea(p)">
+                    <mat-icon [class]="'td-paso__icono td-paso__icono--' + p.estado.toLowerCase()">{{ iconoEstadoTarea(p.estado) }}</mat-icon>
+                    <span class="td-paso__txt">
+                      <strong>{{ pasoTarea(p) }}</strong>
+                      <small>{{ textoRol(p.rol) }} · {{ p.vence ? fechaCorta(p.vence) : 'sin fecha' }}@if (p.asignado_nombre) { · {{ p.asignado_nombre }} }</small>
+                    </span>
+                    @if (p.bloqueada && p.estado !== 'HECHA') { <mat-icon class="td-candado" matTooltip="Bloqueada">lock</mat-icon> }
+                    <span [class]="chipEstadoTarea(p.estado)">{{ textoEstadoTarea(p.estado) }}</span>
+                  </button>
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="td-nota">{{ cargandoTareas() ? 'Cargando las tareas de esta obligación…' : 'Esta obligación no tiene tareas en el año cargado.' }}</p>
+          }
+        </section>
+      </div>
+    } @else {
+      <header class="td-cab">
+        <div class="td-cab__txt"><h2 id="td-titulo">Obligación</h2></div>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </header>
+      <div class="td-cuerpo"><p class="td-nota">Esta obligación no está en el año cargado. Cambie de año para verla.</p></div>
+    }
+  }
+</aside>

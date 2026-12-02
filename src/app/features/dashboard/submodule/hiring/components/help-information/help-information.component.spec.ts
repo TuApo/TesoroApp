@@ -9,6 +9,9 @@
  * Incluye el uso torpe: vacantes a medio llenar, fechas basura, candidatos sin
  * contrato.
  */
+import { Component, input, output } from '@angular/core';
+import { registerLocaleData } from '@angular/common';
+import localeEsCo from '@angular/common/locales/es-CO';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { MatDialog } from '@angular/material/dialog';
@@ -17,18 +20,48 @@ import { of } from 'rxjs';
 import Swal from 'sweetalert2';
 
 import { HelpInformationComponent } from './help-information.component';
+import { FormEntrevistaComponent } from '../form-entrevista/form-entrevista.component';
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { VacantesService } from '../../service/vacantes/vacantes.service';
+import { CodigoCentroVacanteService } from '../../service/vacantes/codigo-centro-vacante.service';
 import { GestionParametrizacionService } from '../../../users/services/gestion-parametrizacion/gestion-parametrizacion.service';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
+import { FarmsService } from '../../../farms/services/farms/farms.service';
+import { ParametrizacionVacantesService } from '../../../users/services/parametrizacion-vacantes/parametrizacion-vacantes.service';
+import { TarjetasService } from '../../service/tarjetas.service';
+
+/**
+ * La ficha de Selección que envuelve a la Remisión. Aquí solo se proyecta la Remisión:
+ * la ficha real, pintada con un candidato, sale a leer la cédula y el expediente.
+ */
+@Component({ selector: 'app-form-entrevista', template: '<ng-content />' })
+class FormEntrevistaFalsa {
+  candidatoSeleccionado = input<any>(null);
+  modificacionForzada = input(false);
+  modificadoPor = input('');
+  consultaSeq = input(0);
+  documentoBuscado = input<string | null>(null);
+  fotoUrl = input<string | null>(null);
+  datosObra = input<any[]>([]);
+  bloqueado = input(false);
+  fotoSolicitada = output<void>();
+  irAPaso = output<any>();
+  guardado = output<void>();
+  entrevistaEnviada = output<any>();
+}
+
+// La pestaña se pinta en es-CO (fechas y pesos); la app lo registra en main.ts.
+registerLocaleData(localeEsCo, 'es-CO');
 
 describe('HelpInformationComponent', () => {
   let fixture: ComponentFixture<HelpInformationComponent>;
   let comp: HelpInformationComponent;
   let dialog: jasmine.SpyObj<MatDialog>;
+  let updateProcesoByDocumento: jasmine.Spy;
 
   beforeEach(async () => {
+    updateProcesoByDocumento = jasmine.createSpy('updateProcesoByDocumento').and.returnValue(of({ proceso: {} }));
     dialog = jasmine.createSpyObj('MatDialog', ['open']);
     dialog.open.and.returnValue({ afterClosed: () => of(true) } as any);
 
@@ -43,8 +76,9 @@ describe('HelpInformationComponent', () => {
         {
           provide: RegistroProcesoContratacion,
           useValue: {
-            updateProcesoByDocumento: () => of({ proceso: {} }),
+            updateProcesoByDocumento,
             getCandidatoPorDocumento: () => of(null),
+            getDetalleCargoConteo: () => of([]),
           },
         },
         { provide: VacantesService, useValue: { obtenerVacantes: () => of([]), listar: () => of([]), listarVacantes: () => of([]) } },
@@ -62,8 +96,27 @@ describe('HelpInformationComponent', () => {
           },
         },
         { provide: MatDialog, useValue: dialog },
+        // Preguntas al usuario: el centro de la finca y su único seguro funerario.
+        { provide: FarmsService, useValue: { resolverPorVacante: () => of({ opciones: [{ id: 100 }] }) } },
+        {
+          provide: ParametrizacionVacantesService,
+          useValue: {
+            segurosDeCentro: () => of([{ seguro_funerario_id: 1, nombre: 'Ordinario', valor: 4750, periodicidad: 'QUINCENAL', asignada: true }]),
+          },
+        },
+        { provide: TarjetasService, useValue: { resolverAsignacion: () => of(null) } },
+        // Abreviatura = código de costo del centro; aquí, por finca.
+        {
+          provide: CodigoCentroVacanteService,
+          useValue: { resolver: () => of((v: any) => (v?.finca === 'EL CLAVEL' ? 'CLVPOM' : null)) },
+        },
       ],
-    }).compileComponents();
+    })
+      .overrideComponent(HelpInformationComponent, {
+        remove: { imports: [FormEntrevistaComponent] },
+        add: { imports: [FormEntrevistaFalsa] },
+      })
+      .compileComponents();
 
     fixture = TestBed.createComponent(HelpInformationComponent);
     comp = fixture.componentInstance;
@@ -257,11 +310,10 @@ describe('HelpInformationComponent', () => {
       ]);
     });
 
-    /** Los cargos que quedan visibles, aplanando el árbol empresa → finca. */
+    /** Los cargos que quedan visibles, aplanando el árbol empresa → vacantes. */
     function cargos(): string[] {
       return comp.vacantesAgrupadas()
-        .flatMap((e: any) => e.fincas)
-        .flatMap((f: any) => f.vacantes)
+        .flatMap((e: any) => e.vacantes)
         .map((v: any) => v.cargo);
     }
 
@@ -288,6 +340,23 @@ describe('HelpInformationComponent', () => {
     it('busca sin tildes y por código', () => {
       comp.searchVacanteCtrl.setValue('FA-01');
       expect(cargos()).toEqual(['SUPERVISOR']);
+    });
+
+    it('busca por la abreviatura (código del centro) y la muestra', () => {
+      comp.searchVacanteCtrl.setValue('clvpom');
+      expect(cargos()).toEqual(['POSCOSECHA']);
+      expect(comp.abreviatura({ finca: 'EL CLAVEL' })).toBe('CLVPOM');
+      expect(comp.abreviatura({ finca: 'LA ROSA' })).toBeNull();
+    });
+
+    it('con búsqueda, la vacante ya elegida que no coincide no se cuela en la lista', () => {
+      comp.selectedVacanteId.set(3);
+      comp.searchVacanteCtrl.setValue('jardines rosa');
+      expect(cargos()).toEqual(['COSECHA']);
+      // Sigue seleccionada (opción oculta) para que el campo no se vacíe.
+      expect(comp.seleccionFueraDeLista()).toBe(3);
+      comp.searchVacanteCtrl.setValue('');
+      expect(comp.seleccionFueraDeLista()).toBeNull();
     });
 
     it('no ofrece las inactivas ni las completas', () => {
@@ -394,4 +463,124 @@ describe('HelpInformationComponent', () => {
       expect(comp.direccionesParaMostrar().map((d: any) => d.direccion)).toEqual(['Km a via Funza La punta']);
     });
   });
+  // ───────────────────────────────────────────────────────────
+  // Forma de pago, cuenta y seguro funerario (pedido 29-oct, antes en Contratación).
+  // Obligatorias: sin ellas la Remisión no se completa y Exámenes de ingreso sigue cerrado.
+  describe('preguntas al usuario', () => {
+    const VAC = {
+      id: 7, cargo: 'COSECHA', empresa_usuaria_solicita: 'FLORES DE LOS ANDES', finca: 'LA ROSA',
+      prueba_ocontratacion: 'Contratacion', fechadeIngreso: '2026-11-03', salario: '1750905',
+      activo: true, oficinas_que_contratan: [],
+    } as any;
+    const CAND = {
+      id: 1, numero_documento: '1082490391', tipo_doc: 'CC',
+      entrevistas: [{ proceso: { id: 5, publicacion: 7, contrato: null } }],
+    };
+    const nav = () => TestBed.inject(PipelineNavService);
+
+    function remitir() {
+      fixture.componentRef.setInput('candidatoSeleccionado', CAND);
+      comp.vacantes.set([VAC]);
+      fixture.detectChanges();
+      TestBed.tick();
+    }
+
+    it('sin responderlas la Remisión queda incompleta (cierra Exámenes de ingreso)', () => {
+      remitir();
+      const a = nav().avance('remision')!;
+      expect(a.hechos).toBeLessThan(a.total);
+    });
+
+    it('respondidas, la Remisión se completa', async () => {
+      remitir();
+      await fixture.whenStable();
+      comp.preguntas.form.patchValue({ formaPago: 'Daviplata', numeroPagos: '3001234567', seguroFunerario: false });
+      const a = nav().avance('remision')!;
+      expect(a.hechos).toBe(a.total);
+    });
+
+    it('viajan al contrato en el mismo guardado de la remisión', async () => {
+      remitir();
+      await fixture.whenStable();
+      comp.preguntas.form.patchValue({ formaPago: 'Daviplata', numeroPagos: '3001234567', seguroFunerario: true });
+
+      await comp.guardarVacantes({ silencioso: true });
+
+      const body = updateProcesoByDocumento.calls.mostRecent().args[0];
+      expect(body.publicacion).toBe(7);
+      expect(body.contrato_detalle).toEqual(jasmine.objectContaining({
+        forma_de_pago: 'Daviplata', numero_para_pagos: '3001234567',
+        seguro_funerario: true, seguro_funerario_id: 1, seguro_funerario_valor: 4750,
+      }));
+    });
+
+    it('sin nada respondido no manda contrato', async () => {
+      remitir();
+      await comp.guardarVacantes({ silencioso: true });
+
+      expect('contrato_detalle' in updateProcesoByDocumento.calls.mostRecent().args[0]).toBeFalse();
+    });
+
+    it('al abrir a la persona se ve lo que ya tiene el contrato', () => {
+      fixture.componentRef.setInput('candidatoSeleccionado', {
+        ...CAND,
+        entrevistas: [{ proceso: { id: 5, publicacion: 7, contrato: { forma_de_pago: 'Bancolombia', numero_para_pagos: '123', seguro_funerario: false } } }],
+      });
+      fixture.detectChanges();
+
+      expect(comp.preguntas.form.get('formaPago')!.value).toBe('Bancolombia');
+      expect(comp.preguntas.form.get('seguroFunerario')!.value).toBeFalse();
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
+  describe('cambiar la vacante de alguien ya contratado (CC 1050456854)', () => {
+    const V = (id: number) => ({
+      id, cargo: 'COSECHA', empresa_usuaria_solicita: id === 1 ? 'FLORES DEL RIO' : 'FLORES SAGARO S.A',
+      finca: id === 1 ? 'FLORES DEL RIO' : 'SAGARO', direccion: 'Km 1', prueba_ocontratacion: 'Contratacion', activo: true,
+    }) as any;
+    const contratado = (si: boolean) => fixture.componentRef.setInput('candidatoSeleccionado', {
+      id: 60535, numero_documento: '1050456854',
+      entrevistas: [{ proceso: { id: 326039, contratado: si, contrato: { empresa_usuaria: 'FLORES DEL RIO', carnet_centro_costo: 'CENTRO DE COSTO FLORES DEL RIO' } } }],
+    });
+
+    beforeEach(() => {
+      comp.vacantes.set([V(1), V(2)]);
+      comp.onVacanteIdChange(1);
+      (Swal.fire as jasmine.Spy).calls.reset();
+    });
+
+    it('si no está contratado cambia sin preguntar', async () => {
+      contratado(false);
+      expect(await comp.elegirVacante(2)).toBeTrue();
+      expect(Swal.fire).not.toHaveBeenCalled();
+      expect(comp.selectedVacanteId()).toBe(2);
+    });
+
+    it('contratado: pregunta y, si dice que no, deja la vacante y el selector como estaban', async () => {
+      contratado(true);
+      const selector = { value: 2 } as any;
+      expect(await comp.elegirVacante(2, selector)).toBeFalse();
+      expect(Swal.fire).toHaveBeenCalledTimes(1);
+      const arg = (Swal.fire as jasmine.Spy).calls.mostRecent().args[0] as any;
+      expect(arg.title).toBe('Esta persona ya está contratada');
+      expect(arg.text).toContain('FLORES DEL RIO');
+      expect(comp.selectedVacanteId()).toBe(1);
+      expect(selector.value).toBe(1);
+    });
+
+    it('contratado: si confirma, cambia', async () => {
+      contratado(true);
+      (Swal.fire as jasmine.Spy).and.resolveTo({ isConfirmed: true } as any);
+      expect(await comp.elegirVacante(2)).toBeTrue();
+      expect(comp.selectedVacanteId()).toBe(2);
+    });
+
+    it('contratado: volver a elegir la misma vacante no pregunta', async () => {
+      contratado(true);
+      expect(await comp.elegirVacante(1)).toBeTrue();
+      expect(Swal.fire).not.toHaveBeenCalled();
+    });
+  });
 });
+

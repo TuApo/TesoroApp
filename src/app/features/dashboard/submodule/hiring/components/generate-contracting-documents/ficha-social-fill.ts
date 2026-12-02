@@ -17,6 +17,7 @@
 import type { PDFForm } from 'pdf-lib';
 import { esReferenciaFamiliar } from './referencias.util';
 import { sanitizedString } from './winansi.util';
+import { gradoEscolaridadFicha } from '../form-entrevista/grado-escolaridad.util';
 
 type Cand = any;
 
@@ -226,7 +227,8 @@ export function fillFichaSocialPdf(
   // ════════════════════════════════════════════════════════════════════
   const ultimaForm = getUltimaFormacion(formaciones);
   if (ultimaForm) {
-    setText('Grado Escolaridad', upper(ultimaForm.nivel));
+    // Con "OTROS" (estudió después del colegio) va el nivel alcanzado: TÉCNICO, TECNÓLOGO…
+    setText('Grado Escolaridad', upper(gradoEscolaridadFicha(ultimaForm)));
     setText('Institución', upper(ultimaForm.institucion));
     setText('Titulo Obtenido o Último Año Cursado', upper(ultimaForm.titulo_obtenido));
     setText('Año Finalización', s(ultimaForm.anio_finalizacion));
@@ -243,7 +245,8 @@ export function fillFichaSocialPdf(
     setText('ParentescoRow1', upper(emergencia.parentesco));
     setText('TeléfonoRow1_2', s(emergencia.telefono));
     setText('DirecciónRow1', norm(emergencia.direccion));
-    setText('Barrio MunicipioRow1', norm(emergencia.barrio));
+    // Casilla «Barrio/Municipio»: sin barrio o vereda, el municipio (como la ficha HTML, V47_3).
+    setText('Barrio MunicipioRow1', norm(s(emergencia.barrio).trim() || emergencia.municipio));
   }
 
   // ════════════════════════════════════════════════════════════════════
@@ -258,7 +261,7 @@ export function fillFichaSocialPdf(
     setText('Vive SNRow1', viveCony || 'SI');
     setText('DirecciónRow1_2', norm(conyuge.direccion));
     setText('TeléfonoRow1_3', s(conyuge.telefono));
-    setText('Barrio MunicipioRow1_2', norm(conyuge.barrio));
+    setText('Barrio MunicipioRow1_2', norm(s(conyuge.barrio).trim() || conyuge.municipio));
     setText('OcupaciónRow1', upper(conyuge.ocupacion));
     // Teléfono / Dirección Laboral — no hay data, se omite.
   }

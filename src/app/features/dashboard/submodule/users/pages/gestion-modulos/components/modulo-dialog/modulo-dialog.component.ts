@@ -16,7 +16,10 @@ export interface ModuloDialogData {
   nombre?: string;
   ruta?: string;
   icono?: string;
+  /** Posición entre sus hermanos, desde 1. Al guardar, los demás se corren. */
   orden?: number;
+  /** Cuántos hermanos tiene (él incluido): tope de la posición. */
+  totalHermanos?: number;
   /** Si es true, oculta el campo "orden" (lo gestiona el padre con next-orden). */
   autoOrden?: boolean;
 }

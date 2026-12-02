@@ -1,0 +1,61 @@
+/* Bonos autorizados sin marcar como ejecutados (vista de Informes). */
+
+:host { display: block; }
+
+.se-plazo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-border, #fde68a);
+  border-radius: 10px;
+  background: var(--warn-bg, #fef3c7);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.se-plazo > mat-icon { flex: none; color: var(--warn-fg, #92400e); }
+.se-plazo > span { flex: 1 1 320px; }
+
+.se-filtros { margin-top: 10px; }
+.se-acciones { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+
+.se-cifras { margin-bottom: 16px; --tes-base-cifra: 170px; }
+
+.se-graficas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.se-antiguedad h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+
+.se-tramos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; }
+
+.se-tramo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+/* Los tramos van por antigüedad, no por vencimiento (L-T-F11corte): lo de más de N días es «fuera de plazo»
+   (ámbar, como en las gráficas) aunque no haya vencido; lo vencido de verdad está en la cifra «Vencidas». */
+.se-tramo[data-tramo='VENCIDA_HASTA_30'],
+.se-tramo[data-tramo='MAS_30'] { border-left-color: var(--warn-fg, #92400e); }
+.se-tramo[data-tramo='DENTRO_PLAZO'] { border-left-color: var(--info-fg, #1d4ed8); }
+
+.se-tramo-etq { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.se-tramo-n { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.se-tramo-m { font-size: 12.5px; color: var(--text-2, var(--text)); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .se-graficas { grid-template-columns: minmax(0, 1fr); }
+}

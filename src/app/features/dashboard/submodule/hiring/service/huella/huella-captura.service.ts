@@ -1,12 +1,17 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../../../../environments/environment';
 import { detectarPlataforma, Plataforma } from '../../../../../../core/security/plataforma.util';
+import { ControlHuella, controlarHuellaDataUrl } from '../../../../../../core/documentos-offline/captura/calidad-huella';
 import {
-  CapturaHuella, EstadoEstrategia, EstrategiaHuella, HuellaError, OrigenHuella,
+  CapturaHuella, EstadoEstrategia, EstrategiaHuella, HuellaError, MotivoNoDisponible, OrigenHuella,
 } from './huella.model';
 import {
   EstrategiaAgenteLocal, EstrategiaArchivo, EstrategiaElectron, EstrategiaNativaAndroid,
+  PermisoRedLocal, permisoRedLocal,
 } from './estrategias';
+import { armarFalla, causaDeMotivo, CausaFalla } from './huella-fallas';
+import { SonidoService } from '../../../../../../core/sonido/sonido.service';
 
 /**
  * CAPTURA DE HUELLA, UNA PUERTA PARA TODAS LAS FORMAS
@@ -58,6 +63,9 @@ export class HuellaCapturaService {
    */
   private capturando = false;
 
+  private readonly http = inject(HttpClient);
+  private readonly sonido = inject(SonidoService);
+
   constructor() {
     const agente = environment.huelleroAgenteUrl || HuellaCapturaService.AGENTE_POR_DEFECTO;
 
@@ -84,6 +92,15 @@ export class HuellaCapturaService {
   async refrescar(): Promise<EstadoEstrategia[]> {
     this.sondeo = null;
     return this.disponibles();
+  }
+
+  /**
+   * Olvida el sondeo sin rehacerlo todavía. Para cuando una captura falla
+   * hablando con el agente: la foto de "disponible" ya no vale, y el próximo
+   * `hayLectorTrasReintento()` debe sondear de nuevo, una sola vez.
+   */
+  olvidarSondeo(): void {
+    this.sondeo = null;
   }
 
   private async sondear(): Promise<EstadoEstrategia[]> {
@@ -132,7 +149,24 @@ export class HuellaCapturaService {
   async hayLectorTrasReintento(): Promise<boolean> {
     if (await this.hayLector()) return true;
     await this.refrescar();
-    return this.hayLector();
+    const hay = await this.hayLector();
+    // Aquí la persona pulsó «Capturar Huella» y no hay lector: es una falla
+    // que ve, y se informa (en el celular no hay lector por diseño: no cuenta).
+    if (!hay && !this.esMovil()) {
+      this.reportarFalla(causaDeMotivo(this.motivoAgente()), this.detalleAgente() ?? this.explicarAusencia());
+    }
+    return hay;
+  }
+
+  /**
+   * Avisa a ms-hr de una falla de la pantalla de huella (sin biometría). Nunca
+   * lanza ni bloquea: si el servidor no contesta, la captura sigue igual.
+   */
+  reportarFalla(causa: CausaFalla, detalle?: string): void {
+    try {
+      this.http.post(`${environment.apiUrl}/gestion_contratacion/huella/fallas`, armarFalla(causa, detalle))
+        .subscribe({ error: () => { /* diagnóstico: no se reintenta */ } });
+    } catch { /* nada */ }
   }
 
   /**
@@ -142,6 +176,31 @@ export class HuellaCapturaService {
    */
   detalleAgente(): string | undefined {
     return this.agenteLocal.detalleFallo;
+  }
+
+  /**
+   * Por qué el agente local no está disponible, en clave, según el último
+   * sondeo. `undefined` si está disponible o aún no se sondeó. La pantalla
+   * decide con esto qué diálogo abrir: ajustes de Chrome, programa del
+   * lector o cable USB.
+   */
+  motivoAgente(): MotivoNoDisponible | undefined {
+    return this.estado().find((e) => e.origen === 'agente-local')?.motivo;
+  }
+
+  /** Estado del permiso de Chrome para hablar con 127.0.0.1 (ver estrategias.ts). */
+  permisoRedLocal(): Promise<PermisoRedLocal> {
+    return permisoRedLocal();
+  }
+
+  /**
+   * ¿La huella entra por el agente local? Solo en un navegador de escritorio:
+   * en Electron manda el puente nativo y en el celular no hay agente, y los
+   * diálogos que mandan a los ajustes de Chrome o a abrir el programa del
+   * lector no tienen sentido ahí.
+   */
+  esNavegador(): boolean {
+    return this.plataforma === 'web';
   }
 
   /** ¿Es un celular? Ahí la cámara se ofrece primero, no como consuelo. */
@@ -169,15 +228,38 @@ export class HuellaCapturaService {
       if (origen) {
         const elegida = this.estrategias.find((e) => e.origen === origen);
         if (!elegida) throw new HuellaError('Forma de captura desconocida.', origen);
-        return await elegida.capturar();
+        const captura = await elegida.capturar();
+        if (origen !== 'archivo') this.sonido.tocar('escaneo-ok');
+        return captura;
       }
 
       const preferida = await this.preferida();
-      if (!preferida) throw new HuellaError(this.explicarAusencia(), 'electron');
-      return await preferida.capturar();
+      if (!preferida) throw new HuellaError(this.explicarAusencia(), 'electron', false, this.motivoAgente());
+      const captura = await preferida.capturar();
+      this.sonido.tocar('escaneo-ok');
+      return captura;
+    } catch (e) {
+      const err = e as HuellaError;
+      // Adjuntar imagen y cancelar no son fallas del lector.
+      if (!err?.cancelado && err?.origen !== 'archivo') this.sonido.tocar('escaneo-falla');
+      if (!err?.cancelado && err?.origen !== 'archivo' && !this.esMovil()) {
+        this.reportarFalla(causaDeMotivo(err?.motivo), err?.message);
+      }
+      throw e;
     } finally {
       this.capturando = false;
     }
+  }
+
+  /**
+   * Captura y estima si el servidor la aceptará (10 minucias, sin color): sin red el rechazo
+   * llegaría horas después, con la persona ya lejos. Es una estimación: no descarta la captura,
+   * decide la pantalla. Si la imagen ni se lee, `control` es null.
+   */
+  async capturarConControl(origen?: OrigenHuella): Promise<{ captura: CapturaHuella; control: ControlHuella | null }> {
+    const captura = await this.capturar(origen);
+    const control = await controlarHuellaDataUrl(captura.dataUrl).catch(() => null);
+    return { captura, control };
   }
 
   /**
@@ -194,10 +276,7 @@ export class HuellaCapturaService {
       return 'El agente del lector está funcionando, pero no ve ningún lector conectado. '
         + 'Revisa el cable USB y vuelve a intentar.';
     }
-    if (agente?.motivo === 'sin-permiso') {
-      return 'El navegador bloqueó la conexión con el agente del lector. '
-        + 'Autoriza el acceso a la red local y vuelve a intentar.';
-    }
+    if (agente?.motivo === 'sin-permiso') return EstrategiaAgenteLocal.TEXTO_BLOQUEADO;
     switch (this.plataforma) {
       case 'electron':
         return 'No se encontró el lector. Revisa que esté conectado y que el equipo '
@@ -206,6 +285,11 @@ export class HuellaCapturaService {
       case 'ios':
         return 'En el celular no hay lector: adjunta la imagen de la huella.';
       default:
+        // El permiso está bien y nadie contesta: no es "instálalo", es "ábrelo".
+        if (agente?.motivo === 'sin-agente' && this.agenteLocal.permiso === 'granted') {
+          return 'El agente del lector no responde en este equipo. Ábrelo o reinícialo, '
+            + 'revisa el cable USB y vuelve a intentar.';
+        }
         return 'Desde el navegador hace falta el agente del lector instalado en este equipo. '
           + 'Si no lo tienes, puedes adjuntar la imagen de la huella.';
     }

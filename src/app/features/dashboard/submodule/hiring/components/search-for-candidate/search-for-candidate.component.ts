@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, ElementRef, ViewChild, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { interval, Subject, take } from 'rxjs';
-import { filter, startWith, switchMap, takeUntil } from 'rxjs/operators';
+import { firstValueFrom, interval, Subject, take } from 'rxjs';
+import { filter, startWith, switchMap, takeUntil, timeout } from 'rxjs/operators';
 import Swal from 'sweetalert2';
 import { MatButtonModule } from '@angular/material/button';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
@@ -10,6 +10,8 @@ import { MatDialog } from '@angular/material/dialog';
 
 import { VetadosService } from '../../service/vetados/vetados.service';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
+import { SedeScopeService } from '@/app/shared/services/sede-scope/sede-scope.service';
+import { NetworkStatusService } from '@/app/core/services/network-status.service';
 
 import { EventEmitter, Output } from '@angular/core';
 import { SharedModule } from '@/app/shared/shared.module';
@@ -17,6 +19,15 @@ import { ColumnaTabla, TABLA_ESTANDAR } from '@/app/shared/components/tabla-esta
 import { AntecedenteEstadoFuente, AntecedenteFuente, CandidatoRecienteItem, RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { DateRangeDialogComponent } from '@/app/shared/components/date-rang-dialog/date-rang-dialog.component';
 import { docKey } from '@/app/shared/utils/tipo-doc.util';
+import {
+  ESTADOS_FORMULARIO, EstadoFormularioCodigo, claseEstadoFormulario, etiquetaEstadoFormulario,
+  iconoEstadoFormulario, tieneEstadoFormulario, tooltipEstadoFormulario,
+} from '../../service/registro-proceso-contratacion/estado-formulario';
+import { DocumentosParametrizadosService } from '../../service/documentos-parametrizados/documentos-parametrizados.service';
+import { contratoFirmado, firmaDelContrato } from '../../pages/recruitment-pipeline/contrato.rules';
+import {
+  detalleContratoActivo, htmlAvisoContratoActivo, procesoConContratoActivo, procesoDeLaFirma,
+} from '../../pages/recruitment-pipeline/contrato-activo.aviso';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -135,10 +146,51 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
     { id: 'antecedentes', header: 'Antecedentes', prioridad: 2, tarjeta: 'cuerpo',
       valor: (r) => this.antecedentesLabel(r) },
     { id: 'formulario', header: 'Formulario', tarjeta: 'badge',
-      valor: (r) => (r.formulario_completo ? 'Completo' : (r.formulario_paso || 0) >= 1 ? 'Paso 1' : 'Sin iniciar') },
+      valor: (r) => this.etiquetaFormulario(r) },
     { id: 'carnet', header: 'Carnet', prioridad: 2, tarjeta: 'badge',
       valor: (r) => (r.carnet_generado ? 'Generado' : 'Pendiente') },
   ];
+  /* ──────────  Estado del registro (punto 2, 2026-11-04)  ────────── */
+  readonly estadosFormulario = ESTADOS_FORMULARIO;
+  /** Filtro del buscador por estado del registro; '' = todos. */
+  filtroEstadoFormulario: EstadoFormularioCodigo | '' = '';
+  private vistaCache: { fuente: CandidatoRecienteItem[]; filtro: string; filas: CandidatoRecienteItem[] } | null = null;
+
+  /** Estado de la fila; con un ms-hr viejo se deduce de las banderas de siempre. */
+  estadoFormularioDe(r: CandidatoRecienteItem): EstadoFormularioCodigo {
+    if (tieneEstadoFormulario(r)) return r.estado_formulario;
+    if (r.formulario_completo) return 'COMPLETO';
+    return (r.formulario_paso || 0) > 1 ? 'A_MEDIAS' : 'SOLO_REGISTRO';
+  }
+  etiquetaFormulario(r: CandidatoRecienteItem): string {
+    if (tieneEstadoFormulario(r)) return etiquetaEstadoFormulario(r);
+    return r.formulario_completo ? 'Formulario completo' : (r.formulario_paso || 0) > 1 ? 'A medias' : 'Solo registro inicial';
+  }
+  tooltipFormulario(r: CandidatoRecienteItem): string {
+    return tieneEstadoFormulario(r) ? tooltipEstadoFormulario(r) : 'Estado del formulario web';
+  }
+  claseFormulario(r: CandidatoRecienteItem): string {
+    return 'badge-' + claseEstadoFormulario(this.estadoFormularioDe(r));
+  }
+  iconoFormulario(r: CandidatoRecienteItem): string {
+    return iconoEstadoFormulario(this.estadoFormularioDe(r));
+  }
+  /** Cuántas filas de la cola hay en cada estado (para las opciones del filtro). */
+  conteoEstado(e: EstadoFormularioCodigo): number {
+    return (this.recientes ?? []).filter(r => this.estadoFormularioDe(r) === e).length;
+  }
+  /** Cola filtrada por estado; misma referencia mientras no cambien datos ni filtro. */
+  get recientesVisibles(): CandidatoRecienteItem[] {
+    const fuente = this.recientes ?? [];
+    const filtro = this.filtroEstadoFormulario;
+    if (this.vistaCache && this.vistaCache.fuente === fuente && this.vistaCache.filtro === filtro) {
+      return this.vistaCache.filas;
+    }
+    const filas = filtro ? fuente.filter(r => this.estadoFormularioDe(r) === filtro) : fuente;
+    this.vistaCache = { fuente, filtro, filas };
+    return filas;
+  }
+
   readonly idReciente = (r: CandidatoRecienteItem, i: number) => this.trackByRecienteId(i, r);
   /** Las ya atendidas hoy van al final y atenuadas (antes `.fila-atendida`). */
   readonly claseReciente = (r: CandidatoRecienteItem) => (r.atendido_hoy ? 'te-fila--atenuada' : '');
@@ -186,6 +238,9 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
   excelDescargando = false;
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly sedeScope = inject(SedeScopeService);
+  private readonly network = inject(NetworkStatusService);
+  private readonly docsParametrizados = inject(DocumentosParametrizadosService);
 
   constructor(
     private vetadosService: VetadosService,
@@ -209,7 +264,9 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
   private async initUsuarioYAbreviacion(): Promise<void> {
     try {
       const user: any = await this.utilityService.getUser();
-      this.sede = user?.sede?.nombre ?? '';
+      // Desde una sede transversal (ADMINISTRATIVOS, VIRTUAL) se atiende a todas las
+      // oficinas: los recientes y el Excel de turnos no se recortan a esa sede.
+      this.sede = this.sedeScope.trabajaDesdeTransversal() ? '' : (user?.sede?.nombre ?? '');
     } catch {
       this.sede = '';
     }
@@ -466,7 +523,7 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
             .subscribe({
               next: (c2: any) => {
                 if (seq !== this._busquedaSeq) return;
-                this.procesarResultadoBusqueda(c2, cedulaBuscada, encolar);
+                this.procesarResultadoBusqueda(c2, cedulaBuscada, encolar, seq);
               },
               error: () => {
                 if (seq !== this._busquedaSeq) return;
@@ -475,19 +532,23 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
             });
           return;
         }
-        this.procesarResultadoBusqueda(candidato, cedulaBuscada, encolar);
+        this.procesarResultadoBusqueda(candidato, cedulaBuscada, encolar, seq);
       },
       error: () => {
         if (seq !== this._busquedaSeq) return;
+        if (!this.network.isOnline) {
+          Swal.fire('Sin conexión', 'Esta cédula no alcanzó a descargarse a este equipo antes del corte. Se puede registrar y se sincroniza al volver la red.', 'warning');
+          return;
+        }
         Swal.fire('Error', 'Error al buscar el candidato.', 'error');
       },
     });
   }
 
-  private procesarResultadoBusqueda(candidato: any, cedulaBuscada: string, encolar: boolean): void {
+  private procesarResultadoBusqueda(candidato: any, cedulaBuscada: string, encolar: boolean, seq: number): void {
     if (!candidato) {
       this.candidatoSeleccionado.emit(null);
-      Swal.fire('No encontrado', 'No se encontró un candidato con esa cédula.', 'info');
+      this.encolarAviso(seq, () => Swal.fire('No encontrado', 'No se encontró un candidato con esa cédula.', 'info'));
       return;
     }
     // El selector refleja al titular REAL encontrado: así no queda pegado en
@@ -496,6 +557,7 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
     if (tipoReal) this.tipoDocSeleccionado = tipoReal;
 
     this.candidatoSeleccionado.emit(candidato);
+    this.avisarContratoActivo(candidato, cedulaBuscada, seq);
 
     // Encolar la cédula en la cola FIFO de mi sede para HOY.
     // Idempotente en backend: si ya estaba en cola hoy en esta sede, no se
@@ -536,16 +598,72 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
     return 'No se pudo poner en cola. Revisa con soporte.';
   }
 
-  /** Aviso corto que no interrumpe el flujo de atencion. */
+  /**
+   * Aviso corto que no interrumpe el flujo de atencion. Va por la cola de avisos
+   * (sin esperar a que se cierre): disparado encima de un aviso modal, lo cerraba.
+   */
   private toast(icon: 'info' | 'error', title: string): void {
-    void Swal.fire({
-      toast: true,
-      position: 'top-end',
-      icon,
-      title,
-      showConfirmButton: false,
-      timer: icon === 'error' ? 6000 : 4000,
-      timerProgressBar: true,
+    this.encolarAviso(null, () => {
+      void Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon,
+        title,
+        showConfirmButton: false,
+        timer: icon === 'error' ? 6000 : 4000,
+        timerProgressBar: true,
+      });
+    });
+  }
+
+  /* ──────────  Avisos de la búsqueda, uno detrás de otro  ────────── */
+
+  /** Cadena de avisos pendientes; cada uno espera a que se cierre el anterior. */
+  private avisos: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Los avisos de una búsqueda (vetados, contrato activo, no encontrado…) llegan por
+   * caminos separados y Swal muestra UNO a la vez: el segundo cerraba al primero sin que
+   * nadie lo leyera. Se encadenan; los de una búsqueda vieja (`seq` distinto) se
+   * descartan. `seq` null = mostrar siempre.
+   */
+  private encolarAviso(seq: number | null, mostrar: () => unknown): void {
+    this.avisos = this.avisos
+      .then(() => (seq == null || seq === this._busquedaSeq ? mostrar() : undefined))
+      .catch(() => undefined);
+  }
+
+  /**
+   * Contrato ACTIVO de la persona consultada, EN DETALLE: empresa usuaria, finca, fecha de
+   * ingreso, código, temporal y si ya firmó (novedad de la oficina, 2026-11-10). Antes solo
+   * se veía "Contratado" en el header. La firma se pide YA (en paralelo a otros avisos) y el
+   * aviso sale en su turno; si no se puede consultar, se dice.
+   */
+  private avisarContratoActivo(candidato: any, cedulaBuscada: string, seq: number): void {
+    const proceso = procesoConContratoActivo(candidato);
+    if (!proceso) return;
+    const cedula = String(candidato?.numero_documento || cedulaBuscada || '').trim();
+    // Procesos de la época del papel cuentan como firmados sin preguntar (ver contratoFirmado).
+    // La firma se mide contra el contrato hecho en la plataforma si este es su copia del sistema
+    // viejo (ver procesoDeLaFirma).
+    const deLaFirma = procesoDeLaFirma(candidato, proceso);
+    const firmado: Promise<boolean | null> = contratoFirmado(deLaFirma, null)
+      ? Promise.resolve(true)
+      : firstValueFrom(this.docsParametrizados.estadoFirma(cedula).pipe(timeout(8000)))
+        .then((e) => contratoFirmado(deLaFirma, firmaDelContrato(e)))
+        .catch(() => null);
+    const nombre = [candidato?.primer_nombre, candidato?.segundo_nombre, candidato?.primer_apellido, candidato?.segundo_apellido]
+      .filter(Boolean).join(' ');
+    this.encolarAviso(seq, async () => {
+      const detalle = detalleContratoActivo(proceso, await firmado);
+      if (!detalle || seq !== this._busquedaSeq) return;
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Tiene un contrato activo',
+        html: htmlAvisoContratoActivo(detalle, nombre, cedula),
+        width: 560,
+        confirmButtonText: 'Entendido',
+      });
     });
   }
 
@@ -559,14 +677,25 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
           if (seq !== this._busquedaSeq) return;
           if (!vetado?.length) return;
           this.procesarVetado(vetado);
-          Swal.fire({
+          this.encolarAviso(seq, () => Swal.fire({
             icon: 'warning',
             title: 'Persona con reporte',
             text: 'Esta cédula tiene reportes en la lista de vetados. Revisa antes de continuar con el proceso.',
             confirmButtonText: 'Entendido',
-          });
+          }));
         },
-        error: (err: any) => console.warn('[vetados] no se pudo consultar', err?.status, err?.error),
+        error: (err: any) => {
+          console.warn('[vetados] no se pudo consultar', err?.status, err?.error);
+          // Sin red y sin la lista en el equipo no se puede decir «sin reportes»: se avisa, no se calla.
+          if (err?.codigo === 'LISTA_VETADOS_NO_DISPONIBLE' && seq === this._busquedaSeq) {
+            this.encolarAviso(seq, () => Swal.fire({
+              icon: 'warning',
+              title: 'No se pudo revisar la lista de vetados',
+              text: 'Este equipo está sin red y no tiene la lista descargada. Revísala con conexión antes de contratar.',
+              confirmButtonText: 'Entendido',
+            }));
+          }
+        },
       });
   }
 
@@ -582,36 +711,38 @@ export class SearchForCandidateComponent implements OnInit, OnDestroy {
     this.mostrarObservacion = true;
   }
 
-  enviarObservacion(): void {
+  async enviarObservacion(): Promise<void> {
     if (!this.observacion.trim()) {
       Swal.fire('Error', 'Debe escribir una observación.', 'error');
       return;
     }
 
-    this.utilityService.getUser().then((u: any) => {
-      if (!u) {
-        Swal.fire('Error', 'No hay usuario en sesión', 'error');
-        return;
-      }
+    // getUser() es síncrono: el `.then()` de antes lanzaba y la observación nunca salía.
+    const u: any = this.utilityService.getUser();
+    if (!u) {
+      Swal.fire('Error', 'No hay usuario en sesión', 'error');
+      return;
+    }
+    // Desde una sede transversal se elige la oficina del reporte en vez de estampar la suya.
+    const oficina = await this.sedeScope.oficinaParaRegistrar({ que: 'de este reporte' });
+    if (!oficina && this.sedeScope.trabajaDesdeTransversal()) return;
+    const nombre = `${u?.datos_basicos?.nombres ?? ''} ${u?.datos_basicos?.apellidos ?? ''} - ${u?.rol?.nombre ?? ''}`.trim();
+    const sedeNombre = oficina ?? '';
 
-      const nombre = `${u?.datos_basicos?.nombres ?? ''} ${u?.datos_basicos?.apellidos ?? ''} - ${u?.rol?.nombre ?? ''}`.trim();
-      const sedeNombre = u?.sede?.nombre ?? '';
+    const reporte = {
+      cedula: this.cedula,
+      observacion: this.observacion.trim(),
+      centro_costo_carnet: '',
+      reportadoPor: nombre
+    };
 
-      const reporte = {
-        cedula: this.cedula,
-        observacion: this.observacion.trim(),
-        centro_costo_carnet: '',
-        reportadoPor: nombre
-      };
-
-      this.vetadosService.enviarReporte(reporte, sedeNombre).pipe(take(1)).subscribe({
-        next: () => {
-          Swal.fire('Éxito', 'Observación enviada.', 'success');
-          this.mostrarObservacion = false;
-          this.observacion = '';
-        },
-        error: () => Swal.fire('Error', 'No se pudo enviar la observación.', 'error')
-      });
+    this.vetadosService.enviarReporte(reporte, sedeNombre).pipe(take(1)).subscribe({
+      next: () => {
+        Swal.fire('Éxito', 'Observación enviada.', 'success');
+        this.mostrarObservacion = false;
+        this.observacion = '';
+      },
+      error: () => Swal.fire('Error', 'No se pudo enviar la observación.', 'error')
     });
   }
 

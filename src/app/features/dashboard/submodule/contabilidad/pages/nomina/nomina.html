@@ -1,0 +1,739 @@
+<div class="fin-pagina">
+  <input #archivoInput type="file" accept=".json,application/json" hidden (change)="alElegir($event)" />
+
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>badge</mat-icon> Operación · Contabilización de la nómina</div>
+      <h1>Nómina contable</h1>
+      <p>Las liquidaciones llegan del motor de nómina en el modelo canónico (trabajador × concepto). Cada línea se contabiliza con su regla
+        concepto × tipo × personal: un comprobante NO por usuaria y uno del personal propio.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar(); cargarReglas()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn" routerLink="electronica" matTooltip="Nómina electrónica, PILA y conciliación de la misma liquidación"><mat-icon>receipt</mat-icon> Nómina electrónica y PILA</a>
+      <button type="button" class="fin-btn" (click)="nuevaRegla(); vista.set('reglas')"><mat-icon>rule</mat-icon> Nueva regla</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="elegirArchivo()" [disabled]="cargandoArchivo()">
+        <mat-icon>{{ cargandoArchivo() ? 'hourglass_top' : 'upload_file' }}</mat-icon> Cargar liquidación (.json)
+      </button>
+    </div>
+  </div>
+
+  <div class="nm-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="nm-pestana" [class.activa]="vista() === 'liquidaciones'" [attr.aria-selected]="vista() === 'liquidaciones'" (click)="vista.set('liquidaciones')">
+      <mat-icon>receipt_long</mat-icon> Liquidaciones <span class="nm-pestana__n">{{ liquidaciones().length }}</span>
+    </button>
+    <button type="button" role="tab" class="nm-pestana" [class.activa]="vista() === 'reglas'" [attr.aria-selected]="vista() === 'reglas'" (click)="vista.set('reglas')">
+      <mat-icon>rule</mat-icon> Reglas de contabilización <span class="nm-pestana__n">{{ reglas().length }}</span>
+    </button>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="nm-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ══ Liquidaciones ═══════════════════════════════════════════════ -->
+  @if (vista() === 'liquidaciones') {
+    <div class="nm-cuerpo">
+      <!-- Lista -->
+      <section class="nm-lista" aria-label="Liquidaciones recibidas">
+        @if (cargando() && !liquidaciones().length) {
+          @for (i of [1, 2, 3]; track i) {
+            <div class="fin-card nm-liq nm-liq--esq"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+          }
+        } @else {
+          @for (l of liquidaciones(); track l.id) {
+            <button type="button" class="fin-card nm-liq" [class.activa]="l.id === selId()" [attr.aria-pressed]="l.id === selId()" (click)="seleccionar(l.id)">
+              <span class="nm-liq__fila">
+                <strong class="fin-mono">{{ l.run_id }}</strong>
+                <span [class]="estadoChip(l.estado)"><mat-icon>{{ estadoIcono(l.estado) }}</mat-icon>{{ estadoTexto(l.estado) }}</span>
+              </span>
+              <span class="nm-liq__per">{{ tipoRun(l.run_type) }} · {{ fecha(l.period_start) }} – {{ fecha(l.period_end) }}</span>
+              <span class="nm-liq__fila nm-liq__cifras">
+                <span><mat-icon>groups</mat-icon>{{ l.empleados.toLocaleString('es-CO') }} trabajadores</span>
+                <b class="fin-cifra" [matTooltip]="'Neto a pagar ' + pesos(totalDe(l, 'net_amount'))">{{ compacto(totalDe(l, 'net_amount')) }}</b>
+              </span>
+              @if (l.duracion_ms) {
+                <span class="nm-liq__dur" matTooltip="Tiempo que tomó contabilizarla"><mat-icon>bolt</mat-icon>{{ duracion(l.duracion_ms) }}</span>
+              }
+            </button>
+          } @empty {
+            <div class="fin-card fin-vacio">
+              <mat-icon>payments</mat-icon>
+              <h3>Aún no hay liquidaciones</h3>
+              <p>El motor de nómina las envía al liquidar. También puede cargar un PayrollRun en JSON.</p>
+              <button type="button" class="fin-btn fin-btn--primario fin-btn--sm" (click)="elegirArchivo()"><mat-icon>upload_file</mat-icon> Cargar liquidación</button>
+            </div>
+          }
+        }
+      </section>
+
+      <!-- Detalle -->
+      <section class="nm-detalle" aria-live="polite" aria-label="Detalle de la liquidación">
+        @if (errorDetalle()) {
+          <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div>
+        }
+        @if (detalle(); as d) {
+          <div class="nm-detalle__contenido" [class.nm-atenuado]="cargandoDetalle() || trabajando()">
+            <!-- Cabecera -->
+            <div class="fin-card nm-cab">
+              <div class="nm-cab__fila">
+                <div class="nm-cab__tit">
+                  <h2><span class="fin-mono">{{ d.run_id }}</span> <span [class]="estadoChip(d.estado)"><mat-icon>{{ estadoIcono(d.estado) }}</mat-icon>{{ estadoTexto(d.estado) }}</span></h2>
+                  <span class="fin-mute">{{ tipoRun(d.run_type) }} del {{ fecha(d.period_start) }} al {{ fecha(d.period_end) }}@if (d.payment_date) { · pago {{ fecha(d.payment_date) }} } · {{ d.payroll_system }}</span>
+                </div>
+                <div class="nm-cab__acciones">
+                  @if (d.estado === 'RECIBIDA' || d.estado === 'CON_PENDIENTES') {
+                    <button type="button" class="fin-btn" (click)="analizar()" [disabled]="trabajando()" matTooltip="Revisar de nuevo reglas, cuentas, entidades y totales">
+                      <mat-icon>fact_check</mat-icon> Analizar
+                    </button>
+                    <button type="button" class="fin-btn fin-btn--exito" (click)="contabilizar()" [disabled]="trabajando() || d.estado !== 'RECIBIDA'"
+                            [matTooltip]="bloqueoContabilizar() || 'Genera los comprobantes NO'">
+                      <mat-icon>task_alt</mat-icon> Contabilizar
+                    </button>
+                  }
+                  @if (d.estado === 'CONTABILIZADA') {
+                    @let lp = lotesPago().get(d.id);
+                    @if (!lp || lp.situacion === 'LIBRE') {
+                      <a class="fin-btn fin-btn--primario" [routerLink]="rutaPagos" [queryParams]="{ run: d.id }" matTooltip="Arma el lote de pago del neto a la cuenta de cada trabajador"><mat-icon>payments</mat-icon> Dispersar pago</a>
+                    } @else {
+                      @if (lp.situacion === 'PENDIENTES') {
+                        <a class="fin-btn fin-btn--primario" [routerLink]="rutaPagos" [queryParams]="{ run: d.id }"
+                           [matTooltip]="lp.porPagar + ' trabajador(es) rechazados o excluidos en ' + lp.lote?.numero + ': lote complementario'"><mat-icon>replay</mat-icon> Pagar pendientes</a>
+                      }
+                      <a class="fin-btn" [routerLink]="rutaPagos" [queryParams]="{ lote: lp.lote?.id }"
+                         [matTooltip]="'Lote ' + lp.lote?.numero + ' · ' + (lp.situacion === 'EN_CURSO' ? 'en curso' : lp.situacion === 'PAGADA' ? 'pagada' : 'con pagos pendientes')">
+                        <mat-icon>payments</mat-icon> {{ lp.situacion === 'PAGADA' ? 'Ver pago (pagada)' : lp.situacion === 'EN_CURSO' ? 'Ver pago en curso' : 'Ver pago' }}</a>
+                    }
+                    <button type="button" class="fin-btn fin-btn--peligro" (click)="reversar()" [disabled]="trabajando()"><mat-icon>undo</mat-icon> Reversar</button>
+                  }
+                </div>
+              </div>
+              <div class="nm-cab__meta">
+                <span><mat-icon>groups</mat-icon>{{ d.empleados.toLocaleString('es-CO') }} trabajadores · {{ d.lineas.toLocaleString('es-CO') }} líneas</span>
+                <span><mat-icon>download</mat-icon>Recibida {{ fechaHora(d.recibido_en) }}@if (d.recibido_por) { · {{ d.recibido_por }} }</span>
+                @if (d.contabilizado_en) {
+                  <span><mat-icon>task_alt</mat-icon>Contabilizada {{ fechaHora(d.contabilizado_en) }}@if (d.contabilizado_por) { · {{ d.contabilizado_por }} }</span>
+                }
+                @if (d.duracion_ms) {
+                  <span class="nm-dur" matTooltip="Tiempo que tomó contabilizarla (meta: 10.000 trabajadores en ~18 s)"><mat-icon>bolt</mat-icon>{{ duracion(d.duracion_ms) }}</span>
+                }
+                @if (d.canonical_sha256) { <span class="fin-mono fin-mute" [matTooltip]="'sha256 del PayrollRun recibido: ' + d.canonical_sha256">sha256 {{ corto(d.canonical_sha256, 8) }}</span> }
+              </div>
+            </div>
+
+            <!-- KPI -->
+            @let k = kpis();
+            <section class="nm-kpis" aria-label="Totales de la liquidación">
+              <div class="fin-card nm-kpi"><span class="nm-kpi__t">Devengado</span><b class="fin-cifra" [matTooltip]="pesos(k.dev, { decimales: true })">{{ compacto(k.dev) }}</b></div>
+              <div class="fin-card nm-kpi"><span class="nm-kpi__t">Deducciones</span><b class="fin-cifra" [matTooltip]="pesos(k.ded, { decimales: true })">{{ compacto(k.ded) }}</b></div>
+              <div class="fin-card nm-kpi nm-kpi--neto"><span class="nm-kpi__t">Neto a pagar</span><b class="fin-cifra" [matTooltip]="pesos(k.neto, { decimales: true })">{{ compacto(k.neto) }}</b></div>
+              <div class="fin-card nm-kpi"><span class="nm-kpi__t">Aportes empleador</span><b class="fin-cifra" [matTooltip]="pesos(k.apo, { decimales: true })">{{ compacto(k.apo) }}</b></div>
+              <div class="fin-card nm-kpi"><span class="nm-kpi__t">Provisiones</span><b class="fin-cifra" [matTooltip]="pesos(k.pro, { decimales: true })">{{ compacto(k.pro) }}</b></div>
+              <div class="fin-card nm-kpi nm-kpi--costo"><span class="nm-kpi__t">Costo total</span><b class="fin-cifra" [matTooltip]="'Devengado + aportes + provisiones: ' + pesos(k.costo, { decimales: true })">{{ compacto(k.costo) }}</b></div>
+            </section>
+
+            <!-- Hallazgos -->
+            @if (hallazgos().length) {
+              <section class="fin-card nm-hallazgos" aria-label="Hallazgos que impiden contabilizar">
+                <div class="fin-card__cab">
+                  <h3><mat-icon>report</mat-icon> {{ hallazgos().length }} {{ hallazgos().length === 1 ? 'hallazgo impide' : 'hallazgos impiden' }} contabilizar</h3>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="analizar()" [disabled]="trabajando()"><mat-icon>fact_check</mat-icon> Analizar de nuevo</button>
+                </div>
+                <div class="fin-card__cuerpo nm-hallazgos__lista">
+                  @for (h of hallazgos(); track $index) {
+                    @let info = hallazgoInfo(h.codigo);
+                    <div class="nm-hz">
+                      <span class="nm-hz__icono"><mat-icon>{{ info.icono }}</mat-icon></span>
+                      <div class="nm-hz__txt">
+                        <strong>{{ info.titulo }}@if (h.concepto) { · <span class="fin-mono">{{ h.concepto }}</span> }</strong>
+                        <span>{{ h.mensaje }}</span>
+                        <span class="nm-hz__meta">
+                          @if (h.tipo) { <span [class]="tipoChip(h.tipo)">{{ tipoTexto(h.tipo) }}</span> }
+                          @if (h.personal) { <span class="fin-chip">{{ personalTexto(h.personal) }}</span> }
+                          @if (h.lineas) { <span class="fin-mute">{{ h.lineas }} líneas</span> }
+                          @if (h.valor) { <span class="fin-cifra">{{ pesos(h.valor) }}</span> }
+                          @if (h.ejemplo_empleado) {
+                            <button type="button" class="fin-enlace fin-mono" (click)="verEjemplo(h)" matTooltip="Ver las líneas de este trabajador">ej. {{ h.ejemplo_empleado }}</button>
+                          }
+                        </span>
+                        @if (info.ayuda) { <span class="fin-ayuda">{{ info.ayuda }}</span> }
+                      </div>
+                      @if (h.codigo === 'SIN_REGLA' || h.codigo === 'CUENTA' || h.codigo === 'EXIGE_TERCERO') {
+                        <button type="button" class="fin-btn fin-btn--primario fin-btn--sm nm-hz__accion" (click)="nuevaRegla(h)"><mat-icon>add</mat-icon> Crear regla</button>
+                      }
+                    </div>
+                  }
+                </div>
+              </section>
+            } @else if (d.estado === 'RECIBIDA') {
+              <div class="fin-aviso fin-aviso--ok"><mat-icon>task_alt</mat-icon><span>Sin hallazgos: todas las líneas tienen regla, cuentas válidas y los totales cuadran. Lista para contabilizar.</span></div>
+            }
+
+            <!-- Buscador de trabajador -->
+            <section class="fin-card nm-trab" aria-label="Líneas de un trabajador">
+              <div class="nm-trab__barra">
+                <h3><mat-icon>person_search</mat-icon> Trabajador</h3>
+                <form class="nm-trab__form" (submit)="$event.preventDefault(); buscarEmpleado()">
+                  <input #buscadorInput class="fin-input fin-mono" type="search" inputmode="numeric" placeholder="Documento del trabajador"
+                         [value]="documento()" (input)="documento.set($any($event.target).value)" aria-label="Documento del trabajador" />
+                  <button type="submit" class="fin-btn fin-btn--sm" [disabled]="!documento().trim() || buscandoEmpleado()"><mat-icon>search</mat-icon> Ver líneas</button>
+                  @if (lineasEmpleado() || errorEmpleado()) {
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="limpiarEmpleado()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+                  }
+                </form>
+              </div>
+              @if (errorEmpleado()) { <div class="fin-card__cuerpo"><div class="fin-aviso fin-aviso--warn"><mat-icon>info</mat-icon><span>{{ errorEmpleado() }}</span></div></div> }
+              @if (resumenEmpleado(); as re) {
+                <div class="nm-trab__res">
+                  <strong>{{ re.nombre || 'Trabajador' }}</strong><span class="fin-mono fin-mute">{{ re.numero }}</span>
+                  <span class="fin-chip">{{ grupoTexto(re.usuaria) }}</span>
+                  <span class="nm-flex"></span>
+                  <span>Devengado <b class="fin-cifra">{{ pesos(re.dev) }}</b></span>
+                  <span>Deducciones <b class="fin-cifra">{{ pesos(re.ded) }}</b></span>
+                  <span>Neto <b class="fin-cifra">{{ pesos(re.neto) }}</b></span>
+                  <span>Carga <b class="fin-cifra">{{ pesos(re.carga) }}</b></span>
+                </div>
+                <div class="fin-tabla-envoltura nm-tabla-trab">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Concepto</th><th>Tipo</th><th>Entidad</th><th>Dimensiones</th><th>Regla</th><th class="fin-cifra">Valor</th></tr></thead>
+                    <tbody>
+                      @for (l of lineasEmpleado(); track l.id) {
+                        @let rg = regla(l.rule_id);
+                        <tr>
+                          <td><span class="fin-mono">{{ l.concepto }}</span>@if (l.concepto_origen && l.concepto_origen !== l.concepto) { <span class="nm-sub">origen {{ l.concepto_origen }}</span> }</td>
+                          <td><span [class]="tipoChip(l.tipo)">{{ tipoTexto(l.tipo) }}</span></td>
+                          <td>{{ l.entidad_nombre || '—' }}</td>
+                          <td class="nm-dims">{{ l.cc || '—' }} · {{ l.sede || '—' }}</td>
+                          <td>
+                            @if (rg) {
+                              <span class="nm-regla-mini fin-mono" [matTooltip]="'Débito ' + rg.cuenta_debito + ' (' + terceroTexto(rg.tercero_debito) + ') · Crédito ' + rg.cuenta_credito + ' (' + terceroTexto(rg.tercero_credito) + ')'">
+                                {{ rg.cuenta_debito }} / {{ rg.cuenta_credito }}</span>
+                            } @else if (l.tipo !== 'INFORMATIVO') { <span class="fin-chip fin-chip--danger">Sin regla</span> } @else { <span class="fin-mute">—</span> }
+                          </td>
+                          <td class="fin-cifra">{{ cifra(l.valor) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </section>
+
+            <!-- Pestañas del detalle -->
+            <div class="nm-pestanas nm-pestanas--det" role="tablist" aria-label="Vistas de la liquidación">
+              <button type="button" role="tab" class="nm-pestana" [class.activa]="pestana() === 'concepto'" [attr.aria-selected]="pestana() === 'concepto'" (click)="elegirPestana('concepto')">
+                <mat-icon>category</mat-icon> Por concepto <span class="nm-pestana__n">{{ d.por_concepto.length }}</span>
+              </button>
+              <button type="button" role="tab" class="nm-pestana" [class.activa]="pestana() === 'usuaria'" [attr.aria-selected]="pestana() === 'usuaria'" (click)="elegirPestana('usuaria')">
+                <mat-icon>business</mat-icon> Por usuaria <span class="nm-pestana__n">{{ d.por_usuaria.length }}</span>
+              </button>
+              <button type="button" role="tab" class="nm-pestana" [class.activa]="pestana() === 'previa'" [attr.aria-selected]="pestana() === 'previa'" (click)="elegirPestana('previa')">
+                <mat-icon>receipt</mat-icon> Asiento previo
+              </button>
+              <button type="button" role="tab" class="nm-pestana" [class.activa]="pestana() === 'comprobantes'" [attr.aria-selected]="pestana() === 'comprobantes'" (click)="elegirPestana('comprobantes')">
+                <mat-icon>receipt_long</mat-icon> Comprobantes <span class="nm-pestana__n">{{ d.comprobantes?.length ?? 0 }}</span>
+              </button>
+              @if (facturable()) {
+                <button type="button" role="tab" class="nm-pestana" [class.activa]="pestana() === 'facturar'" [attr.aria-selected]="pestana() === 'facturar'" (click)="elegirPestana('facturar')">
+                  <mat-icon>request_quote</mat-icon> Facturar a usuarias
+                </button>
+              }
+            </div>
+
+            <!-- Por concepto -->
+            @if (pestana() === 'concepto') {
+              <section class="fin-card">
+                <div class="fin-tabla-envoltura nm-tabla">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Concepto</th><th>Personal</th><th class="fin-cifra">Trabajadores</th><th class="fin-cifra">Líneas</th><th>Regla</th><th class="fin-cifra">Valor</th></tr></thead>
+                    <tbody>
+                      @for (g of conceptosPorTipo(); track g.codigo) {
+                        <tr class="fin-fila--grupo"><td colspan="5"><span [class]="g.chip">{{ g.nombre }}</span> <span class="fin-mute nm-n">{{ g.filas.length }} conceptos</span></td><td class="fin-cifra">{{ cifra(g.total) }}</td></tr>
+                        @for (c of g.filas; track claveConcepto(c)) {
+                          @let rg = regla(c.rule_id);
+                          @let abierta = reglaAbierta() === claveConcepto(c);
+                          <tr [class.nm-fila--sin]="!c.rule_id && c.tipo !== 'INFORMATIVO'">
+                            <td class="fin-mono nm-concepto">{{ c.concepto }}</td>
+                            <td><span class="fin-chip">{{ personalTexto(c.personal) }}</span></td>
+                            <td class="fin-cifra">{{ c.empleados.toLocaleString('es-CO') }}</td>
+                            <td class="fin-cifra fin-mute">{{ c.lineas.toLocaleString('es-CO') }}</td>
+                            <td>
+                              @if (c.rule_id) {
+                                <button type="button" class="fin-chip nm-regla-chip" [class.fin-chip--info]="!!rg?.company_id" (click)="alternarRegla(c)" [attr.aria-expanded]="abierta"
+                                        [matTooltip]="rg ? (rg.company_id ? 'Regla propia de la empresa' : 'Regla del grupo') + ' · ' + vigencia(rg) : 'Regla aplicada'">
+                                  <mat-icon>{{ abierta ? 'expand_less' : 'rule' }}</mat-icon>
+                                  {{ rg ? rg.cuenta_debito + ' / ' + rg.cuenta_credito : 'Regla' }}
+                                </button>
+                              } @else if (c.tipo !== 'INFORMATIVO') {
+                                <button type="button" class="fin-chip fin-chip--danger nm-regla-chip" (click)="nuevaRegla(c)" matTooltip="Crear la regla que falta"><mat-icon>add</mat-icon> Sin regla</button>
+                              } @else { <span class="fin-mute">no se contabiliza</span> }
+                            </td>
+                            <td class="fin-cifra">{{ cifra(c.valor) }}</td>
+                          </tr>
+                          @if (abierta && rg) {
+                            <tr class="nm-regla-det">
+                              <td colspan="6">
+                                <div class="nm-regla-det__cuerpo">
+                                  <span class="nm-lado"><b>Débito</b>
+                                    <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(rg.cuenta_debito)">{{ rg.cuenta_debito }}</button>
+                                    {{ nombreCuenta(rg.cuenta_debito) }} <span class="fin-chip">tercero: {{ terceroTexto(rg.tercero_debito) }}</span></span>
+                                  <span class="nm-lado"><b>Crédito</b>
+                                    <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(rg.cuenta_credito)">{{ rg.cuenta_credito }}</button>
+                                    {{ nombreCuenta(rg.cuenta_credito) }} <span class="fin-chip">tercero: {{ terceroTexto(rg.tercero_credito) }}</span></span>
+                                  <span class="fin-mute">{{ rg.company_id ? 'Propia de la empresa' : 'Del grupo' }} · {{ vigencia(rg) }}@if (rg.fuente) { · {{ rg.fuente }} }</span>
+                                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="nuevaRegla(c)" matTooltip="Crea una regla propia de la empresa que reemplaza esta desde la fecha que elija">
+                                    <mat-icon>edit</mat-icon> Cambiar para esta empresa</button>
+                                </div>
+                              </td>
+                            </tr>
+                          }
+                        }
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            }
+
+            <!-- Por usuaria -->
+            @if (pestana() === 'usuaria') {
+              @let u = usuarias();
+              <section class="fin-card">
+                <div class="fin-tabla-envoltura nm-tabla">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Usuaria / grupo</th><th class="fin-cifra">Trabajadores</th><th class="fin-cifra">Devengado</th><th class="fin-cifra">Deducido</th><th class="fin-cifra">Neto</th><th class="fin-cifra">Carga</th><th class="fin-cifra">Costo</th><th></th></tr></thead>
+                    <tbody>
+                      @for (f of u.filas; track f.grupo) {
+                        <tr>
+                          <td><strong>{{ grupoTexto(f.grupo) }}</strong>@if (f.grupo !== 'PROPIO') { <span class="nm-sub fin-mono">{{ f.grupo }}</span> }</td>
+                          <td class="fin-cifra">{{ f.empleados.toLocaleString('es-CO') }}</td>
+                          <td class="fin-cifra">{{ cifra(f.devengado) }}</td>
+                          <td class="fin-cifra">{{ cifra(f.deducido) }}</td>
+                          <td class="fin-cifra">{{ cifra(f.neto) }}</td>
+                          <td class="fin-cifra">{{ cifra(f.carga) }}</td>
+                          <td class="fin-cifra"><b>{{ cifra(f.costo) }}</b></td>
+                          <td>
+                            @if (d.comprobantes?.length) {
+                              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobanteDeGrupo(f.grupo)"><mat-icon>receipt_long</mat-icon> Comprobante</button>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                    <tfoot>
+                      <tr><td>Total</td><td class="fin-cifra">{{ u.total.empleados.toLocaleString('es-CO') }}</td><td class="fin-cifra">{{ cifra(u.total.devengado) }}</td>
+                        <td class="fin-cifra">{{ cifra(u.total.deducido) }}</td><td class="fin-cifra">{{ cifra(u.total.neto) }}</td><td class="fin-cifra">{{ cifra(u.total.carga) }}</td>
+                        <td class="fin-cifra">{{ cifra(u.total.costo) }}</td><td></td></tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+            }
+
+            <!-- Asiento previo -->
+            @if (pestana() === 'previa') {
+              @if (cargandoPrevia()) {
+                <div class="fin-card nm-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+              }
+              @if (errorPrevia()) {
+                @if (previaBloqueada()) {
+                  <div class="fin-aviso fin-aviso--warn"><mat-icon>report</mat-icon>
+                    <span class="nm-flex">{{ errorPrevia() }}. El asiento previo se arma cuando todas las líneas se pueden contabilizar: resuelva los hallazgos de arriba.</span></div>
+                } @else {
+                  <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="nm-flex">{{ errorPrevia() }}</span>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="cargarPrevia()">Reintentar</button></div>
+                }
+              }
+              @if (previa(); as p) {
+                @if (p.hallazgos?.length) {
+                  <div class="fin-aviso fin-aviso--warn"><mat-icon>report</mat-icon><span>Vista previa con {{ p.hallazgos!.length }} hallazgo(s) sin resolver@if (p.lineas_sin_regla) {: {{ p.lineas_sin_regla }} línea(s) sin regla no aparecen en el asiento} @else {: las líneas afectadas no aparecen en el asiento}. Para contabilizar hay que resolverlos.</span></div>
+                }
+                <div class="nm-previa">
+                  @for (c of p.comprobantes; track c.grupo) {
+                    @let s = sumaPorCuenta(c);
+                    <details class="fin-card nm-comp" [open]="p.comprobantes.length <= 2">
+                      <summary class="nm-comp__cab">
+                        <span class="nm-comp__tit"><mat-icon>receipt</mat-icon><strong>{{ grupoTexto(c.grupo) }}</strong>
+                          <span class="fin-mute">{{ c.empleados }} trabajadores · {{ c.por_cuenta.length }} cuentas · {{ c.lineas }} líneas</span></span>
+                        <b class="fin-cifra">{{ pesos(c.total) }}</b>
+                      </summary>
+                      <p class="nm-comp__desc fin-mute">{{ c.descripcion }}</p>
+                      <div class="fin-tabla-envoltura">
+                        <table class="fin-tabla">
+                          <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                          <tbody>
+                            @for (x of c.por_cuenta; track x.cuenta) {
+                              <tr>
+                                <td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(x.cuenta)">{{ x.cuenta }}</button> <span class="nm-sub-in">{{ nombreCuenta(x.cuenta) }}</span></td>
+                                <td class="fin-cifra">{{ cifra(x.debito, true) }}</td>
+                                <td class="fin-cifra">{{ cifra(x.credito, true) }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                          <tfoot><tr><td>Sumas</td><td class="fin-cifra">{{ cifra(s.d) }}</td><td class="fin-cifra">{{ cifra(s.c) }}</td></tr></tfoot>
+                        </table>
+                      </div>
+                    </details>
+                  } @empty {
+                    <div class="fin-card fin-vacio"><mat-icon>receipt</mat-icon><span>No hay líneas contabilizables.</span></div>
+                  }
+                </div>
+              }
+            }
+
+            <!-- Facturar a usuarias (EST) [FE-07] -->
+            @if (pestana() === 'facturar' && facturable()) {
+              @if (cargandoEst() && !est()) {
+                <div class="fin-card nm-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+              }
+              @if (errorEst()) {
+                <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="nm-flex">{{ errorEst() }}</span>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="cargarEst()">Reintentar</button></div>
+              }
+              @if (est(); as p) {
+                @if (p.iva.pendiente) {
+                  <div class="fin-aviso fin-aviso--warn nm-iva" role="status">
+                    <mat-icon>pending_actions</mat-icon>
+                    <div class="nm-flex">
+                      <strong>Base del IVA con AIU pendiente de validación</strong>
+                      <span>{{ p.iva.nota || 'Se previsualiza con la propuesta y los borradores no se pueden emitir hasta validarla.' }}</span>
+                    </div>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="verParametroIva()"><mat-icon>tune</mat-icon> facturacion.aiu.base_iva</button>
+                  </div>
+                }
+
+                <!-- Resultado de la última generación -->
+                @if (estResultado(); as r) {
+                  <section class="fin-card nm-est-res" aria-label="Resultado de la generación">
+                    <div class="fin-card__cab">
+                      <h3><mat-icon>task_alt</mat-icon> {{ r.creadas.length }} {{ r.creadas.length === 1 ? 'borrador creado' : 'borradores creados' }}@if (r.omitidas.length) { · {{ r.omitidas.length }} omitida(s) }</h3>
+                      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="estResultado.set(null)" aria-label="Cerrar resultado"><mat-icon>close</mat-icon></button>
+                    </div>
+                    <div class="fin-card__cuerpo nm-est-res__lista">
+                      @for (c of r.creadas; track c.id) {
+                        <div class="nm-est-res__fila">
+                          <mat-icon class="nm-ok">description</mat-icon>
+                          <a class="fin-enlace" [routerLink]="[rutaFactura, c.id]">{{ grupoTexto(c.usuaria) }}</a>
+                          <span class="fin-mute">{{ c.trabajadores }} trabajadores</span>
+                          <span class="nm-flex"></span>
+                          <b class="fin-cifra">{{ pesos(c.total) }}</b>
+                          <button type="button" class="fin-btn fin-btn--sm" (click)="descargarAnexo(c.id, c.usuaria)"><mat-icon>download</mat-icon> Anexo (CSV)</button>
+                          <a class="fin-btn fin-btn--sm fin-btn--fantasma" [routerLink]="[rutaFactura, c.id]"><mat-icon>open_in_new</mat-icon> Abrir</a>
+                        </div>
+                      }
+                      @for (o of r.omitidas; track o.usuaria) {
+                        <div class="nm-est-res__fila nm-est-res__fila--omitida">
+                          <mat-icon>block</mat-icon>
+                          <span>{{ grupoTexto(o.usuaria) }}</span>
+                          <span class="fin-mute">{{ o.motivo }}</span>
+                          @if (o.factura?.id) { <a class="fin-enlace fin-mono" [routerLink]="[rutaFactura, o.factura!.id]">{{ o.factura!.numero || 'ver factura' }}</a> }
+                        </div>
+                      }
+                      @if (r.iva_pendiente) { <span class="fin-ayuda">Recuerde: no se pueden emitir hasta validar la base del IVA con AIU.</span> }
+                    </div>
+                  </section>
+                }
+
+                <section class="fin-card">
+                  <div class="fin-card__cab nm-est-cab">
+                    <h3><mat-icon>request_quote</mat-icon> Facturación a usuarias · {{ p.liquidacion.run_id }}</h3>
+                    <span class="fin-chip" [matTooltip]="p.iva.sobre === 'AIU' ? 'El IVA se liquida solo sobre el AIU' : 'El IVA se liquida sobre el total (costo + AIU)'">
+                      IVA {{ p.iva.tarifa }} % sobre {{ p.iva.sobre === 'AIU' ? 'el AIU' : 'el total' }}</span>
+                  </div>
+                  <div class="fin-tabla-envoltura nm-tabla nm-tabla--est">
+                    <table class="fin-tabla">
+                      <thead>
+                        <tr>
+                          <th class="nm-col-check"><input type="checkbox" [checked]="estGenerables().length > 0 && estSel().size === estGenerables().length" [disabled]="!estGenerables().length"
+                                     (change)="marcarTodasEst($any($event.target).checked)" aria-label="Marcar todas las usuarias" /></th>
+                          <th class="nm-col-usuaria">Usuaria · cliente</th><th class="fin-cifra">Trab.</th>
+                          <th class="fin-cifra" matTooltip="Devengado + seguridad social + prestaciones">Costo</th><th class="fin-cifra">AIU</th><th class="fin-cifra" [matTooltip]="'Costo + AIU + IVA ' + (p.iva.tarifa) + ' %'">Total</th><th>Factura</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (u of p.usuarias; track u.usuaria) {
+                          @let generable = !!u.contrato && !u.factura;
+                          <tr [class.fin-fila--sel]="estSel().has(u.usuaria)" [class.nm-est--no]="!u.contrato" [class.nm-clic]="generable"
+                              (click)="generable && alternarEst(u.usuaria)">
+                            <td class="nm-col-check">
+                              <input type="checkbox" [checked]="estSel().has(u.usuaria)" [disabled]="!generable" (click)="$event.stopPropagation()" (change)="alternarEst(u.usuaria)"
+                                     [attr.aria-label]="'Facturar a ' + grupoTexto(u.usuaria)" />
+                            </td>
+                            <td>
+                              <strong>{{ grupoTexto(u.usuaria) }}</strong>
+                              @if (u.contrato; as c) {
+                                <span class="nm-sub">{{ c.cliente }} · <a class="fin-enlace fin-mono" [routerLink]="rutaFeConfig" [queryParams]="{ tab: 'contratos' }" (click)="$event.stopPropagation()"
+                                  [matTooltip]="'Contrato ' + c.codigo + (c.cuenta_ingreso ? ' · ingreso ' + c.cuenta_ingreso : '') + (c.cuenta_aiu ? ' · AIU ' + c.cuenta_aiu : '')">{{ c.codigo }}</a></span>
+                              }
+                              @if (u.problemas.length) {
+                                <span class="nm-problemas">@for (pr of u.problemas; track $index) {
+                                  <a class="fin-chip fin-chip--danger nm-problema" [routerLink]="rutaFeConfig" [queryParams]="enlaceProblema(pr)" (click)="$event.stopPropagation()"
+                                     [matTooltip]="pr + ' · clic para corregirlo en la configuración de facturación'"><mat-icon>build</mat-icon>{{ pr }}</a> }</span>
+                              }
+                            </td>
+                            <td class="fin-cifra">{{ u.trabajadores }}</td>
+                            <td class="fin-cifra">
+                              <b>{{ cifra(u.costo) }}</b>
+                              <span class="nm-sub nm-desglose" [matTooltip]="'Devengado ' + pesos(u.devengado) + ' · Seguridad social ' + pesos(u.aportes) + ' · Prestaciones ' + pesos(u.provisiones)">
+                                Dev {{ compacto(u.devengado).replace('$ ', '') }} · SS {{ compacto(u.aportes).replace('$ ', '') }}<br>Prest {{ compacto(u.provisiones).replace('$ ', '') }}</span>
+                            </td>
+                            <td class="fin-cifra">
+                              @if (u.aiu; as a) {
+                                <span [matTooltip]="'Administración ' + pesos(a.administracion) + ' · Imprevistos ' + pesos(a.imprevistos) + ' · Utilidad ' + pesos(a.utilidad) + ' (base ' + pesos(a.base) + ')'">{{ cifra(a.total) }}</span>
+                                <span class="nm-sub">A {{ pctAiu(a.administracion_pct) }} · I {{ pctAiu(a.imprevistos_pct) }} · U {{ pctAiu(a.utilidad_pct) }} %</span>
+                              } @else { <span class="fin-mute">—</span> }
+                            </td>
+                            <td class="fin-cifra"><b>{{ u.total === null ? '—' : cifra(u.total) }}</b>
+                              @if (u.iva !== null) { <span class="nm-sub">IVA {{ cifra(u.iva) }}</span> }</td>
+                            <td class="nm-est-fact" (click)="$event.stopPropagation()">
+                              @if (u.factura; as f) {
+                                @let ef = estadoFactura(f.estado);
+                                <span [class]="ef.chip">{{ ef.texto }}</span>
+                                <a class="fin-enlace fin-mono" [routerLink]="[rutaFactura, f.id]">{{ f.numero || 'Ver borrador' }}</a>
+                                <span class="nm-est-fact__acc">
+                                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="descargarAnexo(f.id, u.usuaria)" matTooltip="Anexo por trabajador (CSV)"
+                                          [attr.aria-label]="'Descargar el anexo de ' + grupoTexto(u.usuaria)"><mat-icon>download</mat-icon></button>
+                                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="verAnexo(f.id)" [disabled]="cargandoAnexo() === f.id"
+                                          [matTooltip]="anexo()?.documento?.id === f.id ? 'Ocultar el anexo' : 'Ver el anexo por trabajador'" [attr.aria-label]="'Ver el anexo de ' + grupoTexto(u.usuaria)">
+                                    <mat-icon>{{ anexo()?.documento?.id === f.id ? 'expand_less' : 'table_view' }}</mat-icon></button>
+                                </span>
+                              } @else if (!u.contrato) {
+                                <span class="fin-mute">sin contrato</span>
+                              } @else {
+                                <span class="fin-mute">por generar</span>
+                              }
+                            </td>
+                          </tr>
+                          @if (u.factura && anexo()?.documento?.id === u.factura.id) {
+                            @let ax = anexo()!;
+                            <tr class="nm-anexo">
+                              <td colspan="7">
+                                <div class="nm-anexo__cab">
+                                  <strong>Anexo por trabajador · {{ ax.trabajadores }} trabajadores</strong>
+                                  <span class="fin-mute">Costo {{ pesos(ax.totales.costo) }} · AIU {{ pesos(ax.totales.aiu) }} · Total {{ pesos(ax.totales.total) }}</span>
+                                </div>
+                                <div class="fin-tabla-envoltura nm-anexo__tabla">
+                                  <table class="fin-tabla">
+                                    <thead><tr><th>Documento</th><th>Nombre</th><th>CC · sede</th><th class="fin-cifra">Devengado</th><th class="fin-cifra">Aportes</th>
+                                      <th class="fin-cifra">Prestaciones</th><th class="fin-cifra">Costo</th><th class="fin-cifra">AIU</th><th class="fin-cifra">Total</th></tr></thead>
+                                    <tbody>
+                                      @for (t of ax.filas; track t.documento) {
+                                        <tr><td class="fin-mono">{{ t.documento }}</td><td>{{ t.nombre }}</td><td class="nm-dims">{{ t.cc || '—' }} · {{ t.sede || '—' }}</td>
+                                          <td class="fin-cifra">{{ cifra(t.devengado) }}</td><td class="fin-cifra">{{ cifra(t.aportes) }}</td><td class="fin-cifra">{{ cifra(t.prestaciones) }}</td>
+                                          <td class="fin-cifra">{{ cifra(t.costo) }}</td><td class="fin-cifra">{{ cifra(t.aiu) }}</td><td class="fin-cifra"><b>{{ cifra(t.total) }}</b></td></tr>
+                                      }
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </td>
+                            </tr>
+                          }
+                        } @empty {
+                          <tr><td colspan="7"><div class="fin-vacio"><mat-icon>business</mat-icon><span>Esta liquidación no tiene personal en misión: no hay nada que facturar a usuarias.</span></div></td></tr>
+                        }
+                      </tbody>
+                      @if (p.usuarias.length) {
+                        <tfoot>
+                          <tr><td></td><td>Total ({{ p.usuarias.length }} usuarias)</td><td class="fin-cifra">{{ estTotalTrab() }}</td>
+                            <td class="fin-cifra">{{ cifra(p.totales.costo) }}</td><td class="fin-cifra">{{ cifra(p.totales.aiu) }}</td>
+                            <td class="fin-cifra">{{ cifra(p.totales.total) }}<span class="nm-sub">IVA {{ cifra(p.totales.iva) }}</span></td><td></td></tr>
+                        </tfoot>
+                      }
+                    </table>
+                  </div>
+                </section>
+
+                <!-- Barra de acción -->
+                <div class="nm-est-barra" [class.nm-est-barra--activa]="estSeleccion().n > 0">
+                  <div class="nm-est-barra__cifra"><span>Seleccionadas</span><b>{{ estSeleccion().n }} de {{ estGenerables().length }}</b></div>
+                  <div class="nm-est-barra__cifra"><span>Trabajadores</span><b class="fin-cifra">{{ estSeleccion().trabajadores }}</b></div>
+                  <div class="nm-est-barra__cifra"><span>Total a facturar</span><b class="fin-cifra">{{ pesos(estSeleccion().total) }}</b></div>
+                  <span class="nm-flex"></span>
+                  @if (!estGenerables().length && p.usuarias.length) {
+                    <span class="fin-ayuda nm-est-barra__ayuda">Todas las usuarias con contrato ya tienen su factura para esta liquidación.</span>
+                  }
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="generarEst()" [disabled]="!estSeleccion().n || generandoEst()"
+                          matTooltip="Crea borradores (no emite); idempotente por liquidación y usuaria">
+                    <mat-icon>{{ generandoEst() ? 'hourglass_top' : 'post_add' }}</mat-icon> Generar borradores
+                  </button>
+                </div>
+              }
+            }
+
+            <!-- Comprobantes -->
+            @if (pestana() === 'comprobantes') {
+              <section class="fin-card">
+                @if (d.comprobantes?.length) {
+                  <div class="fin-tabla-envoltura nm-tabla">
+                    <table class="fin-tabla">
+                      <thead><tr><th>Comprobante</th><th>Grupo</th><th class="fin-cifra">Líneas</th><th class="fin-cifra">Total</th><th></th></tr></thead>
+                      <tbody>
+                        @for (c of d.comprobantes; track c.id) {
+                          <tr class="nm-clic" tabindex="0" (click)="verComprobante(c)" (keydown.enter)="verComprobante(c)">
+                            <td><span class="fin-enlace fin-mono">{{ c.numero }}</span></td>
+                            <td>{{ grupoTexto(c.grupo) }}</td>
+                            <td class="fin-cifra">{{ c.lineas }}</td>
+                            <td class="fin-cifra">{{ cifra(c.total) }}</td>
+                            <td class="fin-cifra"><mat-icon class="nm-ir" aria-hidden="true">open_in_new</mat-icon></td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <div class="fin-vacio"><mat-icon>receipt_long</mat-icon><h3>Aún sin comprobantes</h3><span>Se generan al contabilizar: uno por usuaria y uno del personal propio.</span></div>
+                }
+              </section>
+            }
+          </div>
+        } @else if (cargandoDetalle()) {
+          <div class="fin-card nm-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+        }
+      </section>
+    </div>
+  }
+
+  <!-- ══ Reglas de contabilización ══════════════════════════════════ -->
+  @if (vista() === 'reglas') {
+    <section class="fin-card">
+      <div class="fin-card__cab nm-reglas-cab">
+        <h3><mat-icon>rule</mat-icon> Reglas de contabilización <span class="fin-mute nm-n">{{ totalReglasFiltradas() }} de {{ reglas().length }}</span></h3>
+        <div class="nm-reglas-filtros">
+          <input class="fin-input" type="search" placeholder="Concepto, cuenta, nota" [value]="textoRegla()" (input)="textoRegla.set($any($event.target).value)" aria-label="Buscar regla" />
+          <select class="fin-select" [value]="filtroTipo()" (change)="filtroTipo.set($any($event.target).value)" aria-label="Tipo">
+            <option value="">Todos los tipos</option>
+            @for (t of tipos; track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
+          </select>
+          <select class="fin-select" [value]="filtroAlcance()" (change)="filtroAlcance.set($any($event.target).value)" aria-label="Alcance">
+            <option value="">Grupo y empresa</option><option value="GRUPO">Del grupo</option><option value="EMPRESA">De la empresa</option>
+          </select>
+          <label class="fin-check"><input type="checkbox" [checked]="soloVigentes()" (change)="soloVigentes.set($any($event.target).checked)" /> Solo vigentes</label>
+          <button type="button" class="fin-btn fin-btn--primario fin-btn--sm" (click)="nuevaRegla()"><mat-icon>add</mat-icon> Nueva regla</button>
+        </div>
+      </div>
+      <p class="fin-ayuda nm-reglas-ayuda">Gana la más específica: la de la empresa sobre la del grupo, el personal exacto sobre «Todos» y la vigencia más reciente.
+        Crear una regla de la empresa cierra la anterior de la empresa desde su fecha (nada se sobrescribe) y reanaliza las liquidaciones con pendientes.</p>
+      <div class="fin-tabla-envoltura nm-tabla nm-tabla--reglas">
+        <table class="fin-tabla">
+          <thead><tr><th>Concepto</th><th>Personal</th><th>Débito</th><th>Crédito</th><th>Vigencia</th><th>Alcance</th><th>Nota</th></tr></thead>
+          <tbody>
+            @if (cargandoReglas() && !reglas().length) {
+              <tr><td colspan="7"><div class="fin-esqueleto"></div></td></tr>
+            }
+            @for (g of reglasFiltradas(); track g.codigo) {
+              <tr class="fin-fila--grupo"><td colspan="7"><span [class]="g.chip">{{ g.nombre }}</span> <span class="fin-mute nm-n">{{ g.filas.length }}</span></td></tr>
+              @for (r of g.filas; track r.id) {
+                <tr [class.nm-fila--cerrada]="r.estado !== 'VIGENTE' || !!r.valid_to">
+                  <td class="fin-mono nm-concepto">{{ r.concepto }}</td>
+                  <td><span class="fin-chip">{{ personalTexto(r.personal) }}</span></td>
+                  <td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(r.cuenta_debito)">{{ r.cuenta_debito }}</button>
+                    <span class="nm-sub">{{ nombreCuenta(r.cuenta_debito) }} · {{ terceroTexto(r.tercero_debito) }}</span></td>
+                  <td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(r.cuenta_credito)">{{ r.cuenta_credito }}</button>
+                    <span class="nm-sub">{{ nombreCuenta(r.cuenta_credito) }} · {{ terceroTexto(r.tercero_credito) }}</span></td>
+                  <td class="nm-vig">{{ vigencia(r) }}@if (r.estado !== 'VIGENTE') { <span class="fin-chip">{{ r.estado }}</span> }</td>
+                  <td>@if (r.company_id) { <span class="fin-chip fin-chip--info">Empresa</span> } @else { <span class="fin-chip">Grupo</span> }</td>
+                  <td class="nm-nota">{{ r.nota || r.fuente || '' }}</td>
+                </tr>
+              }
+            } @empty {
+              @if (!cargandoReglas()) {
+                <tr><td colspan="7"><div class="fin-vacio"><mat-icon>rule</mat-icon><span>No hay reglas con estos filtros.</span></div></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: nueva regla ═══════════════════════════════════════ -->
+  @if (formRegla(); as f) {
+    <div class="nm-velo" (click)="cerrarRegla()"></div>
+    <section class="nm-dlg" role="dialog" aria-modal="true" aria-labelledby="nm-dlg-tit" (keydown.escape)="cerrarRegla()">
+      <div class="nm-dlg__cab">
+        <h2 id="nm-dlg-tit"><mat-icon>rule</mat-icon> Nueva regla de contabilización</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarRegla()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="nm-dlg__cuerpo">
+        <div class="nm-dlg__rejilla">
+          <label class="fin-campo">
+            <span>Concepto</span>
+            <input class="fin-input fin-mono" type="text" [value]="f.concepto" (input)="cambiarRegla({ concepto: $any($event.target).value.toUpperCase() })" placeholder="BONO_ASISTENCIA" />
+          </label>
+          <label class="fin-campo">
+            <span>Tipo</span>
+            <select class="fin-select" [value]="f.tipo" (change)="cambiarRegla({ tipo: $any($event.target).value })">
+              @for (t of tiposRegla; track t.codigo) { <option [value]="t.codigo" [selected]="t.codigo === f.tipo">{{ t.nombre }}</option> }
+            </select>
+          </label>
+          <label class="fin-campo">
+            <span>Personal</span>
+            <select class="fin-select" [value]="f.personal" (change)="cambiarRegla({ personal: $any($event.target).value })">
+              <option value="MISION" [selected]="f.personal === 'MISION'">Misión</option>
+              <option value="PROPIO" [selected]="f.personal === 'PROPIO'">Propio</option>
+              <option value="TODOS" [selected]="f.personal === 'TODOS'">Todos</option>
+            </select>
+          </label>
+          <label class="fin-campo">
+            <span>Vigente desde</span>
+            <input class="fin-input" type="date" [value]="f.desde" (change)="cambiarRegla({ desde: $any($event.target).value })" />
+          </label>
+        </div>
+
+        @if (reglasParecidas().length) {
+          <label class="fin-campo">
+            <span>Copiar las cuentas de una regla parecida (opcional)</span>
+            <select class="fin-select" (change)="copiarDe($any($event.target).value)">
+              <option value="">Elegir…</option>
+              @for (r of reglasParecidas(); track r.id) {
+                <option [value]="r.id">{{ r.concepto }} · {{ personalTexto(r.personal) }} → {{ r.cuenta_debito }} / {{ r.cuenta_credito }}</option>
+              }
+            </select>
+          </label>
+        }
+
+        <div class="nm-dlg__lados">
+          <fieldset class="nm-lado-form">
+            <legend>Débito</legend>
+            <div class="fin-campo"><span>Cuenta</span>
+              <app-fin-selector-cuenta [codigo]="f.cuentaDebito" (codigoChange)="cambiarRegla({ cuentaDebito: $event })" placeholder="Código o nombre" [error]="!f.cuentaDebito" /></div>
+            @if (f.cuentaDebito) { <span class="fin-ayuda">{{ nombreCuenta(f.cuentaDebito) }}</span> }
+            <label class="fin-campo"><span>Tercero</span>
+              <select class="fin-select" [value]="f.terceroDebito" (change)="cambiarRegla({ terceroDebito: $any($event.target).value })">
+                @for (t of terceros; track t.codigo) { <option [value]="t.codigo" [selected]="t.codigo === f.terceroDebito">{{ t.nombre }}</option> }
+              </select></label>
+          </fieldset>
+          <fieldset class="nm-lado-form">
+            <legend>Crédito</legend>
+            <div class="fin-campo"><span>Cuenta</span>
+              <app-fin-selector-cuenta [codigo]="f.cuentaCredito" (codigoChange)="cambiarRegla({ cuentaCredito: $event })" placeholder="Código o nombre" [error]="!f.cuentaCredito" /></div>
+            @if (f.cuentaCredito) { <span class="fin-ayuda">{{ nombreCuenta(f.cuentaCredito) }}</span> }
+            <label class="fin-campo"><span>Tercero</span>
+              <select class="fin-select" [value]="f.terceroCredito" (change)="cambiarRegla({ terceroCredito: $any($event.target).value })">
+                @for (t of terceros; track t.codigo) { <option [value]="t.codigo" [selected]="t.codigo === f.terceroCredito">{{ t.nombre }}</option> }
+              </select></label>
+          </fieldset>
+        </div>
+
+        <label class="fin-campo">
+          <span>Nota (opcional)</span>
+          <textarea class="fin-textarea" rows="2" [value]="f.nota" (input)="cambiarRegla({ nota: $any($event.target).value })" placeholder="Por qué esta cuenta, norma o política"></textarea>
+        </label>
+        <p class="fin-ayuda">Queda como regla <b>de esta empresa</b>: reemplaza a la del grupo desde la fecha indicada, cierra la anterior de la empresa el día antes
+          y reanaliza las liquidaciones con pendientes.</p>
+      </div>
+      <div class="nm-dlg__pie">
+        @if (faltantesRegla().length) { <span class="fin-ayuda nm-flex">Falta: {{ faltantesRegla().join(', ') }}</span> }
+        <button type="button" class="fin-btn" (click)="cerrarRegla()">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarRegla()" [disabled]="!!faltantesRegla().length || guardandoRegla()">
+          <mat-icon>save</mat-icon> Crear regla
+        </button>
+      </div>
+    </section>
+  }
+</div>

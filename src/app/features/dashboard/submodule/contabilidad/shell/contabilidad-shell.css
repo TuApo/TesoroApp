@@ -1,0 +1,171 @@
+/*
+ * Shell de Contabilidad: ocupa TODA el área del dashboard y desplaza por dentro. El wrapper de la
+ * plataforma le quita el relleno y su scroll con `:has(> app-contabilidad-shell)` en styles.css.
+ */
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* La plataforma pone min-height: 48px a TODO botón (tap). Aquí los controles son densos a
+   propósito y se agrandan solo en móvil; esto aplica también a las páginas hijas. */
+:host ::ng-deep button { min-height: 0 !important; }
+
+.fin {
+  /* Hueco para la pestaña flotante del menú de la plataforma (22 px en el borde izquierdo): solo
+     existe cuando ese menú está oculto, es decir, cuando --app-menu-w vale 0. */
+  --fin-pestana: max(0px, calc(26px - var(--app-menu-w, 84px)));
+  --fin-rail: calc(236px + var(--fin-pestana));
+  display: grid;
+  grid-template-columns: var(--fin-rail) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  position: relative;
+}
+.fin--plegado { --fin-rail: calc(64px + var(--fin-pestana)); }
+
+/* ── Riel ────────────────────────────────────────────────────────────────── */
+.fin-rail {
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.fin-rail__cab { display: flex; justify-content: flex-end; flex: none; padding: calc(6px + var(--fin-sobre-turnos, 0px)) 8px 0 calc(8px + var(--fin-pestana)); }
+.fin--plegado .fin-rail__cab { justify-content: center; }
+.fin-rail__plegar { border: 0; background: transparent; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none; }
+.fin-rail__plegar:hover { background: var(--surface-3); color: var(--text); }
+
+.fin-nav { flex: 1; overflow-y: auto; padding: 4px 8px 16px calc(8px + var(--fin-pestana)); scrollbar-width: thin; }
+.fin-nav__grupo { font: 800 10.5px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint); padding: 14px 10px 6px; white-space: nowrap; }
+.fin--plegado .fin-nav__grupo { font-size: 0; padding: 8px 0 4px; border-top: 1px solid var(--border); margin: 6px 10px 0; }
+.fin-nav__item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: var(--text-2);
+  text-decoration: none; font: 600 13.5px var(--font-sans); white-space: nowrap; position: relative; transition: background .12s, color .12s; }
+.fin-nav__item mat-icon { font-size: 20px; width: 20px; height: 20px; flex: none; color: var(--muted); }
+.fin-nav__item:hover { background: var(--surface-3); color: var(--text); }
+/* Mismo lenguaje que el submódulo elegido en el menú de TuApo: verde en claro, azul en oscuro. */
+.fin-nav__item.activo { background: var(--lime-dark); color: #fff; }
+.fin-nav__item.activo mat-icon { color: #fff; }
+:host-context(html[data-theme='dark']) .fin-nav__item.activo { background: var(--primary); }
+.fin-nav__txt { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.fin-nav__pronto { font: 700 9.5px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px dashed var(--border-strong); border-radius: 6px; padding: 1px 5px; }
+.fin-nav__badge { min-width: 18px; height: 18px; border-radius: 9px; background: var(--warning); color: var(--ink); font: 800 10.5px var(--font-sans); display: grid; place-items: center; padding: 0 5px; }
+.fin--plegado .fin-nav__item { justify-content: center; padding: 0; }
+.fin--plegado .fin-nav__txt, .fin--plegado .fin-nav__pronto { display: none; }
+.fin--plegado .fin-nav__badge { position: absolute; top: 2px; right: 6px; min-width: 14px; height: 14px; font-size: 9px; }
+
+/* ── Cuerpo ─────────────────────────────────────────────────────────────── */
+.fin-cuerpo { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* Fija sobre la barra: el cuerpo desplaza solo .fin-contenido. Color invertido para que no se confunda con un aviso. */
+.fin-sandbox { flex: none; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; padding: 5px 12px;
+  background: var(--violet-fg); color: var(--surface); font: 600 12.5px/1.3 var(--font-sans); text-align: center; }
+.fin-sandbox strong { font-weight: 800; letter-spacing: .08em; }
+.fin-sandbox mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.fin-barra {
+  display: flex; align-items: center; gap: 10px; padding: 10px 18px; min-height: 60px; box-sizing: border-box;
+  background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: nowrap; flex: none;
+}
+.fin-barra__menu { display: none; border: 0; background: transparent; color: var(--text); width: 36px; height: 36px; border-radius: 10px; cursor: pointer; }
+.fin-barra__hueco { flex: 1; }
+
+.fin-empresa { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); cursor: pointer; min-width: 0; max-width: 340px; color: var(--text); text-align: left; }
+.fin-empresa:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.fin-empresa__punto { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 3px rgb(var(--surface-rgb) / 1), 0 0 0 4px var(--border); display: inline-block; margin-right: 8px; }
+.fin-empresa .fin-empresa__punto { margin-right: 0; }
+.fin-empresa__txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.fin-empresa__txt strong { font: 700 13.5px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fin-empresa__txt small { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fin-empresa__flecha { color: var(--muted); font-size: 18px; width: 18px; height: 18px; flex: none; }
+
+.fin-periodo { display: flex; align-items: center; height: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.fin-periodo__flecha { border: 0; background: transparent; width: 32px; height: 100%; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+.fin-periodo__flecha:hover { background: var(--surface-3); color: var(--text); }
+.fin-periodo__valor { border: 0; background: transparent; height: 100%; padding: 0 10px; cursor: pointer; font: 700 13.5px var(--font-sans); color: var(--text);
+  display: flex; align-items: center; gap: 8px; white-space: nowrap; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.fin-estado { font: 800 10px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; }
+.fin-estado--abierto { background: var(--ok-bg); color: var(--ok-fg); }
+.fin-estado--cerrado { background: var(--danger-bg); color: var(--danger-fg); }
+.fin-estado--en_cierre { background: var(--warn-bg); color: var(--warn-fg); }
+
+.fin-nuevo { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 10px; border-radius: 12px; border: 0; background: var(--primary); color: #fff;
+  font: 700 13.5px var(--font-sans); cursor: pointer; }
+.fin-nuevo:hover { background: var(--brand-blue-strong, #1E44C8); }
+.fin-kbd { margin-left: auto; font: 600 10.5px var(--font-mono); color: var(--muted); padding-left: 16px; }
+.fin-check { margin-left: auto; color: var(--primary); }
+
+/* El relleno derecho deja libre la pestaña flotante «Chat» de la plataforma. */
+.fin-contenido { flex: 1; min-height: 0; overflow: auto; position: relative; padding-right: 8px; }
+
+.fin-estado-vacio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 60vh; color: var(--muted); text-align: center; padding: 24px; }
+.fin-estado-vacio mat-icon { font-size: 44px; width: 44px; height: 44px; opacity: .6; }
+.fin-estado-vacio h3 { margin: 0; color: var(--text); font: 700 17px var(--font-sans); }
+.fin-cargando { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--primary); animation: fin-giro .8s linear infinite; }
+@keyframes fin-giro { to { transform: rotate(360deg); } }
+.fin-btn { height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font: 600 13px var(--font-sans); cursor: pointer; }
+.fin-btn--primario { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fin-chip { font: 700 10px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; padding: 2px 7px; border-radius: 999px; }
+.fin-chip--violeta { background: var(--violet-bg); color: var(--violet-fg); }
+
+.fin-velo { display: none; }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .fin { grid-template-columns: minmax(0, 1fr); --fin-pestana: 0px; }
+  .fin-rail { position: fixed; z-index: 880; top: 0; bottom: 0; left: 0; width: 272px; transform: translateX(-105%); transition: transform .2s ease;
+    box-shadow: var(--shadow-lg); }
+  .fin--menu-movil .fin-rail { transform: none; }
+  .fin--menu-movil .fin-velo { display: block; position: fixed; inset: 0; z-index: 870; background: var(--overlay); }
+  .fin--plegado .fin-nav__txt, .fin--plegado .fin-nav__pronto { display: initial; }
+  .fin--plegado .fin-nav__item { justify-content: flex-start; padding: 0 10px; }
+  .fin--plegado .fin-nav__grupo { font-size: 10.5px; padding: 14px 10px 6px; border-top: 0; margin: 0; }
+  .fin-rail__cab { display: none; }
+  .fin-contenido { padding-right: 18px; }
+  .fin-cuerpo { padding-top: var(--fin-sobre-turnos, 0px); }
+  .fin-barra__menu { display: grid; place-items: center; }
+  .fin-barra { padding: 8px 10px; gap: 6px; flex-wrap: wrap; }
+  .fin-empresa { max-width: none; flex: 1 1 180px; }
+  .fin-nuevo span { display: none; }
+  .fin-nuevo { padding: 0 10px; }
+}
+@media (max-width: 600px) {
+  /* Dos filas: [menú][empresa][+] · [período a todo el ancho]. */
+  .fin-barra { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .fin-barra__hueco { display: none; }
+  .fin-barra__menu { grid-area: 1 / 1; }
+  .fin-empresa { grid-area: 1 / 2; }
+  .fin-nuevo { grid-area: 1 / 3; }
+  .fin-periodo { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; }
+  .fin-periodo__valor { flex: 1; justify-content: center; }
+  .fin-empresa { height: 40px; padding: 0 8px; gap: 8px; }
+  .fin-empresa__txt small, .fin-empresa .fin-chip { display: none; }
+  .fin-nuevo { width: 40px; padding: 0; justify-content: center; }
+  .fin-nuevo mat-icon { margin: 0; }
+}
+
+
+/* ── Menús (se pintan en el overlay del CDK, fuera del host) ─────────────── */
+::ng-deep .fin-menu-periodo.mat-mdc-menu-panel { max-width: 340px; }
+::ng-deep .fin-menu-periodo__grid { display: flex; gap: 10px; padding: 6px 10px; }
+::ng-deep .fin-menu-periodo__anios { display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--border); padding-right: 10px; }
+::ng-deep .fin-menu-periodo__anios button { border: 0; background: transparent; padding: 6px 10px; border-radius: 8px; font: 700 13px var(--font-sans);
+  color: var(--text-2); cursor: pointer; min-height: 0 !important; }
+::ng-deep .fin-menu-periodo__anios button.activo, ::ng-deep .fin-menu-periodo__anios button:hover { background: var(--blue-soft, #EEF2FF); color: var(--blue-soft-fg, var(--brand-blue-strong, #1E44C8)); }
+::ng-deep .fin-menu-periodo__meses { display: grid; grid-template-columns: repeat(3, 64px); gap: 4px; }
+::ng-deep .fin-menu-periodo__meses .mat-mdc-menu-item { min-height: 34px !important; height: 34px; padding: 0 8px; border-radius: 8px; justify-content: center; font-weight: 600; }
+::ng-deep .fin-menu-periodo__meses .mat-mdc-menu-item.activo { background: var(--primary); color: #fff; }
+::ng-deep .fin-menu-empresas .mat-mdc-menu-item .mat-mdc-menu-item-text { display: flex; align-items: center; gap: 8px; width: 100%; }
+
+:host-context(html[data-theme='dark']) {
+  /* El tema oscuro global no redefine el azul de marca: aquí el ítem activo del riel y las pestañas activas lo usan como
+     color de texto e icono (#1E44C8 sobre fondo oscuro no se lee). */
+  --brand-blue: #7C9BFF;
+  --brand-blue-strong: #A9BCFF;
+}
+/* …pero el hover del botón primario usa --brand-blue-strong de FONDO con texto blanco: en oscuro conserva el primario. */
+:host-context(html[data-theme='dark']) ::ng-deep .fin-btn--primario:hover:not(:disabled),
+:host-context(html[data-theme='dark']) .fin-nuevo:hover { background: var(--primary); filter: brightness(1.12); }

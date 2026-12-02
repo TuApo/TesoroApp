@@ -252,7 +252,7 @@ export class CarnetImpresionComponent {
     const v = this.cfg().volteo;
     const nombre = (f: FormatoCarnet) => VOLTEO_EN_IMPRESORA[ORIENTACION_CARNET[f]][v];
     const etiqueta: Record<FormatoCarnet, string> = {
-      apoyo: 'Apoyo (hoja horizontal)',
+      apoyo: 'Apoyo (hoja vertical)',
       alianza: 'Tu Alianza (hoja vertical)',
     };
     const cuales: FormatoCarnet[] = this._formato() === 'ambos'

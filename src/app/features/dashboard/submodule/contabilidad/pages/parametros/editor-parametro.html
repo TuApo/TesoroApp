@@ -1,0 +1,448 @@
+<div class="pe">
+  <!-- ── Cabecera: modo y valor propuesto ───────────────────────────── -->
+  <div class="pe-cab">
+    <strong class="pe-titulo"><mat-icon>{{ tipo() === 'json' ? 'data_object' : 'dynamic_form' }}</mat-icon> {{ titulo() }}</strong>
+    @if (tipo() !== 'json') {
+      <div class="pe-seg" role="tablist" aria-label="Modo de edición">
+        <button type="button" role="tab" [class.activo]="modo() === 'form'" [attr.aria-selected]="modo() === 'form'" (click)="modo() === 'json' && aModoForm()">Formulario</button>
+        <button type="button" role="tab" [class.activo]="modo() === 'json'" [attr.aria-selected]="modo() === 'json'" (click)="modo() === 'form' && aModoJson()">JSON</button>
+      </div>
+    }
+    <span class="pe-flex"></span>
+    @if (hayPropuesto()) {
+      <button type="button" class="fin-btn fin-btn--sm" (click)="usarPropuesto()" matTooltip="Valor de la semilla, sin validar: se carga para revisarlo y usted confirma">
+        <mat-icon>auto_fix_high</mat-icon> Usar el valor propuesto</button>
+    }
+  </div>
+  @if (hayPropuesto()) {
+    <p class="pe-nota pe-nota--propuesto"><mat-icon>info</mat-icon> Hay un valor propuesto por la semilla, sin validar contra la norma. No se carga solo: úselo si lo revisó.</p>
+  }
+
+  <!-- ══ JSON (genérico o modo JSON) ═══════════════════════════════════ -->
+  @if (modo() === 'json') {
+    <div class="pe-json">
+      <textarea class="fin-textarea fin-mono pe-json__area" rows="12" spellcheck="false" [value]="textoJson()" (input)="escribirJson($any($event.target).value)"
+                [class.pe-err]="!!errorJson()" aria-label="Valor JSON" placeholder='{ "clave": "valor" }'></textarea>
+      <div class="pe-json__acc">
+        <button type="button" class="fin-btn fin-btn--sm" (click)="formatear()" [disabled]="!!errorJson() || !textoJson().trim()"><mat-icon>format_align_left</mat-icon> Formatear</button>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="compactar()" [disabled]="!!errorJson() || !textoJson().trim()"><mat-icon>compress</mat-icon> Compactar</button>
+        @if (tipo() !== 'json') {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="aModoForm()" [disabled]="!!errorJson()"><mat-icon>dynamic_form</mat-icon> Volver al formulario</button>
+        }
+      </div>
+    </div>
+  } @else {
+    @switch (tipo()) {
+
+      <!-- ══ 350 · renglones ══════════════════════════════════════════════ -->
+      @case ('r350') {
+        @let x = r350();
+        <div class="pe-tabla-env">
+          <table class="pe-tabla">
+            <thead><tr><th class="pe-n">#</th><th>Concepto (catálogo concepto_impuesto)</th><th class="pe-col-r">Renglón base</th><th class="pe-col-r">Renglón retención</th><th class="pe-acc"></th></tr></thead>
+            <tbody>
+              @for (c of x.conceptos; track $index; let i = $index) {
+                <tr>
+                  <td class="pe-n">{{ i + 1 }}</td>
+                  <td>
+                    <select class="fin-select" [class.pe-err]="!c.concepto" (change)="set(c, 'concepto', $any($event.target).value)" [attr.aria-label]="'Concepto de la fila ' + (i + 1)">
+                      <option value="" [selected]="!c.concepto">— Elija el concepto —</option>
+                      @for (k of conceptos350(); track k.codigo) { <option [value]="k.codigo" [selected]="k.codigo === c.concepto">{{ k.codigo }} · {{ k.nombre }}</option> }
+                      @if (!enCatalogo(c.concepto, conceptos350())) { <option [value]="c.concepto" selected>{{ c.concepto }} (fuera del catálogo)</option> }
+                    </select>
+                  </td>
+                  <td><input class="fin-input pe-num" inputmode="numeric" [value]="c.base" (input)="set(c, 'base', $any($event.target).value)" [class.pe-err]="renglonMalo(c.base)" placeholder="p. ej. 27" aria-label="Renglón de la base" /></td>
+                  <td><input class="fin-input pe-num" inputmode="numeric" [value]="c.ret" (input)="set(c, 'ret', $any($event.target).value)" [class.pe-err]="renglonMalo(c.ret)" placeholder="p. ej. 57" aria-label="Renglón de la retención" /></td>
+                  <td class="pe-acc">
+                    <button type="button" class="pe-mini" (click)="mover(x.conceptos, i, -1)" [disabled]="i === 0" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                    <button type="button" class="pe-mini" (click)="mover(x.conceptos, i, 1)" [disabled]="i === x.conceptos.length - 1" aria-label="Bajar"><mat-icon>arrow_downward</mat-icon></button>
+                    <button type="button" class="pe-mini" (click)="quitar(x.conceptos, i)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button>
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="pe-vacio">Sin conceptos: agregue una fila por cada concepto de retención con sus renglones del formulario.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.conceptos, { concepto: '', base: '', ret: '' })"><mat-icon>add</mat-icon> Concepto</button>
+          @if (!catalogo().length) { <span class="fin-ayuda">Cargando el catálogo…</span> }</div>
+        <fieldset class="pe-grupo"><legend>Totales</legend>
+          <div class="pe-rejilla">
+            <label class="fin-campo"><span>Renglón del total de retenciones</span><input class="fin-input pe-num" inputmode="numeric" [value]="x.retenciones" (input)="set(x, 'retenciones', $any($event.target).value)" [class.pe-err]="!x.retenciones.trim() || renglonMalo(x.retenciones)" /></label>
+            <label class="fin-campo"><span>Renglón del total a pagar</span><input class="fin-input pe-num" inputmode="numeric" [value]="x.total" (input)="set(x, 'total', $any($event.target).value)" [class.pe-err]="!x.total.trim() || renglonMalo(x.total)" /></label>
+          </div>
+        </fieldset>
+      }
+
+      <!-- ══ 300 · renglones ══════════════════════════════════════════════ -->
+      @case ('r300') {
+        @let x = r300();
+        <p class="pe-nota">Secciones del alcance vigente del 300: @for (s of secciones300(); track s.codigo; let u = $last) { <b>{{ s.codigo }}</b>@if (s.tipos.length) { ({{ s.tipos.join(', ') }}) }@if (!u) {, } }</p>
+        <div class="pe-tabla-env">
+          <table class="pe-tabla">
+            <thead><tr><th class="pe-n">#</th><th>Sección</th><th>Concepto</th><th class="pe-col-r">Renglón base</th><th class="pe-col-r">Renglón impuesto</th><th class="pe-acc"></th></tr></thead>
+            <tbody>
+              @for (c of x.conceptos; track $index; let i = $index) {
+                <tr>
+                  <td class="pe-n">{{ i + 1 }}</td>
+                  <td>
+                    <select class="fin-select" [class.pe-err]="!c.seccion" (change)="set(c, 'seccion', $any($event.target).value)" [attr.aria-label]="'Sección de la fila ' + (i + 1)">
+                      <option value="" [selected]="!c.seccion">— Sección —</option>
+                      @for (s of secciones300(); track s.codigo) { <option [value]="s.codigo" [selected]="s.codigo === c.seccion">{{ s.codigo }} · {{ s.nombre }}</option> }
+                    </select>
+                  </td>
+                  <td>
+                    @let opciones = conceptosSeccion(c.seccion);
+                    <select class="fin-select" [class.pe-err]="!c.concepto" (change)="set(c, 'concepto', $any($event.target).value)" [attr.aria-label]="'Concepto de la fila ' + (i + 1)">
+                      <option value="" [selected]="!c.concepto">— Concepto —</option>
+                      @for (k of opciones; track k.codigo) { <option [value]="k.codigo" [selected]="k.codigo === c.concepto">{{ k.codigo }} · {{ k.nombre }}</option> }
+                      @if (!enCatalogo(c.concepto, opciones)) { <option [value]="c.concepto" selected>{{ c.concepto }} (fuera del catálogo)</option> }
+                    </select>
+                  </td>
+                  <td><input class="fin-input pe-num" inputmode="numeric" [value]="c.base" (input)="set(c, 'base', $any($event.target).value)" [class.pe-err]="renglonMalo(c.base)" aria-label="Renglón de la base" /></td>
+                  <td><input class="fin-input pe-num" inputmode="numeric" [value]="c.imp" (input)="set(c, 'imp', $any($event.target).value)" [class.pe-err]="renglonMalo(c.imp)" aria-label="Renglón del impuesto" /></td>
+                  <td class="pe-acc">
+                    <button type="button" class="pe-mini" (click)="mover(x.conceptos, i, -1)" [disabled]="i === 0" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                    <button type="button" class="pe-mini" (click)="mover(x.conceptos, i, 1)" [disabled]="i === x.conceptos.length - 1" aria-label="Bajar"><mat-icon>arrow_downward</mat-icon></button>
+                    <button type="button" class="pe-mini" (click)="quitar(x.conceptos, i)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button>
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="pe-vacio">Sin filas: una por cada sección y concepto con sus renglones del formulario 300.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.conceptos, { seccion: '', concepto: '', base: '', imp: '' })"><mat-icon>add</mat-icon> Fila</button></div>
+        <fieldset class="pe-grupo"><legend>Totales</legend>
+          <div class="pe-rejilla">
+            <label class="fin-campo"><span>Renglón del saldo a pagar</span><input class="fin-input pe-num" inputmode="numeric" [value]="x.pagar" (input)="set(x, 'pagar', $any($event.target).value)" [class.pe-err]="!x.pagar.trim() || renglonMalo(x.pagar)" /></label>
+            <label class="fin-campo"><span>Renglón del saldo a favor</span><input class="fin-input pe-num" inputmode="numeric" [value]="x.favor" (input)="set(x, 'favor', $any($event.target).value)" [class.pe-err]="!x.favor.trim() || renglonMalo(x.favor)" /></label>
+          </div>
+        </fieldset>
+      }
+
+      <!-- ══ 350 · alcance ════════════════════════════════════════════════ -->
+      @case ('a350') {
+        @let x = a350();
+        <div class="pe-rejilla">
+          <label class="fin-campo"><span>Periodicidad</span>
+            <select class="fin-select" (change)="set(x, 'periodicidad', $any($event.target).value)">
+              @for (p of periodicidades; track p) { <option [value]="p" [selected]="p === x.periodicidad">{{ p.charAt(0) + p.slice(1).toLowerCase() }}</option> }
+            </select></label>
+        </div>
+        <div class="fin-campo"><span>Tipos de concepto que se declaran</span>
+          <div class="pe-toggles">
+            @for (t of tipos350(); track t) { <button type="button" class="pe-toggle" [class.activo]="tieneTipo(x.tipos, t)" [attr.aria-pressed]="tieneTipo(x.tipos, t)" (click)="alternarTipo(x.tipos, t)">{{ t }}</button> }
+          </div></div>
+        <div class="fin-campo"><span>Cuentas de control (prefijos de las retenciones por pagar)</span>
+          <ng-container *ngTemplateOutlet="chips; context: { $implicit: x.cuentas, ph: '2365, 2367 + Enter' }" />
+        </div>
+      }
+
+      <!-- ══ 300 · alcance ════════════════════════════════════════════════ -->
+      @case ('a300') {
+        @let x = a300();
+        <div class="pe-rejilla">
+          <label class="fin-campo"><span>Periodicidad</span>
+            <select class="fin-select" (change)="set(x, 'periodicidad', $any($event.target).value)">
+              @for (p of periodicidades; track p) { <option [value]="p" [selected]="p === x.periodicidad">{{ p.charAt(0) + p.slice(1).toLowerCase() }}</option> }
+            </select></label>
+          <div class="fin-campo pe-c2"><span>Cuentas de control</span>
+            <ng-container *ngTemplateOutlet="chips; context: { $implicit: x.cuentas, ph: '2408 + Enter' }" /></div>
+        </div>
+        <div class="pe-secciones">
+          @for (s of x.secciones; track $index; let i = $index) {
+            <article class="pe-seccion">
+              <div class="pe-seccion__cab">
+                <input class="fin-input fin-mono pe-cod" [value]="s.codigo" (input)="set(s, 'codigo', $any($event.target).value.toUpperCase())" placeholder="GENERADO" [class.pe-err]="!s.codigo.trim()" aria-label="Código de la sección" />
+                <input class="fin-input pe-flex" [value]="s.nombre" (input)="set(s, 'nombre', $any($event.target).value)" placeholder="IVA generado" [class.pe-err]="!s.nombre.trim()" aria-label="Nombre de la sección" />
+                <button type="button" class="pe-mini" (click)="mover(x.secciones, i, -1)" [disabled]="i === 0" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                <button type="button" class="pe-mini" (click)="mover(x.secciones, i, 1)" [disabled]="i === x.secciones.length - 1" aria-label="Bajar"><mat-icon>arrow_downward</mat-icon></button>
+                <button type="button" class="pe-mini" (click)="quitar(x.secciones, i)" aria-label="Quitar sección"><mat-icon>delete_outline</mat-icon></button>
+              </div>
+              <div class="pe-rejilla">
+                <label class="fin-campo"><span>Lado</span>
+                  <select class="fin-select" (change)="set(s, 'lado', $any($event.target).value)">
+                    <option value="CREDITO" [selected]="s.lado === 'CREDITO'">Crédito</option><option value="DEBITO" [selected]="s.lado === 'DEBITO'">Débito</option>
+                  </select></label>
+                <label class="fin-campo"><span>Signo en el saldo</span>
+                  <select class="fin-select" (change)="set(s, 'signo', +$any($event.target).value)">
+                    <option value="1" [selected]="s.signo === 1">+1 (suma)</option><option value="-1" [selected]="s.signo === -1">−1 (resta)</option>
+                  </select></label>
+                <div class="fin-campo pe-c2"><span>Cuentas</span>
+                  <ng-container *ngTemplateOutlet="chips; context: { $implicit: s.cuentas, ph: '240805 + Enter' }" /></div>
+              </div>
+              <div class="fin-campo"><span>Tipos</span>
+                <div class="pe-toggles">
+                  @for (t of tipos300(); track t) { <button type="button" class="pe-toggle" [class.activo]="tieneTipo(s.tipos, t)" [attr.aria-pressed]="tieneTipo(s.tipos, t)" (click)="alternarTipo(s.tipos, t)">{{ t }}</button> }
+                </div></div>
+            </article>
+          } @empty { <p class="pe-vacio">Sin secciones: el saldo del 300 es Σ signo × impuesto de cada sección.</p> }
+        </div>
+        <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.secciones, { codigo: '', nombre: '', cuentas: [], lado: 'CREDITO', signo: 1, tipos: [] })"><mat-icon>add</mat-icon> Sección</button></div>
+      }
+
+      <!-- ══ Exógena ══════════════════════════════════════════════════════ -->
+      @case ('exogena') {
+        @let x = exo();
+        <div class="pe-rejilla">
+          <label class="fin-campo"><span>Formato</span><input class="fin-input fin-mono" [value]="formatoExo()" disabled /></label>
+          <label class="fin-campo"><span>Versión del formato</span><input class="fin-input" [value]="x.version" (input)="set(x, 'version', $any($event.target).value)" placeholder="p. ej. 10" [class.pe-err]="!x.version.trim()" /></label>
+          <div class="fin-campo pe-c2"><span>Medida</span>
+            <div class="pe-seg pe-seg--campo" role="radiogroup" aria-label="Medida">
+              <button type="button" role="radio" [class.activo]="x.medida === 'MOVIMIENTO'" [attr.aria-checked]="x.medida === 'MOVIMIENTO'" (click)="set(x, 'medida', 'MOVIMIENTO')">Movimiento del año</button>
+              <button type="button" role="radio" [class.activo]="x.medida === 'SALDO'" [attr.aria-checked]="x.medida === 'SALDO'" (click)="set(x, 'medida', 'SALDO')">Saldo al cierre</button>
+            </div></div>
+        </div>
+        <div class="pe-tabs" role="tablist">
+          <button type="button" role="tab" [class.activo]="pestanaExo() === 'columnas'" (click)="pestanaExo.set('columnas')">Columnas <b>{{ x.columnas.length }}</b></button>
+          <button type="button" role="tab" [class.activo]="pestanaExo() === 'conceptos'" (click)="pestanaExo.set('conceptos')">Conceptos <b>{{ x.conceptos.length }}</b></button>
+          <button type="button" role="tab" [class.activo]="pestanaExo() === 'cuantia'" (click)="pestanaExo.set('cuantia')">Cuantía menor</button>
+        </div>
+
+        @switch (pestanaExo()) {
+          @case ('columnas') {
+            <div class="pe-tabla-env">
+              <table class="pe-tabla">
+                <thead><tr><th class="pe-n">#</th><th>Código (se usa en valor.&lt;código&gt;)</th><th>Nombre</th><th class="pe-acc"></th></tr></thead>
+                <tbody>
+                  @for (c of x.columnas; track $index; let i = $index) {
+                    <tr>
+                      <td class="pe-n">{{ i + 1 }}</td>
+                      <td><input class="fin-input fin-mono" [value]="c.codigo" (change)="renombrarColumna(i, $any($event.target).value)" placeholder="pago" [class.pe-err]="!c.codigo.trim()" aria-label="Código de la columna" /></td>
+                      <td><input class="fin-input" [value]="c.nombre" (input)="set(c, 'nombre', $any($event.target).value)" placeholder="Pago o abono en cuenta deducible" [class.pe-err]="!c.nombre.trim()" aria-label="Nombre de la columna" /></td>
+                      <td class="pe-acc">
+                        <button type="button" class="pe-mini" (click)="mover(x.columnas, i, -1)" [disabled]="i === 0" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                        <button type="button" class="pe-mini" (click)="quitarColumna(i)" aria-label="Quitar columna"><mat-icon>delete_outline</mat-icon></button>
+                      </td>
+                    </tr>
+                  } @empty { <tr><td colspan="4" class="pe-vacio">Sin columnas: son los valores que el formato reporta (pago deducible, IVA, retención practicada…).</td></tr> }
+                </tbody>
+              </table>
+            </div>
+            <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregarColumna()"><mat-icon>add</mat-icon> Columna</button></div>
+          }
+          @case ('conceptos') {
+            @if (!x.columnas.length) { <p class="pe-nota"><mat-icon>info</mat-icon> Defina primero las columnas: cada concepto dice qué cuentas alimentan cada columna.</p> }
+            <div class="pe-conceptos">
+              @for (c of x.conceptos; track $index; let i = $index) {
+                <article class="pe-seccion">
+                  <div class="pe-seccion__cab">
+                    <input class="fin-input fin-mono pe-cod" [value]="c.codigo" (input)="set(c, 'codigo', $any($event.target).value)" placeholder="5002" [class.pe-err]="!c.codigo.trim()" aria-label="Código del concepto" />
+                    <input class="fin-input pe-flex" [value]="c.nombre" (input)="set(c, 'nombre', $any($event.target).value)" placeholder="Honorarios" [class.pe-err]="!c.nombre.trim()" aria-label="Nombre del concepto" />
+                    <span class="fin-chip" [class.fin-chip--danger]="!columnasUsadas(c)">{{ columnasUsadas(c) }}/{{ x.columnas.length }} col.</span>
+                    <button type="button" class="pe-mini" (click)="mover(x.conceptos, i, -1)" [disabled]="i === 0" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                    <button type="button" class="pe-mini" (click)="quitar(x.conceptos, i)" aria-label="Quitar concepto"><mat-icon>delete_outline</mat-icon></button>
+                  </div>
+                  <div class="pe-colcon">
+                    @for (col of x.columnas; track $index) {
+                      @if (col.codigo.trim()) {
+                        @let cc = colDe(c, col.codigo);
+                        <div class="pe-colcon__fila">
+                          <span class="pe-colcon__nom"><b class="fin-mono">{{ col.codigo }}</b><small>{{ col.nombre }}</small></span>
+                          <div class="pe-chips">
+                            @for (k of cuentasDe(c, col.codigo); track $index; let j = $index) {
+                              <span class="pe-chip fin-mono">{{ k }}<button type="button" (click)="quitarChipCol(c, col.codigo, j)" [attr.aria-label]="'Quitar ' + k">×</button></span>
+                            }
+                            <input class="pe-chips__in" placeholder="cuentas + Enter" (keydown.enter)="chipsCol(c, col.codigo, $event)" (blur)="chipsCol(c, col.codigo, $event)" [attr.aria-label]="'Cuentas de ' + col.codigo" />
+                          </div>
+                          <select class="fin-select pe-lado" (change)="ladoCol(c, col.codigo, $any($event.target).value)" [attr.aria-label]="'Lado de ' + col.codigo">
+                            <option value="DEBITO" [selected]="cc.lado === 'DEBITO'">Débito</option><option value="CREDITO" [selected]="cc.lado === 'CREDITO'">Crédito</option>
+                          </select>
+                          <label class="fin-check pe-solo" matTooltip="Solo los movimientos de ese lado (p. ej. retenciones practicadas, sin el pago a la DIAN); excluye reversados">
+                            <input type="checkbox" [checked]="cc.solo_lado" (change)="soloLadoCol(c, col.codigo, $any($event.target).checked)" /> solo ese lado</label>
+                        </div>
+                      }
+                    }
+                  </div>
+                </article>
+              } @empty { <p class="pe-vacio">Sin conceptos: códigos de la DIAN (p. ej. 5002 honorarios) con las cuentas de cada columna.</p> }
+            </div>
+            <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregarConcepto()"><mat-icon>add</mat-icon> Concepto</button></div>
+          }
+          @case ('cuantia') {
+            <p class="pe-nota">Los terceros que no llegan al umbral se reportan juntos en un tercero genérico (cuantías menores). Diga si el umbral se mira por concepto o por beneficiario: sin eso no se agrupa.</p>
+            <div class="pe-rejilla">
+              <label class="fin-campo"><span>Umbral (pesos)</span><input class="fin-input pe-num" inputmode="decimal" [value]="x.cm.umbral" (input)="set(x.cm, 'umbral', $any($event.target).value)" [class.pe-err]="numeroMalo(x.cm.umbral, true)" placeholder="p. ej. 100.000" /></label>
+              <label class="fin-campo"><span>Umbral (UVT del año)</span><input class="fin-input pe-num" inputmode="decimal" [value]="x.cm.umbral_uvt" (input)="set(x.cm, 'umbral_uvt', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>El umbral se mira</span><select class="fin-select" [value]="x.cm.alcance" (change)="set(x.cm, 'alcance', $any($event.target).value)">
+                <option value="" [selected]="!x.cm.alcance">Sin definir</option><option value="CONCEPTO" [selected]="x.cm.alcance === 'CONCEPTO'">Por concepto</option><option value="BENEFICIARIO" [selected]="x.cm.alcance === 'BENEFICIARIO'">Por beneficiario</option></select></label>
+              <label class="fin-campo"><span>Columnas que obligan a identificar</span><input class="fin-input fin-mono" [value]="x.cm.identificar_si" (input)="set(x.cm, 'identificar_si', $any($event.target).value)" placeholder="retp, reta, comun, ndom" /></label>
+              <label class="fin-check"><input type="checkbox" [checked]="x.cm.sin_tercero" (change)="set(x.cm, 'sin_tercero', $any($event.target).checked)"> Agrupar lo que no tiene tercero (adquirente sin identificar)</label>
+              <label class="fin-campo"><span>Tipo de documento</span><input class="fin-input" [value]="x.cm.tipo_documento" (input)="set(x.cm, 'tipo_documento', $any($event.target).value)" placeholder="43" /></label>
+              <label class="fin-campo"><span>Número</span><input class="fin-input fin-mono" [value]="x.cm.numero" (input)="set(x.cm, 'numero', $any($event.target).value)" placeholder="222222222" /></label>
+              <label class="fin-campo"><span>Nombre</span><input class="fin-input" [value]="x.cm.nombre" (input)="set(x.cm, 'nombre', $any($event.target).value)" placeholder="Cuantías menores" /></label>
+            </div>
+          }
+        }
+      }
+
+      <!-- ══ Tasas fiscales ═══════════════════════════════════════════════ -->
+      @case ('tasas') {
+        @let x = tasas();
+        <div class="pe-tabla-env">
+          <table class="pe-tabla">
+            <thead><tr><th>Clase fiscal</th><th class="pe-col-r">Tasa anual</th><th>La usan</th><th class="pe-acc"></th></tr></thead>
+            <tbody>
+              @for (f of x.filas; track $index; let i = $index) {
+                <tr>
+                  <td><input class="fin-input fin-mono" list="pe-clases-fiscales" [value]="f.clase" (input)="set(f, 'clase', $any($event.target).value.toUpperCase())" [class.pe-err]="!f.clase.trim()" placeholder="COMPUTO" aria-label="Clase fiscal" /></td>
+                  <td><span class="pe-unidad"><input class="fin-input pe-num" inputmode="decimal" [value]="f.tasa" (input)="set(f, 'tasa', $any($event.target).value)" [class.pe-err]="!f.tasa.trim() || numeroMalo(f.tasa, false)" placeholder="20" aria-label="Tasa anual" /><span>%</span></span></td>
+                  <td class="pe-usos">{{ usosDeClase(f.clase) || '—' }}</td>
+                  <td class="pe-acc"><button type="button" class="pe-mini" (click)="quitar(x.filas, i)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button></td>
+                </tr>
+              } @empty { <tr><td colspan="4" class="pe-vacio">Sin tasas: una fila por clase fiscal (la que declara cada clase de activo).</td></tr> }
+            </tbody>
+          </table>
+          <datalist id="pe-clases-fiscales">@for (c of clasesActivo(); track c.clase_fiscal) { <option [value]="c.clase_fiscal">{{ c.nombres.join(', ') }}</option> }</datalist>
+        </div>
+        <div class="pe-pie">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.filas, { clase: '', tasa: '' })"><mat-icon>add</mat-icon> Clase</button>
+          @if (clasesSinTasa().length) {
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="agregarClasesFaltantes()"><mat-icon>playlist_add</mat-icon> Agregar las {{ clasesSinTasa().length }} clases de activos sin tasa</button>
+          }
+        </div>
+        <p class="pe-nota">Depreciación fiscal mensual = costo fiscal × tasa ÷ 12, sin pasar del costo.</p>
+      }
+
+      <!-- ══ Aprobaciones de pagos ════════════════════════════════════════ -->
+      @case ('aprobaciones') {
+        @let x = aprob();
+        <div class="pe-tabla-env">
+          <table class="pe-tabla">
+            <thead><tr><th>Lotes hasta (total)</th><th class="pe-col-r">Aprobaciones</th><th class="pe-acc"></th></tr></thead>
+            <tbody>
+              @for (f of x.filas; track $index; let i = $index) {
+                <tr>
+                  <td><span class="pe-unidad pe-unidad--izq"><span>$</span><input class="fin-input pe-num" inputmode="decimal" [value]="f.hasta" (input)="set(f, 'hasta', $any($event.target).value)" [class.pe-err]="numeroMalo(f.hasta, true)" placeholder="sin tope" aria-label="Hasta" /></span></td>
+                  <td><input class="fin-input pe-num pe-corto" inputmode="numeric" [value]="f.aprob" (input)="set(f, 'aprob', $any($event.target).value)" [class.pe-err]="!f.aprob.trim()" placeholder="1" aria-label="Aprobaciones" /></td>
+                  <td class="pe-acc"><button type="button" class="pe-mini" (click)="quitar(x.filas, i)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button></td>
+                </tr>
+              } @empty { <tr><td colspan="3" class="pe-vacio">Sin filas.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pe-pie">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.filas, { hasta: '', aprob: '' })"><mat-icon>add</mat-icon> Tramo</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="ordenarAprob()"><mat-icon>sort</mat-icon> Ordenar</button>
+        </div>
+        <p class="pe-nota">Rige la primera fila cuyo «hasta» cubre el total del lote; la fila sin tope (vacía) va al final. Se guarda ordenado de menor a mayor. Las aprobaciones son de personas distintas de quien preparó el lote.</p>
+      }
+
+      <!-- ══ Matriz de deterioro de cartera ═══════════════════════════════ -->
+      @case ('deterioro') {
+        @let x = det();
+        <p class="pe-nota">Política de la empresa (NIIF 9, enfoque simplificado): % de pérdida esperada por edad de la cartera, según su propia experiencia. No hay valores por defecto.</p>
+        <div class="pe-det">
+          <fieldset class="pe-grupo"><legend>Pérdida esperada por rango de edad</legend>
+            <table class="pe-tabla pe-tabla--plana">
+              <thead><tr><th>Rango</th><th class="pe-col-r">% esperado</th></tr></thead>
+              <tbody>
+                @for (r of rangosDet; track r.clave) {
+                  <tr><td>{{ r.nombre }} <small class="fin-mono pe-sub">{{ r.clave }}</small></td>
+                    <td><span class="pe-unidad"><input class="fin-input pe-num" inputmode="decimal" [value]="rangoTxt(r.clave)" (input)="setRango(r.clave, $any($event.target).value)"
+                      [class.pe-err]="!rangoTxt(r.clave).trim() || numeroMalo(rangoTxt(r.clave), false)" placeholder="—" [attr.aria-label]="'% ' + r.nombre" /><span>%</span></span></td></tr>
+                }
+              </tbody>
+            </table>
+          </fieldset>
+          <fieldset class="pe-grupo"><legend>Cuentas</legend>
+            <div class="pe-det__cuentas">
+              <div class="fin-campo"><span>Deterioro acumulado (contra-activo)</span>
+                <app-fin-selector-cuenta [codigo]="x.cuentas.deterioro" (codigoChange)="set(x.cuentas, 'deterioro', $event)" placeholder="139905" [error]="!x.cuentas.deterioro" /></div>
+              <div class="fin-campo"><span>Gasto por deterioro</span>
+                <app-fin-selector-cuenta [codigo]="x.cuentas.gasto" (codigoChange)="set(x.cuentas, 'gasto', $event)" placeholder="519910" [error]="!x.cuentas.gasto" /></div>
+              <div class="fin-campo"><span>Recuperación</span>
+                <app-fin-selector-cuenta [codigo]="x.cuentas.recuperacion" (codigoChange)="set(x.cuentas, 'recuperacion', $event)" placeholder="425050" [error]="!x.cuentas.recuperacion" /></div>
+              @if (haySugeridas()) {
+                @let sg = sugeridasDet();
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma pe-sugeridas" (click)="usarSugeridas()">
+                  <mat-icon>lightbulb</mat-icon> Usar las del plan: {{ sg.deterioro ?? '—' }} / {{ sg.gasto ?? '—' }} / {{ sg.recuperacion ?? '—' }}</button>
+              }
+            </div>
+          </fieldset>
+        </div>
+        <fieldset class="pe-grupo"><legend>Evaluación individual por tercero (opcional)</legend>
+          <div class="pe-tabla-env">
+            <table class="pe-tabla">
+              <thead><tr><th>Tercero</th><th class="pe-col-r">% esperado</th><th>Motivo</th><th class="pe-acc"></th></tr></thead>
+              <tbody>
+                @for (t of x.terceros; track $index; let i = $index) {
+                  <tr>
+                    <td class="pe-col-ter"><app-fin-selector-tercero [terceroId]="t.tercero_id" (terceroIdChange)="set(t, 'tercero_id', $event)" [error]="!t.tercero_id" placeholder="NIT o nombre" /></td>
+                    <td><span class="pe-unidad"><input class="fin-input pe-num" inputmode="decimal" [value]="t.pct" (input)="set(t, 'pct', $any($event.target).value)" [class.pe-err]="!t.pct.trim() || numeroMalo(t.pct, false)" aria-label="% esperado" /><span>%</span></span></td>
+                    <td><input class="fin-input" [value]="t.motivo" (input)="set(t, 'motivo', $any($event.target).value)" [class.pe-err]="!t.motivo.trim()" placeholder="Proceso de reorganización, cobro jurídico…" aria-label="Motivo" /></td>
+                    <td class="pe-acc"><button type="button" class="pe-mini" (click)="quitar(x.terceros, i)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="4" class="pe-vacio">Sin evaluaciones individuales: todos los terceros siguen la matriz por edad.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+          <div class="pe-pie"><button type="button" class="fin-btn fin-btn--sm" (click)="agregar(x.terceros, { tercero_id: null, pct: '', motivo: '' })"><mat-icon>person_add</mat-icon> Tercero</button></div>
+        </fieldset>
+      }
+
+      <!-- ══ Cuentas de la baja ═══════════════════════════════════════════ -->
+      @case ('baja') {
+        @let x = baja();
+        <div class="pe-rejilla pe-rejilla--2">
+          <div class="fin-campo"><span>Cuenta de pérdida en baja (valor en libros que queda)</span>
+            <app-fin-selector-cuenta [codigo]="x.perdida" (codigoChange)="set(x, 'perdida', $event)" placeholder="5310… / 5195…" [error]="!x.perdida" /></div>
+          <div class="fin-campo"><span>Cuenta de utilidad en venta</span>
+            <app-fin-selector-cuenta [codigo]="x.utilidad" (codigoChange)="set(x, 'utilidad', $event)" placeholder="4245…" [error]="!x.utilidad" /></div>
+        </div>
+        <p class="pe-nota">Con estas cuentas la baja ya no las pide. La pantalla de Activos fijos sigue permitiendo elegir otra en cada baja.</p>
+      }
+    }
+  }
+
+  @if (chipMalo()) { <p class="pe-chipmalo"><mat-icon>error_outline</mat-icon> {{ chipMalo() }}</p> }
+
+  <!-- ── Validación y vista previa ──────────────────────────────────── -->
+  @let r = revision();
+  @if (r.errores.length) {
+    <div class="pe-validacion pe-validacion--mal" role="alert">
+      <strong><mat-icon>error</mat-icon> {{ r.errores.length }} {{ r.errores.length === 1 ? 'cosa por corregir' : 'cosas por corregir' }} antes de guardar</strong>
+      <ul>@for (e of r.errores.slice(0, 12); track $index) { <li>{{ e }}</li> }@if (r.errores.length > 12) { <li>… y {{ r.errores.length - 12 }} más</li> }</ul>
+    </div>
+  } @else {
+    <div class="pe-validacion pe-validacion--ok"><strong><mat-icon>check_circle</mat-icon> Estructura válida</strong></div>
+  }
+  @if (r.avisos.length) {
+    <div class="pe-validacion pe-validacion--aviso">
+      <strong><mat-icon>warning</mat-icon> Revise</strong>
+      <ul>@for (a of r.avisos.slice(0, 10); track $index) { <li>{{ a }}</li> }</ul>
+    </div>
+  }
+  @if (modo() === 'form') {
+    <details class="pe-previa" [open]="verPrevia()" (toggle)="verPrevia.set($any($event.target).open)">
+      <summary>Vista previa del JSON que se guardará</summary>
+      <pre class="fin-mono">{{ jsonPrevia() }}</pre>
+    </details>
+  }
+</div>
+
+<!-- Chips de prefijos de cuenta -->
+<ng-template #chips let-lista let-ph="ph">
+  <div class="pe-chips">
+    @for (k of lista; track $index; let j = $index) {
+      <span class="pe-chip fin-mono">{{ k }}<button type="button" (click)="quitar(lista, j)" [attr.aria-label]="'Quitar ' + k">×</button></span>
+    }
+    <input class="pe-chips__in" [placeholder]="ph" (keydown.enter)="agregarChips(lista, $event)" (blur)="agregarChips(lista, $event)" aria-label="Agregar prefijos de cuenta" />
+  </div>
+</ng-template>
+
+<!-- Mapeo nombre → expresión del XML -->
+<ng-template #mapa let-pares let-cab="cab">
+  <div class="pe-mapa">
+    @for (p of pares; track $index; let i = $index) {
+      @let mal = exprMala(p.expr, cab);
+      <div class="pe-mapa__fila">
+        <input class="fin-input fin-mono" [value]="p.nombre" (input)="set(p, 'nombre', $any($event.target).value)" placeholder="atributo" [class.pe-err]="!p.nombre.trim()" aria-label="Nombre del atributo" />
+        <span class="pe-flecha">←</span>
+        <input class="fin-input fin-mono" list="pe-expr-xml" [value]="p.expr" (input)="set(p, 'expr', $any($event.target).value)" placeholder="tercero.numero" [class.pe-err]="!!mal" [attr.title]="mal" aria-label="Expresión" />
+        <button type="button" class="pe-mini" (click)="quitar(pares, i)" aria-label="Quitar atributo"><mat-icon>delete_outline</mat-icon></button>
+        @if (mal && p.expr.trim()) { <small class="pe-mapa__err">{{ mal }}</small> }
+      </div>
+    } @empty { <p class="pe-vacio pe-vacio--sm">Sin atributos.</p> }
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="agregar(pares, { nombre: '', expr: '' })"><mat-icon>add</mat-icon> Atributo</button>
+  </div>
+</ng-template>

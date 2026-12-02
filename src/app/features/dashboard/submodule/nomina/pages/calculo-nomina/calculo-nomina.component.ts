@@ -1,4 +1,5 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, inject } from '@angular/core';
+import { SonidoService } from '../../../../../../core/sonido/sonido.service';
 import { CommonModule } from '@angular/common';
 import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { SharedModule } from '../../../../../../shared/shared.module';
@@ -209,6 +210,8 @@ export class CalculoNominaComponent implements OnInit {
   // constante es solo de referencia y no debe usarse para calcular dinero.
   readonly HORAS_DIARIAS = 7.0;
   
+  private readonly sonido = inject(SonidoService);
+
   constructor(
     private nominaService: NominaService,
     private dialog: MatDialog,
@@ -494,6 +497,7 @@ export class CalculoNominaComponent implements OnInit {
             this.aplicarPreviewBackend(preview.empleados || []);
             this.aplicarSnapshotPlano(preview);
             this.loading = false;
+            this.sonido.tocar('exito-lote');
           },
           error: () => {
             this.loading = false;
@@ -633,6 +637,7 @@ export class CalculoNominaComponent implements OnInit {
           this.mapearEmpleadosEnContratos(preview.empleados || []);
           this.aplicarSnapshotPlano(preview);   // nuevo snapshot del recálculo
           this.loading = false;
+          this.sonido.tocar('exito-lote');
           this.cdr.markForCheck();
         },
         error: () => {

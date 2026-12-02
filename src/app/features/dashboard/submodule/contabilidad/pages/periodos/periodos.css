@@ -1,0 +1,86 @@
+/* Períodos y cierre. Controles densos a propósito (la plataforma fuerza 48 px). */
+button { min-height: 0 !important; }
+.pr-hueco { flex: 1; min-width: 0; }
+
+/* ── Selector de año ────────────────────────────────────────────────────── */
+.pr-anio { display: flex; align-items: center; height: 36px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.pr-anio__flecha { border: 0; background: transparent; width: 32px; height: 100%; display: grid; place-items: center; cursor: pointer; color: var(--muted); }
+.pr-anio__flecha:hover { background: var(--surface-3); color: var(--text); }
+.pr-anio__flecha:focus-visible, .pr-anio__sel:focus-visible { outline: none; box-shadow: var(--ring); }
+.pr-anio__sel { border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); height: 100%; padding: 0 8px; background: transparent;
+  color: var(--text); font: 700 14px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+
+/* ── Resumen ────────────────────────────────────────────────────────────── */
+.pr-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pr-kpi { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pr-kpi .fin-kpi__valor { font-size: 22px; }
+.pr-kpi .fin-kpi__valor small { font-size: 14px; color: var(--muted); font-weight: 700; }
+.pr-kpi__per { font-size: 18px !important; }
+.pr-kpi .fin-kpi__pie { flex-wrap: wrap; }
+.pr-progreso { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.pr-progreso i { display: block; height: 100%; border-radius: inherit; background: var(--danger); transition: width .25s; }
+.pr-progreso--sm { height: 5px; flex: 1; min-width: 48px; }
+
+/* ── Leyenda y estados ──────────────────────────────────────────────────── */
+.pr-cab { flex-wrap: wrap; }
+.pr-leyenda { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.pr-leyenda__txt { margin-right: 8px; }
+
+.pr-est { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-3); color: var(--text-2); font: 700 11.5px var(--font-sans); cursor: pointer;
+  white-space: nowrap; transition: box-shadow .12s, transform .12s; }
+.pr-est mat-icon { font-size: 15px; width: 15px; height: 15px; }
+button.pr-est { width: 100%; max-width: 128px; }
+button.pr-est:hover:not(:disabled) { box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+button.pr-est:focus-visible { outline: none; box-shadow: var(--ring); }
+button.pr-est:disabled { cursor: progress; opacity: .7; }
+button.pr-est:disabled mat-icon { animation: pr-giro 1s linear infinite; }
+@keyframes pr-giro { to { transform: rotate(360deg); } }
+.pr-est--abierto { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+.pr-est--en_cierre { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+.pr-est--cerrado { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+.pr-est--mini { height: 22px; padding: 0 8px; font-size: 11px; cursor: default; }
+.pr-est--mini mat-icon { font-size: 13px; width: 13px; height: 13px; }
+
+/* ── Rejilla ────────────────────────────────────────────────────────────── */
+.pr-tabla { min-width: 860px; }
+.pr-tabla th.pr-col { text-align: center; }
+.pr-tabla th.pr-col--gl { color: var(--text); }
+.pr-col-res { min-width: 150px; }
+.pr-tabla td, .pr-tabla th[scope='row'] { padding: 6px 8px; vertical-align: middle; }
+.pr-tabla th[scope='row'] { position: static; background: transparent; text-transform: none; letter-spacing: 0; border-bottom: 1px solid var(--border); }
+.pr-celda { text-align: center; }
+.pr-celda--gl { background: var(--surface-2); }
+.pr-tabla tbody tr:hover .pr-celda--gl { background: var(--surface-3); }
+.pr-per { min-width: 150px; }
+.pr-per__btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; cursor: pointer; font: 700 14px var(--font-sans);
+  color: var(--text); }
+.pr-per__btn:hover { color: var(--link); text-decoration: underline; }
+.pr-per__btn:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+.pr-per__actual { font-size: 15px; width: 15px; height: 15px; color: var(--primary); }
+.pr-per small { display: block; font: 500 11.5px var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pr-fila--actual th[scope='row'], .pr-fila--actual td { background: var(--blue-soft, rgba(43, 89, 240, .06)); }
+.pr-fila--actual .pr-celda--gl { background: var(--blue-soft, rgba(43, 89, 240, .1)); }
+.pr-fila--cierre th[scope='row'], .pr-fila--cierre td { border-top: 2px solid var(--border-strong); }
+.pr-res__fila { display: flex; align-items: center; gap: 8px; }
+.pr-res__n { font: 700 12.5px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.pr-res__quien { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Menú de la celda (vive en el overlay del CDK). */
+::ng-deep .pr-menu .pr-menu__cab { padding: 8px 16px 6px; font: 700 12px var(--font-sans); color: var(--muted); border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+
+@media (max-width: 1100px) {
+  .pr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pr-est__txt { display: none; }
+  button.pr-est { width: 40px; padding: 0; }
+  .pr-tabla { min-width: 640px; }
+}
+@media (max-width: 600px) {
+  .pr-kpi .fin-kpi__valor { font-size: 19px; }
+  .pr-leyenda__txt { display: none; }
+  .pr-tabla { min-width: 560px; }
+  .pr-per { min-width: 110px; }
+  .pr-per small { display: none; }
+  .pr-col-res { min-width: 90px; }
+  .pr-res__quien { display: none; }
+}

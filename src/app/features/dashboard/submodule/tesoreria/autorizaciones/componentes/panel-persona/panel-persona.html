@@ -1,0 +1,284 @@
+<section class="tsr-tarjeta panel" [class.recalculando]="recalculando()" aria-label="Datos y cupo de la persona">
+
+  <header class="identidad">
+    <div class="quien">
+      <h2 class="nombre">{{ persona()?.nombre || 'Sin nombre registrado' }}</h2>
+      <p class="datos">
+        <span class="autz-mono">{{ panel().numero_documento }}</span>
+        @if (persona()?.codigo) { <span>· contrato {{ persona()?.codigo }}</span> }
+      </p>
+    </div>
+    <div class="chips">
+      @if (persona()?.bloqueado) {
+        <span class="tsr-chip rojo">Bloqueado</span>
+      } @else if (persona()?.activo) {
+        <span class="tsr-chip verde">Activo</span>
+      } @else {
+        <span class="tsr-chip gris">Retirado</span>
+      }
+      @if (persona()?.empresa?.razon_social) {
+        <span class="tsr-chip azul">{{ persona()?.empresa?.razon_social }}</span>
+      }
+      @if (fondo()?.pertenece) {
+        <span class="tsr-chip ambar">Fondo de empleados</span>
+      }
+    </div>
+  </header>
+
+  <!-- Lo de HOY va arriba y en grande: es lo que evita autorizar dos veces la misma compra. -->
+  @if (hoy(); as h) {
+    <div class="tsr-alerta aviso hoy" role="alert">
+      <mat-icon>priority_high</mat-icon>
+      <div>
+        <span class="titulo">
+          Hoy ya tiene {{ h.cantidad }} {{ h.cantidad === 1 ? 'movimiento' : 'movimientos' }}
+          @if (h.monto !== null) { por {{ pesos(h.monto) }} }
+        </span>
+        <span class="detalle">
+          @if (h.sedes.length) {
+            {{ h.sedes.length === 1 ? 'Sede' : 'Sedes' }}: <strong>{{ h.sedes.join(', ') }}</strong>.
+          }
+          Revisa el historial de abajo antes de autorizar otro: puede ser la misma compra en otro punto de venta.
+        </span>
+      </div>
+    </div>
+  }
+
+  @if (persona()?.bloqueado) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>block</mat-icon>
+      <div>
+        <span class="titulo">La persona está bloqueada</span>
+        <span class="detalle">{{ persona()?.observacion_bloqueo || 'No hay motivo registrado.' }}</span>
+      </div>
+    </div>
+  }
+
+  @if (cupo(); as c) {
+    <div class="cupo" [class.sin-cupo]="sinCupo()" aria-live="polite">
+      <span class="etiqueta">{{ rotuloCupo() }}</span>
+      <span class="valor">{{ pesos(c.cupo_disponible) }}</span>
+      @if (recalculando()) {
+        <span class="estado">Actualizando…</span>
+      } @else if (leQuedaria() !== null) {
+        @if (leQuedaria()! >= 0) {
+          <span class="estado">Con este valor le quedarían {{ pesos(leQuedaria()) }}</span>
+        } @else {
+          <span class="estado excede">Este valor supera el cupo en {{ pesos(-leQuedaria()!) }}</span>
+        }
+      }
+    </div>
+
+    <!-- Extensión manual del cupo de mercado (R9): va pegada al cupo porque se gasta con esta autorización. -->
+    @if (extension(); as ext) {
+      <div class="tsr-alerta info extension-cupo" role="status">
+        <mat-icon>add_card</mat-icon>
+        <div>
+          <span class="titulo">{{ ext.titulo }}</span>
+          @if (ext.sinExtension !== null) {
+            <span class="detalle">Sin la extensión, el cupo sería {{ pesos(ext.sinExtension) }}.</span>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- Aviso que no se puede pasar por alto: ya compró en la web y su saldo todavía no lo sabe. -->
+    @if (sinReflejar(); as s) {
+      <div class="tsr-alerta aviso sin-reflejar" role="alert">
+        <mat-icon>shopping_bag</mat-icon>
+        <div>
+          <span class="titulo">Ya se llevó {{ pesos(s.monto) }} en compras hechas en la web que todavía no están en su saldo.</span>
+          <span class="detalle">Descontándolas le quedarían <strong>{{ pesos(s.quedarian) }}</strong>.</span>
+        </div>
+      </div>
+    }
+
+    @if (sinReflejarRestado(); as monto) {
+      <div class="tsr-alerta info sin-reflejar-restado" role="status">
+        <mat-icon>shopping_bag</mat-icon>
+        <div>
+          <span class="titulo">El cupo ya descuenta {{ pesos(monto) }} en compras hechas en la web.</span>
+          <span class="detalle">Todavía no están en su saldo, pero ya restan del cupo disponible: no vuelven hasta que la deuda las refleje.</span>
+        </div>
+      </div>
+    }
+
+    @if (!c.aprobado && c.motivo) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="titulo">{{ rotuloNoAprobado() }}</span>
+          <span class="detalle">
+            {{ c.motivo }}
+            @if (tipo() === 'PROGRAMADO') { La solicitud se puede radicar: esto queda como dictamen para quien la estudia. }
+          </span>
+        </div>
+      </div>
+    }
+
+    @if (c.con_excepcion_de_rol) {
+      <div class="tsr-alerta aviso">
+        <mat-icon>admin_panel_settings</mat-icon>
+        <div>
+          <span class="titulo">Pasa por excepción de tu rol</span>
+          <span class="detalle">Las reglas no lo permitirían. Si autorizas, queda marcado como excepción y con tu nombre.</span>
+        </div>
+      </div>
+    }
+
+    <div class="tsr-cifras">
+      <div class="tsr-cifra">
+        <span class="valor">{{ pesos(c.tope_aplicado) }}</span>
+        <span class="etiqueta">Tope</span>
+      </div>
+      <div class="tsr-cifra" [class.aviso]="(c.deuda_total ?? 0) > 0">
+        <span class="valor">{{ pesos(c.deuda_total) }}</span>
+        <span class="etiqueta">Deuda</span>
+        @if (notaDeuda(); as nota) { <span class="nota">{{ nota }}</span> }
+      </div>
+      <div class="tsr-cifra" [class.aviso]="(c.comprometido_pendiente ?? 0) > 0">
+        <span class="valor">{{ pesos(c.comprometido_pendiente) }}</span>
+        <span class="etiqueta">Autorizado sin recoger</span>
+      </div>
+      @if (!ocultarSinReflejar()) {
+        <div class="tsr-cifra" [class.aviso]="(c.ejecutado_sin_reflejar ?? 0) > 0">
+          <span class="valor">{{ pesos(c.ejecutado_sin_reflejar) }}</span>
+          <span class="etiqueta">Comprado, aún sin reflejar</span>
+          @if ((c.ejecutado_sin_reflejar ?? 0) > 0) {
+            <span class="nota">{{ c.ejecutado_sin_reflejar_resta_cupo ? 'Ya está restado del cupo.' : 'Todavía no resta del cupo.' }}</span>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- R4-T1 (reunión 27-nov): la deuda con la que se calcula el cupo, dicha en una línea y con su detalle. -->
+    @if (deudaVigente(); as dv) {
+      <section class="deuda-vigente" aria-label="Cómo se calcula la deuda">
+        <app-tes-modo-prueba [compacto]="true"
+          detalle="Deuda = saldo del último desprendible + lo sacado después de su generación (reunión 27-nov). Es la que calcula el cupo." />
+        @if (dv.respaldo) {
+          <div class="tsr-alerta aviso dv-respaldo" role="alert">
+            <mat-icon>sync_problem</mat-icon>
+            <div>
+              <span class="titulo">Se usó el saldo del escritorio porque {{ dv.motivoRespaldo }}</span>
+            </div>
+          </div>
+        }
+        <p class="dv-resumen">{{ dv.resumen }}<strong>{{ dv.conCupo }}</strong></p>
+        @if (dv.liquidacionAnterior; as liq) {
+          <p class="dv-liquidacion">+ saldo negativo de una liquidación anterior <strong>{{ pesos(liq) }}</strong></p>
+        }
+        @if (dv.posteriores.length) {
+          <details class="dv-posteriores">
+            <summary>
+              Ver lo sacado después ({{ dv.posteriores.length }} {{ dv.posteriores.length === 1 ? 'operación' : 'operaciones' }}
+              · {{ pesos(dv.totalPosteriores) }})
+            </summary>
+            <div class="tsr-scroll">
+              <table class="tsr-tabla dv-tabla">
+                <thead>
+                  <tr><th>Fecha</th><th>Código</th><th>Tipo · origen</th><th class="num">Valor</th></tr>
+                </thead>
+                <tbody>
+                  @for (o of dv.posteriores; track o.id) {
+                    <tr>
+                      <td>{{ o.fecha_texto || fechaCorta(o.fecha) || '—' }}</td>
+                      <td class="autz-mono">{{ o.codigo || '—' }}</td>
+                      <td>{{ etiquetaTipo(o.tipo, o.tipo) }} · {{ etiquetaOrigen(o.origen) }}</td>
+                      <td class="num">{{ pesos(o.valor) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr><td colspan="3">Total sacado después{{ dv.corte ? ' del ' + dv.corte : '' }}</td><td class="num">{{ pesos(dv.totalPosteriores) }}</td></tr>
+                </tfoot>
+              </table>
+            </div>
+          </details>
+        }
+        @if (dv.enlace) {
+          <a class="dv-enlace" [href]="dv.enlace" target="_blank" rel="noopener"><mat-icon>open_in_new</mat-icon> Abrir el desprendible</a>
+        }
+      </section>
+    }
+  }
+
+  <dl class="ficha-corta">
+    <div><dt>Temporal</dt><dd>{{ persona()?.temporal || '—' }}</dd></div>
+    <div><dt>Centro de costo</dt><dd>{{ persona()?.centro_costo || persona()?.finca || '—' }}</dd></div>
+    <div>
+      <dt>Ingreso</dt>
+      <dd>
+        {{ ingreso() || 'Sin fecha' }}
+        @if (persona()?.dias_trabajados !== null && persona()?.dias_trabajados !== undefined) {
+          <span class="tenue">· {{ persona()?.dias_trabajados }} días</span>
+        }
+      </dd>
+    </div>
+  </dl>
+
+  @if (fondoSinPrestamo()) {
+    <div class="tsr-alerta critica fondo-sin-prestamo" role="alert">
+      <mat-icon>savings</mat-icon>
+      <div>
+        <span class="titulo">No aplica el préstamo en efectivo: ahorra en el fondo de empleados</span>
+        <span class="detalle">
+          @if (cupo()?.motivo) { {{ cupo()?.motivo }} · }
+          Lo indican las condiciones de tesorería. El bono de mercado sí aplica, con el descuento del fondo
+          @if (fondo()?.descuento) { ({{ pesos(fondo()?.descuento) }}) } ya restado del cupo.
+        </span>
+      </div>
+    </div>
+  } @else if (fondo()?.pertenece) {
+    <div class="tsr-alerta info">
+      <mat-icon>savings</mat-icon>
+      <div>
+        <span class="titulo">
+          Pertenece al fondo de empleados
+          @if (fondo()?.descuento) { · descuento {{ pesos(fondo()?.descuento) }} }
+        </span>
+        <span class="detalle">
+          @if (esPrestamo()) {
+            Quien ahorra en el fondo no puede recibir préstamo en efectivo; el mercado sí aplica.
+          } @else {
+            El descuento del fondo ya está restado del cupo.
+          }
+        </span>
+      </div>
+    </div>
+  }
+
+  @if (reglasIncumplidas().length) {
+    <div class="reglas">
+      <h3>Condiciones que no cumple</h3>
+      <ul>
+        @for (r of reglasIncumplidas(); track r.codigo) {
+          <li [class.bloquea]="r.bloquea">
+            <mat-icon>{{ r.bloquea ? 'cancel' : 'warning' }}</mat-icon>
+            <div>
+              <strong>{{ r.nombre }}</strong>
+              @if (r.mensaje) { <span>{{ r.mensaje }}</span> }
+            </div>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+
+  @for (a of advertencias(); track a) {
+    <div class="tsr-alerta aviso">
+      <mat-icon>warning</mat-icon>
+      <div><span class="detalle">{{ a }}</span></div>
+    </div>
+  }
+
+  @if (errorActualizacion()) {
+    <div class="tsr-alerta aviso" role="status">
+      <mat-icon>sync_problem</mat-icon>
+      <div>
+        <span class="titulo">El cupo puede no estar al día</span>
+        <span class="detalle">{{ errorActualizacion() }}</span>
+      </div>
+    </div>
+  }
+</section>

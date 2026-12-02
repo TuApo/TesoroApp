@@ -1,0 +1,136 @@
+/* Terceros: pestañas, filtros, pares de duplicados, editor y cuentas bancarias. Solo tokens del tema. */
+
+/* La plataforma pone min-height: 48px !important a todo <button> (global) y la regla del shell no
+   atraviesa el encapsulamiento de esta página: los controles densos se quedan densos aquí. */
+:host button { min-height: 0 !important; }
+
+.ter-pestanas { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.ter-pestana { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--muted); font: 700 13px var(--font-sans); cursor: pointer; white-space: nowrap; margin-bottom: -1px; }
+.ter-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.ter-pestana:hover { color: var(--text); }
+.ter-pestana.activa { color: var(--brand-blue-strong, var(--primary)); border-bottom-color: var(--primary); }
+.ter-pestana:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.ter-pestana__n { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; display: inline-grid; place-items: center; background: var(--surface-3);
+  color: var(--text-2); font: 800 11px var(--font-sans); font-variant-numeric: tabular-nums; }
+.ter-pestana__n--warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+.ter-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.ter-buscar { position: relative; flex: 1 1 320px; max-width: 520px; display: flex; align-items: center; }
+.ter-buscar mat-icon { position: absolute; left: 10px; color: var(--muted); font-size: 20px; width: 20px; height: 20px; pointer-events: none; }
+.ter-buscar .fin-input { padding-left: 36px; padding-right: 36px; height: 40px; }
+.ter-buscar kbd { position: absolute; right: 10px; }
+.ter-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.ter-rol { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2);
+  font: 600 12.5px var(--font-sans); cursor: pointer; }
+.ter-rol:hover { background: var(--surface-3); }
+.ter-rol.activo { background: var(--primary); border-color: var(--primary); color: #fff; }
+.ter-rol:focus-visible { outline: none; box-shadow: var(--ring); }
+.ter-aviso { margin: 0 16px 14px; }
+
+.ter-nombre { font-weight: 700; text-align: left; }
+.ter-sub { font-size: 11.5px; color: var(--muted); }
+.ter-flags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ter-acciones { display: inline-flex; gap: 2px; }
+.ter-ayuda { margin: 0 0 12px; max-width: 900px; }
+.ter-esqueleto { display: flex; flex-direction: column; gap: 10px; padding: 8px 0; }
+
+/* ── Pares de duplicados ────────────────────────────────────────────────── */
+.ter-par { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
+  padding: 10px 0; border-top: 1px solid var(--border); }
+.ter-par:first-of-type { border-top: 0; }
+.ter-par__lado { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+  background: var(--surface-2); cursor: pointer; color: var(--text); min-width: 0; }
+.ter-par__lado:hover { border-color: var(--primary); }
+.ter-par__lado strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ter-par__lado .fin-mono { color: var(--muted); }
+.ter-par__igual { color: var(--muted); }
+@media (max-width: 900px) {
+  .ter-par { grid-template-columns: minmax(0, 1fr); }
+  .ter-par__igual { justify-self: center; transform: rotate(90deg); }
+}
+
+/* ── Diálogos propios de la página ──────────────────────────────────────── */
+.fd-velo { position: fixed; inset: 0; z-index: 64; background: var(--overlay); }
+.fd { position: fixed; z-index: 65; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg, 18px); box-shadow: var(--shadow-lg); }
+.fd--ancho { width: min(880px, calc(100vw - 32px)); }
+.fd__cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.fd__cab h2 { margin: 0; font: 800 17px var(--font-sans); color: var(--text); display: flex; align-items: center; gap: 8px; }
+.fd__cab h2 mat-icon { color: var(--primary); }
+.fd__cuerpo { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.fd__pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.fd__pie-ayuda { margin-right: auto; }
+@media (max-width: 600px) {
+  .fd, .fd--ancho { top: auto; bottom: 0; left: 0; transform: none; width: 100vw; max-height: 92vh; border-radius: 18px 18px 0 0; }
+}
+
+/* ── Editor ─────────────────────────────────────────────────────────────── */
+.ter-bloque { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ter-bloque legend { font: 800 11.5px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 6px; }
+.ter-rejilla { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.ter-rejilla--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.ter-rejilla--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.ter-span-2 { grid-column: span 2; }
+@media (max-width: 700px) {
+  .ter-rejilla, .ter-rejilla--2, .ter-rejilla--3 { grid-template-columns: minmax(0, 1fr); }
+  .ter-span-2 { grid-column: auto; }
+}
+.ter-dv { display: flex; flex-direction: column; gap: 2px; min-height: 36px; justify-content: center; padding: 4px 10px; border-radius: 10px; background: var(--surface-2);
+  border: 1px dashed var(--border-strong); }
+.ter-dv__valor { font: 800 17px var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; }
+
+.ter-segmento { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; align-self: flex-start; }
+.ter-segmento button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; background: var(--surface); color: var(--text-2);
+  font: 600 13px var(--font-sans); cursor: pointer; }
+.ter-segmento button + button { border-left: 1px solid var(--border-strong); }
+.ter-segmento button mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.ter-segmento button.activo { background: var(--blue-soft, var(--surface-3)); color: var(--blue-soft-fg, var(--brand-blue-strong, var(--primary))); }
+.ter-segmento button:focus-visible { outline: none; box-shadow: inset var(--ring); }
+
+.ter-casillas { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.ter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ter-chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text-2); font: 600 12.5px var(--font-sans); cursor: pointer; }
+.ter-chip mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.ter-chip .fin-mono { font-size: 11.5px; }
+.ter-chip.activo { background: var(--info-bg); border-color: var(--info-border); color: var(--info-fg); }
+.ter-chip:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ── Cuentas bancarias ──────────────────────────────────────────────────── */
+.ter-quien { margin: 0; font-size: 14px; color: var(--text); }
+.ter-sec { margin: 6px 0 0; font: 800 12px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.ter-cb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--surface-2); }
+.ter-cb--activa { background: var(--surface); }
+.ter-cb__icono { color: var(--muted); }
+.ter-cb__datos { display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.ter-cb__estado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ter-cb__aprob { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.ter-cb__punto { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--border-strong); background: var(--surface); }
+.ter-cb__punto.si { background: var(--success); border-color: var(--success); }
+.ter-cb--llave .ter-cb__icono { color: var(--violet-fg, var(--primary)); }
+
+/* Llave Bre-B */
+.ter-llave { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ter-llave__nota { margin: 0; }
+.ter-llave__form { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.ter-llave__btn { height: 36px; white-space: nowrap; }
+.ter-llave__forma { color: var(--danger-fg); }
+@media (max-width: 600px) {
+  .ter-llave__form { grid-template-columns: minmax(0, 1fr); }
+  .ter-llave__btn { justify-content: center; }
+}
+@media (max-width: 600px) {
+  .ter-cb { grid-template-columns: minmax(0, 1fr); }
+  .ter-cb__icono { display: none; }
+  .ter-cb__estado { align-items: flex-start; }
+}
+
+/* ── Fusión ─────────────────────────────────────────────────────────────── */
+.ter-dorado { display: flex; flex-direction: column; gap: 8px; }
+.ter-dorado__op { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 12px; cursor: pointer; }
+.ter-dorado__op > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ter-dorado__op .fin-mono { color: var(--muted); }
+.ter-dorado__op.activo { border-color: var(--ok-border); background: var(--ok-bg); }

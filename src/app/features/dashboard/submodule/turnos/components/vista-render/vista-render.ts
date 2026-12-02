@@ -4,8 +4,9 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { MatIconModule } from '@angular/material/icon';
 
 import { Aviso, Bloque, Croquis, Media, Turno, TurnosService, Vista } from '../../service/turnos.service';
-import { CroquisSvg } from '../croquis-svg/croquis-svg';
+import { PlanoOficina } from '../plano-oficina/plano-oficina';
 import { idYoutube } from '../../service/media.util';
+import { GeneradorQr } from '../../service/qr-local';
 
 /** Lo que una vista necesita del mundo para pintarse: cola, piezas, croquis y hora. */
 export interface DatosVista {
@@ -71,7 +72,7 @@ export const ICONO_BLOQUE: Record<Bloque['tipo'], string> = {
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-vista-render',
-  imports: [CommonModule, MatIconModule, CroquisSvg],
+  imports: [CommonModule, MatIconModule, PlanoOficina],
   templateUrl: './vista-render.html',
   styleUrl: './vista-render.css',
 })
@@ -85,6 +86,8 @@ export class VistaRender implements OnInit {
   /** Reproducir el sonido de las piezas de audio (el editor y las miniaturas lo apagan). */
   readonly sonido = input(true);
   readonly emision = output<EmisionPieza>();
+  /** La pieza que se está viendo (el televisor la reporta en su latido). */
+  readonly piezaActual = output<Media | null>();
 
   private api = inject(TurnosService);
   private sanitizer = inject(DomSanitizer);
@@ -95,6 +98,8 @@ export class VistaRender implements OnInit {
   readonly indices = signal<Record<string, number>>({});
   private estado = new Map<string, { inicio: number; espera: number }>();
   private embebidas = new Map<string, SafeResourceUrl>();
+  private qrs = new GeneradorQr({ width: 480, margin: 2 });
+  private piezaReportada: string | null | undefined = undefined;
 
   readonly bloques = computed(() => [...(this.vista().bloques ?? [])].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)));
   readonly fondo = computed(() => {
@@ -106,6 +111,14 @@ export class VistaRender implements OnInit {
   });
   readonly turnoGrande = computed<Turno | null>(() => this.datos().llamado ?? this.datos().en_curso[0] ?? null);
   readonly areaResaltada = computed(() => this.turnoGrande()?.area_id ?? null);
+  /** Hay un turno cantándose ahora: el plano ilumina su puesto. */
+  readonly llamando = computed(() => !!this.datos().llamado);
+  /** Plano del bloque: 3D en el televisor; las miniaturas (sin animar) siempre en 2D. */
+  modoPlano(b: Bloque): 'auto' | '3d' | '2d' {
+    if (!this.animar()) return '2d';
+    const m = String(this.prop(b, 'modo', 'auto'));
+    return m === '2d' || m === '3d' ? m : 'auto';
+  }
 
   ngOnInit(): void {
     const el = this.host.nativeElement;
@@ -188,6 +201,16 @@ export class VistaRender implements OnInit {
       cambio = true;
     }
     if (cambio) this.indices.set(idx);
+    if (this.reportar()) this.reportarPiezaActual();
+  }
+
+  /** Con varios bloques de publicidad, vale el primero: es lo que se lee en el Monitor. */
+  private reportarPiezaActual(): void {
+    const b = this.bloques().find(x => x.tipo === 'PUBLICIDAD');
+    const p = b ? this.pieza(b) : null;
+    if ((p?.id ?? null) === this.piezaReportada) return;
+    this.piezaReportada = p?.id ?? null;
+    this.piezaActual.emit(p);
   }
 
   /** Un video propio avisa al terminar; lo demás va por duración. */
@@ -236,8 +259,7 @@ export class VistaRender implements OnInit {
   }
 
   qr(url: string | null): string | null {
-    if (!url) return null;
-    return `https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=6&data=${encodeURIComponent(url)}`;
+    return this.qrs.de(url);
   }
 
   // ── Estilo ─────────────────────────────────────────────────────────────

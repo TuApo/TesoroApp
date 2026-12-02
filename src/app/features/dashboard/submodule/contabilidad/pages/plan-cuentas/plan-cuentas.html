@@ -1,0 +1,267 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>account_tree</mat-icon> Contabilidad · Configuración</div>
+      <h1>Plan de cuentas</h1>
+      <p>
+        {{ ctx.empresa()?.nombre_corto }} · {{ resumen().total }} cuentas, {{ resumen().movimiento }} de movimiento
+        @if (resumen().inactivas) { · {{ resumen().inactivas }} inactivas }.
+        Clic en una cuenta para ver su detalle y movimientos; doble clic para editarla.
+      </p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el plan de cuentas"><mat-icon>refresh</mat-icon></button>
+      <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Dimensión libre de la empresa (máximo 10)'">
+        <button type="button" class="fin-btn" (click)="nuevaDimension()" [disabled]="soloLectura()"><mat-icon>tune</mat-icon> Nueva dimensión</button>
+      </span>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="nueva()"><mat-icon>add</mat-icon> Nueva cuenta</button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="pc-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <div class="pc-layout" [class.pc-layout--ficha]="!!form()">
+    <!-- ── Árbol ──────────────────────────────────────────────────── -->
+    <section class="fin-card pc-arbol">
+      <div class="pc-barra">
+        <label class="pc-buscar">
+          <mat-icon>search</mat-icon>
+          <input #buscador type="search" class="fin-input" placeholder="Buscar por código o nombre" [value]="texto()"
+                 (input)="buscar($any($event.target).value)" aria-label="Buscar en el plan de cuentas" />
+          <kbd>/</kbd>
+        </label>
+        <select class="fin-select pc-clase" (change)="clase.set($any($event.target).value)" aria-label="Filtrar por clase">
+          <option value="" [selected]="!clase()">Todas las clases</option>
+          @for (c of clases; track c.valor) { <option [value]="c.valor" [selected]="clase() === c.valor">{{ c.etiqueta }}</option> }
+        </select>
+        <label class="fin-check"><input type="checkbox" [checked]="soloMovimiento()" (change)="soloMovimiento.set($any($event.target).checked)" /> Solo de movimiento</label>
+        <label class="fin-check"><input type="checkbox" [checked]="verInactivas()" (change)="verInactivas.set($any($event.target).checked)" /> Ver inactivas</label>
+      </div>
+      @if (!soloMovimiento()) {
+        <div class="pc-niveles">
+          <span class="fin-mute">Abrir hasta:</span>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirNivel(1)">Grupos</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirNivel(2)">Cuentas</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirNivel(3)">Subcuentas</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirNivel(99)">Todo</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plegarTodo()"><mat-icon>unfold_less</mat-icon> Plegar</button>
+          @if (buscando()) { <span class="fin-chip fin-chip--info pc-coinc">{{ filas().length }} visibles</span> }
+        </div>
+      }
+
+      @if (cargando() && !cuentas().length) {
+        <div class="pc-esqueleto">
+          @for (i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; track i) { <div class="fin-esqueleto" [style.width.%]="30 + (i * 37) % 60"></div> }
+        </div>
+      } @else if (!cuentas().length) {
+        <div class="fin-vacio">
+          <mat-icon>account_tree</mat-icon>
+          <h3>La empresa no tiene plan de cuentas</h3>
+          <p>Normalmente se carga con el paquete base al crear la empresa. También puede crear las cuentas una a una.</p>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="nueva()"><mat-icon>add</mat-icon> Crear la primera cuenta</button>
+        </div>
+      } @else if (!filas().length) {
+        <div class="fin-vacio">
+          <mat-icon>search_off</mat-icon>
+          <h3>Ninguna cuenta coincide</h3>
+          <p>Pruebe con otro código o nombre, o revise los filtros.</p>
+          <button type="button" class="fin-btn" (click)="buscar(''); clase.set(''); soloMovimiento.set(false)">Quitar filtros</button>
+        </div>
+      } @else {
+        <div class="pc-lista" role="tree" aria-label="Plan de cuentas" [class.pc-lista--plana]="soloMovimiento()">
+          @for (f of filas(); track f.nodo.c.codigo) {
+            <div class="pc-fila" role="treeitem" tabindex="0" [id]="'pc-' + f.nodo.c.codigo"
+                 [attr.aria-level]="f.nodo.profundidad + 1" [attr.aria-expanded]="f.nodo.hijos.length ? f.expandido : null"
+                 [class.pc-fila--grupo]="!f.nodo.c.movimiento" [class.pc-fila--sel]="seleccion() === f.nodo.c.codigo"
+                 [class.pc-fila--coincide]="f.coincide" [class.pc-fila--inactiva]="!f.nodo.c.activa"
+                 (click)="abrir(f.nodo.c)" (dblclick)="editar(f.nodo.c)" (keydown)="teclaFila($event, f)">
+              <div class="pc-principal" [style.padding-left.px]="soloMovimiento() ? 8 : 8 + f.nodo.profundidad * 18">
+                @if (!soloMovimiento()) {
+                  @if (f.nodo.hijos.length) {
+                    <button type="button" class="pc-chevron" tabindex="-1" (click)="alternar(f.nodo, $event)"
+                            [attr.aria-label]="(f.expandido ? 'Plegar ' : 'Expandir ') + f.nodo.c.codigo">
+                      <mat-icon>{{ f.expandido ? 'expand_more' : 'chevron_right' }}</mat-icon>
+                    </button>
+                  } @else { <span class="pc-chevron-hueco"></span> }
+                }
+                <span class="pc-cod fin-mono">{{ f.nodo.c.codigo }}</span>
+                <span class="pc-nom">
+                  <span class="pc-nom__txt">{{ f.nodo.c.nombre }}</span>
+                  @if (f.ruta) { <small class="fin-mute pc-ruta">{{ f.ruta }}</small> }
+                </span>
+              </div>
+              <div class="pc-chips">
+                <span class="pc-nat" [class.pc-nat--c]="f.nodo.c.naturaleza === 'CREDITO'"
+                      [matTooltip]="'Naturaleza ' + (f.nodo.c.naturaleza === 'CREDITO' ? 'crédito' : 'débito') + ' · ' + etiquetaClase(f.nodo.c.clase)">
+                  {{ f.nodo.c.naturaleza === 'CREDITO' ? 'C' : 'D' }}
+                </span>
+                @if (f.nodo.c.exige_tercero) { <span class="fin-chip fin-chip--info pc-chip" matTooltip="Exige tercero en cada movimiento">Tercero</span> }
+                @if (f.nodo.c.exige_cc) { <span class="fin-chip fin-chip--info pc-chip" matTooltip="Exige centro de costo">CC</span> }
+                @if (f.nodo.c.exige_documento) { <span class="fin-chip fin-chip--info pc-chip" matTooltip="Exige documento de referencia">Doc.</span> }
+                @if (f.nodo.c.exige_base) { <span class="fin-chip fin-chip--info pc-chip" matTooltip="Exige base del impuesto">Base</span> }
+                @for (d of dims(f.nodo.c); track d) { <span class="fin-chip fin-chip--violeta pc-chip" matTooltip="Dimensión obligatoria">{{ d }}</span> }
+                @if (f.nodo.c.corriente === true) { <span class="fin-chip pc-chip pc-chip--suave">Corriente</span> }
+                @if (f.nodo.c.corriente === false) { <span class="fin-chip pc-chip pc-chip--suave">No corriente</span> }
+                @if (f.nodo.c.puc_codigo && f.nodo.c.puc_codigo !== f.nodo.c.codigo) { <span class="fin-mute fin-mono pc-puc" matTooltip="Código PUC equivalente">PUC {{ f.nodo.c.puc_codigo }}</span> }
+                @if (!f.nodo.c.activa) { <span class="fin-chip fin-chip--danger pc-chip">Inactiva</span> }
+              </div>
+              <div class="pc-acciones">
+                @if (!f.nodo.c.movimiento || !f.nodo.hijos.length) {
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="nueva(f.nodo.c, $event)"
+                          matTooltip="Agregar subcuenta" [attr.aria-label]="'Agregar subcuenta a ' + f.nodo.c.codigo"><mat-icon>add</mat-icon></button>
+                }
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="editar(f.nodo.c, $event)"
+                        matTooltip="Editar" [attr.aria-label]="'Editar ' + f.nodo.c.codigo"><mat-icon>edit</mat-icon></button>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="alternarActiva(f.nodo.c, $event)"
+                        [matTooltip]="f.nodo.c.activa ? 'Inactivar' : 'Activar'" [attr.aria-label]="(f.nodo.c.activa ? 'Inactivar ' : 'Activar ') + f.nodo.c.codigo">
+                  <mat-icon>{{ f.nodo.c.activa ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- ── Ficha crear / editar ───────────────────────────────────────── -->
+    @if (form(); as f) {
+      <aside class="fin-card pc-ficha" (keydown.escape)="cerrarFicha()" [attr.aria-label]="f.modo === 'crear' ? 'Nueva cuenta' : 'Editar cuenta'">
+        <div class="fin-card__cab">
+          <h2><mat-icon>{{ f.modo === 'crear' ? 'add_circle' : 'edit' }}</mat-icon> {{ f.modo === 'crear' ? 'Nueva cuenta' : 'Editar cuenta ' + f.codigo }}</h2>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarFicha()" matTooltip="Cerrar (Esc)" aria-label="Cerrar la ficha">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        <form class="fin-card__cuerpo pc-form" (submit)="$event.preventDefault(); guardar()">
+          <div class="pc-form__fila">
+            <label class="fin-campo pc-form__cod">
+              <span>Código</span>
+              <input #campoCodigo class="fin-input fin-mono" [value]="f.codigo" [readonly]="f.modo === 'editar'" autocomplete="off" spellcheck="false"
+                     [class.fin-input--error]="duplicada() && !soloPrefijo()" (input)="cambiarCodigo($any($event.target).value)" inputmode="numeric" />
+            </label>
+            <label class="fin-campo pc-flex">
+              <span>Nombre</span>
+              <input #campoNombre class="fin-input" [value]="f.nombre" (input)="poner('nombre', $any($event.target).value)" maxlength="200" />
+            </label>
+          </div>
+
+          <!-- Padre calculado en vivo -->
+          @if (f.modo === 'crear') {
+            <div class="pc-padre" aria-live="polite">
+              @if (!codigoForm()) {
+                <span class="fin-mute">Escriba el código: la cuenta cuelga de la existente con el prefijo más largo.</span>
+              } @else if (soloPrefijo()) {
+                <mat-icon>edit</mat-icon><span>Complete el código: la subcuenta de <strong class="fin-mono">{{ codigoForm() }}</strong> empieza por él (ej. {{ codigoForm() }}05).</span>
+              } @else if (duplicada()) {
+                <span class="fin-neg"><mat-icon>error</mat-icon> Ya existe la cuenta {{ codigoForm() }}.</span>
+              } @else if (padreCalculado(); as p) {
+                <mat-icon>subdirectory_arrow_right</mat-icon>
+                <span>Padre: <strong class="fin-mono">{{ p.codigo }}</strong> {{ p.nombre }} · será <strong>{{ nivelTexto(nivelForm()).toLowerCase() }}</strong> (nivel {{ nivelForm() }})</span>
+              } @else {
+                <mat-icon>vertical_align_top</mat-icon><span>Sin padre: será una cuenta de primer nivel (clase).</span>
+              }
+            </div>
+            @if (padreCalculado()?.movimiento && !duplicada()) {
+              <div class="fin-aviso fin-aviso--warn">
+                <mat-icon>warning</mat-icon>
+                <span>{{ padreCalculado()?.codigo }} es de movimiento: al crear esta subcuenta pasará a ser de agrupación. Si ya tiene movimientos, el servidor no lo permitirá.</span>
+              </div>
+            }
+          }
+
+          <div class="pc-form__fila">
+            <label class="fin-campo pc-flex">
+              <span>Clase</span>
+              <select class="fin-select" (change)="cambiarClase($any($event.target).value)">
+                @for (c of clases; track c.valor) { <option [value]="c.valor" [selected]="f.clase === c.valor">{{ c.etiqueta }}</option> }
+              </select>
+            </label>
+            <label class="fin-campo pc-flex">
+              <span>Naturaleza</span>
+              <select class="fin-select" (change)="cambiarNaturaleza($any($event.target).value)">
+                <option value="DEBITO" [selected]="f.naturaleza === 'DEBITO'">Débito</option>
+                <option value="CREDITO" [selected]="f.naturaleza === 'CREDITO'">Crédito</option>
+              </select>
+            </label>
+          </div>
+          @if (f.modo === 'crear' && (!f.claseTocada || !f.naturalezaTocada)) {
+            <small class="fin-ayuda pc-herencia">{{ padreCalculado() ? 'Heredadas de ' + padreCalculado()?.codigo : 'Según el primer dígito del PUC' }}; cámbielas solo si la cuenta es distinta.</small>
+          }
+
+          <label class="fin-check pc-mov" [matTooltip]="tieneHijos() ? 'Tiene subcuentas: debe ser de agrupación' : ''">
+            <input type="checkbox" [checked]="f.movimiento" [disabled]="tieneHijos()" (change)="poner('movimiento', $any($event.target).checked)" />
+            <span><strong>Recibe movimientos</strong> <span class="fin-mute">(auxiliar). Sin marcar: agrupación que solo suma a sus subcuentas.</span></span>
+          </label>
+
+          <fieldset class="pc-grupo">
+            <legend>Exigencias al registrar</legend>
+            <div class="pc-exig">
+              <label class="fin-check"><input type="checkbox" [checked]="f.exige_tercero" (change)="poner('exige_tercero', $any($event.target).checked)" /> Tercero</label>
+              <label class="fin-check"><input type="checkbox" [checked]="f.exige_cc" (change)="poner('exige_cc', $any($event.target).checked)" /> Centro de costo</label>
+              <label class="fin-check"><input type="checkbox" [checked]="f.exige_documento" (change)="poner('exige_documento', $any($event.target).checked)" /> Documento</label>
+              <label class="fin-check"><input type="checkbox" [checked]="f.exige_base" (change)="poner('exige_base', $any($event.target).checked)" /> Base de impuesto</label>
+            </div>
+            @if (dimensiones().length) {
+              <div class="pc-dims">
+                <span class="fin-ayuda">Dimensiones obligatorias:</span>
+                @for (d of dimensiones(); track d.codigo) {
+                  <button type="button" class="pc-dim" [class.activa]="f.dimensiones.includes(d.codigo)" (click)="alternarDim(d.codigo)"
+                          [attr.aria-pressed]="f.dimensiones.includes(d.codigo)" [matTooltip]="d.nombre">
+                    @if (f.dimensiones.includes(d.codigo)) { <mat-icon>check</mat-icon> } {{ d.codigo }}
+                  </button>
+                }
+              </div>
+            } @else if (f.dimensiones.length) {
+              <p class="fin-ayuda">Dimensiones obligatorias: {{ f.dimensiones.join(', ') }}</p>
+            }
+          </fieldset>
+
+          <fieldset class="pc-grupo">
+            <legend>Clasificación y reportes</legend>
+            <div class="pc-form__rejilla">
+              @if (f.clase === 'ACTIVO' || f.clase === 'PASIVO') {
+                <label class="fin-campo">
+                  <span>Corriente</span>
+                  <select class="fin-select" (change)="poner('corriente', $any($event.target).value)">
+                    <option value="" [selected]="f.corriente === ''">Sin clasificar</option>
+                    <option value="si" [selected]="f.corriente === 'si'">Corriente</option>
+                    <option value="no" [selected]="f.corriente === 'no'">No corriente</option>
+                  </select>
+                </label>
+              }
+              <label class="fin-campo"><span>Código PUC</span>
+                <input class="fin-input fin-mono" [value]="f.puc_codigo" (input)="poner('puc_codigo', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Rubro NIIF</span>
+                <input class="fin-input" [value]="f.rubro_niif" (input)="poner('rubro_niif', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Renglón 2516</span>
+                <input class="fin-input fin-mono" [value]="f.renglon2516" (input)="poner('renglon2516', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Concepto exógena</span>
+                <input class="fin-input fin-mono" [value]="f.concepto_exogena" (input)="poner('concepto_exogena', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Impuesto</span>
+                <input class="fin-input fin-mono" [value]="f.impuesto_codigo" (input)="poner('impuesto_codigo', $any($event.target).value)" placeholder="Ej. RTEFTE" /></label>
+            </div>
+          </fieldset>
+
+          @if (formError()) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ formError() }}</span></div>
+          }
+          <button type="submit" hidden aria-hidden="true"></button>
+        </form>
+        <div class="fin-card__pie">
+          <span class="fin-mute pc-atajo"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+          <button type="button" class="fin-btn" (click)="cerrarFicha()">Cancelar</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="guardar()" [disabled]="guardando() || !formValido()">
+            <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> {{ f.modo === 'crear' ? 'Crear cuenta' : 'Guardar cambios' }}
+          </button>
+        </div>
+      </aside>
+    }
+  </div>
+</div>

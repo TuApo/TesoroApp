@@ -977,11 +977,6 @@ export class FormularioIncapacidadComponent implements OnInit {
     return ips ? `${ips.nit} - ${ips.nombre}` : '';
   }
 
-  playSound(success: boolean): void {
-    const audio = new Audio(success ? 'Sounds/positivo.mp3' : 'Sounds/negativo.mp3');
-    audio.play();
-  }
-
   private isIncapacidadSectionActive(formData: any): boolean {
     const fieldsToCheck = [
       this.fieldMap['Fecha inicio incapacidad'],

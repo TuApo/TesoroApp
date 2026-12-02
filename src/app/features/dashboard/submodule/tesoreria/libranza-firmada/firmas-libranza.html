@@ -1,0 +1,107 @@
+<section class="tlf" aria-label="Libranza firmada (modo prueba)">
+  <app-tes-modo-prueba [compacto]="true"
+    detalle="Libranza firmada: gerencia decide si se guarda la foto o escaneo, o la firma en pantalla. Es opcional y no frena autorizar, entregar ni imprimir." />
+
+  @if (cargando() && !datos()) {
+    <p class="tlf-nota" role="status">Buscando firmas guardadas…</p>
+  } @else if (noDisponible()) {
+    <p class="tlf-nota"><mat-icon inline>info</mat-icon> La libranza firmada todavía no está activa en el servidor.</p>
+  } @else {
+    @if (firmas().length) {
+      <ul class="tlf-lista">
+        @for (f of firmas(); track f.id) {
+          <li class="tlf-item">
+            <button type="button" class="tlf-miniatura" (click)="abrir(f)"
+                    [attr.aria-label]="'Abrir: ' + nombreDeFirma(f) + ' del ' + fechaHora(f.guardada_en)">
+              @if (miniaturas()[f.id]; as url) {
+                <img [src]="url" alt="" />
+              } @else {
+                <mat-icon>{{ f.tipo === 'application/pdf' ? 'picture_as_pdf' : f.clase === 'TRAZO' || f.clase === 'CONTRATACION' ? 'draw' : f.clase === 'HUELLA' ? 'fingerprint' : 'image' }}</mat-icon>
+              }
+            </button>
+            <div class="tlf-dato">
+              <strong>{{ nombreDeFirma(f) }}</strong>
+              @if (f.id === idQueSaleEnLaLibranza()) { <span class="tlf-chip">sale en la libranza</span> }
+              <span class="tlf-sub">{{ momentoTexto(f.momento) }} · {{ fechaHora(f.guardada_en) }}@if (f.guardada_por) { · {{ f.guardada_por }} }</span>
+            </div>
+          </li>
+        }
+      </ul>
+      <p class="tlf-nota"><mat-icon inline>lock</mat-icon> Lo guardado no se borra ni se cambia. Si hace falta, guarda otra: la firma más reciente es la que sale en la libranza.</p>
+    } @else if (!cargando()) {
+      <p class="tlf-nota">Todavía no hay firma ni foto guardada para esta libranza.</p>
+    }
+
+    <!-- T-A9 (reunión 24-nov): la firma registrada en contratación, junto a la de esta libranza, para compararlas a ojo. -->
+    @if (datos()?.numero_documento) {
+      <div class="tlf-comparar" aria-label="Comparar con la firma de contratación">
+        <figure class="tlf-cuadro">
+          <figcaption>Registrada en contratación</figcaption>
+          @if (firmaContratacion() === 'NO_TIENE') {
+            <span class="tlf-vacio">No registró firma en contratación</span>
+          } @else if (firmaContratacion() === 'ERROR') {
+            <span class="tlf-vacio">No se pudo traer de contratación</span>
+          } @else if (firmaContratacion(); as url) {
+            <img [src]="url" alt="Firma registrada en contratación" />
+          } @else {
+            <span class="tlf-vacio">Buscando…</span>
+          }
+        </figure>
+        <figure class="tlf-cuadro">
+          <figcaption>En esta libranza</figcaption>
+          @if (firmaDeLaLibranza(); as fl) {
+            <img [src]="fl.url" [alt]="fl.firma.clase === 'TRAZO' ? 'Firma en pantalla de esta libranza' : 'Foto de la libranza firmada'" />
+          } @else {
+            <span class="tlf-vacio">{{ firmas().length ? 'Escaneo en PDF: ábrelo arriba' : 'Aún sin firma' }}</span>
+          }
+        </figure>
+        <p class="tlf-nota tlf-comparar-nota">
+          @if (firmaContratacion() === 'NO_TIENE') {
+            <mat-icon inline>info</mat-icon> Sin firma en contratación: que firme en pantalla, o adjunta el PDF de la libranza firmada.
+          } @else if (puedeUsarContratacion()) {
+            <mat-icon inline>compare</mat-icon> Compáralas a ojo. Si la persona está y es ella, puedes firmar con la de contratación de un clic.
+          } @else {
+            <mat-icon inline>compare</mat-icon> Compáralas a ojo. La validación automática se define después de hablar con contratación.
+          }
+        </p>
+      </div>
+    }
+
+    @if (error(); as e) {
+      <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+    }
+    @if (aviso(); as a) {
+      <div class="tsr-alerta info" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div>
+    }
+
+    @if (puedeGuardar()) {
+      @if (firmando()) {
+        <app-tes-lienzo-firma [ocupado]="guardando()" (guardado)="guardarTrazo($event)" (cancelar)="firmando.set(false)" />
+      } @else {
+        <div class="tlf-acciones">
+          @if (puedeUsarContratacion()) {
+            <!-- R4-T7 (a): un clic; el servidor trae la firma de contratación por la cédula de este bono. -->
+            <button type="button" class="tsr-boton principal pequeno" (click)="usarFirmaDeContratacion()" [disabled]="guardando()">
+              <mat-icon>how_to_reg</mat-icon> Usar la firma registrada en contratación
+            </button>
+          }
+          <button type="button" class="tsr-boton pequeno" (click)="firmando.set(true)" [disabled]="guardando()">
+            <mat-icon>draw</mat-icon> Firmar en pantalla
+          </button>
+          @if (puedeTomarHuella()) {
+            <button type="button" class="tsr-boton pequeno" (click)="tomarHuella()" [disabled]="guardando()">
+              <mat-icon>fingerprint</mat-icon> Tomar huella con el lector
+            </button>
+          }
+          <button type="button" class="tsr-boton pequeno" (click)="campoArchivo.click()" [disabled]="guardando()">
+            <mat-icon>add_a_photo</mat-icon> {{ guardando() ? 'Guardando…' : 'Adjuntar foto o escaneo (libranza firmada en papel)' }}
+          </button>
+          <input #campoArchivo class="tlf-archivo" type="file" [id]="idArchivo" accept="image/*,application/pdf"
+                 tabindex="-1" aria-hidden="true" [disabled]="guardando()" (change)="adjuntar($event)" />
+        </div>
+      }
+    } @else if (anulada()) {
+      <p class="tlf-nota">La autorización está anulada: ya no se guardan firmas nuevas.</p>
+    }
+  }
+</section>

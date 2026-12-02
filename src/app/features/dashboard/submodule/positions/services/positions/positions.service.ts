@@ -36,9 +36,15 @@ export class PositionsService {
     return this.http.get<Cargo[]>(this.base, { params: this.buildParams(params) });
   }
 
+  // El nombre (PK) va en ?nombre=, NO en la ruta: 203 de 259 cargos llevan «/» («Y/U», «Y/O») y en la
+  // ruta esa barra no llega al backend (404/400), así que no se podían editar ni borrar (30-nov-2026).
+  private porNombre(nombre: string): { params: HttpParams } {
+    return { params: new HttpParams().set('nombre', nombre) };
+  }
+
   // ---------- RETRIEVE ----------
   get(nombre: string): Observable<Cargo> {
-    return this.http.get<Cargo>(this.base + encodeURIComponent(nombre) + '/');
+    return this.http.get<Cargo>(this.base + 'detalle/', this.porNombre(nombre));
   }
 
   // ---------- CREATE ----------
@@ -48,17 +54,17 @@ export class PositionsService {
 
   // ---------- UPDATE (nota: no cambia el PK 'nombre') ----------
   update(nombre: string, body: Partial<Cargo>): Observable<Cargo> {
-    return this.http.put<Cargo>(this.base + encodeURIComponent(nombre) + '/', body);
+    return this.http.put<Cargo>(this.base, body, this.porNombre(nombre));
   }
 
   // ---------- PATCH ----------
   patch(nombre: string, body: Partial<Cargo>): Observable<Cargo> {
-    return this.http.patch<Cargo>(this.base + encodeURIComponent(nombre) + '/', body);
+    return this.http.patch<Cargo>(this.base, body, this.porNombre(nombre));
   }
 
   // ---------- DELETE ----------
   remove(nombre: string): Observable<void> {
-    return this.http.delete<void>(this.base + encodeURIComponent(nombre) + '/');
+    return this.http.delete<void>(this.base, this.porNombre(nombre));
   }
 
   // ---------- IMPORTAR EXCEL ----------

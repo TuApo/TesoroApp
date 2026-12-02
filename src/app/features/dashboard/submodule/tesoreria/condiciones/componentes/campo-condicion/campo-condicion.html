@@ -1,0 +1,77 @@
+@let c = campo();
+<div class="cc" [class.cc--aviso]="!!aviso()">
+  <div class="cc-cabeza">
+    <label class="cc-etiqueta" [attr.for]="c.tipo === 'ENTERO' || c.tipo === 'DINERO' || c.tipo === 'TEXTO' ? id : null" [id]="id + '-etiqueta'">
+      {{ c.etiqueta }}
+    </label>
+    @if (c.editable === false) {
+      <span class="cc-fijo" title="Este valor se muestra para entender los avisos, pero no se cambia aquí">
+        <mat-icon>lock</mat-icon> Fijo
+      </span>
+    }
+    @if (cambiado()) {
+      <span class="cc-antes" title="Valor guardado">Antes: {{ antes() }}</span>
+    }
+  </div>
+
+  @switch (c.tipo) {
+    @case ('ENTERO') {
+      <input class="cc-entrada cc-entrada--corta" [id]="id" type="number" inputmode="numeric" step="1"
+             [attr.min]="c.min ?? null" [attr.max]="c.max ?? null"
+             [value]="numero() ?? ''" [disabled]="!editable()"
+             (change)="alCambiarEntero(entero.value)" #entero />
+    }
+    @case ('DINERO') {
+      <div class="cc-dinero">
+        <span aria-hidden="true">$</span>
+        <input class="cc-entrada" [id]="id" type="text" inputmode="numeric" autocomplete="off"
+               [value]="dineroTexto()" [disabled]="!editable()"
+               (focus)="alEntrarDinero(dinero)" (blur)="alSalirDinero(dinero)" (keydown.enter)="dinero.blur()" #dinero />
+      </div>
+    }
+    @case ('SI_NO') {
+      <button type="button" class="cc-interruptor" role="switch" [attr.aria-checked]="siNo()"
+              [attr.aria-labelledby]="id + '-etiqueta'" [disabled]="!editable()" (click)="alternarSiNo()">
+        <span class="cc-pista" aria-hidden="true"><span class="cc-perilla"></span></span>
+        <span class="cc-texto-interruptor">{{ siNo() ? 'Sí' : 'No' }}</span>
+      </button>
+    }
+    @case ('MESES') {
+      <div class="cc-meses" role="group" [attr.aria-labelledby]="id + '-etiqueta'">
+        @for (m of meses; track $index) {
+          <button type="button" class="tes-chip cc-mes" [attr.aria-pressed]="mesesMarcados().includes($index + 1)"
+                  [disabled]="!editable()" (click)="alternarMes($index + 1)">{{ m }}</button>
+        }
+      </div>
+    }
+    @case ('LISTA_SI_NO') {
+      <div class="cc-lista" role="group" [attr.aria-labelledby]="id + '-etiqueta'">
+        @for (o of opciones(); track o.clave) {
+          <label class="cc-opcion" [class.cc-opcion--marcada]="o.cuenta">
+            <input type="checkbox" [checked]="o.cuenta" [disabled]="!editable()" (change)="alternarOpcion(o.clave)" />
+            <span>{{ o.etiqueta }}</span>
+          </label>
+        } @empty {
+          <span class="cc-vacio">Sin opciones.</span>
+        }
+      </div>
+    }
+    @case ('TEXTO') {
+      <input class="cc-entrada" [id]="id" type="text" [value]="c.valor ?? ''" [disabled]="!editable()"
+             (change)="alCambiarTexto(texto.value)" #texto />
+    }
+    @default {
+      <span class="cc-solo-texto">{{ textoActual() }}</span>
+    }
+  }
+
+  @if (c.ayuda || rango()) {
+    <p class="cc-ayuda">
+      {{ c.ayuda }}
+      @if (rango()) { <span class="cc-rango">{{ c.ayuda ? '· ' : '' }}Permitido: {{ rango() }}.</span> }
+    </p>
+  }
+  @if (aviso(); as av) {
+    <p class="cc-mensaje" role="status"><mat-icon>warning</mat-icon> {{ av }}</p>
+  }
+</div>

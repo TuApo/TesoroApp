@@ -8,7 +8,7 @@
   que el servidor responde. Mientras no haya respondido el primero se usa buffer (la barra se
   mueve sin mentir un porcentaje que todavía no existe).
 -->
-@if (cargando || guardando || pdfGenerando) {
+@if (cargando || guardando) {
   @if (avance) {
     <mat-progress-bar [mode]="avance.lote > 0 ? 'determinate' : 'buffer'"
                       [value]="avance.porcentaje"></mat-progress-bar>
@@ -119,7 +119,7 @@
     </div>
 
     <!-- Casilla por fila = incluir/excluir de la confirmación. La tabla estándar pagina,
-         busca y filtra; la confirmación y el PDF aplican a TODAS las filas incluidas. -->
+         busca y filtra; la confirmación aplica a TODAS las filas incluidas. -->
     <app-tabla-estandar
       id="afiliaciones-pegado-masivo-preview"
       titulo="Cambio masivo por pegado"
@@ -128,7 +128,8 @@
       [datos]="filas"
       [columnas]="columnas"
       [filaId]="idFila"
-      [filaClase]="claseFila">
+      [filaClase]="claseFila"
+      [seleccionable]="false">
 
       <ng-template tablaEncabezado="incluir">
         <mat-checkbox [checked]="totalCambian + totalSinCambio > 0 && totalExcluidas === 0"
@@ -172,7 +173,7 @@
     </app-tabla-estandar>
 
     <p class="pm-mas-nota">
-      La confirmación y el PDF aplican a todas las filas incluidas, no solo a las que muestra la tabla.
+      La confirmación aplica a todas las filas incluidas, no solo a las que muestra la tabla.
     </p>
   }
 
@@ -193,21 +194,14 @@
       <span>{{ cargando ? ('Consultando… ' + (avance?.porcentaje || 0) + '%') : 'Continuar' }}</span>
     </button>
   } @else {
-    <button mat-stroked-button [disabled]="guardando || pdfGenerando" (click)="volverAPegar()">
+    <button mat-stroked-button [disabled]="guardando" (click)="volverAPegar()">
       <mat-icon>arrow_back</mat-icon> Volver a pegar
-    </button>
-    <!-- El PDF va aparte de la confirmación: se puede sacar el formato sin cambiar ningún estado. -->
-    <button mat-stroked-button color="warn" class="pm-btn-pdf"
-            [disabled]="!totalPdf || guardando || pdfGenerando" (click)="generarPdf()"
-            matTooltip="Formato de afiliación de las personas incluidas: una página por persona, con la relación al frente">
-      <mat-icon>{{ pdfGenerando ? 'hourglass_top' : 'picture_as_pdf' }}</mat-icon>
-      <span>{{ pdfGenerando ? 'Generando PDF…' : ('PDF afiliación (' + totalPdf + ')') }}</span>
     </button>
     <span class="pm-spacer"></span>
     <!-- Cerrar queda bloqueado mientras se aplica: los lotes ya enviados se guardaron y
          cerrar a mitad dejaría al operador sin saber cuántos alcanzaron a pasar. -->
     <button mat-button [disabled]="guardando" (click)="cerrar()">Cancelar</button>
-    <button mat-flat-button color="primary" [disabled]="!totalCambian || guardando || pdfGenerando" (click)="confirmar()">
+    <button mat-flat-button color="primary" [disabled]="!totalCambian || guardando" (click)="confirmar()">
       <mat-icon>{{ guardando ? 'hourglass_top' : 'verified' }}</mat-icon>
       <span>{{ guardando
         ? ('Confirmando… ' + (avance?.hechas || 0) + '/' + (avance?.total || totalCambian))

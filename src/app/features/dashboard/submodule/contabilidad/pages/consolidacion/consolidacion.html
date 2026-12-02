@@ -1,0 +1,401 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>account_tree</mat-icon> Contabilidad · Consolidación</div>
+      <h1>Consolidación</h1>
+      <p>Estados del grupo: suma las empresas del perímetro, elimina lo que se deben y se venden entre ellas y separa el interés no controlante. Es un libro aparte: no toca a ninguna empresa.</p>
+    </div>
+    @if (!sinAcceso()) {
+      <div class="fin-encabezado__acciones cs-acciones">
+        @if (grupos().length) {
+          <label class="cs-sel"><span>Grupo</span>
+            <select class="fin-select" [value]="grupoId() ?? ''" (change)="elegirGrupo($any($event.target).value)" aria-label="Grupo de consolidación">
+              @for (g of grupos(); track g.id) { <option [value]="g.id" [selected]="g.id === grupoId()">{{ g.nombre }}</option> }
+            </select>
+          </label>
+          <button type="button" class="fin-btn" (click)="abrirGrupo(false)" [disabled]="!grupo()"><mat-icon>edit</mat-icon> Editar grupo</button>
+        }
+        <button type="button" class="fin-btn" [class.fin-btn--primario]="!grupos().length" (click)="abrirGrupo(true)"><mat-icon>add</mat-icon> Nuevo grupo</button>
+      </div>
+    }
+  </div>
+
+  @if (sinAcceso(); as msg) {
+    <div class="fin-card cs-vacio">
+      <mat-icon>lock</mat-icon>
+      <div><strong>La consolidación es para quien opera todo el grupo</strong>
+        <p class="fin-mute">{{ msg }}. Pida acceso a todas las empresas del grupo (o el rol de administrador de Contabilidad) para ver y configurar el consolidado.</p></div>
+    </div>
+  } @else if (errorGrupos()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="cs-flex">{{ errorGrupos() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarGrupos()">Reintentar</button></div>
+  } @else if (cargandoGrupos() && !grupos().length) {
+    <div class="cs-kpis">@for (i of [1, 2, 3, 4, 5]; track i) { <div class="fin-card cs-kpi"><div class="fin-esqueleto" style="height:46px"></div></div> }</div>
+  } @else if (!grupos().length) {
+    <div class="fin-card cs-vacio">
+      <mat-icon>account_tree</mat-icon>
+      <div><strong>No hay grupos de consolidación</strong>
+        <p class="fin-mute">Defina el perímetro: qué empresas entran, con qué participación y método, y cuál es la matriz. Las operaciones entre ellas se eliminan por el NIT de cada empresa como tercero.</p></div>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirGrupo(true)"><mat-icon>add</mat-icon> Nuevo grupo</button>
+    </div>
+  } @else if (grupo(); as g) {
+    <!-- ── Perímetro y período ─────────────────────────────────────────── -->
+    <section class="fin-card cs-barra">
+      <div class="cs-miembros">
+        @for (m of g.miembros; track m.company_id) {
+          <span class="cs-miembro" [class.cs-miembro--matriz]="m.es_matriz" [matTooltip]="nombreMetodo(m.metodo) + ' · ' + ayudaMetodo(m.metodo)">
+            @if (m.es_matriz) { <mat-icon>star</mat-icon> }<b>{{ m.nombre_corto }}</b>
+            <small>{{ pct(m.participacion) }} · {{ nombreMetodo(m.metodo) }}</small>
+          </span>
+        }
+      </div>
+      <div class="cs-periodo">
+        <label class="cs-sel"><span>Año</span>
+          <select class="fin-select" [value]="anio()" (change)="cambiarPeriodo(+$any($event.target).value, periodo())">
+            @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select></label>
+        <label class="cs-sel"><span>Hasta</span>
+          <select class="fin-select" [value]="periodo()" (change)="cambiarPeriodo(anio(), +$any($event.target).value)">
+            @for (m of meses; track $index) { <option [value]="$index + 1" [selected]="$index + 1 === periodo()">{{ m }}</option> }
+          </select></label>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="foto() ? volverAlVivo() : calcular()" matTooltip="Recalcular" aria-label="Recalcular"><mat-icon>refresh</mat-icon></button>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="exportar()" [disabled]="!datos()" matTooltip="Hoja de consolidación a Excel" aria-label="Exportar a Excel"><mat-icon>download</mat-icon></button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarCorrida()" [disabled]="!datos() || !!foto() || guardando()"><mat-icon>photo_camera</mat-icon> Guardar corrida</button>
+      </div>
+    </section>
+
+    @if (foto(); as f) {
+      <div class="fin-aviso fin-aviso--info cs-foto"><mat-icon>photo_camera</mat-icon>
+        <span class="cs-flex">Viendo la <b>foto guardada</b> de {{ mesTexto(f.anio, f.periodo) }} ({{ fechaHora(f.creado_en) }}{{ f.creado_por ? ' · ' + f.creado_por : '' }}). No se recalcula.</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="volverAlVivo()"><mat-icon>bolt</mat-icon> Volver al cálculo en vivo</button></div>
+    }
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="cs-flex">No se pudo consolidar: {{ error() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="calcular()">Reintentar</button></div>
+    }
+
+    <!-- ── KPI ─────────────────────────────────────────────────────────── -->
+    @if (cargando() && !datos()) {
+      <div class="cs-kpis">@for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="fin-card cs-kpi"><div class="fin-esqueleto" style="height:46px"></div></div> }</div>
+      <div class="fin-card cs-esq"><div class="fin-esqueleto" style="height:260px"></div></div>
+    }
+    @if (kpis(); as k) {
+      <section class="cs-kpis" [class.cs-atenuado]="cargando()" aria-label="Resumen consolidado">
+        <div class="fin-card cs-kpi"><span class="cs-kpi__t">Activo</span><b class="fin-cifra" [matTooltip]="pesos(k.activo)">{{ compacto(k.activo) }}</b></div>
+        <div class="fin-card cs-kpi"><span class="cs-kpi__t">Pasivo</span><b class="fin-cifra" [matTooltip]="pesos(k.pasivo)">{{ compacto(k.pasivo) }}</b></div>
+        <div class="fin-card cs-kpi"><span class="cs-kpi__t">Patrimonio controladora</span><b class="fin-cifra" [class.fin-neg]="k.patrimonio_controladora < 0" [matTooltip]="pesos(k.patrimonio_controladora)">{{ compacto(k.patrimonio_controladora) }}</b></div>
+        <div class="fin-card cs-kpi"><span class="cs-kpi__t">Interés no controlante</span><b class="fin-cifra" [matTooltip]="pesos(k.interes_no_controlante)">{{ compacto(k.interes_no_controlante) }}</b></div>
+        <div class="fin-card cs-kpi"><span class="cs-kpi__t">Resultado del período</span><b class="fin-cifra" [class.fin-neg]="k.resultado_del_periodo < 0" [matTooltip]="pesos(k.resultado_del_periodo)">{{ compacto(k.resultado_del_periodo) }}</b></div>
+        <div class="fin-card cs-kpi" [class.cs-kpi--mal]="!k.cuadra">
+          <span class="cs-kpi__t">Cuadre · eliminado</span>
+          <span class="cs-kpi__chip"><span [class]="k.cuadra ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'"><mat-icon>{{ k.cuadra ? 'check_circle' : 'error' }}</mat-icon> {{ k.cuadra ? 'Cuadra' : 'No cuadra' }}</span></span>
+          <span class="cs-kpi__p">eliminado {{ compacto(k.eliminado) }}@if (k.diferencias) { · <b class="cs-rojo">dif. {{ compacto(Math.abs(k.diferencias)) }}</b> }</span>
+        </div>
+      </section>
+
+      <!-- ── Hallazgos ─────────────────────────────────────────────────── -->
+      @let h = hallazgosDif();
+      @if (h.balance || h.resultados) {
+        <section class="fin-card cs-dif" role="alert">
+          <div class="cs-dif__cab"><mat-icon>compare_arrows</mat-icon><strong>Las dos puntas intercompañía no registraron lo mismo</strong></div>
+          <p>Cuando una empresa del grupo le cobra a otra, la que cobra debe tener el mismo valor que la que paga (por cobrar = por pagar; ingreso = costo o gasto). Si no coinciden, una registró por otro valor, en otra fecha o no registró: hay que conciliar antes de presentar el consolidado.</p>
+          <div class="cs-dif__cifras">
+            @if (h.balance; as b) {
+              <div class="cs-dif__item"><span>Balance (por cobrar vs por pagar)</span><b class="fin-cifra">{{ pesos(Math.abs(datos()!.diferencias_detalle.balance)) }}</b><small>{{ b.mensaje }}</small></div>
+            }
+            @if (h.resultados; as r) {
+              <div class="cs-dif__item"><span>Resultados (ingresos vs costos y gastos)</span><b class="fin-cifra">{{ pesos(Math.abs(datos()!.diferencias_detalle.resultados)) }}</b><small>{{ r.mensaje }}</small></div>
+            }
+          </div>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="pestana.set('intercompania')"><mat-icon>compare_arrows</mat-icon> Ver la conciliación intercompañía</button>
+        </section>
+      }
+      @if (h.otros.length) {
+        <div class="cs-hallazgos">
+          @for (x of h.otros; track $index) {
+            <div class="fin-aviso" [class.fin-aviso--warn]="x.codigo !== 'PATRIMONIAL'" [class.fin-aviso--info]="x.codigo === 'PATRIMONIAL'">
+              <mat-icon>{{ x.codigo === 'PATRIMONIAL' ? 'info' : 'warning' }}</mat-icon><span class="cs-flex">{{ x.mensaje }}</span><span class="fin-mono cs-cod">{{ x.codigo }}</span></div>
+          }
+        </div>
+      }
+
+      <!-- ── Pestañas ──────────────────────────────────────────────────── -->
+      <div class="cs-pestanas" role="tablist" aria-label="Secciones">
+        <button type="button" role="tab" class="cs-pestana" [class.activa]="pestana() === 'hoja'" [attr.aria-selected]="pestana() === 'hoja'" (click)="pestana.set('hoja')">
+          <mat-icon>table_view</mat-icon> Hoja de consolidación <span class="cs-pestana__n">{{ datos()!.cuentas.length }}</span></button>
+        <button type="button" role="tab" class="cs-pestana" [class.activa]="pestana() === 'intercompania'" [attr.aria-selected]="pestana() === 'intercompania'" (click)="pestana.set('intercompania')">
+          <mat-icon>compare_arrows</mat-icon> Intercompañía <span class="cs-pestana__n" [class.cs-pestana__n--mal]="!!k.diferencias">{{ pares().length }}</span></button>
+        <button type="button" role="tab" class="cs-pestana" [class.activa]="pestana() === 'estados'" [attr.aria-selected]="pestana() === 'estados'" (click)="pestana.set('estados')">
+          <mat-icon>summarize</mat-icon> Estados</button>
+        <button type="button" role="tab" class="cs-pestana" [class.activa]="pestana() === 'corridas'" [attr.aria-selected]="pestana() === 'corridas'" (click)="pestana.set('corridas')">
+          <mat-icon>history</mat-icon> Corridas <span class="cs-pestana__n">{{ corridas().length }}</span></button>
+        <button type="button" role="tab" class="cs-pestana" [class.activa]="pestana() === 'grupo'" [attr.aria-selected]="pestana() === 'grupo'" (click)="pestana.set('grupo')">
+          <mat-icon>hub</mat-icon> Espejos e inversiones</button>
+      </div>
+
+      @if (pestana() === 'grupo') { <app-fin-panel-grupo [grupo]="$any(g)" (cambio)="cargarGrupos(g.id)" /> }
+
+      <!-- ══ Hoja ════════════════════════════════════════════════════════ -->
+      @if (pestana() === 'hoja') {
+        @let cols = columnas();
+        <section class="fin-card cs-hoja" [class.cs-atenuado]="cargando()">
+          <div class="cs-herr">
+            <input class="fin-input cs-buscar" type="search" placeholder="Buscar cuenta o nombre…" [value]="buscar()" (input)="buscar.set($any($event.target).value)" aria-label="Buscar cuenta" />
+            <label class="fin-check"><input type="checkbox" [checked]="soloEliminaciones()" (change)="soloEliminaciones.set($any($event.target).checked)" /> Solo con eliminaciones</label>
+            <div class="cs-seg" role="group" aria-label="Signo">
+              <button type="button" [class.activo]="signoNatural()" (click)="signoNatural.set(true)" matTooltip="Pasivo, patrimonio e ingresos en positivo">Naturaleza</button>
+              <button type="button" [class.activo]="!signoNatural()" (click)="signoNatural.set(false)" matTooltip="Débito (+), crédito (−)">D+ / C−</button>
+            </div>
+            <span class="cs-flex fin-mute cs-nota">{{ totalFilas() }} cuentas · clic en la cifra de una empresa: cómo ver su auxiliar</span>
+          </div>
+          <div class="cs-hoja__env">
+            <table class="cs-tabla">
+              <thead>
+                <tr>
+                  <th class="cs-col-cta">Cuenta</th>
+                  @for (c of cols; track c.company_id) {
+                    <th class="cs-col-emp" [matTooltip]="c.razon_social + ' · ' + pct(c.participacion) + ' · ' + nombreMetodo(c.metodo)">
+                      <span class="cs-th-emp">@if (c.es_matriz) { <mat-icon>star</mat-icon> }{{ c.nombre_corto }}</span>
+                      <small>{{ pct(c.participacion) }}{{ c.metodo !== 'GLOBAL' ? ' · ' + (c.metodo === 'PROPORCIONAL' ? 'prop.' : 'patrim.') : '' }}</small></th>
+                  }
+                  <th class="cs-col-num">Suma</th>
+                  <th class="cs-col-num cs-col-elim">Eliminaciones</th>
+                  <th class="cs-col-num cs-col-cons">Consolidado</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (b of bloques(); track b.clase) {
+                  <tr class="cs-clase"><th class="cs-col-cta" [attr.colspan]="1">{{ b.clase }} · {{ b.nombre }}</th><td [attr.colspan]="cols.length + 3"></td></tr>
+                  @for (f of b.filas; track f.cuenta) {
+                    <tr [class.cs-fila-dif]="esDif(f)" [class.cs-fila-elim]="!!f.eliminacion && !esDif(f)">
+                      <td class="cs-col-cta"><span class="fin-mono cs-cta">{{ f.cuenta }}</span><span class="cs-nom">{{ f.nombre }}</span></td>
+                      @for (c of cols; track c.company_id) {
+                        @let val = f.por_empresa[c.company_id];
+                        <td class="cs-col-emp fin-cifra">
+                          @if (val) { <button type="button" class="cs-celda" (click)="abrirCelda(c, f)" [matTooltip]="c.nombre_corto + ' · ' + f.cuenta">{{ cifra(v(f.cuenta, val)) }}</button> }
+                          @else if (c.metodo === 'PATRIMONIAL') { <span class="fin-mute">·</span> }
+                        </td>
+                      }
+                      <td class="cs-col-num fin-cifra">{{ cifra(v(f.cuenta, f.suma), true) }}</td>
+                      <td class="cs-col-num cs-col-elim fin-cifra"><span [class.cs-elim]="!!f.eliminacion">{{ cifra(v(f.cuenta, f.eliminacion), true) }}</span></td>
+                      <td class="cs-col-num cs-col-cons fin-cifra"><b>{{ cifra(v(f.cuenta, f.consolidado), true) }}</b></td>
+                    </tr>
+                  }
+                  <tr class="cs-subtotal">
+                    <th class="cs-col-cta">{{ b.total.nombre }}</th>
+                    @for (c of cols; track c.company_id) { <td class="cs-col-emp fin-cifra">{{ cifra(v(b.clase, b.total.por_empresa[c.company_id]), true) }}</td> }
+                    <td class="cs-col-num fin-cifra">{{ cifra(v(b.clase, b.total.suma), true) }}</td>
+                    <td class="cs-col-num cs-col-elim fin-cifra"><span [class.cs-elim]="!!b.total.eliminacion">{{ cifra(v(b.clase, b.total.eliminacion), true) }}</span></td>
+                    <td class="cs-col-num cs-col-cons fin-cifra">{{ cifra(v(b.clase, b.total.consolidado), true) }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td [attr.colspan]="cols.length + 4" class="cs-sin">{{ buscar() || soloEliminaciones() ? 'Ninguna cuenta con este filtro.' : 'Sin saldos en el período.' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="fin-mute cs-nota cs-leyenda"><span class="cs-muestra cs-muestra--elim"></span> eliminación intercompañía · <span class="cs-muestra cs-muestra--dif"></span> DIF-IC: diferencia entre las dos puntas, por conciliar · balance: saldo acumulado al corte; resultados: enero a {{ meses[periodo() - 1].toLowerCase() }}.</p>
+        </section>
+      }
+
+      <!-- ══ Intercompañía ═══════════════════════════════════════════════ -->
+      @if (pestana() === 'intercompania') {
+        <div class="cs-ic" [class.cs-atenuado]="cargando()">
+          <p class="fin-mute cs-nota">Saldos que cada empresa tiene con otra del grupo como tercero (por su NIT), en débito (+) / crédito (−). Si las dos puntas registraron lo mismo, la suma del par es cero; lo que no, es la diferencia por conciliar.</p>
+          @for (p of pares(); track p.clave) {
+            <article class="fin-card cs-par">
+              <div class="cs-par__cab">
+                <strong>{{ nombreEmpresa(p.a) }} <mat-icon>sync_alt</mat-icon> {{ nombreEmpresa(p.b) }}</strong>
+                <span class="cs-flex"></span>
+                <span [class]="!p.difBalance && !p.difResultados ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'">{{ !p.difBalance && !p.difResultados ? 'Concilia' : 'Diferencia por conciliar' }}</span>
+              </div>
+              <div class="cs-par__resumen">
+                <div><span>Registró {{ nombreEmpresa(p.a) }}</span><b class="fin-cifra">Bal. {{ cifra(p.aBalance) }}</b><b class="fin-cifra">Res. {{ cifra(p.aResultados) }}</b></div>
+                <div><span>Registró {{ nombreEmpresa(p.b) }}</span><b class="fin-cifra">Bal. {{ cifra(p.bBalance) }}</b><b class="fin-cifra">Res. {{ cifra(p.bResultados) }}</b></div>
+                <div class="cs-par__dif" [class.cs-par__dif--mal]="!!p.difBalance || !!p.difResultados"><span>Diferencia</span>
+                  <b class="fin-cifra">Bal. {{ cifra(p.difBalance) }}</b><b class="fin-cifra">Res. {{ cifra(p.difResultados) }}</b></div>
+              </div>
+              <div class="cs-tabla-env">
+                <table class="fin-tabla">
+                  <thead><tr><th>Registró</th><th>Con</th><th>Cuenta</th><th class="fin-cifra">Saldo (D+ / C−)</th></tr></thead>
+                  <tbody>
+                    @for (r of p.filas; track $index) {
+                      <tr><td><b>{{ nombreEmpresa(r.empresa) }}</b></td><td>{{ nombreEmpresa(r.contraparte) }}</td>
+                        <td><span class="fin-mono">{{ r.cuenta }}</span> <span class="fin-mute">{{ r.nombre }}</span></td>
+                        <td class="fin-cifra" [class.fin-neg]="r.saldo < 0">{{ cifra(r.saldo) }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          } @empty {
+            <div class="fin-card cs-vacio cs-vacio--sm"><mat-icon>done_all</mat-icon><div><strong>Sin operaciones intercompañía en el período</strong>
+              <p class="fin-mute">Ninguna empresa del grupo tiene saldos con otra como tercero. Si deberían existir, revise que cada empresa esté creada como tercero con su NIT.</p></div></div>
+          }
+        </div>
+      }
+
+      <!-- ══ Estados ═════════════════════════════════════════════════════ -->
+      @if (pestana() === 'estados') {
+        @if (estado(); as e) {
+          @let s = datos()!.situacion_financiera;
+          @let r = datos()!.resultados;
+          <div class="cs-estados" [class.cs-atenuado]="cargando()">
+            <section class="fin-card cs-est">
+              <div class="cs-est__cab"><h3>Estado de situación financiera consolidado</h3><span class="fin-mute">al cierre de {{ meses[periodo() - 1].toLowerCase() }} {{ anio() }}</span></div>
+              <table class="cs-est__tabla">
+                <tbody>
+                  <tr class="cs-est__grupo"><th colspan="2">Activo</th></tr>
+                  @for (l of e.activo; track l.grupo) { <tr><td>{{ l.nombre }}</td><td class="fin-cifra">{{ cifra(l.valor) }}</td></tr> }
+                  <tr class="cs-est__total"><th>Total activo</th><td class="fin-cifra">{{ cifra(s.activo) }}</td></tr>
+                  <tr class="cs-est__grupo"><th colspan="2">Pasivo</th></tr>
+                  @for (l of e.pasivo; track l.grupo) { <tr [class.cs-fila-dif]="l.grupo === 'DI'"><td>{{ l.nombre }}</td><td class="fin-cifra">{{ cifra(l.valor) }}</td></tr> }
+                  <tr class="cs-est__total"><th>Total pasivo</th><td class="fin-cifra">{{ cifra(s.pasivo) }}</td></tr>
+                  <tr class="cs-est__grupo"><th colspan="2">Patrimonio</th></tr>
+                  @for (l of e.patrimonio; track l.grupo) { <tr><td>{{ l.nombre }}</td><td class="fin-cifra">{{ cifra(l.valor) }}</td></tr> }
+                  <tr><td>Resultado del período</td><td class="fin-cifra" [class.fin-neg]="s.resultado_del_periodo < 0">{{ cifra(s.resultado_del_periodo) }}</td></tr>
+                  @if (s.interes_no_controlante) { <tr><td>Menos: interés no controlante</td><td class="fin-cifra">({{ cifra(s.interes_no_controlante) }})</td></tr> }
+                  <tr class="cs-est__sub"><th>Patrimonio de la controladora</th><td class="fin-cifra">{{ cifra(s.patrimonio_controladora) }}</td></tr>
+                  <tr class="cs-est__sub"><th>Interés no controlante</th><td class="fin-cifra">{{ cifra(s.interes_no_controlante) }}</td></tr>
+                  <tr class="cs-est__total"><th>Total pasivo y patrimonio</th><td class="fin-cifra">{{ cifra(e.totalPasivoPatrimonio) }}</td></tr>
+                </tbody>
+              </table>
+              <div class="cs-est__pie"><span [class]="s.cuadra ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'">{{ s.cuadra ? 'Activo = pasivo + patrimonio' : 'No cuadra: activo ≠ pasivo + patrimonio' }}</span>
+                @if (!s.cuadra) { <span class="cs-rojo fin-cifra">dif. {{ cifra(s.activo - e.totalPasivoPatrimonio) }}</span> }</div>
+            </section>
+            <section class="fin-card cs-est">
+              <div class="cs-est__cab"><h3>Estado de resultados consolidado</h3><span class="fin-mute">enero a {{ meses[periodo() - 1].toLowerCase() }} {{ anio() }}</span></div>
+              <table class="cs-est__tabla">
+                <tbody>
+                  <tr class="cs-est__grupo"><th colspan="2">Ingresos</th></tr>
+                  @for (l of e.ingresos; track l.grupo) { <tr><td>{{ l.nombre }}</td><td class="fin-cifra">{{ cifra(l.valor) }}</td></tr> }
+                  <tr class="cs-est__total"><th>Total ingresos</th><td class="fin-cifra">{{ cifra(r.ingresos) }}</td></tr>
+                  <tr class="cs-est__grupo"><th colspan="2">Costos</th></tr>
+                  @for (l of e.costos; track l.grupo) { <tr><td>{{ l.nombre }}</td><td class="fin-cifra">({{ cifra(l.valor) }})</td></tr> }
+                  <tr class="cs-est__sub"><th>Total costos</th><td class="fin-cifra">({{ cifra(r.costos) }})</td></tr>
+                  <tr class="cs-est__grupo"><th colspan="2">Gastos</th></tr>
+                  @for (l of e.gastos; track l.grupo) { <tr><td>{{ l.nombre }}</td><td class="fin-cifra">({{ cifra(l.valor) }})</td></tr> }
+                  <tr class="cs-est__sub"><th>Total gastos</th><td class="fin-cifra">({{ cifra(r.gastos) }})</td></tr>
+                  <tr class="cs-est__total"><th>Resultado del período</th><td class="fin-cifra" [class.fin-neg]="r.resultado < 0">{{ cifra(r.resultado) }}</td></tr>
+                  <tr><td>Atribuible al interés no controlante</td><td class="fin-cifra">{{ cifra(r.atribuible_no_controlante) }}</td></tr>
+                  <tr class="cs-est__sub"><th>Atribuible a la controladora</th><td class="fin-cifra" [class.fin-neg]="e.controladora < 0">{{ cifra(e.controladora) }}</td></tr>
+                </tbody>
+              </table>
+            </section>
+            <section class="fin-card cs-est cs-est--ancho">
+              <div class="cs-est__cab"><h3>Interés no controlante</h3><span class="fin-mute">subsidiarias por integración global con participación &lt; 100 %</span></div>
+              @if (datos()!.no_controlante.length) {
+                <div class="cs-tabla-env">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Empresa</th><th class="fin-cifra">Participación</th><th class="fin-cifra">Patrimonio + resultado</th><th class="fin-cifra">% de otros socios</th><th class="fin-cifra">Interés no controlante</th></tr></thead>
+                    <tbody>
+                      @for (n of datos()!.no_controlante; track n.empresa) {
+                        <tr><td>{{ n.nombre }}</td><td class="fin-cifra">{{ pct(n.participacion) }}</td><td class="fin-cifra">{{ cifra(n.patrimonio_y_resultado) }}</td>
+                          <td class="fin-cifra">{{ pct(100 - n.participacion) }}</td><td class="fin-cifra"><b>{{ cifra(n.no_controlante) }}</b></td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="fin-mute cs-nota cs-pad">Todas las empresas del grupo son 100 % de la matriz (o no van por integración global): no hay interés no controlante.</p>
+              }
+            </section>
+          </div>
+        }
+      }
+
+      <!-- ══ Corridas ════════════════════════════════════════════════════ -->
+      @if (pestana() === 'corridas') {
+        <section class="fin-card cs-corridas">
+          <div class="cs-est__cab"><h3>Corridas guardadas</h3><span class="fin-mute">fotos del consolidado para comparar y auditar</span>
+            <span class="cs-flex"></span>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardarCorrida()" [disabled]="!datos() || !!foto() || guardando()"><mat-icon>photo_camera</mat-icon> Guardar {{ meses[periodo() - 1].toLowerCase() }} {{ anio() }}</button></div>
+          <div class="cs-tabla-env">
+            <table class="fin-tabla">
+              <thead><tr><th>Período</th><th class="fin-cifra">Total activo</th><th class="fin-cifra">Eliminado</th><th class="fin-cifra">Diferencias</th><th>Guardó</th><th></th></tr></thead>
+              <tbody>
+                @for (c of corridas(); track c.id) {
+                  <tr [class.cs-activa]="foto()?.id === c.id">
+                    <td><b>{{ mesTexto(c.anio, c.periodo) }}</b></td>
+                    <td class="fin-cifra">{{ cifra(c.total_activo) }}</td>
+                    <td class="fin-cifra">{{ cifra(c.eliminado) }}</td>
+                    <td class="fin-cifra" [class.cs-rojo]="!!c.diferencias">{{ cifra(c.diferencias, true) || '—' }}</td>
+                    <td>{{ c.creado_por ?? '—' }}<small class="cs-sub">{{ fechaHora(c.creado_en) }}</small></td>
+                    <td class="cs-acc"><button type="button" class="fin-btn fin-btn--sm" (click)="abrirCorrida(c)"><mat-icon>photo</mat-icon> Abrir foto</button></td>
+                  </tr>
+                } @empty { <tr><td colspan="6" class="cs-sin">Sin corridas guardadas: guarde una foto del período para dejar constancia.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+    }
+  }
+
+  <!-- ══ Diálogo: celda de una empresa ═══════════════════════════════════ -->
+  @if (celda(); as c) {
+    <div class="cs-velo" (click)="celda.set(null)"></div>
+    <section class="cs-dlg cs-dlg--angosto" role="dialog" aria-modal="true" aria-labelledby="cs-celda-tit" (keydown.escape)="celda.set(null)">
+      <div class="cs-dlg__cab"><h2 id="cs-celda-tit"><mat-icon>menu_book</mat-icon> {{ c.fila.cuenta }} en {{ c.empresa.nombre_corto }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="celda.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="cs-dlg__cuerpo">
+        <p><b>{{ c.fila.nombre }}</b> · saldo en {{ c.empresa.nombre_corto }}: <b class="fin-cifra">{{ pesos(v(c.fila.cuenta, c.valor)) }}</b></p>
+        <p class="fin-mute">El auxiliar se consulta dentro de la empresa. Para ver sus movimientos: cambie a <b>{{ c.empresa.nombre_corto }}</b> en el selector de empresa (arriba, junto al período)
+          y abra el Libro auxiliar con la cuenta <span class="fin-mono">{{ c.fila.cuenta }}</span> de enero a {{ meses[periodo() - 1].toLowerCase() }} {{ anio() }}.</p>
+        <p class="fin-mute">Desde aquí no se cambia de empresa para no alterar lo que tenga abierto en otras pantallas.</p>
+      </div>
+      <div class="cs-dlg__pie">
+        <button type="button" class="fin-btn" (click)="celda.set(null)">Cerrar</button>
+        <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/auxiliar" [queryParams]="{ cuenta: c.fila.cuenta, desde: rangoAuxiliar()['desde'], hasta: rangoAuxiliar()['hasta'] }"
+           matTooltip="Abre el auxiliar con la cuenta y el rango; muestra la empresa elegida en el selector"><mat-icon>open_in_new</mat-icon> Libro auxiliar (cuenta y fechas)</a>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: grupo ══════════════════════════════════════════════════ -->
+  @if (formGrupo(); as f) {
+    <div class="cs-velo" (click)="formGrupo.set(null)"></div>
+    <section class="cs-dlg" role="dialog" aria-modal="true" aria-labelledby="cs-grupo-tit" (keydown.escape)="formGrupo.set(null)">
+      <div class="cs-dlg__cab"><h2 id="cs-grupo-tit"><mat-icon>account_tree</mat-icon> {{ f.nuevo ? 'Nuevo grupo de consolidación' : 'Editar ' + f.nombre }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formGrupo.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="cs-dlg__cuerpo">
+        <div class="cs-rejilla">
+          <label class="fin-campo"><span>Nombre</span>
+            <input class="fin-input" [value]="f.nombre" (input)="cambiarForm({ nombre: $any($event.target).value })" [disabled]="!f.nuevo" placeholder="Grupo Tu Alianza" /></label>
+          <label class="fin-campo"><span>Descripción</span>
+            <input class="fin-input" [value]="f.descripcion" (input)="cambiarForm({ descripcion: $any($event.target).value })" placeholder="Perímetro y criterio" /></label>
+        </div>
+        @if (!f.nuevo) { <p class="fin-ayuda">El nombre identifica al grupo (no se cambia). Guardar reemplaza el perímetro.</p> }
+        <div class="cs-tabla-env">
+          <table class="fin-tabla cs-miembros-tabla">
+            <thead><tr><th>Incluir</th><th>Empresa</th><th>Matriz</th><th class="cs-col-pct">Participación</th><th>Método</th></tr></thead>
+            <tbody>
+              @for (x of f.filas; track x.company_id; let i = $index) {
+                <tr [class.cs-excluida]="!x.incluida">
+                  <td><input type="checkbox" [checked]="x.incluida" (change)="cambiarFila(i, { incluida: $any($event.target).checked })" [disabled]="x.es_matriz" [attr.aria-label]="'Incluir ' + x.nombre" /></td>
+                  <td><b>{{ x.nombre }}</b><small class="cs-sub fin-mono">{{ x.nit }}</small></td>
+                  <td><input type="radio" name="cs-matriz" [checked]="x.es_matriz" (change)="cambiarFila(i, { es_matriz: true })" [attr.aria-label]="'Matriz: ' + x.nombre" /></td>
+                  <td><span class="cs-pct"><input class="fin-input fin-input--num" inputmode="decimal" [value]="x.participacion" (input)="cambiarFila(i, { participacion: $any($event.target).value })" [disabled]="!x.incluida" [attr.aria-label]="'Participación ' + x.nombre" /><span>%</span></span></td>
+                  <td><select class="fin-select" (change)="cambiarFila(i, { metodo: $any($event.target).value })" [disabled]="!x.incluida || x.es_matriz" [attr.aria-label]="'Método ' + x.nombre">
+                    @for (m of metodos; track m.codigo) { <option [value]="m.codigo" [selected]="m.codigo === x.metodo">{{ m.nombre }}</option> }
+                  </select></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <dl class="cs-metodos">
+          @for (m of metodos; track m.codigo) { <div><dt>{{ m.nombre }}</dt><dd>{{ m.ayuda }}</dd></div> }
+          <div><dt>Matriz</dt><dd>La controladora: su patrimonio es el de referencia y va al 100 %. Las operaciones entre empresas se eliminan por el NIT de cada una como tercero.</dd></div>
+        </dl>
+        @if (erroresGrupo().length) { <ul class="cs-errores">@for (e of erroresGrupo(); track e) { <li>{{ e }}</li> }</ul> }
+      </div>
+      <div class="cs-dlg__pie">
+        <span class="cs-flex fin-ayuda">Es configuración del grupo: no cambia los libros de ninguna empresa.</span>
+        <button type="button" class="fin-btn" (click)="formGrupo.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarGrupo()" [disabled]="!!erroresGrupo().length || guardando()"><mat-icon>save</mat-icon> Guardar grupo</button>
+      </div>
+    </section>
+  }
+</div>

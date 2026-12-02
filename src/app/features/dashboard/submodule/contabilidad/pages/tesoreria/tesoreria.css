@@ -1,0 +1,200 @@
+/* Tesorería: tarjetas de cuentas, estado de la conciliación y pantalla dividida extracto | libro. Solo tokens. */
+
+:host button { min-height: 0 !important; }
+
+.ts-flex { flex: 1; min-width: 0; }
+.ts-atenuado { opacity: .55; transition: opacity .15s; }
+.ts-nota { font-size: 12px; }
+.ts-n { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; display: inline-grid; place-items: center; background: var(--warn-bg);
+  color: var(--warn-fg); font: 800 11px var(--font-sans); }
+
+/* ── Formulario ─────────────────────────────────────────────────────────── */
+.ts-form__rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; align-items: end; }
+.ts-f-banco, .ts-f-tercero { grid-column: span 2; }
+.ts-f-gmf { height: 36px; }
+
+/* ── Tarjetas de cuentas ────────────────────────────────────────────────── */
+.ts-cuentas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+.ts-esq { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ts-esq--grande { height: 26px; width: 55%; }
+.ts-cuenta { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; text-align: left; transition: border-color .15s, box-shadow .15s; min-width: 0; }
+.ts-cuenta:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.ts-cuenta:focus-visible { outline: none; box-shadow: var(--ring); }
+.ts-cuenta.activa { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.ts-cuenta--inactiva { opacity: .6; }
+.ts-cuenta__cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ts-cuenta__banco { display: inline-flex; align-items: center; gap: 8px; font: 800 14px var(--font-sans); color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-cuenta__banco mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--primary); flex: none; }
+.ts-mini { width: 28px !important; height: 28px !important; }
+.ts-mini mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.ts-cuenta__num { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.ts-cuenta__saldo { display: flex; flex-direction: column; gap: 2px; }
+.ts-cuenta__saldo span { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ts-cuenta__valor { font: 800 22px/1.15 var(--font-sans); border: 0; background: transparent; color: var(--text); align-self: flex-start; text-align: left; }
+.ts-cuenta__pie { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.ts-cuenta__ult { margin-left: auto; }
+.ts-cuenta--nueva { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 120px; border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-md, 14px); background: transparent; color: var(--muted); font: 700 13.5px var(--font-sans); }
+.ts-cuenta--nueva:hover { color: var(--primary); border-color: var(--primary); background: var(--blue-soft, rgba(43, 89, 240, .05)); }
+
+/* ── Zona de la cuenta (acepta soltar el extracto) ──────────────────────── */
+.ts-zona { position: relative; display: flex; flex-direction: column; gap: 14px; border-radius: var(--r-md, 14px); }
+.ts-zona--drop { box-shadow: 0 0 0 2px var(--primary); }
+.ts-soltar { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 80px; gap: 8px;
+  text-align: center; border-radius: var(--r-md, 14px); border: 2px dashed var(--primary); background: rgb(var(--surface-rgb) / .93); pointer-events: none; }
+.ts-soltar mat-icon { font-size: 44px; width: 44px; height: 44px; color: var(--primary); }
+.ts-soltar strong { font: 800 18px var(--font-sans); color: var(--text); }
+.ts-soltar span { color: var(--muted); font-size: 13px; max-width: 460px; }
+
+.ts-barra { display: flex; align-items: center; gap: 14px; padding: 10px 14px; flex-wrap: wrap; justify-content: space-between; }
+.ts-barra__titulo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ts-barra__titulo strong { font-size: 15px; }
+.ts-barra__titulo .fin-mute { font-size: 12.5px; }
+.ts-barra__acciones { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ts-drop { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; border: 1.5px dashed var(--primary);
+  background: var(--blue-soft, rgba(43, 89, 240, .06)); color: var(--blue-soft-fg, var(--brand-blue-strong, var(--primary))); cursor: pointer; text-align: left; font: inherit; }
+.ts-drop:hover:not(:disabled) { background: var(--blue-soft, rgba(43, 89, 240, .12)); }
+.ts-drop:focus-visible { outline: none; box-shadow: var(--ring); }
+.ts-drop span { display: flex; flex-direction: column; line-height: 1.2; font-size: 13px; }
+.ts-drop small { font-size: 11px; color: var(--muted); }
+.ts-auto { display: flex; align-items: flex-end; gap: 6px; }
+.ts-tol > span:first-child { font-size: 10.5px; }
+.ts-tol__caja { display: inline-flex; align-items: center; gap: 4px; }
+.ts-tol__caja .fin-input { width: 56px; height: 36px; }
+.ts-tol__caja small { color: var(--muted); font-size: 12px; }
+
+/* Resultado de importación / automática */
+.ts-resultado { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; border-left: 4px solid var(--success); }
+.ts-resultado__cab { display: flex; gap: 10px; align-items: flex-start; }
+.ts-resultado__cab > div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ts-ok { color: var(--ok-fg); }
+.ts-metricas { display: flex; flex-direction: column; gap: 8px; }
+.ts-metricas__barra { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--surface-3); }
+.ts-metricas__barra i { display: block; height: 100%; }
+.ts-seg--exacta { background: var(--success); }
+.ts-seg--difusa { background: var(--warning); }
+.ts-metricas__datos { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); }
+.ts-metricas__datos > span { display: inline-flex; align-items: center; gap: 6px; }
+.ts-metricas__pct { font: 800 20px var(--font-sans); color: var(--text) !important; font-variant-numeric: tabular-nums; }
+.ts-punto { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--surface-4, var(--border-strong)); }
+.ts-errores { font-size: 12.5px; color: var(--warn-fg); }
+.ts-errores summary { cursor: pointer; font-weight: 700; }
+.ts-errores ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+
+/* Estado de la conciliación */
+.ts-estado { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; scroll-margin-top: 96px; }
+.ts-est { padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ts-est__t { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-est__v { font: 800 17px/1.2 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text); text-align: left; border: 0; background: transparent;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: flex-start; max-width: 100%; }
+.ts-est__p { font-size: 11.5px; color: var(--muted); }
+.ts-est--cuadre { border-top: 3px solid var(--warning); }
+.ts-est--ok { border-top-color: var(--success); }
+.ts-avance { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.ts-avance i { display: block; height: 100%; background: var(--success); border-radius: 999px; }
+
+/* Pestañas */
+.ts-pestanas { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.ts-pestana { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: transparent; color: var(--muted); font: 700 13px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.ts-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.ts-pestana:hover { color: var(--text); }
+.ts-pestana.activa { color: var(--brand-blue-strong, var(--primary)); border-bottom-color: var(--primary); }
+.ts-pestana:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.ts-pestana__n { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; display: inline-grid; place-items: center; background: var(--surface-3);
+  color: var(--text-2); font: 800 11px var(--font-sans); font-variant-numeric: tabular-nums; }
+.ts-pestana__n--warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+/* ── Conciliación dividida ──────────────────────────────────────────────── */
+.ts-rango { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.ts-rango .fin-campo { flex: 0 1 160px; }
+.ts-cargando { font-size: 12.5px; align-self: center; }
+.ts-division { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.ts-lado { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.ts-lado__cab { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
+.ts-lado__cab h3 { margin: 0; font: 700 15px var(--font-sans); display: flex; align-items: center; gap: 8px; }
+.ts-lado__cab h3 mat-icon { font-size: 19px; width: 19px; height: 19px; color: var(--muted); }
+.ts-lado__cab h3 .fin-mute { font-weight: 500; font-size: 13px; }
+.ts-lado__filtros { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ts-lado__filtros .fin-input { flex: 1 1 180px; height: 32px; }
+.ts-signo { width: auto; height: 32px; }
+.ts-candidatos { white-space: nowrap; }
+.ts-apagado { opacity: .5; }
+.ts-lado__tabla { max-height: 56vh; border-radius: 0; }
+.ts-col-check { width: 30px; padding-right: 0 !important; }
+.ts-col-check input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--primary); }
+.ts-fila { cursor: pointer; }
+.ts-fila:focus-visible td { box-shadow: inset 0 0 0 2px var(--primary); outline: none; }
+.ts-candidato td { background: var(--ok-bg); }
+.ts-candidato td:first-child { box-shadow: inset 3px 0 0 var(--success); }
+.ts-fecha { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ts-desc { display: block; }
+.ts-ref { display: block; font-size: 11px; color: var(--muted); }
+.ts-num { font-size: 12px; white-space: nowrap; }
+.ts-concepto { cursor: pointer; }
+.ts-concepto:hover { text-decoration: underline; }
+.ts-vacio { padding: 24px 12px; }
+.ts-nowrap { white-space: nowrap; }
+.ts-solo-movil { display: none !important; }
+
+/* Barra de lo marcado (pegada abajo) */
+.ts-marcado { position: sticky; bottom: 10px; z-index: 4; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px;
+  border-radius: var(--r-md, 14px); border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-md); }
+.ts-marcado--activa { border-color: var(--primary); }
+.ts-marcado__cifra { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ts-marcado__cifra span { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ts-marcado__cifra b { font: 800 16px var(--font-sans); font-variant-numeric: tabular-nums; text-align: left; }
+.ts-marcado__cifra--mal b { color: var(--danger-fg); }
+.ts-marcado__cifra--ok b { color: var(--ok-fg); }
+
+/* Conciliaciones hechas y extracto */
+.ts-filtro-tipo { width: auto; height: 32px; }
+.ts-hechas { max-height: 64vh; }
+.ts-sub { display: block; font-size: 11px; color: var(--muted); }
+.ts-hecha__ext { font-size: 12.5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ts-expl { font-size: 12.5px; color: var(--text-2); max-width: 260px; }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 1300px) {
+  .ts-estado { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .ts-division { grid-template-columns: minmax(0, 1fr); }
+  .ts-lado__tabla { max-height: 46vh; }
+}
+@media (max-width: 600px) {
+  .ts-estado { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ts-est__v { font-size: 14.5px; white-space: normal; overflow-wrap: anywhere; }
+  .ts-est__t { white-space: normal; }
+  .ts-col-concepto, .ts-col-comp { display: none; }
+  .ts-solo-movil { display: inline-flex !important; margin-top: 3px; }
+  .ts-lado__tabla .fin-tabla td, .ts-lado__tabla .fin-tabla th { padding-left: 6px; padding-right: 6px; }
+  .ts-f-banco, .ts-f-tercero { grid-column: auto; }
+  .ts-barra__acciones, .ts-barra__acciones > * { width: 100%; }
+  .ts-auto { flex-wrap: wrap; }
+  .ts-auto .fin-btn { flex: 1; }
+  .ts-marcado { gap: 10px; }
+  .ts-marcado .fin-btn--primario { flex: 1 1 100%; }
+  .fin-encabezado__acciones { width: 100%; }
+  .fin-encabezado__acciones .fin-btn--primario { flex: 1; }
+  .ts-cuentas { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Inicio de la conciliación (por defecto el primer extracto importado) */
+.ts-desde { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.ts-desde > mat-icon { color: var(--muted); font-size: 19px; width: 19px; height: 19px; }
+.ts-desde__campo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.ts-desde__campo .fin-input { width: 150px; height: 32px; }
+.ts-desde__ayuda { flex-basis: 100%; margin-left: 29px; }
+
+/* Extractos importados */
+.ts-imp__avance { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.ts-imp__avance .ts-avance { flex: 1; min-width: 50px; }
+.ts-imp__archivo { display: inline-flex; flex-direction: column; vertical-align: middle; margin-right: 4px; }
+@media (max-width: 600px) {
+  .ts-desde__ayuda { margin-left: 0; }
+}
+a.fin-btn { text-decoration: none; }
+
+/* En pantallas angostas la barra de marcado no flota: taparía la tarjeta del banco y las pestañas. */
+@media (max-width: 900px) { .ts-marcado { position: static; } }

@@ -1,0 +1,189 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>receipt_long</mat-icon> Contabilidad general</div>
+      <h1>Comprobantes</h1>
+      <p>Asientos de {{ ctx.empresa()?.nombre_corto }} entre las fechas elegidas. Haga clic en un número para verlo sin salir de la lista.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="recargar()" matTooltip="Actualizar" aria-label="Actualizar la lista">
+        <mat-icon>refresh</mat-icon>
+      </button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="nuevo()">
+        <mat-icon>post_add</mat-icon> Nuevo comprobante <kbd class="cp-kbd">Alt N</kbd>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Resumen por estado (también filtra) ─────────────────────────────── -->
+  <div class="cp-resumen" role="group" aria-label="Resumen por estado">
+    <button type="button" class="cp-res" [class.activo]="!estado()" (click)="poner('estado', '')" [attr.aria-pressed]="!estado()">
+      <span class="cp-res__t">Total</span>
+      <span class="cp-res__n">{{ conteo()?.total ?? '—' }}</span>
+    </button>
+    <button type="button" class="cp-res cp-res--warn" [class.activo]="estado() === 'BORRADOR'" (click)="alternarEstado('BORRADOR')"
+            [attr.aria-pressed]="estado() === 'BORRADOR'">
+      <span class="cp-res__t"><span class="cp-punto"></span> Borradores</span>
+      <span class="cp-res__n">{{ conteo()?.borradores ?? '—' }}</span>
+    </button>
+    <button type="button" class="cp-res cp-res--ok" [class.activo]="estado() === 'CONTABILIZADO'" (click)="alternarEstado('CONTABILIZADO')"
+            [attr.aria-pressed]="estado() === 'CONTABILIZADO'">
+      <span class="cp-res__t"><span class="cp-punto"></span> Contabilizados</span>
+      <span class="cp-res__n">{{ conteo()?.contabilizados ?? '—' }}</span>
+    </button>
+    <button type="button" class="cp-res cp-res--violeta" [class.activo]="estado() === 'REVERSADO'" (click)="alternarEstado('REVERSADO')"
+            [attr.aria-pressed]="estado() === 'REVERSADO'">
+      <span class="cp-res__t"><span class="cp-punto"></span> Reversados</span>
+      <span class="cp-res__n">{{ conteo()?.reversados ?? '—' }}</span>
+    </button>
+    <div class="cp-res cp-res--suma" [matTooltip]="sumaParcial() ? 'Suma de los comprobantes de la página visible' : 'Suma de los comprobantes listados (sin descartados)'">
+      <span class="cp-res__t">Σ débitos{{ sumaParcial() ? ' · esta página' : '' }}</span>
+      <span class="cp-res__n fin-cifra">{{ pesos(sumaDebitos()) }}</span>
+    </div>
+  </div>
+
+  <!-- ── Filtros de negocio (van al servidor) ────────────────────────────── -->
+  <section class="fin-card cp-filtros" aria-label="Filtros">
+    <div class="cp-filtros__rejilla">
+      <label class="fin-campo">
+        <span>Desde</span>
+        <input type="date" class="fin-input" [value]="desde()" (change)="poner('desde', $any($event.target).value)" />
+      </label>
+      <label class="fin-campo">
+        <span>Hasta</span>
+        <input type="date" class="fin-input" [value]="hasta()" (change)="poner('hasta', $any($event.target).value)" />
+      </label>
+      <label class="fin-campo">
+        <span>Tipo</span>
+        <select class="fin-select" (change)="poner('tipo', $any($event.target).value)">
+          <option value="" [selected]="!tipo()">Todos</option>
+          @for (t of tipos(); track t.codigo) {
+            <option [value]="t.codigo" [selected]="t.codigo === tipo()">{{ t.codigo }} · {{ t.nombre }}</option>
+          }
+        </select>
+      </label>
+      <label class="fin-campo">
+        <span>Estado</span>
+        <select class="fin-select" (change)="poner('estado', $any($event.target).value)">
+          <option value="" [selected]="!estado()">Todos</option>
+          @for (e of estados; track e.valor) {
+            <option [value]="e.valor" [selected]="e.valor === estado()">{{ e.texto }}</option>
+          }
+        </select>
+      </label>
+      <label class="fin-campo">
+        <span>Origen</span>
+        <select class="fin-select" (change)="poner('origen', $any($event.target).value)">
+          <option value="" [selected]="!origen()">Todos</option>
+          @for (o of origenes; track o.valor) {
+            <option [value]="o.valor" [selected]="o.valor === origen()">{{ o.texto }}</option>
+          }
+        </select>
+      </label>
+      <label class="fin-campo cp-f-texto">
+        <span>Número o descripción</span>
+        <input type="search" class="fin-input" [value]="texto()" (input)="poner('texto', $any($event.target).value)"
+               placeholder="CC-2026-000123, nómina…" autocomplete="off" />
+      </label>
+      <label class="fin-campo">
+        <span>Cuenta</span>
+        <input type="text" class="fin-input fin-mono" [value]="cuenta()" (input)="poner('cuenta', $any($event.target).value)"
+               placeholder="Prefijo: 5105" inputmode="numeric" autocomplete="off" />
+      </label>
+      <div class="fin-campo cp-f-tercero">
+        <span>Tercero</span>
+        <!-- Se vuelve a crear al limpiar filtros: así borra también el texto escrito. -->
+        @for (k of [reinicio()]; track k) {
+          <app-fin-selector-tercero [terceroId]="tercero()" (terceroIdChange)="ponerTercero($event)" placeholder="NIT o nombre" />
+        }
+      </div>
+    </div>
+    <div class="cp-filtros__pie">
+      <span class="fin-ayuda">
+        @if (desde() === ctx.rangoPeriodo().desde && hasta() === ctx.rangoPeriodo().hasta) {
+          Período {{ ctx.etiquetaPeriodo() }} (cámbielo en la barra superior).
+        } @else {
+          Rango personalizado.
+        }
+      </span>
+      <span class="cp-hueco"></span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="todoElAnio()">
+        <mat-icon>date_range</mat-icon> Todo {{ ctx.anio() }}
+      </button>
+      @if (filtrosActivos()) {
+        <button type="button" class="fin-btn fin-btn--sm" (click)="limpiar()">
+          <mat-icon>filter_alt_off</mat-icon> Limpiar filtros ({{ filtrosActivos() }})
+        </button>
+      }
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon>
+      <span class="cp-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="recargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Tabla estándar paginada por el servidor ─────────────────────────── -->
+  <app-tabla-estandar
+    id="fincore-comprobantes"
+    titulo="Comprobantes contables"
+    modulo="Contabilidad"
+    entidad="comprobantes"
+    claveMasiva="numero"
+    [datos]="filas()"
+    [columnas]="columnas"
+    [filaId]="idFila"
+    [filaClase]="claseFila"
+    [cargando]="cargando()"
+    [busqueda]="false"
+    [totalServidor]="total()"
+    [filasPorPagina]="porPagina()"
+    [paginaServidor]="pagina()"
+    [opcionesPorPagina]="tamanos"
+    [accionesMasivas]="accionesMasivas"
+    (filaClick)="ver($event)"
+    (paginaCambio)="paginar($event)">
+
+    <ng-template tablaCelda="numero" let-f>
+      <button type="button" class="fin-enlace fin-mono cp-num" (click)="ver(f)"
+              [attr.aria-label]="'Vista previa de ' + (f.numero ?? 'borrador')">{{ f.numero ?? 'Borrador' }}</button>
+      @if (f.reversal_of) {
+        <mat-icon class="cp-marca" matTooltip="Reversión de otro comprobante" aria-label="Reversión">undo</mat-icon>
+      }
+    </ng-template>
+
+    <ng-template tablaAcciones let-f>
+      <div class="cp-acciones">
+        @if (f.estado === 'BORRADOR') {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="editar(f)"
+                  matTooltip="Editar borrador" aria-label="Editar borrador"><mat-icon>edit</mat-icon></button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono cp-ok" (click)="contabilizar(f)"
+                  [disabled]="ocupado() === f.id" matTooltip="Contabilizar" aria-label="Contabilizar"><mat-icon>task_alt</mat-icon></button>
+        }
+        @if (f.estado === 'CONTABILIZADO') {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono cp-peligro" (click)="reversar(f)"
+                  [disabled]="ocupado() === f.id" matTooltip="Reversar" aria-label="Reversar"><mat-icon>undo</mat-icon></button>
+        }
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="verLinaje(f)"
+                matTooltip="Ver linaje" aria-label="Ver linaje"><mat-icon>account_tree</mat-icon></button>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirPagina(f)"
+                matTooltip="Abrir en página" aria-label="Abrir en página"><mat-icon>open_in_new</mat-icon></button>
+      </div>
+    </ng-template>
+
+    <ng-template tablaVacio>
+      <div class="fin-vacio">
+        <mat-icon>receipt_long</mat-icon>
+        <h3>No hay comprobantes con estos filtros</h3>
+        <p>Amplíe el rango de fechas, quite filtros o registre un comprobante nuevo.</p>
+        <div class="cp-vacio-acciones">
+          <button type="button" class="fin-btn" (click)="todoElAnio()"><mat-icon>date_range</mat-icon> Ver todo {{ ctx.anio() }}</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="nuevo()"><mat-icon>post_add</mat-icon> Nuevo comprobante</button>
+        </div>
+      </div>
+    </ng-template>
+  </app-tabla-estandar>
+</div>

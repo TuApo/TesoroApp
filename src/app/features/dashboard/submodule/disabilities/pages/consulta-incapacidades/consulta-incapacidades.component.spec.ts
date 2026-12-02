@@ -201,6 +201,8 @@ describe('ConsultaIncapacidadesComponent', () => {
       else if (p.get('estadoDocumento') === 'PRESCRITA') clave = 'prescritas';
       else if (p.get('estadoDocumento') === 'NO_CUMPLE') clave = 'noCumplen';
       else if (p.get('soportesCompletos') === 'false') clave = 'soportesIncompletos';
+      else if (p.get('fechasPorRevisar') === 'true') clave = 'fechasPorRevisar';
+      if (peticion.cancelled) continue;
       peticion.flush(pagina([], totales[clave] ?? 0, 0, 1));
     }
   };
@@ -437,21 +439,29 @@ describe('ConsultaIncapacidadesComponent', () => {
       componente.aplicarFiltros();
       peticionPrincipal().flush(pagina([FILA_A], 1));
 
+      // /resumen + la de «Fechas por revisar» (S-8, size=1): las dos con los filtros activos.
       const kpis = peticionesKpi();
-      expect(kpis.length).toBe(1);
-      expect(kpis[0].request.url.endsWith('/resumen')).toBeTrue();
-      expect(kpis[0].request.params.get('empresa')).toBe('TU ALIANZA SAS');
-      kpis[0].flush({ total: 0, porEstado: {}, porEstadoDocumento: {}, sinSoportes: 0 });
+      expect(kpis.length).toBe(2);
+      const resumen = kpis.filter((r) => r.request.url.endsWith('/resumen'));
+      expect(resumen.length).toBe(1);
+      expect(resumen[0].request.params.get('empresa')).toBe('TU ALIANZA SAS');
+      const revisar = kpis.filter((r) => r.request.params.get('fechasPorRevisar') === 'true');
+      expect(revisar.length).toBe(1);
+      expect(revisar[0].request.params.get('empresa')).toBe('TU ALIANZA SAS');
+      resumen[0].flush({ total: 0, porEstado: {}, porEstadoDocumento: {}, sinSoportes: 0 });
+      revisar[0].flush(pagina([], 4, 0, 1));
+      expect(componente.kpis().fechasPorRevisar).toBe(4);
     });
 
-    it('si /resumen falla, degrada a las seis peticiones size=1 del contrato viejo', () => {
+    it('si /resumen falla, degrada a las peticiones size=1 del contrato viejo (seis + Fechas por revisar)', () => {
       peticionPrincipal().flush(pagina([FILA_A], 1));
-      const resumen = peticionesKpi();
+      const resumen = peticionesKpi().filter((r) => r.request.url.endsWith('/resumen'));
       expect(resumen.length).toBe(1);
       resumen[0].flush({ error: 'sin resumen' }, { status: 503, statusText: 'Service Unavailable' });
 
       const tarjetas = peticionesKpi();
-      expect(tarjetas.length).toBe(6);
+      expect(tarjetas.length).toBe(7);
+      expect(tarjetas.some((r) => r.request.params.get('fechasPorRevisar') === 'true')).toBeTrue();
       expect(tarjetas.some((r) => r.request.params.get('estado') === 'RECIBIDA')).toBeTrue();
       expect(tarjetas.some((r) => r.request.params.get('estado') === 'VALIDADA')).toBeTrue();
       expect(tarjetas.some((r) => r.request.params.get('estadoDocumento') === 'PRESCRITA')).toBeTrue();
@@ -483,7 +493,7 @@ describe('ConsultaIncapacidadesComponent', () => {
       expect(componente.kpis().soportesIncompletos).toBe(100);
     });
 
-    it('pinta las seis tarjetas con sus valores en el DOM', () => {
+    it('pinta las siete tarjetas con sus valores en el DOM (la 7.ª, Fechas por revisar)', () => {
       peticionPrincipal().flush(pagina([FILA_A], 837));
       responderKpis({
         total: 837,
@@ -492,13 +502,16 @@ describe('ConsultaIncapacidadesComponent', () => {
         prescritas: 12,
         noCumplen: 5,
         soportesIncompletos: 100,
+        fechasPorRevisar: 105,
       });
       fixture.detectChanges();
 
       const tarjetas: HTMLElement[] = Array.from(
         fixture.nativeElement.querySelectorAll('.kpi-tarjeta'),
       );
-      expect(tarjetas.length).toBe(6);
+      expect(tarjetas.length).toBe(7);
+      expect((tarjetas[6].textContent ?? '').replace(/\s+/g, ' ')).toContain('105');
+      expect((tarjetas[6].textContent ?? '').replace(/\s+/g, ' ')).toContain('Fechas por revisar');
 
       const textos = tarjetas.map((t) => (t.textContent ?? '').replace(/\s+/g, ' ').trim());
       expect(textos[0]).toContain('837');
@@ -511,12 +524,13 @@ describe('ConsultaIncapacidadesComponent', () => {
     it('en el respaldo, si un conteo falla esa tarjeta queda vacia y las demas se pintan', () => {
       peticionPrincipal().flush(pagina([FILA_A], 10));
 
-      // El /resumen agregado falla -> el componente degrada a las 6 peticiones size=1.
-      const resumen = peticionesKpi();
+      // El /resumen agregado falla -> el componente degrada a las peticiones size=1.
+      const resumen = peticionesKpi().filter((r) => r.request.url.endsWith('/resumen'));
       expect(resumen.length).toBe(1);
       resumen[0].flush('boom', { status: 500, statusText: 'Server Error' });
 
       for (const peticion of peticionesKpi()) {
+        if (peticion.cancelled) continue;
         if (peticion.request.params.get('estadoDocumento') === 'PRESCRITA') {
           peticion.flush('boom', { status: 500, statusText: 'Server Error' });
         } else {
@@ -527,6 +541,37 @@ describe('ConsultaIncapacidadesComponent', () => {
       expect(componente.kpis().prescritas).toBeNull();
       expect(componente.kpis().total).toBe(7);
       expect(componente.kpis().recibidas).toBe(7);
+    });
+
+    it('S-8: la tarjeta «Fechas por revisar» aplica el filtro, deja su chip y el letrero de modo prueba', () => {
+      peticionPrincipal().flush(pagina([FILA_A], 10));
+      responderKpis();
+
+      const tarjeta = componente.kpisDefinidos.find((k) => k.clave === 'fechasPorRevisar')!;
+      componente.aplicarKpi(tarjeta);
+      componente.aplicarFiltros();
+
+      expect(peticionPrincipal().request.params.get('fechasPorRevisar')).toBe('true');
+      expect(componente.kpiActivo(tarjeta)).toBeTrue();
+      expect(componente.filtroFechasActivo()).toBeTrue();
+      expect(componente.chips().some((c) => c.claves.includes('fechasPorRevisar'))).toBeTrue();
+      responderKpis();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-prueba="modo-prueba-fechas"]')).not.toBeNull();
+
+      const chip = componente.chips().find((c) => c.claves.includes('fechasPorRevisar'))!;
+      componente.quitarChip(chip);
+      expect(componente.construirFiltros().fechasPorRevisar).toBeUndefined();
+    });
+
+    it('S-8: la fila lleva el motivo del servidor y pinta el chip «Fechas por revisar»', () => {
+      const conFechas = { ...FILA_A, id: 99, fechasPorRevisar: true, motivoFechas: 'Dura 400 días en un solo registro (más de 180).' };
+      peticionPrincipal().flush(pagina([conFechas, FILA_B], 2));
+      responderKpis();
+      fixture.detectChanges();
+      const filas = componente.filas() as FilaTabla[];
+      expect(filas[0].motivoFechas).toContain('400 días');
+      expect(filas[1].motivoFechas).toBe('');
     });
 
     it('al pulsar la tarjeta de prescritas aplica ese filtro', () => {
@@ -901,4 +946,140 @@ describe('contrato con IncapacidadV2Service', () => {
     expect(req.request.params.get('registradoPor')).toBe('daniel.torres');
     req.flush(pagina([], 0));
   });
+});
+
+// ═════════════════════════════════════════════════════════════════════
+// 8. INC-3 (2026-11-11): los niveles 1 y 2 de Salud NO eliminan incapacidades
+// ═════════════════════════════════════════════════════════════════════
+// El boton de la fila y el del detalle se ocultan, `eliminar()` no hace nada aunque se invoque
+// y ms-hr responde 403. Nivel 3, "todos" y los usuarios sin rol de Salud siguen pudiendo.
+
+describe('ConsultaIncapacidadesComponent · eliminar por nivel de Salud (INC-3)', () => {
+  let fixture: ComponentFixture<ConsultaIncapacidadesComponent>;
+  let componente: ConsultaIncapacidadesComponent;
+  let httpMock: HttpTestingController;
+  let dialogoFalso: { open: jasmine.Spy };
+
+  async function montar(roles: string[]): Promise<void> {
+    localStorage.setItem(
+      'user',
+      JSON.stringify({
+        id: 'u-7',
+        email: 'salud@nova-col.com',
+        datos_basicos: { nombres: 'LAURA', apellidos: 'MEJIA' },
+        sede: { id: 3, nombre: 'CHIA' },
+        rol: { id: 9, nombre: roles[0] },
+        roles: roles.map((nombre) => ({ nombre })),
+      }),
+    );
+    dialogoFalso = {
+      open: jasmine.createSpy('open').and.returnValue({ afterClosed: () => of(undefined) }),
+    };
+    await TestBed.configureTestingModule({
+      imports: [ConsultaIncapacidadesComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        provideRouter([]),
+        { provide: MatDialog, useValue: dialogoFalso },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(ConsultaIncapacidadesComponent);
+    componente = fixture.componentInstance;
+    httpMock = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    httpMock.expectOne(`${BASE}/catalogos`).flush(CATALOGOS);
+    httpMock.expectOne(`${BASE}/eps-matriz`).flush([]);
+    for (const peticion of httpMock.match((r) => r.url === BASE || r.url === `${BASE}/resumen`)) {
+      if (peticion.request.url.endsWith('/resumen')) {
+        peticion.flush({ total: 2, porEstado: {}, porEstadoDocumento: {}, sinSoportes: 0 });
+      } else {
+        peticion.flush(pagina([FILA_A, FILA_B], 2));
+      }
+    }
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const boton = (clase: string): HTMLButtonElement | null =>
+    (fixture.nativeElement as HTMLElement).querySelector(`button.${clase}`);
+
+  afterEach(() => {
+    fixture.destroy();
+    localStorage.removeItem('user');
+  });
+
+  const SIN_PERMISO: { nombre: string; roles: string[]; edita: boolean }[] = [
+    { nombre: 'nivel 1', roles: ['SALUD-N1-SUBE'], edita: true },
+    { nombre: 'nivel 2', roles: ['SALUD-N2-RADICA'], edita: true },
+    { nombre: 'coordinador sin nivel (cuenta como nivel 1)', roles: ['COORDINADOR'], edita: true },
+    { nombre: 'nivel 1 + nivel 2', roles: ['SALUD-N1-SUBE', 'SALUD-N2-RADICA'], edita: true },
+    { nombre: 'nivel 4 (solo consulta)', roles: ['SALUD-N4-CONSULTA'], edita: false },
+  ];
+  for (const caso of SIN_PERMISO) {
+    it(`${caso.nombre}: sin boton de eliminar, el detalle lo recibe oculto y eliminar() no llama al DELETE`, async () => {
+      await montar(caso.roles);
+      const swal = spyOn(swalEspiable(), 'fire').and.returnValue(
+        Promise.resolve({ isConfirmed: true }),
+      );
+      expect(componente.sinEliminar).toBeTrue();
+      expect(componente.filas().length).toBe(2);
+
+      // Las acciones de la fila se pintaron (ver detalle esta), pero no la de eliminar.
+      expect(boton('accion-ver')).not.toBeNull();
+      expect(boton('accion-editar') !== null).toBe(caso.edita);
+      expect(boton('accion-eliminar')).toBeNull();
+
+      // El dialogo de detalle recibe la orden de esconder su boton...
+      dialogoFalso.open.and.returnValue({ afterClosed: () => of({ accion: 'eliminar' }) });
+      componente.verDetalle(componente.filas()[0]);
+      const config = dialogoFalso.open.calls.mostRecent().args[1] as {
+        data: { sinEliminar: boolean };
+      };
+      expect(config.data.sinEliminar).toBeTrue();
+      // ...y aunque el dialogo devolviera "eliminar", o se llame al metodo directamente, no pasa nada.
+      componente.eliminar(componente.filas()[0]);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(swal).not.toHaveBeenCalled();
+      httpMock.expectNone((r) => r.method === 'DELETE');
+    });
+  }
+
+  const CON_PERMISO: { nombre: string; roles: string[] }[] = [
+    { nombre: 'nivel 3', roles: ['SALUD-N3-LIQUIDA'] },
+    { nombre: 'todos los niveles', roles: ['SALUD-N1-SUBE', 'SALUD-TODOS'] },
+    { nombre: 'administrador', roles: ['ADMIN'] },
+    { nombre: 'sin rol de Salud (rol historico)', roles: ['INCAPACIDADES'] },
+  ];
+  for (const caso of CON_PERMISO) {
+    it(`${caso.nombre}: ve el boton de eliminar y el borrado llega al servidor`, async () => {
+      await montar(caso.roles);
+      const swal = spyOn(swalEspiable(), 'fire').and.returnValue(
+        Promise.resolve({ isConfirmed: true }),
+      );
+      expect(componente.sinEliminar).toBeFalse();
+      expect(boton('accion-eliminar')).not.toBeNull();
+
+      componente.verDetalle(componente.filas()[0]);
+      const config = dialogoFalso.open.calls.mostRecent().args[1] as {
+        data: { sinEliminar: boolean };
+      };
+      expect(config.data.sinEliminar).toBeFalse();
+
+      componente.eliminar(componente.filas()[0]);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(swal).toHaveBeenCalled();
+      const req = httpMock.expectOne(`${BASE}/11`);
+      expect(req.request.method).toBe('DELETE');
+      req.flush(null, { status: 204, statusText: 'No Content' });
+    });
+  }
 });

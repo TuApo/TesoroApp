@@ -1,0 +1,67 @@
+<section class="tsr-tarjeta" aria-label="Filtros del historial">
+  <form class="tes-filtros" (submit)="buscarYa($event)" novalidate autocomplete="off">
+    <div class="tsr-campo doble">
+      <label for="hg-documento">Cédula</label>
+      <div class="tes-con-boton">
+        <input #campoDocumento id="hg-documento" type="search" spellcheck="false" inputmode="numeric" maxlength="20"
+               placeholder="Vacío = todas las personas" [value]="documento()" (input)="alEscribirDocumento(campoDocumento.value)" />
+        <button type="submit" class="tsr-boton" aria-label="Buscar"><mat-icon>search</mat-icon></button>
+      </div>
+    </div>
+    <div class="tsr-campo" [class.con-error]="invertido()">
+      <label for="hg-desde">Desde</label>
+      <app-tes-campo-fecha idCampo="hg-desde" [valor]="desde()" [max]="hasta() || null" (cambio)="ponerDesde($event)" />
+    </div>
+    <div class="tsr-campo" [class.con-error]="invertido()">
+      <label for="hg-hasta">Hasta</label>
+      <app-tes-campo-fecha idCampo="hg-hasta" [valor]="hasta()" [min]="desde() || null" (cambio)="ponerHasta($event)" />
+    </div>
+    @if (hayFiltros()) {
+      <div class="tsr-campo">
+        <button type="button" class="tsr-boton" (click)="limpiar()"><mat-icon>filter_alt_off</mat-icon> Limpiar filtros</button>
+      </div>
+    }
+  </form>
+  @if (invertido()) {
+    <p class="tes-error-campo" role="alert">«Desde» queda después de «Hasta»: corrige las fechas.</p>
+  }
+</section>
+
+@if (error(); as e) {
+  <div class="tsr-alerta critica" role="alert">
+    <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+    <div>
+      <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar el historial' }}</span>
+      <span class="detalle">{{ textoDeError(e) }}</span>
+      <div class="tes-reintento">
+        <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+      </div>
+    </div>
+  </div>
+}
+
+<section class="tsr-tarjeta" [class.tes-escondido]="!!error()">
+  <p class="tes-nota">
+    <mat-icon>info</mat-icon>
+    <span>Lo hecho desde la web, lo más reciente primero. Pulsa <strong>«Ver persona»</strong> para abrir su ficha.</span>
+  </p>
+  <app-tabla-estandar
+    id="tesoreria-gestion-trabajadores-historial"
+    titulo="Historial de gestión (página visible)"
+    modulo="Tesorería"
+    vacio="No hay cambios para este filtro."
+    textoDetalle="Ver persona"
+    [busqueda]="false"
+    [datos]="filas()"
+    [columnas]="columnas"
+    [filaId]="idFila"
+    [seleccionable]="false"
+    [pegable]="false"
+    [cargando]="cargando()"
+    [totalServidor]="total()"
+    [paginaServidor]="pagina()"
+    [filasPorPagina]="porPagina()"
+    [opcionesPorPagina]="[25, 50, 100, 200]"
+    (filaClick)="abrir($event)"
+    (paginaCambio)="paginar($event)" />
+</section>

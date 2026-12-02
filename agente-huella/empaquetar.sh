@@ -29,6 +29,8 @@ cp "$aqui/huellero-agente.ps1" "$aqui/capturador.ps1" "$aqui/capturador-nativo.p
    "$aqui/shim-nativo.cs" "$aqui/setup.ps1" "$aqui/INSTALAR.cmd" "$aqui/DESINSTALAR.cmd" \
    "$aqui/crear-paquete.ps1" "$aqui/CREAR-PAQUETE.cmd" \
    "$aqui/VER-LOG.cmd" "$aqui/ESTADO.cmd" \
+   "$aqui/vigilante-huella.ps1" "$aqui/registrar-arranque.ps1" "$aqui/iniciar-oculto.vbs" \
+   "$aqui/estado.ps1" "$aqui/desinstalar.ps1" "$aqui/VERSION" "$aqui/SOPORTE-TI.md" \
    "$aqui/LEEME.md" "$aqui/INSTALACION.md" "$dest/"
 cp "$exe" "$dest/"
 

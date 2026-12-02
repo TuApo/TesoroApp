@@ -1,0 +1,132 @@
+/* El buscador va suelto arriba: es lo primero que se usa con cada persona. */
+.buscador-tarjeta { padding: 16px; }
+
+.autz-rejilla { margin-bottom: 16px; }
+.autz-rejilla .tsr-tarjeta { margin-bottom: 0; }
+
+.reintento { margin-top: 8px; }
+
+.ficha-completa { margin-top: 4px; }
+.ficha-completa > .tsr-boton { margin-bottom: 12px; }
+
+/* ── Mercado o producto especial (reunión 20-nov) ── */
+.bm-especial-rotulo { font-weight: 600; display: block; margin-bottom: 6px; }
+.bm-modos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
+.bm-modo {
+  display: flex; align-items: center; gap: 10px; text-align: left; color: var(--text);
+  border: 2px solid var(--border, #d9e0ea); border-radius: 12px; padding: 10px 12px;
+  background: var(--surface, #fff); cursor: pointer; transition: border-color .15s ease, background .15s ease;
+}
+.bm-modo span { display: flex; flex-direction: column; line-height: 1.2; }
+.bm-modo small { color: var(--muted); font-size: 12px; }
+.bm-modo.activo small { color: var(--text-2); }
+.bm-modo.activo { border-color: var(--info-fg, #2a78d6); background: var(--info-bg, #eef5ff); }
+.bm-modo:disabled { cursor: not-allowed; opacity: .6; }
+.bm-especial-buscar { margin-top: 10px; width: 100%; }
+.bm-productos {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+  gap: 8px; margin-top: 10px; max-height: 340px; overflow: auto; padding: 2px;
+}
+.bm-producto {
+  position: relative;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px;
+  border: 2px solid var(--border, #d9e0ea); border-radius: 12px; background: var(--surface, #fff); color: var(--text);
+  cursor: pointer; text-align: center; min-height: auto !important;
+}
+/* El elegido se ve de lejos: borde, halo y una marca (T-A4, 24-nov: la bicicleta salió como «brochas»). */
+.bm-producto.activo { border-color: var(--info-fg, #2a78d6); box-shadow: 0 0 0 3px var(--info-border, rgba(42, 120, 214, .25)); background: var(--info-bg, #eef5ff); }
+/* La marca se dibuja (círculo + visto con bordes): un carácter «✓» no está en todas las fuentes. */
+.bm-producto.activo::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--info-fg, #2a78d6); box-shadow: 0 0 0 2px var(--surface, #fff);
+}
+.bm-producto.activo::before {
+  content: ''; position: absolute; top: 10px; right: 14px; width: 5px; height: 10px; z-index: 1;
+  border: solid var(--surface, #fff); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+}
+/* La foto, sobre blanco también en oscuro: es catálogo. */
+.bm-producto-foto {
+  aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  background: #fff;
+}
+.bm-producto-foto img { width: 100%; height: 100%; object-fit: contain; }
+.bm-producto-foto mat-icon { color: #94a3b8; }
+.bm-producto-nombre { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.bm-producto-cat { font-size: 11.5px; color: var(--muted); }
+.bm-producto.activo .bm-producto-cat { color: var(--text-2); }
+.bm-producto-valor { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.bm-especial-info {
+  display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 8px 10px;
+  border-radius: 10px; background: var(--info-bg, #eef5ff); color: var(--text); font-size: 14px;
+}
+.bm-especial-info mat-icon { flex: none; color: var(--info-fg, #2a78d6); }
+.bm-aviso {
+  background: var(--warn-bg, #fef3c7); color: var(--text); border: 1px solid var(--warn-border, #fde68a);
+  border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+}
+.bm-aviso .autz-atajo { margin-left: 6px; }
+
+/* ── Carrito de productos especiales (R4-T5, reunión 27-nov) ── */
+.bm-ayuda-carrito { margin: 8px 0 0; }
+.bm-producto-cantidad {
+  position: absolute; top: 6px; left: 6px; z-index: 1; min-width: 26px; padding: 1px 6px; border-radius: 999px;
+  background: var(--info-fg, #2a78d6); color: var(--surface, #fff); font-size: 12px; font-weight: 700; line-height: 20px;
+}
+.bm-producto-marca {
+  align-self: center; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; line-height: 1.5;
+}
+.bm-producto-marca.supera { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-border, transparent); }
+
+.bm-carrito {
+  margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-3, var(--surface-2)); min-width: 0;
+}
+.bm-carrito-lineas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bm-carrito-linea {
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px 10px;
+  padding: 6px 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
+}
+.bm-carrito-linea.supera { border-color: var(--warn-border, var(--warn-fg)); }
+.bm-carrito-foto {
+  width: 48px; height: 48px; border-radius: 8px; overflow: hidden; display: inline-flex; align-items: center;
+  justify-content: center; background: #fff; border: 1px solid var(--border);
+}
+.bm-carrito-foto img { width: 100%; height: 100%; object-fit: contain; }
+.bm-carrito-foto mat-icon { color: #94a3b8; }
+.bm-carrito-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.bm-carrito-texto strong { font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.bm-carrito-texto small { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.bm-carrito-supera { color: var(--warn-fg); font-weight: 700; }
+.bm-carrito-cantidad { display: inline-flex; align-items: center; gap: 4px; }
+.bm-carrito-uno { font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.bm-cant, .bm-quitar {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer;
+  min-height: 32px !important;
+}
+.bm-cant mat-icon, .bm-quitar mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.bm-cant:disabled, .bm-quitar:disabled { opacity: .45; cursor: not-allowed; }
+.bm-cant:focus-visible, .bm-quitar:focus-visible { outline: 2px solid var(--info-fg, #2a78d6); outline-offset: 2px; }
+.bm-quitar { color: var(--danger-fg); }
+.bm-cant-valor { min-width: 24px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bm-carrito-subtotal { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+.bm-carrito-total {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 10px 2px 0;
+  font-size: 14px; color: var(--text-2);
+}
+.bm-carrito-total strong { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.bm-error { border-color: var(--danger-border, var(--danger-fg)); background: var(--danger-bg); }
+.bm-valor-fijo { background: var(--surface-3, var(--surface-2)); cursor: default; }
+.autz-productos-elegidos { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.autz-productos-elegidos .autz-producto-elegido { margin: 0; }
+
+/* En el celular la línea se parte en dos renglones: foto + nombre arriba, cantidad, subtotal y quitar abajo. */
+@media (max-width: 520px) {
+  .bm-carrito-linea { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .bm-carrito-cantidad { grid-column: 2; }
+  .bm-carrito-subtotal { grid-column: 3; grid-row: 2; }
+  .bm-quitar { grid-column: 3; grid-row: 1; }
+}
+
+/* Ayuda, centavos y error del valor: cada uno en su renglón (no «…productos.Supera el cupo…»). */
+#bm-valor-ayuda > span { display: block; }

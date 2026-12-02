@@ -1,0 +1,90 @@
+<section class="so">
+  <header>
+    <h1>Solicitudes</h1>
+    <p>Pedidos de usuarios, accesos y documentos.</p>
+  </header>
+
+  <form class="so__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Estado</mat-label>
+      <mat-select name="estado" [(ngModel)]="filtros.estado">
+        <mat-option [value]="undefined">Todos</mat-option>
+        @for (e of estados; track e.valor) { <mat-option [value]="e.valor">{{ e.texto }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo</mat-label>
+      <mat-select name="tipo" [(ngModel)]="filtros.tipo">
+        <mat-option [value]="undefined">Todos</mat-option>
+        @for (t of tipos; track t.valor) { <mat-option [value]="t.valor">{{ t.texto }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Buscar</mat-label>
+      <input matInput name="texto" [(ngModel)]="texto" /></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+    <button mat-stroked-button type="button" (click)="creando.set(true)"><mat-icon>add</mat-icon>Nueva solicitud</button>
+  </form>
+
+  @if (error(); as e) { <p class="so__error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="so__aviso" role="status">{{ a }}</p> }
+
+  @if (creando()) {
+    <app-area-solicitud-formulario [contexto]="contexto()" (creada)="creada($event)" (cancelado)="creando.set(false)" />
+  }
+
+  <app-tabla-estandar id="area-solicitudes" titulo="Solicitudes" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()"
+    vacio="No hay solicitudes con estos filtros." (filaClick)="abrir($event)" />
+
+  @if (siguiente() !== null) {
+    <button mat-stroked-button class="so__mas" [disabled]="cargando()" (click)="verMas()">Ver más antiguas</button>
+  }
+
+  @if (detalle(); as d) {
+    <article class="so__detalle">
+      <div class="so__cabeza">
+        <h2>{{ d.solicitud.titulo }}</h2>
+        <button mat-icon-button aria-label="Cerrar" (click)="detalle.set(null)"><mat-icon>close</mat-icon></button>
+      </div>
+      <dl class="so__datos">
+        <div><dt>N.º</dt><dd>{{ d.solicitud.id }}</dd></div>
+        <div><dt>Tipo</dt><dd>{{ textoTipo[d.solicitud.tipo] ?? d.solicitud.tipo }}</dd></div>
+        <div><dt>Estado</dt><dd>{{ textoEstado[d.solicitud.estado] ?? d.solicitud.estado }}</dd></div>
+        <div><dt>Pidió</dt><dd>{{ d.solicitud.solicitanteNombre || d.solicitud.solicitanteId }}</dd></div>
+        @if (d.solicitud.asignadoNombre) { <div><dt>La revisa</dt><dd>{{ d.solicitud.asignadoNombre }}</dd></div> }
+        @if (d.solicitud.clienteNombre) { <div><dt>Empresa usuaria</dt><dd>{{ d.solicitud.clienteNombre }}</dd></div> }
+        @for (x of datosVisibles(d.solicitud); track x.etiqueta) { <div><dt>{{ x.etiqueta }}</dt><dd>{{ x.valor }}</dd></div> }
+      </dl>
+      @if (d.solicitud.descripcion) { <p class="so__texto">{{ d.solicitud.descripcion }}</p> }
+      @if (d.solicitud.motivoResolucion) { <p class="so__texto">Resolución: {{ d.solicitud.motivoResolucion }}</p> }
+      @if (d.solicitud.administracionEstado === 'PENDIENTE') {
+        <p class="so__pendiente" role="status"><mat-icon aria-hidden="true">pending_actions</mat-icon>Aprobada, pero falta que administración haga el cambio en la cuenta.</p>
+      }
+
+      @if (abierta(d.solicitud) || d.solicitud.administracionEstado === 'PENDIENTE') {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Motivo o nota</mat-label>
+          <input matInput name="resolucion" maxlength="2000" [(ngModel)]="resolucion" [ngModelOptions]="{ standalone: true }" /></mat-form-field>
+      }
+      <div class="so__botones">
+        @if (abierta(d.solicitud) && contexto()?.puedeAtender) {
+          <button mat-stroked-button [disabled]="ocupado()" (click)="tomar(d.solicitud.id)">Tomar</button>
+          <button mat-flat-button [disabled]="ocupado()" (click)="aprobar(d.solicitud.id)">Aprobar</button>
+          <button mat-stroked-button [disabled]="ocupado()" (click)="rechazar(d.solicitud.id)">Rechazar</button>
+        }
+        @if (abierta(d.solicitud) && esMia(d.solicitud)) {
+          <button mat-stroked-button [disabled]="ocupado()" (click)="cancelar(d.solicitud.id)">Cancelar solicitud</button>
+        }
+        @if (d.solicitud.administracionEstado === 'PENDIENTE' && contexto()?.puedeMarcarAdministracion) {
+          <button mat-flat-button [disabled]="ocupado()" (click)="administracionHecha(d.solicitud.id)">Ya se hizo en administración</button>
+        }
+      </div>
+
+      <h3>Historial</h3>
+      <ul class="so__eventos">
+        @for (e of d.eventos; track e.id) {
+          <li><strong>{{ textoEvento[e.tipo] ?? e.tipo }}</strong> · {{ e.actorNombre || 'Sin nombre' }} · {{ fecha(e.en) }}
+            @if (e.texto) { <div>{{ e.texto }}</div> }</li>
+        }
+      </ul>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Comentario</mat-label>
+        <input matInput name="comentario" maxlength="2000" [(ngModel)]="comentario" [ngModelOptions]="{ standalone: true }" /></mat-form-field>
+      <button mat-stroked-button class="so__mas" [disabled]="ocupado() || !comentario.trim()" (click)="comentar(d.solicitud.id)">Comentar</button>
+    </article>
+  }
+</section>

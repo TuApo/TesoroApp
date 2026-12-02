@@ -1,0 +1,198 @@
+<section class="tsr-tarjeta" aria-labelledby="hc-titulo">
+  <h2 id="hc-titulo"><mat-icon>history</mat-icon> Cargas de saldos hechas</h2>
+  <p class="tes-parrafo">
+    Cada cruce queda guardado: los que solo se previsualizaron («solo cruce») y los que se aplicaron. Abre uno
+    para ver el antes y el después de cada persona, o bájalo a Excel.
+  </p>
+
+  @if (error(); as e) {
+    @if (esMigracionPendiente(e)) {
+      <div class="tsr-alerta info" role="status">
+        <mat-icon>info</mat-icon>
+        <div>
+          <span class="titulo">Todavía no hay historial de cargas</span>
+          <span class="detalle">
+            El servidor aún no tiene dónde guardar las cargas (falta una actualización de su base de datos).
+            Los cruces se pueden hacer y exportar igual desde «Actualizar saldos».
+          </span>
+        </div>
+      </div>
+    } @else if (!e.sinPermiso) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar el historial de cargas' }}</span>
+          <span class="detalle">{{ textoDeError(e) }}</span>
+          <div class="tes-reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          </div>
+        </div>
+      </div>
+    }
+  } @else {
+    @if (errorExcel(); as ex) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div><span class="titulo">No se descargó el Excel de la carga</span><span class="detalle">{{ textoDeError(ex) }}</span></div>
+      </div>
+    }
+
+    <app-tabla-estandar
+      id="tesoreria-cargas-saldos-historial"
+      titulo="Cargas de saldos"
+      modulo="Tesorería"
+      vacio="Todavía no se ha hecho ninguna carga de saldos."
+      textoDetalle="Abrir"
+      [busqueda]="false"
+      [datos]="cargas()"
+      [columnas]="columnas"
+      [filaId]="idCarga"
+      [seleccionable]="false"
+      [pegable]="false"
+      [cargando]="cargando()"
+      [totalServidor]="total()"
+      [paginaServidor]="pagina()"
+      [filasPorPagina]="porPagina()"
+      [opcionesPorPagina]="[25, 50, 100]"
+      (paginaCambio)="paginar($event)"
+      (filaClick)="abrir($event)">
+
+      <ng-template tablaAcciones let-c>
+        <button type="button" class="tes-enlace" (click)="descargarExcel(c)" [disabled]="descargandoId() !== null">
+          {{ descargandoId() === c.id ? 'Generando…' : 'Excel' }}
+        </button>
+      </ng-template>
+    </app-tabla-estandar>
+  }
+</section>
+
+@if (cargandoDetalle() && !detalle()) {
+  <div class="tsr-tarjeta tsr-cargando" role="status">Abriendo la carga…</div>
+}
+
+@if (errorDetalle(); as ed) {
+  <div class="tsr-alerta critica" role="alert">
+    <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+    <div><span class="titulo">No se pudo abrir la carga</span><span class="detalle">{{ textoDeError(ed) }}</span></div>
+  </div>
+}
+
+@if (detalle(); as d) {
+  <section class="tsr-tarjeta" id="hc-detalle" aria-labelledby="hc-detalle-titulo">
+    <div class="tsr-cabecera" style="margin-bottom: 12px">
+      <div>
+        <h2 id="hc-detalle-titulo" style="margin: 0 0 4px; font-size: 16px">
+          Carga n.º {{ d.id }} · {{ d.estado === 'APLICADA' ? 'aplicada' : d.estado === 'DESHECHA' ? 'aplicada y luego deshecha' : 'solo cruce (no cambió saldos)' }}
+        </h2>
+        <p>
+          Corte del {{ fechaCorta(d.fecha_corte) || '—' }} · hecha por {{ d.creado_por || '—' }} el {{ fechaHora(d.creado_en) || '—' }}
+          @if (d.aplicado_en) { · aplicada el {{ fechaHora(d.aplicado_en) }} }
+          @if (d.observacion) { · «{{ d.observacion }}» }
+          @if (d.deshecha_en) {
+            <br />Deshecha el {{ fechaHora(d.deshecha_en) }} por {{ d.deshecha_por || '—' }}
+            @if (d.deshacer_observacion) { · «{{ d.deshacer_observacion }}» }
+            · {{ conMiles(d.restauradas ?? 0) || '0' }} restauradas, {{ conMiles(d.no_restauradas ?? 0) || '0' }} no (cambiaron después)
+          }
+        </p>
+      </div>
+      <div class="tsr-acciones">
+        <button type="button" class="tsr-boton" (click)="descargarExcel(d)" [disabled]="descargandoId() !== null">
+          <mat-icon>download</mat-icon> {{ descargandoId() === d.id ? 'Generando…' : 'Excel de esta carga' }}
+        </button>
+        <button type="button" class="tsr-boton" (click)="cerrarDetalle()"><mat-icon>close</mat-icon> Cerrar</button>
+      </div>
+    </div>
+
+    <div class="tsr-cifras tes-totales" style="--tes-base-cifra: 130px">
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.filas) || '0' }}</span><span class="etiqueta">Filas</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.validas) || '0' }}</span><span class="etiqueta">Cruzan</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.suben) || '0' }}</span><span class="etiqueta">Suben</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.bajan) || '0' }}</span><span class="etiqueta">Bajan</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.sin_cambio) || '0' }}</span><span class="etiqueta">Sin cambio</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.no_encontradas) || '0' }}</span><span class="etiqueta">No encontradas</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.invalidas) || '0' }}</span><span class="etiqueta">Inválidas</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(d.resumen.duplicadas) || '0' }}</span><span class="etiqueta">Repetidas</span></div>
+    </div>
+
+    @if (deshecha(); as r) {
+      <div class="tsr-alerta info" role="status" style="margin: 12px 0">
+        <mat-icon>undo</mat-icon>
+        <div>
+          <span class="titulo">Carga n.º {{ r.carga_id }} deshecha</span>
+          <span class="detalle">
+            A {{ conMiles(r.restauradas) || '0' }} {{ r.restauradas === 1 ? 'persona se le devolvió' : 'personas se les devolvió' }} el saldo y el fondo de antes.
+            @if (r.no_restauradas > 0) {
+              {{ conMiles(r.no_restauradas) }} no se tocaron porque su saldo cambió después de la carga
+              @if (r.cedulas_no_restauradas.length) { ({{ r.cedulas_no_restauradas.join(', ') }}{{ r.no_restauradas > r.cedulas_no_restauradas.length ? '…' : '' }}) }.
+            }
+          </span>
+        </div>
+      </div>
+    }
+
+    @if (puedeDeshacerDetalle()) {
+      <details class="hc-deshacer" style="margin: 12px 0">
+        <summary class="tsr-boton pequeno" style="display: inline-flex; gap: 6px; align-items: center; cursor: pointer">
+          <mat-icon>undo</mat-icon> Deshacer esta aplicación
+        </summary>
+        <app-tes-modo-prueba [compacto]="true" />
+        <div class="tsr-alerta aviso" style="margin-top: 10px">
+          <mat-icon>warning_amber</mat-icon>
+          <div>
+            <span class="titulo">Se devuelve el saldo y el fondo que había antes de esta carga</span>
+            <span class="detalle">
+              Solo a quien no haya cambiado después; los demás se dejan como están y se listan. Solo se puede deshacer
+              la última carga aplicada. Queda constancia de quién lo hizo y por qué.
+            </span>
+            <div class="tes-filtros" style="margin-top: 10px">
+              <div class="tsr-campo doble">
+                <label for="hc-motivo-deshacer">Por qué se deshace (mínimo 5 caracteres)</label>
+                <input #campoMotivo id="hc-motivo-deshacer" type="text" maxlength="250" autocomplete="off"
+                       placeholder="Ej.: se subió la plantilla de la quincena equivocada"
+                       [value]="motivoDeshacer()" (input)="motivoDeshacer.set(campoMotivo.value)" />
+              </div>
+            </div>
+            <label style="display: flex; gap: 8px; align-items: center; margin-top: 8px">
+              <input type="checkbox" [checked]="confirmoDeshacer()" (change)="confirmoDeshacer.set($any($event.target).checked)" />
+              Entiendo que esto cambia los saldos de las personas de esta carga
+            </label>
+            @if (errorDeshacer(); as ed) {
+              <p class="tes-error-campo" role="alert">{{ ed.mensaje }}</p>
+            }
+            <div class="tes-botonera" style="margin-top: 10px">
+              <button type="button" class="tsr-boton principal" id="hc-deshacer" (click)="deshacer()"
+                      [disabled]="!motivoDeshacerValido() || !confirmoDeshacer() || deshaciendo()" [attr.aria-busy]="deshaciendo()">
+                <mat-icon>undo</mat-icon> {{ deshaciendo() ? 'Deshaciendo…' : 'Deshacer la carga n.º ' + d.id }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </details>
+    }
+
+    <div class="tes-opciones" role="group" aria-label="Qué filas ver" style="margin-bottom: 12px">
+      <span class="rotulo">Ver</span>
+      @for (e of estadosDeFila; track e.id) {
+        <button type="button" class="tes-chip" [attr.aria-pressed]="estadoFila() === e.id" (click)="verEstado(e.id)">{{ e.etiqueta }}</button>
+      }
+    </div>
+
+    <app-tabla-estandar
+      id="tesoreria-cargas-saldos-detalle"
+      titulo="Carga de saldos (página visible)"
+      modulo="Tesorería"
+      vacio="No hay filas de este tipo en la carga."
+      [busqueda]="false"
+      [datos]="d.filas.items"
+      [columnas]="columnasFilas"
+      [filaId]="idFila"
+      [seleccionable]="false"
+      [pegable]="false"
+      [cargando]="cargandoDetalle()"
+      [totalServidor]="d.filas.total"
+      [paginaServidor]="paginaFilas()"
+      [filasPorPagina]="porPaginaFilas()"
+      [opcionesPorPagina]="[25, 50, 100, 200]"
+      (paginaCambio)="paginarFilas($event)" />
+  </section>
+}

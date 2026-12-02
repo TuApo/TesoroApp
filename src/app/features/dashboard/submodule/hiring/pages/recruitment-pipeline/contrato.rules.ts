@@ -288,6 +288,27 @@ export function contratoFirmado(
   return !(inicio && esAnteriorA(firma.firmada_en, String(inicio)));
 }
 
+/** Lo que `contratoFirmado` necesita de la firma: si está FIRMADA y cuándo. */
+export interface FirmaVigente { estado?: string | null; firmada_en?: string | null; }
+
+/**
+ * La firma del contrato en curso para `contratoFirmado`, contando la de la OFICINA (23-nov-2026,
+ * CC 1118836926: firmó en la oficina y el aviso decía «Sin firmar» porque solo se miraba la última
+ * solicitud por correo, que seguía pendiente). Con algún documento ya firmado para este contrato,
+ * por correo o en la oficina, cuenta como firmado: misma regla que ms-hr para la baja (una firma
+ * FIRMADA del proceso). Un ms-templates anterior no manda `firmas_contrato`: queda el correo, como antes.
+ */
+export function firmaDelContrato(
+  e: {
+    ultima?: FirmaVigente | null;
+    firmas_contrato?: { firmados?: number | null; ultima_firma_en?: string | null } | null;
+  } | null | undefined,
+): FirmaVigente | null {
+  const c = e?.firmas_contrato;
+  if (c && Number(c.firmados) > 0) return { estado: 'FIRMADA', firmada_en: c.ultima_firma_en ?? null };
+  return e?.ultima ?? null;
+}
+
 /**
  * Tipos documentales de la PERSONA, no del contrato: hoja de vida (15 y 28), cédula (29 y
  * sus caras 237/238), firma (87), huella (88) y foto (89). Valen para todos sus contratos.
@@ -351,6 +372,55 @@ export interface ContratoEnCurso {
   inicio: string | null;
   /** ¿Se ve en el sobre un proceso anterior con contrato (vigente o dado de baja)? */
   anterior: boolean;
+  /**
+   * Primera firma del contrato de este proceso (ISO UTC), si ya se firmó: hasta ahí valen sus antecedentes.
+   * Ver `selloDeProceso` y `esPosteriorALaFirma`.
+   */
+  selladoEn?: string | null;
+}
+
+/**
+ * Antecedentes y consultas de robots (ms-documents 2-12: procuraduría 3, contraloría 4, OFAC 5, policivos 6,
+ * ADRES 7, Sisbén 8, fondo de pensión 9, medidas correctivas 10, AFP 11, rama judicial 12).
+ */
+export const TIPOS_DOC_ANTECEDENTE: ReadonlySet<number> = new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+/** `sello_firma` del sobre de ms-hr (`SelloFirmaSobreAdvice`): contratos firmados de la persona. */
+export interface SelloFirma {
+  /** El contrato firmado que hoy frena las reconsultas (null tras la baja o con un proceso nuevo). */
+  vigente?: { proceso_id: number | string; sellado_en: string } | null;
+  procesos?: { proceso_id: number | string; sellado_en: string }[] | null;
+  /** Jefe de Área, Gerencia o Administración: pueden volver a consultar y cambiar veredictos. */
+  puede_modificar?: boolean | null;
+}
+
+/**
+ * Hora de la primera firma del contrato del proceso, o null si ese proceso no tiene firma.
+ *
+ * Pedido 2026-11-28: lo firmado es inamovible. Un contrato firmado el 12-nov debe seguir mostrando los
+ * antecedentes que se revisaron para firmarlo aunque el 13 se hayan vuelto a consultar (al auditar se veía
+ * la consulta del día siguiente). El dato lo pone ms-hr en el sobre (`sello_firma`).
+ */
+export function selloDeProceso(candidato: any, procesoId: unknown): string | null {
+  if (procesoId == null || procesoId === '') return null;
+  const s = candidato?.sello_firma as SelloFirma | null | undefined;
+  const p = (s?.procesos ?? []).find((x) => String(x?.proceso_id) === String(procesoId));
+  return p?.sellado_en ? String(p.sellado_en) : null;
+}
+
+/**
+ * ¿Es una consulta de antecedentes cargada DESPUÉS de la firma del contrato en curso? Entonces no es la que se
+ * revisó para firmarlo: no se muestra con ese contrato (queda en el expediente de la persona para el siguiente).
+ * Lo etiquetado con otro proceso lo decide `esDocumentoDeOtroContrato`.
+ */
+export function esPosteriorALaFirma(doc: any, curso: ContratoEnCurso | null): boolean {
+  const corte = msDeFecha(curso?.selladoEn);
+  if (!doc || !curso || !Number.isFinite(corte)) return false;
+  if (!TIPOS_DOC_ANTECEDENTE.has(tipoDeDoc(doc))) return false;
+  const proceso = doc?.proceso_id;
+  if (proceso != null && proceso !== '' && String(proceso) !== curso.procesoId) return false;
+  const f = msDeFecha(fechaDeDoc(doc));
+  return Number.isFinite(f) && f > corte;
 }
 
 /**
@@ -387,7 +457,7 @@ export function contratoEnCurso(candidato: any): ContratoEnCurso | null {
     ?? entrevistas.find(e => String(e?.proceso?.id) === String(vigente.id))?.created_at;
   const inicio = fiable && creada ? String(creada) : null;
   if (!anterior && inicio == null) return null;
-  return { procesoId: String(vigente.id), inicio, anterior };
+  return conSello({ procesoId: String(vigente.id), inicio, anterior }, candidato);
 }
 
 /**
@@ -404,7 +474,13 @@ export function cursoDeDocumentos(candidato: any, procesoId?: unknown): Contrato
   const curso = contratoEnCurso(candidato);
   if (curso) return curso;
   const id = procesoId ?? procesoVigente(candidato)?.id;
-  return id == null || id === '' ? null : { procesoId: String(id), inicio: null, anterior: false };
+  return id == null || id === '' ? null : conSello({ procesoId: String(id), inicio: null, anterior: false }, candidato);
+}
+
+/** Agrega `selladoEn` solo si el proceso tiene firma: sin ella el curso queda igual que antes. */
+function conSello(curso: ContratoEnCurso, candidato: any): ContratoEnCurso {
+  const selladoEn = selloDeProceso(candidato, curso.procesoId);
+  return selladoEn ? { ...curso, selladoEn } : curso;
 }
 
 /**
@@ -428,7 +504,7 @@ export function esDocumentoDeOtroContrato(doc: any, curso: ContratoEnCurso | nul
   if (TIPOS_DOC_SOLO_DEL_PROCESO.has(tipo)) return true;
   if (curso.inicio == null) return false;
   if (!curso.anterior && TIPOS_DOC_PREVIOS_AL_PROCESO.has(tipo)) return false;
-  return esAnteriorA(doc?.created_at ?? doc?.uploaded_at, curso.inicio);
+  return esAnteriorA(fechaDeDoc(doc), curso.inicio);
 }
 
 /**
@@ -455,23 +531,86 @@ export function filtroOtroContrato(curso: ContratoEnCurso | null, docs: readonly
   let corte = NaN;
   for (const d of lista) {
     if (!esDeOtroContratoSeguro(d, c)) continue;
-    const f = msDeFecha(d?.created_at ?? d?.uploaded_at);
+    const f = msDeFecha(fechaDeDoc(d));
     if (Number.isFinite(f) && !(f <= corte)) corte = f;
   }
-  return (doc: any) => {
+  const oculto = (doc: any): boolean => {
     if (esDocumentoDeOtroContrato(doc, c)) return true;
+    // Contrato firmado: sus antecedentes son los consultados hasta la firma (pedido 2026-11-28).
+    if (esPosteriorALaFirma(doc, c)) return true;
     if (!Number.isFinite(corte) || !doc) return false;
     const proceso = doc?.proceso_id;
     if (proceso != null && proceso !== '') return false;
     if (TIPOS_DOC_DE_LA_PERSONA.has(tipoDeDoc(doc))) return false;
-    const f = msDeFecha(doc?.created_at ?? doc?.uploaded_at);
+    const f = msDeFecha(fechaDeDoc(doc));
     return Number.isFinite(f) && f <= corte;
   };
+  const rescatados = rescateAntesDeLaFirma(c, lista, oculto);
+  if (!rescatados.size) return oculto;
+  return (doc: any) => !rescatados.has(doc) && !rescatados.has(claveDoc(doc)) && oculto(doc);
+}
+
+/**
+ * Contrato firmado sin consulta propia de una fuente: vale la ÚLTIMA consulta de esa fuente anterior a la firma.
+ *
+ * Con el contrato firmado no se vuelve a consultar para él (lo posterior a la firma se esconde), así que si entre
+ * el arranque del proceso y la firma no se cargó ningún PDF de una fuente, la regla de «otro contrato» dejaba esa
+ * tarjeta vacía PARA SIEMPRE: forzar no servía, porque lo nuevo nace después de la firma. Caso CC 1072261583
+ * (proceso 326736, firmado 2026-11-28 17:43:56 UTC): la consulta del 17-nov 20:16 UTC cayó 1,5 h antes de abrir el
+ * proceso y la del 18-nov la guardó el sync legacy como versión del documento de febrero; las 6 fuentes en blanco.
+ * Lo que había en el expediente al firmar es lo que se revisó para firmar: ese PDF es el del contrato.
+ *
+ * Solo antecedentes (TIPOS_DOC_ANTECEDENTE), sin etiqueta o con la de este proceso, y con fecha hasta la firma.
+ * Sin firma, o con alguna consulta de la fuente a la vista, no cambia nada.
+ */
+function rescateAntesDeLaFirma(curso: ContratoEnCurso, lista: readonly any[], oculto: (doc: any) => boolean): Set<unknown> {
+  const salida = new Set<unknown>();
+  const firma = msDeFecha(curso.selladoEn);
+  if (!Number.isFinite(firma) || !lista.length) return salida;
+  const conVista = new Set<number>();
+  const mejor = new Map<number, { doc: any; f: number }>();
+  for (const d of lista) {
+    if (!d) continue;
+    const tipo = tipoDeDoc(d);
+    if (!TIPOS_DOC_ANTECEDENTE.has(tipo)) continue;
+    if (!oculto(d)) { conVista.add(tipo); continue; }
+    const proceso = d?.proceso_id;
+    if (proceso != null && proceso !== '' && String(proceso) !== curso.procesoId) continue;
+    const f = msDeFecha(fechaDeDoc(d));
+    if (!Number.isFinite(f) || f > firma) continue;
+    const previo = mejor.get(tipo);
+    if (!previo || f > previo.f || (f === previo.f && Number(d?.id) > Number(previo.doc?.id))) mejor.set(tipo, { doc: d, f });
+  }
+  for (const [tipo, { doc }] of mejor) {
+    if (conVista.has(tipo)) continue;
+    salida.add(doc);
+    const k = claveDoc(doc);
+    if (k != null) salida.add(k);
+  }
+  return salida;
+}
+
+/** id del documento como texto, para reconocerlo aunque la pantalla filtre una copia de la fila. */
+function claveDoc(doc: any): string | null {
+  const id = doc?.id;
+  return id == null || id === '' ? null : `id:${id}`;
 }
 
 function tipoDeDoc(doc: any): number {
   const t = doc?.type;
   return Number(t && typeof t === 'object' ? t.id : t);
+}
+
+/**
+ * Fecha con la que se cortan los documentos. Antecedentes (TIPOS_DOC_ANTECEDENTE): la del PDF que se sirve
+ * (`uploaded_at`, que ms-documents da por versión vigente desde 2026-11-28): el sync legacy guarda las reconsultas
+ * como versión nueva de un documento viejo y con `created_at` parecían de febrero (caso CC 1072261583). Lo demás
+ * sigue con la de creación: la firma del contrato, por ejemplo, agrega versiones al documento del contrato.
+ */
+function fechaDeDoc(doc: any): unknown {
+  return TIPOS_DOC_ANTECEDENTE.has(tipoDeDoc(doc))
+    ? (doc?.uploaded_at ?? doc?.created_at)
+    : (doc?.created_at ?? doc?.uploaded_at);
 }
 
 /** De otro contrato sin depender de fechas: etiqueta de otro proceso, o de la contratación sin etiqueta. */

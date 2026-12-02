@@ -6,8 +6,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatToolbarModule } from '@angular/material/toolbar';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -67,8 +65,6 @@ const QUINCENA_MAPPING: Record<string, string> = {
     MatCardModule,
     MatProgressBarModule,
     MatProgressSpinnerModule,
-    MatToolbarModule,
-    MatChipsModule,
     MatTooltipModule,
     MatSelectModule,
     MatFormFieldModule,
@@ -76,7 +72,7 @@ const QUINCENA_MAPPING: Record<string, string> = {
     StandardFilterTable,
   ],
   templateUrl: './quincenas.component.html',
-  styleUrls: ['./quincenas.component.css'],
+  styleUrls: ['../../styles/fin-comun.css', './quincenas.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class QuincenasComponent {
@@ -150,7 +146,7 @@ export class QuincenasComponent {
     reader.onload = (e: ProgressEvent<FileReader>) => {
       this.ngZone.run(() => {
         this.loadProgress.set(30);
-        this.loadingSheet.set('Parseando Excel...');
+        this.loadingSheet.set('Leyendo el Excel…');
         this.cdr.detectChanges();
       });
 
@@ -207,7 +203,7 @@ export class QuincenasComponent {
         Swal.fire({
           icon: 'success',
           title: 'Archivo cargado',
-          html: `<b>${tabs.length}</b> hojas y <b>${totalRowCount.toLocaleString()}</b> registros cargados correctamente.`,
+          html: `<b>${tabs.length}</b> hojas y <b>${totalRowCount.toLocaleString('es-CO')}</b> registros cargados correctamente.`,
           timer: 2500,
           showConfirmButton: false,
         });
@@ -287,7 +283,7 @@ export class QuincenasComponent {
       });
 
     const displayName = totalRowsInSheet > this.MAX_ROWS_PER_SHEET
-      ? `${sheetName} (${this.MAX_ROWS_PER_SHEET.toLocaleString()} de ${totalRowsInSheet.toLocaleString()})`
+      ? `${sheetName} (${this.MAX_ROWS_PER_SHEET.toLocaleString('es-CO')} de ${totalRowsInSheet.toLocaleString('es-CO')})`
       : sheetName;
 
     return {
@@ -323,7 +319,7 @@ export class QuincenasComponent {
       Swal.fire({
         icon: 'success',
         title: 'Datos guardados',
-        html: `Se guardaron <b>${result.total_hojas}</b> hojas con <b>${result.total_registros.toLocaleString()}</b> registros en la base de datos.`,
+        html: `Se guardaron <b>${result.total_hojas}</b> hojas con <b>${result.total_registros.toLocaleString('es-CO')}</b> registros en el servidor.`,
         timer: 3000,
         showConfirmButton: false,
       });

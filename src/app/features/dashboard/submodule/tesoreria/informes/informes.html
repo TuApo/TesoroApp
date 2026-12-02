@@ -1,0 +1,252 @@
+<div class="tsr-pagina">
+
+  <!-- Lo de hoy y lo pendiente, aparte del rango del informe (el informe ya tiene sus propios filtros). -->
+  <app-tes-mini-tablero [filtros]="[]" />
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Informes de tesorería</h1>
+      <p>
+        Cuánto se autorizó y cuánto se ejecutó de verdad en el rango que elijas, por concepto, día, sede, quién
+        autorizó y número de cuotas. Lo anulado no suma.
+      </p>
+    </div>
+    @if (vista() === 'tablero') {
+    <div class="tsr-acciones">
+      <a class="tsr-boton" routerLink="/dashboard/tesoreria/historial" [queryParams]="enlaceHistorial()"
+         title="Ver, fila a fila, los movimientos de este mismo filtro">
+        <mat-icon>table_view</mat-icon> Ver en el historial
+      </a>
+      <button type="button" class="tsr-boton" (click)="cargar()" [disabled]="cargando()">
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+      <button type="button" class="tsr-boton principal" id="inf-excel" (click)="descargarExcel()"
+              [disabled]="!puedeDescargar()" [attr.aria-busy]="descargando()"
+              title="Excel con una hoja de resumen y una por cada tipo de bono (mercado, feria, calamidad, programado)">
+        <mat-icon>download</mat-icon>
+        {{ descargando() ? 'Generando Excel…' : 'Excel consolidado' }}
+      </button>
+    </div>
+    }
+  </header>
+
+  <div class="tes-pestanas" role="tablist" aria-label="Vistas de informes">
+    <button type="button" class="tes-pestana" role="tab" id="inf-vista-tablero" [attr.aria-selected]="vista() === 'tablero'"
+            (click)="elegirVista('tablero')"><mat-icon>insights</mat-icon> Tablero</button>
+    <button type="button" class="tes-pestana" role="tab" id="inf-vista-sin-ejecutar" [attr.aria-selected]="vista() === 'sin-ejecutar'"
+            (click)="elegirVista('sin-ejecutar')"><mat-icon>hourglass_top</mat-icon> Bonos sin ejecutar</button>
+  </div>
+
+  @if (vista() === 'sin-ejecutar') {
+    <app-tes-sin-ejecutar [plazoInicial]="plazoInicial" />
+  } @else {
+
+  <!-- ── Filtros ── -->
+  <section class="tsr-tarjeta" aria-label="Filtros del informe">
+    <!-- 20-nov (reunión con Nathalia): a la vista solo lo básico; lo específico va en desplegables y en «Más filtros». -->
+    <div class="tes-filtros">
+      <div class="tsr-campo">
+        <label for="inf-periodo">Periodo</label>
+        <select #campoPeriodo id="inf-periodo" (change)="ponerPeriodo(campoPeriodo.value)">
+          <option value="" [selected]="!atajoActivo()">Fechas a mano</option>
+          @for (r of rangosRapidos; track r.id) {
+            <option [value]="r.id" [selected]="atajoActivo() === r.id">{{ r.etiqueta }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="inf-desde">Desde</label>
+        <app-tes-campo-fecha idCampo="inf-desde" [valor]="desde()" (cambio)="ponerDesde($event)" />
+      </div>
+
+      <div class="tsr-campo" [class.con-error]="!!errorRango()">
+        <label for="inf-hasta">Hasta</label>
+        <app-tes-campo-fecha idCampo="inf-hasta" [valor]="hasta()" (cambio)="ponerHasta($event)" />
+      </div>
+
+      <div class="tsr-campo">
+        <label for="inf-concepto">Concepto</label>
+        <select #campoConcepto id="inf-concepto" (change)="ponerConcepto(campoConcepto.value)">
+          <option value="" [selected]="tipos().length !== 1">Todos</option>
+          @for (t of tiposDisponibles(); track t) {
+            <option [value]="t" [selected]="tipos().length === 1 && tipos()[0] === t">{{ etiquetaTipo(t) }}</option>
+          }
+        </select>
+      </div>
+    </div>
+
+    <details class="inf-mas-filtros" [open]="!!temporal() || !!sede() || !!persona()">
+      <summary><mat-icon>tune</mat-icon> Más filtros (temporal, sede, persona)</summary>
+    <div class="tes-filtros">
+      <div class="tsr-campo">
+        <label for="inf-temporal">Temporal</label>
+        <select #campoTemporal id="inf-temporal" (change)="ponerTemporal(campoTemporal.value)">
+          <option value="" [selected]="!temporal()">Todas</option>
+          @for (t of opciones()?.temporales ?? []; track t) {
+            <option [value]="t" [selected]="t === temporal()">{{ t }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="tsr-campo">
+        <label for="inf-sede">Sede</label>
+        <select #campoSede id="inf-sede" (change)="ponerSede(campoSede.value)">
+          <option value="" [selected]="!sede()">Todas</option>
+          @for (s of opciones()?.sedes ?? []; track s) {
+            <option [value]="s" [selected]="s === sede()">{{ etiquetaSede(s) }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="tsr-campo doble inf-campo-persona">
+        <span class="inf-rotulo" id="inf-rotulo-persona">Persona</span>
+        @if (persona(); as p) {
+          <div class="inf-persona" role="group" aria-labelledby="inf-rotulo-persona">
+            <mat-icon>person</mat-icon>
+            <span class="inf-quien">{{ p.nombre || 'Sin nombre' }}</span>
+            <span class="inf-cedula">{{ p.documento }}</span>
+            <button type="button" (click)="quitarPersona()" aria-label="Quitar el filtro de persona" title="Quitar el filtro de persona">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        } @else {
+          <app-buscador-persona (seleccionada)="elegirPersona($event)" />
+        }
+      </div>
+    </div>
+    </details>
+
+    @if (errorRango(); as er) {
+      <p class="tes-error-campo" role="alert">{{ er }}</p>
+    }
+
+  </section>
+
+  <!-- ── Avisos ── -->
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ tituloError() }}</span>
+        <span class="detalle">{{ textoDeError(e) }}</span>
+        <div class="tes-reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="cargar()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (errorDescarga(); as ed) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ tituloErrorDescarga() }}</span>
+        <span class="detalle">{{ textoDeError(ed) }}</span>
+      </div>
+    </div>
+  }
+
+  @if (descargaHecha(); as dh) {
+    <div class="tsr-alerta info" role="status">
+      <mat-icon>task_alt</mat-icon>
+      <div><span class="detalle">{{ dh }}</span></div>
+    </div>
+  }
+
+  @if (cargando() && !tablero()) {
+    <div class="tsr-tarjeta tsr-cargando" role="status">Cargando el informe…</div>
+  }
+
+  @if (tablero(); as t) {
+    <div class="inf-contenido" [class.refrescando]="cargando()" [attr.aria-busy]="cargando()">
+
+      <p class="inf-descripcion"><mat-icon>date_range</mat-icon> {{ descripcion() }}</p>
+
+      <!-- ── Indicadores ── -->
+      <section class="tsr-cifras tes-totales" aria-label="Indicadores del rango">
+        @for (i of indicadores(); track i.etiqueta) {
+          <div class="tsr-cifra" [class]="'tsr-cifra ' + i.clase">
+            <span class="valor">{{ i.valor }}</span>
+            <span class="etiqueta">{{ i.etiqueta }}</span>
+            <span class="nota">{{ i.nota }}</span>
+          </div>
+        }
+      </section>
+
+      @if ((t.kpis.atipicas ?? 0) > 0) {
+        <p class="tes-nota">
+          <mat-icon>report_problem</mat-icon>
+          <span>
+            {{ t.kpis.atipicas === 1 ? 'Hay 1 movimiento' : 'Hay ' + conMiles(t.kpis.atipicas) + ' movimientos' }}
+            con un monto imposible (error de digitación) en este rango. No entran en ninguna cifra ni gráfica.
+          </span>
+        </p>
+      }
+
+      @if (sinMovimientos()) {
+        <div class="tsr-tarjeta tsr-vacio">
+          <mat-icon class="icono">insights</mat-icon>
+          <p>No hay movimientos de tesorería con estos filtros.</p>
+          <p class="sugerencia">Prueba con un rango de fechas más amplio o quita algún filtro.</p>
+        </div>
+      } @else {
+        <!-- ── Gráficas ── -->
+        <div class="inf-rejilla">
+          <app-tes-tarjeta-grafica class="ancha" titulo="Día a día" icono="show_chart"
+            nota="Valor autorizado cada día y valor real de lo que se ejecutó de esas autorizaciones."
+            [grafica]="serieDiaria()" />
+
+          <app-tes-tarjeta-grafica titulo="Por concepto" icono="category"
+            nota="Autorizado y ejecutado de cada tipo de bono o préstamo."
+            [grafica]="porTipo()" />
+
+          <app-tes-tarjeta-grafica titulo="Por número de cuotas" icono="event_repeat"
+            nota="Cuántas autorizaciones se hicieron a cada número de cuotas."
+            [grafica]="porCuotas()" />
+
+          <app-tes-tarjeta-grafica titulo="Por sede" icono="store"
+            nota="Valor de lo autorizado en cada sede (hasta las 20 mayores)."
+            [grafica]="porSede()" />
+
+          <app-tes-tarjeta-grafica titulo="Quién autorizó" icono="badge"
+            nota="Valor autorizado por cada persona que autoriza (hasta las 20 mayores)."
+            [grafica]="porAutorizador()" />
+
+          <app-tes-tarjeta-grafica titulo="Por temporal" icono="apartment"
+            nota="Valor autorizado a los trabajadores de cada temporal."
+            [grafica]="porTemporal()" />
+
+          <!-- ── Quiénes más ── -->
+          <section class="tsr-tarjeta inf-top" aria-labelledby="inf-top-titulo">
+            <h2 id="inf-top-titulo"><mat-icon>leaderboard</mat-icon> Personas con más valor</h2>
+            @if (topPersonas().length) {
+              <p class="inf-top-nota">Toca una persona para ver el informe solo de ella.</p>
+              <ol class="inf-top-lista">
+                @for (f of topPersonas(); track f.persona.numero_documento; let i = $index) {
+                  <li>
+                    <button type="button" class="inf-top-fila" (click)="filtrarPorPersona(f.persona)"
+                            [attr.aria-label]="'Ver el informe de ' + (f.persona.nombre || f.persona.numero_documento)">
+                      <span class="puesto">{{ i + 1 }}</span>
+                      <span class="inf-datos">
+                        <span class="inf-quien">{{ f.persona.nombre || 'Sin nombre' }}</span>
+                        <span class="inf-cedula">{{ f.persona.numero_documento }} · {{ autorizaciones(f.persona.cantidad) }}</span>
+                        <span class="barra" aria-hidden="true"><span [style.width.%]="f.porcentaje"></span></span>
+                      </span>
+                      <span class="monto tes-cifra">{{ pesos(f.persona.monto) }}</span>
+                    </button>
+                  </li>
+                }
+              </ol>
+            } @else {
+              <p class="inf-top-vacio">No hay personas que mostrar en este rango.</p>
+            }
+          </section>
+        </div>
+      }
+    </div>
+  }
+  }
+</div>

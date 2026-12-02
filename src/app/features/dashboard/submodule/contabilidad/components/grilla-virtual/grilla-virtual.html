@@ -1,0 +1,74 @@
+<div class="gv">
+  <div class="gv-barra">
+    @if (filtrable()) {
+      <label class="gv-buscar">
+        <mat-icon>search</mat-icon>
+        <input type="search" class="fin-input" placeholder="Filtrar en lo cargado…" [value]="filtro()" (input)="filtro.set($any($event.target).value)" [attr.aria-label]="'Filtrar ' + etiqueta()" />
+      </label>
+    }
+    <details class="gv-menu">
+      <summary class="fin-btn fin-btn--sm"><mat-icon>view_column</mat-icon> Columnas</summary>
+      <div class="gv-menu__panel">
+        @for (c of columnas(); track c.id) {
+          <label class="fin-check"><input type="checkbox" [checked]="!ocultas().has(c.id)" (change)="alternarColumna(c.id, $any($event.target).checked)" /> {{ c.titulo }}</label>
+        }
+      </div>
+    </details>
+    @if (pantalla()) {
+      <div class="gv-vistas">
+        <select class="fin-select gv-vistas__sel" aria-label="Vista guardada" (change)="aplicarVista($any($event.target).value)">
+          <option value="" [selected]="!vistaId()">Vista guardada…</option>
+          @for (v of vistas(); track v.id) { <option [value]="v.id" [selected]="v.id === vistaId()">{{ v.nombre }}</option> }
+        </select>
+        <input class="fin-input gv-vistas__nombre" maxlength="80" placeholder="Nombre de la vista" aria-label="Nombre de la vista" [value]="nombreVista()" (input)="nombreVista.set($any($event.target).value)" />
+        <button type="button" class="fin-btn fin-btn--sm" (click)="guardarVista()" [disabled]="!nombreVista().trim() || guardandoVista()"><mat-icon>bookmark_add</mat-icon> Guardar</button>
+        @if (vistaId()) {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="borrarVista()" aria-label="Borrar la vista guardada"><mat-icon>delete</mat-icon></button>
+        }
+      </div>
+    }
+    <span class="gv-conteo fin-mute" aria-live="polite">{{ vista().length }} de {{ totalFilas() }}</span>
+  </div>
+  @if (errorVistas()) { <p class="gv-error">{{ errorVistas() }}</p> }
+
+  <div class="gv-hscroll">
+    <div class="gv-rejilla" role="grid" [attr.aria-label]="etiqueta()" [attr.aria-rowcount]="ariaFilas()" [attr.aria-colcount]="visibles().length"
+         [style.min-width.px]="anchoMinimo() + barra()" [style.--gv-columnas]="plantilla()">
+      <div class="gv-fila gv-fila--cab" role="row" aria-rowindex="1" [style.padding-right.px]="barra()">
+        @for (c of visibles(); track c.id; let i = $index) {
+          <div class="gv-celda" role="columnheader" [attr.aria-colindex]="i + 1" [class.gv-celda--cifra]="c.cifra" [attr.aria-sort]="ordenable() ? ariaOrden(c) : null">
+            @if (ordenable()) {
+              <button type="button" class="gv-orden" (click)="ordenar(c)">{{ c.titulo }}@if (orden()?.id === c.id) { <mat-icon aria-hidden="true">{{ orden()!.dir === 'asc' ? 'arrow_upward' : 'arrow_downward' }}</mat-icon> }</button>
+            } @else { {{ c.titulo }} }
+          </div>
+        }
+      </div>
+
+      <cdk-virtual-scroll-viewport class="gv-viewport" role="rowgroup" [itemSize]="alto" [minBufferPx]="alto * 10" [maxBufferPx]="alto * 20" [style.height]="altura()" (scrolledIndexChange)="comprobarBloque()">
+        <div *cdkVirtualFor="let f of vista(); trackBy: trackBy; templateCacheSize: 0; let i = index" class="gv-fila" role="row" [class]="'gv-fila ' + (claseFila()?.(f) ?? '')"
+             [class.gv-fila--clic]="filaClicable()(f)" [class.gv-fila--sel]="seleccion() === claveFila()(f)" [attr.aria-rowindex]="i + 2" [attr.aria-selected]="seleccion() === claveFila()(f)"
+             [attr.tabindex]="filaClicable()(f) ? 0 : null" [style.height.px]="alto" (click)="clicFila(f)" (keydown.enter)="clicFila(f)">
+          @for (c of visibles(); track c.id; let j = $index) {
+            <div role="gridcell" [attr.aria-colindex]="j + 1" [class]="'gv-celda ' + (c.clase?.(f) ?? '')" [class.gv-celda--cifra]="c.cifra" [class.fin-mono]="c.mono" [title]="textoDe(c, f)">
+              @if (esEnlace(c, f)) {
+                <button type="button" class="fin-enlace gv-enlace" (click)="clicCelda(c, f, $event)">{{ textoDe(c, f) }}</button>
+              } @else { {{ textoDe(c, f) }} }
+            </div>
+          }
+        </div>
+      </cdk-virtual-scroll-viewport>
+
+      @if (hayTotales()) {
+        <div class="gv-fila gv-fila--pie" role="row" [attr.aria-rowindex]="ariaFilas()" [style.padding-right.px]="barra()">
+          @for (c of visibles(); track c.id; let i = $index) {
+            <div class="gv-celda" role="gridcell" [attr.aria-colindex]="i + 1" [class.gv-celda--cifra]="c.cifra">
+              @if (c.total) { {{ cifraPie(totales().get(c.id)) }} } @else if (i === 0) { {{ etiquetaTotal() }} · {{ filasPie() }} }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+  @if (!vista().length && !cargandoMas()) { <p class="gv-vacio">{{ textoVacio() }}</p> }
+  @if (cargandoMas()) { <p class="gv-cargando" role="status">Cargando más filas…</p> }
+</div>

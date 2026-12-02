@@ -155,7 +155,7 @@ export interface CarnetPosicionResult {
 
     .cp-body { padding: 18px 20px 4px !important; }
 
-    /* Proporción de hoja carta horizontal, para que se lea como la hoja real. */
+    /* Las dos temporales imprimen en carta vertical con las mismas 9 celdas. */
     .cp-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -169,7 +169,7 @@ export interface CarnetPosicionResult {
     .cp-celda {
       display: grid;
       place-items: center;
-      aspect-ratio: 85.6 / 54;      /* tamaño real del carnet (CR80) */
+      aspect-ratio: 184 / 244;      /* celda de la hoja carta vertical */
       border: 1.5px dashed #cbd5e1;
       border-radius: 8px;
       background: #fff;

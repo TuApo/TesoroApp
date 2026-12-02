@@ -1,0 +1,71 @@
+<section class="tsr-tarjeta" aria-label="Historial reciente de la persona">
+  <h2>Historial reciente</h2>
+
+  @if (filas().length === 0) {
+    <p class="sin-historial">Esta persona no tiene movimientos recientes.</p>
+  } @else {
+    <div class="tsr-scroll">
+      <table class="tsr-tabla">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Concepto</th>
+            <th class="num">Autorizado</th>
+            <th class="num">Ejecutado</th>
+            <th class="num">Cuotas</th>
+            <th>Estado</th>
+            <th>Sede</th>
+            <th>Autorizó</th>
+            @if (conLibranza()) { <th class="accion">Libranza</th> }
+          </tr>
+        </thead>
+        <tbody>
+          @for (m of filas(); track m.id) {
+            <tr [class.de-hoy]="m.esDeHoy">
+              <td class="fecha">
+                {{ fechaHora(m.autorizado_en) || '—' }}
+                @if (m.esDeHoy) { <span class="tsr-chip ambar">Hoy</span> }
+              </td>
+              <td>
+                {{ etiquetaTipo(m.tipo_operacion, m.concepto) }}
+                @if (m.codigo_autorizacion) { <span class="codigo autz-mono">{{ m.codigo_autorizacion }}</span> }
+                <!-- R4-T5 (reunión 27-nov): los productos especiales que llevó el bono. -->
+                @if (m.productos_texto) { <span class="productos" [title]="m.productos_texto">{{ m.productos_texto }}</span> }
+              </td>
+              <td class="num">{{ pesos(m.monto_autorizado) }}</td>
+              <td class="num">{{ m.monto_ejecutado === null || m.monto_ejecutado === undefined ? '—' : pesos(m.monto_ejecutado) }}</td>
+              <td class="num">{{ m.cuotas ?? '—' }}</td>
+              <td><span class="tsr-chip" [class]="'tsr-chip ' + claseEstado(m.estado)">{{ etiquetaEstado(m.estado) }}</span></td>
+              <td>{{ m.sedes || '—' }}</td>
+              <td>{{ m.autorizado_por || '—' }}</td>
+              @if (conLibranza()) {
+                <td class="accion">
+                  @if (m.tieneLibranza) {
+                    <button type="button" class="tsr-boton pequeno solo-icono" [disabled]="generando() === m.id"
+                            title="Vista previa de la libranza"
+                            [attr.aria-label]="'Vista previa de la libranza de ' + (m.codigo_autorizacion || 'este movimiento')"
+                            (click)="verLibranza.emit(m)">
+                      <mat-icon>visibility</mat-icon>
+                    </button>
+                    <button type="button" class="tsr-boton pequeno" [disabled]="generando() === m.id"
+                            [attr.aria-label]="'Reimprimir la libranza de ' + (m.codigo_autorizacion || 'este movimiento')"
+                            (click)="reimprimir.emit(m)">
+                      <mat-icon>print</mat-icon> {{ generando() === m.id ? 'Generando…' : 'Reimprimir' }}
+                    </button>
+                    <!-- R4-T7 b / R4-T8 (r4-codigos, modo prueba): firmar después, quién recibió y carta de autorización. -->
+                    <button type="button" class="tsr-boton pequeno"
+                            title="Firmar después, ver la firma, quién recibió y la carta de autorización"
+                            [attr.aria-label]="rotuloFirma(m.id) + ': libranza ' + (m.codigo_autorizacion || 'de este movimiento')"
+                            (click)="firmar(m)">
+                      <mat-icon>draw</mat-icon> {{ rotuloFirma(m.id) }}
+                    </button>
+                  }
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

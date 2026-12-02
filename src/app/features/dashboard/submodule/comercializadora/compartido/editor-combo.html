@@ -1,0 +1,150 @@
+<dialog #dialogo class="ec" aria-labelledby="ec-titulo" (cancel)="alCancelarDialogo($event)">
+  <div class="ec-marco">
+    <header class="ec-cab">
+      <div>
+        <h2 id="ec-titulo">{{ titulo() }}</h2>
+        @if (subtitulo()) { <p class="ec-sub">{{ subtitulo() }}</p> }
+      </div>
+      <button type="button" class="ec-cerrar" (click)="cerrar.emit()" [disabled]="guardando()" aria-label="Cerrar sin guardar">
+        <mat-icon aria-hidden="true">close</mat-icon>
+      </button>
+    </header>
+
+    <div class="ec-cuerpo">
+      <app-comer-modo-prueba texto="Ventana nueva para armar el combo y cambiar su precio cada semana; se ajusta con el equipo funcional." />
+
+      <!-- Datos del combo y precio de la semana -->
+      <div class="ec-datos" [class.sin-foto]="!conFoto()">
+        @if (conFoto()) {
+          <div class="ec-foto">
+            <div class="ec-foto-pozo">
+              @if (fotoVista(); as src) { <img [src]="src" alt="Foto del combo"> }
+              @else { <mat-icon aria-hidden="true">add_photo_alternate</mat-icon> }
+            </div>
+            <div class="ec-foto-acciones">
+              <label class="tsr-boton pequeno"><mat-icon aria-hidden="true">photo_camera</mat-icon> {{ fotoVista() ? 'Cambiar' : 'Foto' }}
+                <input type="file" accept="image/*" (change)="elegirFoto($event)" class="mc-oculto"></label>
+              @if (fotoVista()) { <button type="button" class="tsr-boton pequeno" (click)="sinFoto()">Quitar</button> }
+            </div>
+          </div>
+        }
+        <div class="ec-campos">
+          <label class="tsr-campo"><span>Nombre <span class="obligatorio">*</span></span>
+            <input type="text" maxlength="80" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" placeholder="Combo aseo"></label>
+          <div class="ec-precio">
+            <label class="tsr-campo ec-precio-campo"><span>Precio {{ modo() === 'feria' ? 'del combo en la feria' : 'de esta semana' }} <span class="obligatorio">*</span></span>
+              <span class="ec-pesos"><span aria-hidden="true">$</span>
+                <input type="text" inputmode="numeric" [ngModel]="precioTexto()" (ngModelChange)="precioTexto.set($event)"
+                       (blur)="alSalirDelPrecio()" placeholder="75.000" aria-label="Precio en pesos"></span></label>
+            <div class="ec-rapidos" role="group" aria-label="Cambiar el precio rápido">
+              <button type="button" class="tsr-boton pequeno" (click)="ajustarPrecio(-1000)">− 1.000</button>
+              <button type="button" class="tsr-boton pequeno" (click)="ajustarPrecio(1000)">+ 1.000</button>
+              @if (suma() > 0) {
+                <button type="button" class="tsr-boton pequeno" (click)="usarSuma()" [title]="'Poner ' + pesos(suma())">Usar la suma</button>
+              }
+            </div>
+          </div>
+          <label class="tsr-campo"><span>Descripción</span>
+            <input type="text" maxlength="250" [ngModel]="descripcion()" (ngModelChange)="descripcion.set($event)" placeholder="Para la temporada, trae…"></label>
+          @if (inicial() && modo() === 'oficina') {
+            <label class="ec-check"><input type="checkbox" [ngModel]="activo()" (ngModelChange)="activo.set(!!$event)"> Activo (se puede enviar a las oficinas)</label>
+          }
+        </div>
+      </div>
+
+      <!-- Qué lleva -->
+      <section class="ec-lleva" aria-labelledby="ec-lleva-titulo">
+        <h3 id="ec-lleva-titulo">¿Qué lleva? <span class="ec-cuenta">{{ unidades() }} {{ unidades() === 1 ? 'unidad' : 'unidades' }}</span></h3>
+        <div class="ec-dos">
+          <div class="ec-buscador">
+            <label class="tsr-campo"><span class="mc-oculto">Buscar producto</span>
+              <input type="search" placeholder="Busca en el catálogo: jabón, escoba, arroz…" [ngModel]="buscar()" (ngModelChange)="buscar.set($event)"></label>
+            @if (cargandoCatalogo()) {
+              <p class="mc-nota">Cargando el catálogo…</p>
+            } @else if (errorCatalogo()) {
+              <p class="mc-error" role="alert">{{ errorCatalogo() }}</p>
+            } @else {
+              <ul class="ec-resultados" aria-label="Productos del catálogo">
+                @for (p of resultados(); track p.id) {
+                  <li>
+                    <button type="button" class="ec-resultado" (click)="agregar(p)" [attr.aria-label]="'Agregar ' + p.nombre">
+                      <span class="ec-mini">@if (imagenes.url('PRODUCTO', p.id, p.imagen_version); as src) { <img [src]="src" alt=""> }
+                        @else { <mat-icon aria-hidden="true">sell</mat-icon> }</span>
+                      <span class="ec-res-texto"><b>{{ p.nombre }}</b><small>{{ p.categoria || p.codigo }}</small></span>
+                      <span class="ec-res-precio">{{ pesos(p.precio) }}</span>
+                      <mat-icon aria-hidden="true" class="ec-mas">add_circle</mat-icon>
+                    </button>
+                  </li>
+                } @empty {
+                  <li class="mc-nota ec-vacio">{{ buscar() ? 'Ningún producto coincide con «' + buscar() + '».' : 'Ya están todos en el combo.' }}</li>
+                }
+              </ul>
+              <!-- C-A6: lo que falta en el catálogo -->
+              @if (puedeAgregarProductos()) {
+                @if (!agregando()) {
+                  <button type="button" class="ec-falta" (click)="abrirNuevo()"><mat-icon aria-hidden="true">add_box</mat-icon> ¿No está? Agregar producto al catálogo</button>
+                } @else {
+                  <div class="ec-nuevo">
+                    <div class="ec-nuevo-titulo">Producto nuevo en el catálogo</div>
+                    <label class="tsr-campo"><span>Nombre</span><input type="text" maxlength="160" [ngModel]="nNombre()" (ngModelChange)="nNombre.set($event)"></label>
+                    <div class="ec-nuevo-fila">
+                      <label class="tsr-campo"><span>Categoría</span><input type="text" maxlength="60" list="ec-categorias" [ngModel]="nCategoria()" (ngModelChange)="nCategoria.set($event)"></label>
+                      <datalist id="ec-categorias">@for (c of categorias(); track c) { <option [value]="c"></option> }</datalist>
+                      <label class="tsr-campo"><span>Precio</span><input type="text" inputmode="numeric" [ngModel]="nPrecio()" (ngModelChange)="nPrecio.set($event)" placeholder="5.000"></label>
+                    </div>
+                    @if (errorNuevo()) { <p class="mc-error" role="alert">{{ errorNuevo() }}</p> }
+                    <div class="ec-nuevo-acciones">
+                      <button type="button" class="tsr-boton pequeno" (click)="agregando.set(false)" [disabled]="creando()">Cancelar</button>
+                      <button type="button" class="tsr-boton principal pequeno" (click)="crearProducto()" [disabled]="creando()">
+                        {{ creando() ? 'Agregando…' : 'Agregar y poner en el combo' }}</button>
+                    </div>
+                  </div>
+                }
+              } @else {
+                <p class="mc-nota ec-sin-permiso"><mat-icon aria-hidden="true">lock</mat-icon> Si falta un producto, pídeselo a la comercializadora: solo quien tiene ese permiso lo agrega al catálogo.</p>
+              }
+            }
+          </div>
+
+          <div class="ec-elegidos">
+            @if (!renglones().length) {
+              <div class="ec-elegidos-vacio"><mat-icon aria-hidden="true">shopping_basket</mat-icon><p>Toca los productos de la izquierda para meterlos al combo.</p></div>
+            } @else {
+              <ul class="ec-lista">
+                @for (r of renglones(); track r.producto.id) {
+                  <li class="ec-renglon">
+                    <span class="ec-mini">@if (imagenes.url('PRODUCTO', r.producto.id, r.producto.imagen_version); as src) { <img [src]="src" alt=""> }
+                      @else { <mat-icon aria-hidden="true">sell</mat-icon> }</span>
+                    <span class="ec-res-texto"><b>{{ r.producto.nombre }}</b><small>{{ pesos(r.producto.precio) }} c/u · {{ pesos(r.producto.precio * r.cantidad) }}</small></span>
+                    <span class="mc-contador ec-contador" role="group" [attr.aria-label]="'Cantidad de ' + r.producto.nombre">
+                      <button type="button" (click)="cambiar(r.producto.id, -1)" [disabled]="r.cantidad <= 1" aria-label="Uno menos">−</button>
+                      <input type="number" inputmode="numeric" min="1" max="999" [ngModel]="r.cantidad" (ngModelChange)="poner(r.producto.id, $event)" aria-label="Cantidad">
+                      <button type="button" (click)="cambiar(r.producto.id, 1)" aria-label="Uno más">+</button>
+                    </span>
+                    <button type="button" class="ec-quitar" (click)="quitar(r.producto.id)" [attr.aria-label]="'Quitar ' + r.producto.nombre"><mat-icon aria-hidden="true">delete</mat-icon></button>
+                  </li>
+                }
+              </ul>
+              <div class="ec-resumen">
+                <span>A precio de catálogo suman <b>{{ pesos(suma()) }}</b></span>
+                @if (diferencia(); as d) {
+                  <span [class.ec-ahorro]="d < 0">{{ d < 0 ? 'El combo sale ' + pesos(-d) + ' más barato' : 'El combo sale ' + pesos(d) + ' por encima' }}</span>
+                } @else if (diferencia() === 0) { <span>Mismo valor que la suma</span> }
+              </div>
+            }
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="ec-pie">
+      @if (errorLocal() || error()) { <p class="mc-error" role="alert">{{ errorLocal() || error() }}</p> }
+      <div class="ec-botones">
+        <button type="button" class="tsr-boton" (click)="cerrar.emit()" [disabled]="guardando()">Cancelar</button>
+        <button type="button" class="tsr-boton principal" (click)="enviar()" [disabled]="guardando()">
+          <mat-icon aria-hidden="true">save</mat-icon> {{ guardando() ? 'Guardando…' : 'Guardar combo' }}
+        </button>
+      </div>
+    </footer>
+  </div>
+</dialog>

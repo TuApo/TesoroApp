@@ -27,8 +27,11 @@ import {
   InvestigacionSstRequest,
   LoteCorreo,
   LotePreview,
+  Memorando,
   NotificacionCorreo,
+  PreviewMemorando,
   ResultadoEnvioLote,
+  ResumenDiaMemorandos,
   ResumenSst,
 } from '../../models/incapacidad-gestion.model';
 
@@ -146,6 +149,25 @@ export class IncapacidadGestionService {
     );
   }
 
+  // ── Correos: resumen del dia (modo INMEDIATO, respuesta funcional 2026-10-07) ──
+
+  /** Lo que saldria en el resumen del dia: misma forma que la previsualizacion del lote. */
+  previsualizarResumen(fecha?: string): Observable<LotePreview> {
+    return this.http.get<LotePreview>(`${this.base}/correos/resumen/previsualizar`, {
+      headers: this.cabeceras(),
+      params: this.params({ fecha }),
+    });
+  }
+
+  /** Envia YA el resumen de hoy (disparo MANUAL; marca el dia para que no se repita a la hora). */
+  enviarResumenAhora(): Observable<ResultadoEnvioLote> {
+    return this.http.post<ResultadoEnvioLote>(
+      `${this.base}/correos/resumen/enviar`,
+      { actor: this.actor() },
+      { headers: this.cabecerasJson() },
+    );
+  }
+
   lotes(desde?: string, hasta?: string): Observable<LoteCorreo[]> {
     return this.http.get<LoteCorreo[]>(`${this.base}/correos/lotes`, {
       headers: this.cabeceras(),
@@ -206,6 +228,53 @@ export class IncapacidadGestionService {
       {},
       { headers: this.cabecerasJson() },
     );
+  }
+
+  // ── Memorandos de remision (pedido funcional 2026-10-25, V79) ─────────
+
+  /** Usuarios que registraron ese dia (hoy si no viene), con su memorando si existe. */
+  memorandosDia(fecha?: string): Observable<ResumenDiaMemorandos> {
+    return this.http.get<ResumenDiaMemorandos>(`${this.base}/memorandos/dia`, {
+      headers: this.cabeceras(),
+      params: this.params({ fecha }),
+    });
+  }
+
+  /** Lo que llevaria el memorando de ese usuario ese dia, sin guardar nada. */
+  previsualizarMemorando(fecha?: string, usuario?: string): Observable<PreviewMemorando> {
+    return this.http.get<PreviewMemorando>(`${this.base}/memorandos/previsualizar`, {
+      headers: this.cabeceras(),
+      params: this.params({ fecha, usuario }),
+    });
+  }
+
+  /** Genera (o regenera) el memorando de un usuario para un dia; devuelve el memorando con sus filas. */
+  generarMemorando(fecha: string, usuario?: string): Observable<Memorando> {
+    return this.http.post<Memorando>(
+      `${this.base}/memorandos/generar`,
+      { fecha, usuario: usuario || null, actor: this.actor() },
+      { headers: this.cabecerasJson() },
+    );
+  }
+
+  /** Memorandos generados en el rango (30 dias por defecto), opcionalmente de un usuario. */
+  memorandos(desde?: string, hasta?: string, usuario?: string): Observable<Memorando[]> {
+    return this.http.get<Memorando[]>(`${this.base}/memorandos`, {
+      headers: this.cabeceras(),
+      params: this.params({ desde, hasta, usuario }),
+    });
+  }
+
+  memorando(id: number): Observable<Memorando> {
+    return this.http.get<Memorando>(`${this.base}/memorandos/${id}`, { headers: this.cabeceras() });
+  }
+
+  /** El PDF del memorando (blob autenticado: el gateway exige JWT, un <a href> plano da 401). */
+  descargarMemorandoPdf(id: number): Observable<Blob> {
+    return this.http.get(`${this.base}/memorandos/${id}/pdf`, {
+      headers: this.cabeceras(),
+      responseType: 'blob',
+    });
   }
 
   // ── Informes ──────────────────────────────────────────────────────────

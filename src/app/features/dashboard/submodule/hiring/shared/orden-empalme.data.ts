@@ -15,6 +15,25 @@
 
 import { TYPE_ID_POR_TITULO } from './paquete-documental.data';
 
+/**
+ * Documentación requerida por trabajador (ZIP de «Consultar Documentación»): es
+ * lo que sale marcado al abrir el diálogo de orden, en este orden exacto.
+ * El fondo de pensión es AFP (11): FONDO_PENSION (9) dejó de cargarse en
+ * agosto de 2026 y muchos tienen los dos, así que meterlo lo duplicaría.
+ */
+export const ORDEN_DOCUMENTACION_REQUERIDA: readonly number[] = [
+  29,   // CEDULA
+  3,    // PROCURADURIA
+  4,    // CONTRALORIA
+  5,    // OFAC
+  6,    // POLICIVOS
+  7,    // ADRES
+  8,    // SISBEN
+  30,   // ARL
+  32,   // EXAMENES_MEDICOS
+  11,   // AFP (fondo de pensión)
+];
+
 /** Paquete completo de contratación, en el orden en que se revisa. */
 export const ORDEN_PAQUETE_COMPLETO: readonly number[] = [
   111,  // FICHA_COMPLETA (el usuario decide si la deja o usa la técnica)

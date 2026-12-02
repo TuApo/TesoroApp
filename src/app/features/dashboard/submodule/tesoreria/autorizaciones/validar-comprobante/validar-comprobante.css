@@ -1,0 +1,124 @@
+/* Validar comprobante: una columna centrada, pensada para el celular con la libranza en la mano. */
+.vc-pagina { max-width: 860px; }
+
+.vc-formulario {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.vc-campo { flex: 1 1 260px; margin: 0; }
+.vc-campo input {
+  font-size: 18px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.vc-campo input::placeholder { text-transform: none; letter-spacing: normal; }
+
+.vc-botones {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vc-botones .tsr-boton { min-height: 48px; }
+
+/* ── Avisos y veredicto: el color dice si el papel sirve ─────────────────────────────────────── */
+.vc-aviso,
+.vc-veredicto {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--vc-borde);
+  border-left-width: 5px;
+  background: var(--vc-fondo);
+  color: var(--tsr-texto);
+  --vc-fondo: var(--tsr-gris-suave);
+  --vc-borde: var(--tsr-borde);
+  --vc-tinta: var(--tsr-gris);
+}
+.vc-aviso { padding: 12px 14px; margin-bottom: 16px; }
+.vc-veredicto { padding: 16px 18px; margin-bottom: 18px; }
+
+[data-tono='ok']     { --vc-fondo: var(--ok-bg);     --vc-borde: var(--ok-border, var(--tsr-verde)); --vc-tinta: var(--ok-fg); }
+[data-tono='info']   { --vc-fondo: var(--info-bg);   --vc-borde: var(--info-border, var(--tsr-azul)); --vc-tinta: var(--info-fg); }
+[data-tono='warn']   { --vc-fondo: var(--warn-bg);   --vc-borde: var(--warn-border, var(--tsr-ambar)); --vc-tinta: var(--warn-fg); }
+[data-tono='danger'] { --vc-fondo: var(--danger-bg); --vc-borde: var(--danger-border, var(--tsr-rojo)); --vc-tinta: var(--danger-fg); }
+
+.vc-aviso > mat-icon,
+.vc-veredicto > mat-icon { color: var(--vc-tinta); flex: none; }
+.vc-veredicto > mat-icon { font-size: 34px; width: 34px; height: 34px; }
+
+.vc-aviso .titulo { display: block; font-weight: 600; color: var(--vc-tinta); }
+.vc-aviso .detalle { display: block; font-size: 14px; line-height: 1.5; }
+
+.vc-estado {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--vc-tinta);
+}
+.vc-detalle { margin: 0; font-size: 14.5px; line-height: 1.5; }
+
+/* ── Datos para comparar ─────────────────────────────────────────────────────────────────────── */
+.vc-resultado h2 { margin-top: 18px; }
+.vc-resultado h2:first-of-type { margin-top: 0; }
+
+.vc-datos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin: 0 0 6px;
+}
+
+.vc-dato {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--tsr-borde);
+  min-width: 0;
+}
+.vc-dato dt {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.vc-dato dd {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vc-dato dd.autz-mono { font-size: 15.5px; letter-spacing: 0.02em; }
+
+.vc-nota {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.vc-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.vc-consultado { font-size: 13px; color: var(--muted); line-height: 1.45; flex: 1 1 260px; }
+
+@media (max-width: 600px) {
+  .vc-datos { grid-template-columns: minmax(0, 1fr); }
+  .vc-botones { flex: 1 1 100%; }
+  .vc-botones .tsr-boton { flex: 1 1 auto; justify-content: center; }
+  .vc-pie .tsr-boton { flex: 1 1 100%; justify-content: center; }
+  .vc-estado { font-size: 19px; }
+}

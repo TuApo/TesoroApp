@@ -120,7 +120,7 @@ export class ManagePositionsComponent implements OnInit {
       if (!result) return;
       this.svc.patch(row.nombre, { porcentaje_arl: result.porcentaje_arl }).subscribe({
         next: () => { this.ok('Cargo actualizado'); this.cargar(); },
-        error: () => this.error('No se pudo actualizar el cargo.')
+        error: (e) => this.error(e?.error?.detail || 'No se pudo actualizar el cargo.')
       });
     });
   }

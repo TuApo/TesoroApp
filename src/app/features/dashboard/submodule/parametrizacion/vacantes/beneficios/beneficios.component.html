@@ -1,0 +1,130 @@
+<!-- Extraído de parametrizacion-vacantes.component.html (pestañas «Seguros funerarios» y «Producto finca»).
+     Entrada por ruta: ?pestana=seguros | ?pestana=producto-finca. -->
+<app-pagina-parametrizacion titulo="Beneficios"
+  descripcion="Seguros funerarios con los centros que los tienen, y el producto finca que llena el formulario de la vacante."
+  icono="volunteer_activism">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo" aria-label="Recargar todo">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group class="param-tabs" animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="tabActivo()" (selectedIndexChange)="cambiarTab($event)">
+
+      <mat-tab label="Seguros funerarios">
+        <div class="tab-body">
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              El seguro <strong>existe por sí mismo</strong>, con su nombre y su valor
+              definidos una sola vez, y los centros de costo se le asocian. La relación es
+              <strong>de muchos a muchos</strong>: un centro puede tener
+              <strong>varios seguros</strong> y un seguro estar en muchos centros.
+              Hoy: <strong>$4.750 quincenal</strong> en los 186 centros de Apoyo y Alianza, y
+              <strong>$13.169 mensual</strong> en Flores de los Andes y Monteverde, que
+              tienen los dos.
+              <br>
+              El valor lo manda el seguro, no el centro. Si un grupo de centros necesita
+              otro precio, se crea <strong>otro seguro</strong> y se les asigna.
+            </span>
+          </div>
+
+          <div class="tab-actions">
+            <span class="tab-hint">
+              Cambiar el valor de un seguro lo cambia de golpe en todos los centros que lo
+              tengan. La columna «Centros asignados» dice a cuántos alcanza.
+            </span>
+            @if (segurosInactivos()) {
+              <mat-slide-toggle [checked]="verSegurosInactivos()"
+                                (change)="alternarSegurosInactivos($event.checked)">
+                Ver los {{ segurosInactivos() }} retirados
+              </mat-slide-toggle>
+            }
+            <span class="grow"></span>
+            <button mat-flat-button class="btn-managerial" (click)="nuevoSeguro()">
+              <mat-icon>add</mat-icon><span>Nuevo seguro</span>
+            </button>
+          </div>
+
+          @if (!seguros().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>info</mat-icon>
+              <span>No hay seguros funerarios registrados. Créalos con «Nuevo seguro» y
+                    después asígnales centros.</span>
+            </div>
+          } @else {
+            <app-standard-filter-table
+              [data]="seguros()" [columnDefinitions]="colSegurosVisibles()"
+              [pageSizeOptions]="pageSizeOptions" tableTitle="Seguros funerarios"
+              storageKey="param-vacantes-seguros">
+              <ng-template #actionsTemplate let-row>
+                <div class="row-actions">
+                  <button mat-icon-button (click)="editarSeguro(row)" matTooltip="Editar">
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <button mat-icon-button (click)="centrosDeSeguro(row)"
+                          matTooltip="Centros que tienen este seguro">
+                    <mat-icon>domain</mat-icon>
+                  </button>
+                  <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                    (change)="toggleSeguro(row)"
+                                    [matTooltip]="row.activo ? 'Retirar el seguro' : 'Volver a ofrecerlo'">
+                  </mat-slide-toggle>
+                </div>
+              </ng-template>
+            </app-standard-filter-table>
+          }
+        </div>
+      </mat-tab>
+
+
+      <mat-tab label="Producto finca">
+        <div class="tab-body">
+          <div class="tab-actions">
+            <span class="tab-hint">
+              La línea de flor de la vacante: es lo que llena el desplegable «Área» del
+              formulario de Crear Vacante. Antes era una lista fija dentro del código;
+              desde aquí se añaden y se retiran sin desplegar nada.
+            </span>
+            @if (perfilesVacanteInactivos()) {
+              <mat-slide-toggle [checked]="verPerfilesVacanteInactivos()"
+                                (change)="alternarPerfilesVacanteInactivos($event.checked)">
+                Ver los {{ perfilesVacanteInactivos() }} retirados
+              </mat-slide-toggle>
+            }
+            <span class="grow"></span>
+            <button mat-flat-button class="btn-managerial" (click)="nuevoPerfilVacante()">
+              <mat-icon>add</mat-icon><span>Nuevo producto</span>
+            </button>
+          </div>
+
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              La vacante guarda el <strong>texto</strong> del perfil, no una referencia. Por eso
+              <strong>renombrar no cambia las vacantes ya publicadas</strong> —siguen diciendo lo
+              que decían el día que se publicaron— y <strong>retirar uno solo lo saca del
+              desplegable</strong>, sin tocar las que ya lo usan. No confundir con
+              «Áreas operativas»: aquellas resuelven la labor, estas son la línea de producto.
+            </span>
+          </div>
+
+          <app-standard-filter-table
+            [data]="perfilesVacante()" [columnDefinitions]="colPerfilesVacanteVisibles()"
+            [pageSizeOptions]="pageSizeOptions" tableTitle="Producto finca"
+            storageKey="param-vacantes-perfiles-vacante">
+            <ng-template #actionsTemplate let-row>
+              <div class="row-actions">
+                <button mat-icon-button (click)="editarPerfilVacante(row)" matTooltip="Editar">
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                  (change)="togglePerfilVacante(row)"
+                                  [matTooltip]="row.activo ? 'Retirar del desplegable' : 'Volver a ofrecerlo'">
+                </mat-slide-toggle>
+              </div>
+            </ng-template>
+          </app-standard-filter-table>
+        </div>
+      </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

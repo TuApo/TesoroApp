@@ -27,15 +27,26 @@ import 'jspdf-autotable';
 import autoTable, { RowInput } from 'jspdf-autotable';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { VacantesService } from '../../service/vacantes/vacantes.service';
+import { CodigoCentroVacanteService } from '../../service/vacantes/codigo-centro-vacante.service';
 import { UtilityServiceService } from '../../../../../../shared/services/utilityService/utility-service.service';
-import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
-import { REFERENCIAS_A, REFERENCIAS_F } from '@/app/shared/model/const';
+import { SedeScopeService } from '../../../../../../shared/services/sede-scope/sede-scope.service';
+import { RegistroProcesoContratacion, TestigoContrato, TestigosContrato } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { fillMinervaPdf } from './minerva-fill';
 import { fillFichaSocialPdf } from './ficha-social-fill';
 import { fillFichaTecnicaPdf } from './ficha-tecnica-fill';
 import { buildContratoAdministrativoPdf } from './contrato-administrativo-fill';
-import { anioCreacionContrato, salarioContratoCO, salarioMinimoDelAnio, SalarioMinimoVigencia, SMMLV_VIGENTE } from './salario.util';
+import { anioCreacionContrato, salarioAcordado, salarioContratoCO, salarioDelContrato, salarioMinimoDelAnio, SalarioMinimoVigencia, SMMLV_VIGENTE } from './salario.util';
+import { auxilioParaDocumento } from '../hiring-questions/auxilio-transporte.util';
 import { SalarioMinimoService } from '../../service/salario-minimo/salario-minimo.service';
+import { RecursosDocumentoService } from '@/app/core/documentos-offline/assets/recursos-documento.service';
+import { AlmacenAssetsService } from '@/app/core/documentos-offline/assets/almacen-assets.service';
+import { CapturaBiometricaService, TipoBiometria } from '@/app/core/documentos-offline/captura/captura-biometrica.service';
+import { DocumentoOfflineService, MotorDocumento } from '@/app/core/documentos-offline/documentos/documento-offline.service';
+import { EnlaceSyncDocumentosService } from '@/app/core/documentos-offline/enlace-sync-documentos.service';
+import { NetworkStatusService } from '@/app/core/services/network-status.service';
+import { esAppInstalada } from '@/app/core/security/plataforma.util';
+import { isOfflineQueued } from '@/app/core/utils/offline-response';
+import { FuenteDatosGcdService } from './fuente-datos-gcd.service';
 import {
   buildCartaDescuentoFlorPdf,
   buildFormatoTimbrePdf,
@@ -53,10 +64,13 @@ import {
 import {
   DOCUMENTOS_PAQUETE,
   SOLO_PLANTILLA_HTML,
+  SOLO_PLANTILLA_HTML_ALIANZA,
+  SUSTITUIDOS_EN_APOYO,
   TYPE_ID_POR_TITULO,
   esSoloSubir,
 } from '../../shared/paquete-documental.data';
 import { resolverEmpresaUsuaria } from './empresas-usuarias.data';
+import { copiarEnUnaHoja, vaEnUnaHoja } from '../../shared/pdf-una-hoja.util';
 import { instalarGuardiaTexto, textoUnaLinea } from './pdf-text-safe';
 import {
   FORMATO_ENTREGA_APOYO,
@@ -73,7 +87,9 @@ import {
   ARL_ALIANZA, TELEFONO_COORDINADOR_ALIANZA, buildCarnetsMasivoPdf,
 } from './carnet-masivo-fill';
 import QRCode from 'qrcode';
+import { contratoEnCurso, cursoDeDocumentos, filtroOtroContrato } from '../../pages/recruitment-pipeline/contrato.rules';
 import { PermissionsService } from '@/app/core/services/permissions.service';
+import { esDocDelTitular, identidadDoc } from '@/app/shared/utils/tipo-doc.util';
 
 type UploadedInfo = {
   file: File;
@@ -81,6 +97,9 @@ type UploadedInfo = {
   previewUrl?: string; // URL creada con URL.createObjectURL
   typeId?: number;     // override de typeMap[key]: una misma entry de UI puede mapear a varios tipos del backend (p.ej. Ficha Técnica básica=34 vs TA completa=111)
 };
+
+/** Testigo listo para pintar en un contrato jsPDF (firma en data URL o null). */
+type TestigoPdf = { nombre: string; documento: string; firma: string | null };
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -139,8 +158,6 @@ export class GenerateContractingDocumentsComponent implements OnInit {
   user: any = {};
   sede: any = '';
   cedulaPersonalAdministrativo: any = '';
-  referenciasA = REFERENCIAS_A;
-  referenciasF = REFERENCIAS_F;
   empresa: string = '';
 
   firma: any = '';
@@ -203,21 +220,25 @@ export class GenerateContractingDocumentsComponent implements OnInit {
    * Campo "Salario Mensual Ordinario" de la caratula de los contratos, ya
    * convertido a letras: "$ 2.500.000 DOS MILLONES QUINIENTOS MIL PESOS M/C".
    *
-   * Decision de negocio (2026-09-16): todas las empresas pagan el minimo, y el
-   * documento imprime el del AÑO EN QUE SE CREO EL CONTRATO (Parametrizacion de
-   * vacantes › Salario minimo): un contrato de 2025 reimpreso hoy sigue diciendo
-   * el minimo de 2025. Solo si no hay configuracion para ese año sale el salario
-   * de la vacante y, sin este, el minimo vigente.
+   * Pedido de negocio (2026-10-14): imprime el salario ACORDADO de la vacante a la
+   * que se remitio (`proceso.vacante_salario`, puesto al remitir; si no, el de la
+   * vacante) y, sin acordado, el minimo del AÑO EN QUE SE CREO EL CONTRATO
+   * (Parametrizacion de vacantes › Salario minimo). El rotulo "S.M.M.L.V" solo va
+   * si el valor ES el minimo de ese año. Mismo criterio que ms-templates
+   * (SalarioContrato.java) para los contratos de APOYO.
    */
   get salarioContratoDoc(): string {
     const minimo = this.salarioMinimoContrato;
-    if (minimo != null) return salarioContratoCO(minimo, 'M/C', minimo);
-    const crudo =
-      this.vacante?.salario ??
-      this._entrevistaSel?.proceso?.vacante_salario ??
-      this.entrevistaDoc?.proceso?.vacante_salario ??
-      null;
-    return salarioContratoCO(crudo) || salarioContratoCO(SMMLV_VIGENTE);
+    return salarioContratoCO(salarioDelContrato(this.salarioAcordadoContrato, minimo), 'M/C', minimo ?? SMMLV_VIGENTE);
+  }
+
+  /** Salario acordado para esta persona; `null` = ni el proceso ni la vacante traen uno. */
+  get salarioAcordadoContrato(): number | null {
+    return salarioAcordado(
+      this._entrevistaSel?.proceso?.vacante_salario,
+      this.entrevistaDoc?.proceso?.vacante_salario,
+      this.vacante?.salario,
+    );
   }
 
   /** Años configurados de salario minimo; se cargan con el candidato en `ngOnInit`. */
@@ -310,11 +331,27 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     return this.batchCedulas?.filter?.((x: any) => x?.status === 'Done' && !x?.guardado)?.length || 0;
   }
 
+  /**
+   * Entrevistas entre las que se elige la de los documentos. Con un contrato anterior, solo
+   * la del proceso en curso: si no, tras la baja (y antes de remitir la vacante nueva) se
+   * elegía la entrevista del contrato anterior, que es la que tiene publicación, y los
+   * documentos salían con su vacante, empresa y código.
+   */
+  private static entrevistasDelContratoEnCurso(candidato: any): any[] {
+    const todas: any[] = Array.isArray(candidato?.entrevistas) ? [...candidato.entrevistas] : [];
+    const curso = contratoEnCurso(candidato);
+    if (!curso) return todas;
+    const delCurso = todas.filter(e => String(e?.proceso?.id ?? '') === curso.procesoId);
+    return delCurso.length ? delCurso : todas;
+  }
+
   private platformId = inject(PLATFORM_ID);
   private route = inject(ActivatedRoute);
   private utilService = inject(UtilityServiceService);
+  private sedeScope = inject(SedeScopeService);
   private registroProcesoContratacion = inject(RegistroProcesoContratacion);
   private vacantesService = inject(VacantesService);
+  private centrosVacanteService = inject(CodigoCentroVacanteService);
   private contratacionService = inject(HiringService);
   private gestionDocumentalService = inject(GestionDocumentalService);
   private sanitizer = inject(DomSanitizer);
@@ -322,40 +359,21 @@ export class GenerateContractingDocumentsComponent implements OnInit {
   private permissions = inject(PermissionsService);
   private dialog = inject(MatDialog);
   private salarioMinimoService = inject(SalarioMinimoService);
+  // Sin red: plantillas y assets del almacén, datos y biometría del caso en el equipo.
+  private recursos = inject(RecursosDocumentoService);
+  private fuenteDatos = inject(FuenteDatosGcdService);
+  private documentosOffline = inject(DocumentoOfflineService);
+  private capturasLocales = inject(CapturaBiometricaService);
+  private almacenAssets = inject(AlmacenAssetsService);
+  private redEstado = inject(NetworkStatusService);
+  private enlaceSync = inject(EnlaceSyncDocumentosService);
 
   // La lista del paquete vive en `shared/paquete-documental.data`; aquí solo se
   // envuelve en la forma que espera la plantilla.
   // Sin los que solo existen como plantilla HTML: aquí no hay con qué generarlos (van por Documentos).
-  documentos = DOCUMENTOS_PAQUETE.filter((titulo) => !SOLO_PLANTILLA_HTML.has(titulo)).map((titulo) => ({ titulo }));
+  documentos = DOCUMENTOS_PAQUETE.filter((titulo) => !SOLO_PLANTILLA_HTML.has(titulo) && !SOLO_PLANTILLA_HTML_ALIANZA.has(titulo)).map((titulo) => ({ titulo }));
 
   nombreCompleto = '';
-
-  private randIndex(max: number): number {
-    if (!Number.isFinite(max) || max <= 0) return 0;
-
-    const c = globalThis.crypto as Crypto | undefined;
-
-    // ¡IMPORTANTE! No "descolgar" el método. Úsalo ligado a `crypto` o con bind.
-    if (c?.getRandomValues) {
-      const getRV = c.getRandomValues.bind(c);   // evita "Illegal invocation"
-      const buf = new Uint32Array(1);
-      getRV(buf);
-      return Number(buf[0] % max);
-    }
-
-    // Fallback no criptográfico (suficiente para UI)
-    return Math.floor(Math.random() * max);
-  }
-
-  // ─────────────────────────────────────────────────────────────
-  // Devuelve una referencia aleatoria según el tipo:
-  //  'A' => this.referenciasA,  'F' => this.referenciasF
-  // ─────────────────────────────────────────────────────────────
-  getReferencia(tipo: 'A' | 'F'): string {
-    const pool = tipo === 'A' ? this.referenciasA : this.referenciasF;
-    if (!pool?.length) return '';
-    return pool[this.randIndex(pool.length)];
-  }
 
   uploadedFiles: { [key: string]: UploadedInfo } = {};
 
@@ -383,8 +401,8 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     { titulo: 'Sisbén', typeId: 8, origen: 'Preguntas de selección' },
     { titulo: 'AFP / Fondo de pensión', typeId: 11, origen: 'Robots' },
     { titulo: 'Semanas cotizadas', typeId: 33, origen: 'Preguntas de selección' },
-    { titulo: 'Exámenes médicos', typeId: 32, origen: 'Pipeline de contratación' },
-    { titulo: 'Carnet', typeId: 102, origen: 'Pipeline de contratación' },
+    { titulo: 'Exámenes médicos', typeId: 32, origen: 'Proceso de contratación' },
+    { titulo: 'Carnet', typeId: 102, origen: 'Proceso de contratación' },
   ];
 
   /** Solo las que de verdad están cargadas — no tiene sentido listar vacíos. */
@@ -396,6 +414,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
   existingDocs: { [key: string]: { date: string, url: string } } = {};
 
   async ngOnInit(): Promise<void> {
+    if (esAppInstalada()) void this.enlaceSync.iniciar();
     // SSR: no hagas nada del navegador
     if (!isPlatformBrowser(this.platformId)) {
       this.user = {};
@@ -436,28 +455,29 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       // que puede ser el OTRO titular, y todos los documentos saldrían con
       // los datos equivocados.
       const tipoDocRuta = this.route.snapshot.queryParamMap.get('tipo_doc') || undefined;
-      const datoCandidato$ = this.registroProcesoContratacion
-        .getCandidatoPorDocumento(this.cedula, true, tipoDocRuta)
+      const datoCandidato$ = this.fuenteDatos
+        .candidato(this.cedula, tipoDocRuta)
         .pipe(take(1), catchError(() => of(null)));
 
       const datoAdministrativo$ = this.user?.numero_de_documento
-        ? this.contratacionService.buscarEncontratacion(this.user.numero_de_documento)
+        ? this.fuenteDatos.contratacion(this.user.numero_de_documento)
           .pipe(take(1), catchError(() => of(null)))
         : of(null);
 
       const datoAdministrativoBiometria$ = this.user?.numero_de_documento
-        ? this.registroProcesoContratacion.getCandidatoPorDocumento(this.user.numero_de_documento, true)
+        ? this.fuenteDatos.candidato(this.user.numero_de_documento)
           .pipe(take(1), catchError(() => of(null)))
         : of(null);
 
       const docsBackend$ = this.cedula
         // Compartido con el pipeline vía caché por cédula: si este diálogo se
         // abre justo después de consultar a la persona, no repite la petición.
-        ? this.gestionDocumentalService.getDocumentosDeCandidato(this.cedula).pipe(take(1), catchError(() => of([])))
+        // Con el tipo de la ruta (el de la ficha abierta en el pipeline): pareja (tipo, número).
+        ? this.fuenteDatos.expediente(this.cedula, tipoDocRuta ?? this.candidato?.tipo_doc).pipe(take(1), catchError(() => of([])))
         : of([]);
 
       // Salario minimo por año: nunca falla (sin configuracion = lista vacia).
-      const vigenciasSalario$ = this.salarioMinimoService.vigencias().pipe(take(1));
+      const vigenciasSalario$ = this.fuenteDatos.vigenciasSalario().pipe(take(1));
 
       // 5) Ejecutar, cargar vacante (si hay), y setear estado
       forkJoin({ datoCandidato: datoCandidato$, datoAdministrativo: datoAdministrativo$, datoAdministrativoBiometria: datoAdministrativoBiometria$, docsBackend: docsBackend$, vigenciasSalario: vigenciasSalario$ })
@@ -508,16 +528,15 @@ export class GenerateContractingDocumentsComponent implements OnInit {
                 return Number(t && typeof t === 'object' ? t.id : t);
               };
 
-              // Solo documentos del TITULAR abierto: el GET expande <ced>/x<ced>
-              // y puede traer el expediente del OTRO titular con el mismo
-              // número (CC vs C.C/CE). Sin owner_id (payload viejo) se acepta.
-              const ownerEsperado = (
-                String(this.candidato?.tipo_doc || 'CC').trim().toUpperCase() === 'CC'
-                  ? String(this.cedula ?? '').trim()
-                  : `x${String(this.cedula ?? '').trim()}`
-              ).toLowerCase();
+              // Solo documentos del TITULAR abierto (tipo, número) (ADR-010): lo viejo sin
+              // tipo puede ser del OTRO titular con el mismo número (CC vs PPT/CE).
+              // Sin owner_id (payload viejo) se acepta.
+              const tipoTitular = this.candidato?.tipo_doc ?? tipoDocRuta;
+              // Y solo los del contrato EN CURSO: con un contrato anterior, lo que se generó o
+              // subió para aquel no cuenta como "ya cargado" ni se previsualiza aquí.
+              const esDeOtroContrato = filtroOtroContrato(cursoDeDocumentos(datoCandidato), docsBackend);
               const docsDelTitular = (docsBackend || []).filter((d: any) =>
-                d?.owner_id == null || String(d.owner_id).trim().toLowerCase() === ownerEsperado);
+                esDocDelTitular(d, this.cedula, tipoTitular) && !esDeOtroContrato(d));
 
               docsDelTitular.forEach((doc: any) => {
                 const titles = idToTitles.get(tipoDe(doc));
@@ -550,7 +569,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
             //   2) Prefiere la primera con `proceso.publicacion` (necesaria para filtrar por empresa/finca).
             //   3) Si ninguna tiene publicación, cae a la primera con contrato_codigo.
             //   4) Último recurso: la más reciente.
-            const entrevistas: any[] = Array.isArray(datoCandidato?.entrevistas) ? [...datoCandidato.entrevistas] : [];
+            const entrevistas: any[] = GenerateContractingDocumentsComponent.entrevistasDelContratoEnCurso(datoCandidato);
             entrevistas.sort((a, b) => (Number(b?.id) || 0) - (Number(a?.id) || 0));
             const entrevistaConPub = entrevistas.find(e => e?.proceso?.publicacion);
             const entrevistaConContrato = entrevistas.find(
@@ -572,6 +591,13 @@ export class GenerateContractingDocumentsComponent implements OnInit {
             // de la misma, y no del primer elemento crudo del array.
             this.entrevistaDoc = entrevistaVálida ?? null;
 
+            // Desde una sede transversal (ADMINISTRATIVOS, VIRTUAL) los documentos no
+            // llevan esa sede: llevan la oficina de la entrevista del candidato, que es
+            // la oficina a la que pertenece el contrato (y de ella sale el municipio).
+            if (this.sedeScope.trabajaDesdeTransversal() && String(entrevistaVálida?.oficina ?? '').trim()) {
+              this.sede = String(entrevistaVálida.oficina).trim();
+            }
+
             this.codigoContratacion =
               entrevistaVálida?.proceso?.contrato_codigo ??
               entrevistaVálida?.proceso?.contrato?.codigo_contrato ?? null;
@@ -583,7 +609,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
             const vacanteId = entrevistaVálida?.proceso?.publicacion ?? null;
             const vacante$ = vacanteId
-              ? this.vacantesService.obtenerVacante(vacanteId).pipe(take(1), catchError(() => of(null)))
+              ? this.fuenteDatos.vacante(vacanteId).pipe(take(1), catchError(() => of(null)))
               : of(null);
 
             return vacante$.pipe(map(vac => ({ vac, datoAdministrativo, datoCandidato })));
@@ -593,6 +619,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
             console.log('vacanteData', vac);
             this.empresa = this.vacante?.temporal || '';
             console.log('Código de contratación:', this.codigoContratacion);
+            void this.aplicarBiometriaLocal();
           }),
           finalize(() => Swal.close())
         )
@@ -845,7 +872,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
    * reglas; para comparar se sigue usando `this.sede`.
    */
   get oficinaUsuarioImpresa(): string {
-    return String(this.user?.sede?.nombre ?? '').replace(/_/g, ' ').trim();
+    return String(this.sede ?? '').replace(/_/g, ' ').trim();
   }
 
   /** El botón del paquete solo se ofrece a la oficina de Soacha. */
@@ -990,7 +1017,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       let docsServidor: any[] = [];
       try {
         docsServidor = (await firstValueFrom(
-          this.gestionDocumentalService.getDocumentosDeCandidato(this.cedula).pipe(take(1), catchError(() => of([])))
+          this.fuenteDatos.expediente(this.cedula, this.candidato?.tipo_doc).pipe(take(1), catchError(() => of([])))
         )) ?? [];
       } catch { docsServidor = []; }
 
@@ -1004,14 +1031,12 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         return Number(t && typeof t === 'object' ? t.id : t);
       };
       // Igual que en existingDocs: nunca meter al paquete legal un PDF del
-      // OTRO titular con el mismo número (el GET expande <ced>/x<ced>).
-      const ownerPaquete = (
-        String(this.candidato?.tipo_doc || 'CC').trim().toUpperCase() === 'CC'
-          ? String(this.cedula ?? '').trim()
-          : `x${String(this.cedula ?? '').trim()}`
-      ).toLowerCase();
+      // OTRO titular con el mismo número (pareja tipo + número, ADR-010).
+      const tipoPaquete = this.candidato?.tipo_doc;
+      // Ni un PDF del contrato anterior: el paquete es el del contrato en curso.
+      const esDeOtroContrato = filtroOtroContrato(cursoDeDocumentos(this.candidato), docsServidor);
       const docsPropios = (docsServidor || []).filter((x: any) =>
-        x?.owner_id == null || String(x.owner_id).trim().toLowerCase() === ownerPaquete);
+        esDocDelTitular(x, this.cedula, tipoPaquete) && !esDeOtroContrato(x));
       const urlDeTipo = (typeId: number | number[]): string | null => {
         const ids = Array.isArray(typeId) ? typeId : [typeId];
         for (const id of ids) {
@@ -1047,9 +1072,14 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         try {
           const src = await PDFDocument.load(bytes);
           const total = src.getPageCount();
-          const indices = pieza.soloPrimeraPagina ? [0] : src.getPageIndices();
-          const paginas = await salida.copyPages(src, indices.filter(i => i < total));
-          paginas.forEach(p => salida.addPage(p));
+          const indices = (pieza.soloPrimeraPagina ? [0] : src.getPageIndices()).filter(i => i < total);
+          if (vaEnUnaHoja(pieza.typeId)) {
+            // Policivos y Sisbén van en UNA hoja: el robot los imprime en dos.
+            await copiarEnUnaHoja(salida, src, indices);
+          } else {
+            const paginas = await salida.copyPages(src, indices);
+            paginas.forEach(p => salida.addPage(p));
+          }
         } catch (e) {
           console.error(log, 'no se pudo leer', pieza.titulo, e);
           faltantes.push(`${pieza.titulo} (ilegible)`);
@@ -1208,6 +1238,11 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       const codigo = String(consecutivo).trim();
       // La foto se endereza igual que en la ficha y la hoja de vida.
       const fotoDataUrl = await this.fotoAlDerechoDataUrl(this.foto);
+      // "Contacto Coordinador de la Temporal" = teléfono del gestor del centro de
+      // costo de la vacante. Si no se resuelve, cada formato cae a su fijo.
+      const telefonoGestor = await firstValueFrom(this.centrosVacanteService.resolverTelefonoGestor())
+        .then(r => r(this.vacante))
+        .catch(() => null);
 
       const blob = formatoApoyo
         // ── Apoyo: CR80 horizontal con código de barras ──
@@ -1222,6 +1257,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
           afp: porNombre('AFP'),
           emergenciaNombre: this.limpio(emerg.nombre),
           emergenciaTelefono: this.limpio(emerg.telefono),
+          telefonoCoordinador: telefonoGestor,
           logoDataUrl: await aDataUrl('logos/Logo_AL.png'),
           fotoDataUrl,
         }, posicion, impresion)
@@ -1239,6 +1275,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
           CENTRO_COSTO: this.limpio(centroDeCostosImpreso(contrato)),
           FAMILIAR_EMERGENCIA_NOMBRE: this.limpio(emerg.nombre),
           FAMILIAR_EMERGENCIA_TELEFONO: this.limpio(emerg.telefono),
+          TELEFONO_COORDINADOR: telefonoGestor,
           fotoDataUrl,
           // El QR lleva el mismo payload que arma Home (`CEDULA|CODIGO`), para
           // que un mismo lector sirva con los dos.
@@ -1338,12 +1375,17 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     }
 
     const ctx = { temporal: tmp, empresaUsuaria: emp, finca: fin };
-    // Temporal en ON: SOLO la parametrización. Sin filas (o error) no se muestra nada y
-    // la cabecera explica por qué; no hay caída silenciosa a un perfil regex.
-    const visibles = sinFiltro
-      ? [...this.documentos]
-      : r?.modo === 'ON'
-        ? this.documentos.filter(d => DocumentosParametrizadosService.visibleEnParametrizacion(d.titulo, r))
+    // Temporal en ON: SOLO la parametrización, también para el administrador (solo se genera y se
+    // sube lo chuleado para la requisición; el servidor lo valida igual). Sin filas (o error) no se
+    // muestra nada y la cabecera explica por qué; no hay caída silenciosa a un perfil regex.
+    // En Apoyo, los títulos que sustituyen sus plantillas HTML (las "Inducción …" y el "Auxilio
+    // Alimentación" de Tu Alianza) comparten tipo con ellas: no se ofrecen aquí.
+    const esApoyo = /APOYO/i.test(String(tmp ?? ''));
+    const visibles = r?.modo === 'ON'
+      ? this.documentos.filter(d => !(esApoyo && SUSTITUIDOS_EN_APOYO.has(d.titulo))
+          && DocumentosParametrizadosService.visibleEnParametrizacion(d.titulo, r))
+      : sinFiltro
+        ? [...this.documentos]
         : this.documentos.filter(d => isDocumentoVisible(d.titulo, ctx));
 
     this._docsVisiblesKey = key;
@@ -1657,7 +1699,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     >(FichaDiligenciarDialogComponent, {
       maxWidth: '100vw', maxHeight: '100vh', width: '100vw', height: '100vh',
       panelClass: 'pdf-editor-fullscreen-dialog', disableClose: true, autoFocus: false,
-      data: { titulo: 'Ficha Técnica', bytes, nombreArchivo: nombre },
+      data: { titulo: 'Ficha Técnica', bytes, nombreArchivo: nombre, claveBorrador: `ficha-tecnica:${this.cedula}` },
     }).afterClosed());
     if (!r?.file) return;
 
@@ -1673,11 +1715,19 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     if (!info?.file || !typeId) return;
     Swal.fire({ title: 'Guardando…', text: `Subiendo ${titulo} al expediente.`, allowOutsideClick: false, didOpen: () => Swal.showLoading() });
     try {
-      await firstValueFrom(this.gestionDocumentalService.guardarDocumento(
-        info.fileName, this.cedula, typeId, info.file, this.codigoContratacion,
-        String(this.candidato?.tipo_doc || '').trim() || undefined));
+      const destino = await this.guardarConRespaldo(titulo, {
+        fileName: info.fileName, cedula: this.cedula, typeId, file: info.file, codigo: this.codigoContratacion,
+        tipoDoc: String(this.candidato?.tipo_doc || '').trim() || undefined,
+        // El proceso de la MISMA entrevista de la que sale el código: el documento
+        // queda en el expediente de este contrato y no en el de otro vínculo.
+        procesoId: this.entrevistaDoc?.proceso?.id ?? null,
+      });
       await this.cerrarLoadingSwal();
-      await Swal.fire({ icon: 'success', title: 'Guardada', text: `${titulo} quedó en el expediente.`, timer: 2200, showConfirmButton: false });
+      if (destino === 'SERVIDOR') {
+        await Swal.fire({ icon: 'success', title: 'Guardada', text: `${titulo} quedó en el expediente.`, timer: 2200, showConfirmButton: false });
+      } else {
+        await Swal.fire({ icon: 'info', title: 'Guardada en el equipo', text: `${titulo} falta subir: se enviará sola cuando vuelva la conexión.` });
+      }
     } catch (err: any) {
       await this.cerrarLoadingSwal();
       await Swal.fire('No se pudo subir', `${titulo} está diligenciada aquí pero no se subió: ${err?.error?.message || err?.message || 'error desconocido'}. Usa «Guardar y Cargar al Servidor».`, 'error');
@@ -1694,7 +1744,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     });
 
     try {
-      const { ok, fallidos, exitosos } = await this.subirTodosLosArchivos();
+      const { ok, fallidos, exitosos, enEquipo } = await this.subirTodosLosArchivos();
 
       // cerrar SIEMPRE el loading antes de mostrar otro swal
       await this.cerrarLoadingSwal();
@@ -1704,6 +1754,17 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         // "guardados exitosamente" sin haber subido nada, y el usuario
         // creía que sí se había guardado.
         const huboSubida = exitosos.length > 0;
+        // I2: lo que quedó en el equipo no se presenta como subido.
+        if (enEquipo.length) {
+          await Swal.fire({
+            title: 'Guardado en el equipo',
+            text: `Falta subir ${enEquipo.length} documento(s): se enviarán solos cuando vuelva la conexión.`
+              + (huboSubida ? ` Subidos ahora: ${exitosos.length}.` : ''),
+            icon: 'info',
+            confirmButtonText: 'Ok',
+          });
+          return;
+        }
         await Swal.fire({
           title: huboSubida ? '¡Éxito!' : 'Sin cambios',
           text: huboSubida
@@ -1745,6 +1806,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
   async subirTodosLosArchivos(): Promise<{
     ok: boolean;
     exitosos: string[];
+    enEquipo: string[];
     fallidos: { key: string; error: string }[];
   }> {
     const archivosAEnviar = Object.keys(this.uploadedFiles)
@@ -1756,36 +1818,31 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       }));
 
     if (archivosAEnviar.length === 0) {
-      return { ok: true, exitosos: [], fallidos: [] };
+      return { ok: true, exitosos: [], enEquipo: [], fallidos: [] };
     }
 
     const promesasDeSubida = archivosAEnviar.map(({ key, file, fileName, typeId }) =>
-      new Promise<{ key: string }>((resolveSubida, rejectSubida) => {
-        this.gestionDocumentalService
-          // Sin el tipo, el backend asume CC y los documentos de un CE/PPT
-          // quedarían en el expediente del titular CC con el mismo número.
-          .guardarDocumento(fileName, this.cedula, typeId, file, this.codigoContratacion,
-            String(this.candidato?.tipo_doc || '').trim() || undefined)
-          .pipe(take(1))
-          .subscribe({
-            next: () => resolveSubida({ key }),
-            error: (err) =>
-              rejectSubida({
-                key,
-                error: err?.error?.message || err?.message || 'Error desconocido',
-              }),
-          });
-      })
+      // Sin el tipo, el backend asume CC y los documentos de un CE/PPT
+      // quedarían en el expediente del titular CC con el mismo número.
+      this.guardarConRespaldo(key, {
+        fileName, cedula: this.cedula, typeId, file, codigo: this.codigoContratacion,
+        tipoDoc: String(this.candidato?.tipo_doc || '').trim() || undefined,
+        procesoId: this.entrevistaDoc?.proceso?.id ?? null,
+      }).then(
+        (destino) => ({ key, destino }),
+        (err) => Promise.reject({ key, error: err?.error?.message || err?.message || 'Error desconocido' }),
+      )
     );
 
     const results = await Promise.allSettled(promesasDeSubida);
 
     const exitosos: string[] = [];
+    const enEquipo: string[] = [];
     const fallidos: { key: string; error: string }[] = [];
 
     results.forEach((r) => {
       if (r.status === 'fulfilled') {
-        exitosos.push(r.value.key);
+        (r.value.destino === 'SERVIDOR' ? exitosos : enEquipo).push(r.value.key);
       } else {
         const info = r.reason as { key: string; error: string };
         fallidos.push({ key: info.key, error: info.error });
@@ -1797,7 +1854,62 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     // const contratoIncluido = archivosAEnviar.some(a => a.key === 'Contrato' || a.typeId === this.typeMap['Contrato']);
     // if (contratoIncluido) { ...await algo... }
 
-    return { ok: fallidos.length === 0, exitosos, fallidos };
+    return { ok: fallidos.length === 0, exitosos, enEquipo, fallidos };
+  }
+
+  /**
+   * La única puerta de subida de esta pantalla.
+   *
+   * Con red: la carga validada de siempre. Si el interceptor la metió en la cola vieja (se
+   * cayó la red en medio) su 200 es falso, y se dice que falta subir.
+   * Sin red, en app instalada: el PDF se sella, se cifra y se encola una sola vez; al volver
+   * la red suben ESOS bytes (I5). Pulsar otra vez no crea otra evidencia.
+   */
+  private async guardarConRespaldo(titulo: string, d: {
+    fileName: string; cedula: string; typeId: number; file: File;
+    codigo?: string | null; tipoDoc?: string; procesoId?: number | string | null;
+  }): Promise<'SERVIDOR' | 'EN_EQUIPO'> {
+    if (!this.redEstado.isOnline && esAppInstalada()) {
+      void this.enlaceSync.iniciar();
+      const bytes = new Uint8Array(await d.file.arrayBuffer());
+      const version = (await this.almacenAssets.estado().catch(() => null))?.version ?? 'sin-manifiesto';
+      // Igual que con red: número limpio (sin la x de antes) y tipo canónico (ADR-010).
+      const ident = identidadDoc(d.cedula, d.tipoDoc);
+      await this.documentosOffline.persistirUnaVez({
+        casoId: d.procesoId != null ? `proceso:${d.procesoId}` : `cedula:${d.cedula}`,
+        cedula: d.cedula, titulo, fileName: d.fileName, plantillaVersion: version, motor: this.motorDe(bytes), bytes,
+        meta: {
+          owner_id: ident.numero, type_id: String(d.typeId), contract_number: d.codigo ?? undefined,
+          tipo_documento: ident.tipo ?? undefined, proceso_id: d.procesoId != null ? String(d.procesoId) : undefined,
+        },
+      });
+      return 'EN_EQUIPO';
+    }
+    const resp = await firstValueFrom(this.gestionDocumentalService.guardarDocumento(
+      d.fileName, d.cedula, d.typeId, d.file, d.codigo ?? undefined, d.tipoDoc, d.procesoId ?? null).pipe(take(1)));
+    return isOfflineQueued(resp) ? 'EN_EQUIPO' : 'SERVIDOR';
+  }
+
+  /** jsPDF firma su salida en el `Producer`; lo demás de esta pantalla es pdf-lib. */
+  private motorDe(bytes: Uint8Array): MotorDocumento {
+    return new TextDecoder('latin1').decode(bytes).includes('jsPDF') ? 'jspdf' : 'pdf-lib';
+  }
+
+  /** Lo capturado en el equipo y aún sin subir manda sobre lo del servidor, que es más viejo. */
+  private async aplicarBiometriaLocal(): Promise<void> {
+    if (!esAppInstalada() || !this.cedula) return;
+    const usar = async (tipo: TipoBiometria, asignar: (url: string) => void) => {
+      const c = await this.capturasLocales.vigente(this.cedula, tipo);
+      if (c?.estado === 'EN_EQUIPO') asignar(await this.capturasLocales.comoDataUrl(c));
+    };
+    try {
+      await usar('firma', (u) => { this.firma = u; });
+      await usar('huella', (u) => { this.huella = u; });
+      await usar('foto', (u) => { this.foto = u; void this.refrescarPreviewFoto(); });
+      this.cdr.markForCheck();
+    } catch (e) {
+      console.warn('[documentos-offline] no se pudo leer la biometría local', e);
+    }
   }
 
   /**
@@ -1819,7 +1931,8 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     // La FIRMA no se exige (2026-09-16): la persona firma a mano sobre el
     // documento impreso; no tiene que estar capturada antes de generar. Si ya
     // está capturada, los generadores la siguen poniendo.
-    if (!tiene(this.huella)) falta.push('Huella');
+    // Tampoco la HUELLA (2026-10-26): es opcional en todo el proceso; si está, los
+    // generadores la ponen, y si no, la casilla del documento queda en blanco.
     if (!tiene(this.foto)) falta.push('Foto');
     return falta;
   }
@@ -2694,7 +2807,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       const fetchAsArrayBufferOrNull = async (url: any) => {
         if (!url) return null;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           if (!res.ok) return null;
           return await res.arrayBuffer();
         } catch {
@@ -2878,7 +2991,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       const fetchAsArrayBufferOrNull = async (url: any) => {
         if (!url) return null;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           if (!res.ok) return null;
           return await res.arrayBuffer();
         } catch {
@@ -3191,7 +3304,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return new Promise((resolve) => {
             const reader = new FileReader();
@@ -3575,8 +3688,8 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       if (firmaAdmin) {
         try {
           const kind = (new Uint8Array(firmaAdmin)[0] === 0xFF) ? 'JPEG' : 'PNG';
-          // Se redujo la Y y se amplió el Width para que se vea mas estirada como la firma de verdad
-          doc.addImage(new Uint8Array(firmaAdmin), kind, marginLeft + 5, currentY + 1, 35, 20);
+          // Firma y sello (233x100 px, ~2,33): alineada con el nombre, entre el rótulo y la línea
+          doc.addImage(new Uint8Array(firmaAdmin), kind, marginLeft, currentY + 0.5, 50, 21.5);
         } catch (e) { console.error('Error insertando firma admin Manejo Imagen', e); }
       }
 
@@ -4759,7 +4872,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       let cached = this._staticAssetsCache.get(url);
       if (!cached) {
         cached = (async () => {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           if (!res.ok) throw new Error(`fetch failed: ${url}`);
           return res.arrayBuffer();
         })();
@@ -4776,7 +4889,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
     // URLs dinámicas (firma del candidato, foto, huella) → sin cache.
     try {
-      const res = await fetch(url);
+      const res = await this.recursos.fetch(url);
       if (!res.ok) return null;
       return await res.arrayBuffer();
     } catch { return null; }
@@ -4833,7 +4946,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -5273,7 +5386,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -5723,7 +5836,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -6170,7 +6283,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -6599,7 +6712,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -7027,7 +7140,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -7458,7 +7571,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -7885,7 +7998,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -8245,7 +8358,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -8645,7 +8758,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -9045,7 +9158,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     const toDataURL = async (url?: string): Promise<string | null> => {
       if (!url) return null;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await this.recursos.fetch(url);
         if (!r.ok) throw new Error('fetch fail');
         const b = await r.blob();
         return await new Promise<string>((res, rej) => {
@@ -9474,7 +9587,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
 
   // Generar contrato de trabajo
-  generarContratoTrabajo(plantilla?: 'APOYO' | 'ALIANZA') {
+  async generarContratoTrabajo(plantilla?: 'APOYO' | 'ALIANZA') {
     // Determinar la ruta del logo y el NIT
     let logoPath = '';
     let nit = '';
@@ -9874,7 +9987,8 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
     // Firma
     const firmaPath = 'firma/FirmaMayra.png';
-    doc.addImage(firmaPath, 'PNG', 5, y + 10, 20, 20);
+    // Firma y sello (233x100 px): alineada con «EL EMPLEADOR»; el ancho lo limita la línea del trabajador (x = 40)
+    doc.addImage(firmaPath, 'PNG', 5, y + 16, 34, 14.6);
     doc.setFont('helvetica', 'bold');
     // El Empleador
     doc.text('EL EMPLEADOR', 5, y + 35);
@@ -9905,23 +10019,24 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
 
     doc.line(40, y + 40, 200, y + 40);
-    const firmaAndrea = 'firma/FirmaAndreaS.png';
-    doc.addImage(firmaAndrea, 'PNG', 82, y + 22, 18, 18);
+    // Testigos: 1 = líder de la oficina (o quien puso APLICA), 2 = quien contrató.
+    const { t1, t2 } = await this.testigosDelContrato();
     doc.setFont('helvetica', 'bold');
-    doc.text('Testigo 1 Nombre y No de CC', 41, y + 43);
-    doc.text('Andrea Sotelo', 80, y + 43);
-    doc.text('C.C. 1.019.034.641', 80, y + 46);
-
-    // Testigo 2
-    doc.text('Testigo 2 Nombre y No de CC', 110, y + 43);
-    doc.text(this.nombreCompletoLogin, 150, y + 43);
-    doc.text('C.C.' + this.user.numero_de_documento, 150, y + 46);
-
-    if (this.firmaPersonalAdministrativo !== '') {
-      // Asegúrate de que this.firmaPersonalAdministrativo solo sea el base64 sin el 'data:image/png;base64,'
-      const firmaPersonalAdministrativoConPrefijo = this.firmaPersonalAdministrativo;
-      doc.addImage(firmaPersonalAdministrativoConPrefijo, 'PNG', 150, 230, 48, 15);
+    // Novedad de Apoyo (2026-11-10): el testigo va con «Nombre y No. de identificación» y
+    // el número con puntos, sin «C.C.» (no todo testigo tiene cédula de ciudadanía). El
+    // rótulo en una línea mide ~44 mm y el nombre arranca a 39 mm: va en dos renglones,
+    // a la altura del nombre y del número.
+    doc.text(['Testigo 1 Nombre y', 'No. de identificación'], 41, y + 43, { lineHeightFactor: 1.3 });
+    if (t1?.firma) { try { doc.addImage(t1.firma, 'PNG', 82, y + 22, 18, 18); } catch { /* sin firma */ } }
+    if (t1) {
+      this.textoAjustado(doc, t1.nombre, 80, y + 43, 28);
+      if (t1.documento) doc.text(this.numeroDocConPuntos(t1.documento), 80, y + 46);
     }
+
+    doc.text(['Testigo 2 Nombre y', 'No. de identificación'], 110, y + 43, { lineHeightFactor: 1.3 });
+    this.textoAjustado(doc, t2.nombre, 150, y + 43, 50);
+    if (t2.documento) doc.text(this.numeroDocConPuntos(t2.documento), 150, y + 46);
+    if (t2.firma) { try { doc.addImage(t2.firma, 'PNG', 150, 230, 48, 15); } catch { /* sin firma */ } }
 
     // Convertir a Blob y guardar en uploadedFiles
     const pdfBlob = doc.output('blob');
@@ -9930,6 +10045,101 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     this.uploadedFiles['Contrato'] = { file: pdfFile, fileName };
 
     this.verPDF({ titulo: 'Contrato' });
+  }
+
+  /**
+   * Testigos del contrato: testigo 1 = líder de la oficina de la entrevista (2026-11-04, ms-hr lo
+   * resuelve en /testigos; sin líder, quien puso al candidato en APLICA)
+   * (selección), testigo 2 = quien dio "Contratar". ms-hr los sella con la firma de la cuenta de
+   * cada uno. Sin testigo 2 sellado (el contrato se genera ANTES de contratar) es quien genera;
+   * sin testigo 1 sellado (procesos anteriores al cambio) queda en blanco para firmar a mano.
+   */
+  private async testigosDelContrato(): Promise<{ t1: TestigoPdf | null; t2: TestigoPdf }> {
+    const procesoId = this.entrevistaDoc?.proceso?.id ?? null;
+    let sellados: TestigosContrato | null = null;
+    if (procesoId != null) {
+      try {
+        sellados = await firstValueFrom(this.registroProcesoContratacion.getTestigosProceso(procesoId));
+      } catch {
+        sellados = null;
+      }
+    }
+    const t1 = sellados?.seleccion ? await this.testigoSellado(sellados.seleccion) : null;
+    const t2: TestigoPdf = sellados?.contratacion
+      ? await this.testigoSellado(sellados.contratacion)
+      : {
+        nombre: (this.nombreCompletoLogin || '').toUpperCase(),
+        documento: String(this.user?.numero_de_documento ?? ''),
+        firma: await this.imagenComoDataUrl(this.firmaPersonalAdministrativo),
+      };
+    return { t1, t2 };
+  }
+
+  /** Testigo sellado: su firma de cuenta o, si no tenía, la biométrica por su documento. */
+  private async testigoSellado(t: TestigoContrato): Promise<TestigoPdf> {
+    let firma = t.firma?.startsWith('data:image/') ? t.firma : null;
+    if (!firma && t.documento) {
+      try {
+        const c: any = await firstValueFrom(this.fuenteDatos.candidato(t.documento));
+        firma = await this.imagenComoDataUrl(c?.biometria?.firma?.file_url ?? c?.biometria?.firma?.file ?? null);
+      } catch {
+        firma = null;
+      }
+    }
+    return { nombre: (t.nombre ?? '').toUpperCase(), documento: t.documento ?? '', firma };
+  }
+
+  /** jsPDF necesita la imagen en data URL: las de biometría llegan como URL. */
+  private async imagenComoDataUrl(src?: string | null): Promise<string | null> {
+    if (!src) return null;
+    if (src.startsWith('data:')) return src;
+    try {
+      const r = await this.recursos.fetch(src);
+      if (!r.ok) return null;
+      const b = await r.blob();
+      return await new Promise<string>((resolve) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result));
+        fr.readAsDataURL(b);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /** Escribe el texto achicando la letra hasta que quepa en `maxAncho` (mm); luego la restaura. */
+  private textoAjustado(doc: jsPDF, texto: string, x: number, y: number, maxAncho: number): void {
+    if (!texto) return;
+    const original = doc.getFontSize();
+    let tam = original;
+    while (tam > 4 && doc.getTextWidth(texto) > maxAncho) doc.setFontSize(--tam);
+    doc.text(texto, x, y);
+    doc.setFontSize(original);
+  }
+
+  /** Fila de testigos de los contratos de Tu Alianza (testigo 1 al centro, testigo 2 a la derecha). */
+  private async pintarTestigosTuAlianza(doc: jsPDF, y: number): Promise<void> {
+    const { t1, t2 } = await this.testigosDelContrato();
+    doc.text('Firma y C.C. Testigo 1', 43, y);
+    doc.line(75, y, 130, y);
+    // Novedad de la oficina (2026-11-09): «el testigo 1 casi no se ve». Firma más grande y
+    // nombre/cédula a 9 pt en negrilla (antes 6,5 pt), igual que la plantilla HTML de Tu Alianza.
+    if (t1?.firma) { try { doc.addImage(t1.firma, 'PNG', 80, y - 19, 44, 18); } catch { /* sin firma */ } }
+
+    doc.text('Firma y CC Testigo 2', 135, y);
+    doc.line(165, y, 203, y);
+    if (t2.firma) { try { doc.addImage(t2.firma, 'PNG', 165, y - 19, 38, 18); } catch { /* sin firma */ } }
+
+    const tamOriginal = doc.getFontSize();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    if (t1) {
+      this.textoAjustado(doc, t1.nombre, 76, y + 4, 54);
+      if (t1.documento) doc.text(t1.documento, 76, y + 8);
+    }
+    this.textoAjustado(doc, t2.nombre, 165, y + 4, 38);
+    if (t2.documento) doc.text(t2.documento, 165, y + 8);
+    doc.setFontSize(tamOriginal);
   }
 
   async abrirModalLote() {
@@ -10005,7 +10215,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
       try {
         const datoCandidato = await firstValueFrom(
-          this.registroProcesoContratacion.getCandidatoPorDocumento(item.cedula, true)
+          this.fuenteDatos.candidato(item.cedula)
             .pipe(catchError(() => of(null)))
         );
         if (!datoCandidato) throw new Error('Candidato no encontrado');
@@ -10029,7 +10239,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (faltaBio.length) throw new Error(`Sin biometría: falta ${faltaBio.join(', ')}`);
 
         const vacId = datoCandidato?.entrevistas?.[0]?.proceso?.publicacion;
-        const vacData = vacId ? await firstValueFrom(this.vacantesService.obtenerVacante(vacId).pipe(catchError(() => of(null)))) : null;
+        const vacData = vacId ? await firstValueFrom(this.fuenteDatos.vacante(vacId).pipe(catchError(() => of(null)))) : null;
 
         this.cedula = item.cedula;
         this.candidato = datoCandidato;
@@ -10041,7 +10251,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         // Misma regla de selección de entrevista que la carga individual: la
         // que tiene publicación, si no la que tiene código de contrato, si no
         // la más reciente. De acá salen obra/empresa/fecha del contrato.
-        const entrevistasItem: any[] = Array.isArray(datoCandidato?.entrevistas) ? datoCandidato.entrevistas : [];
+        const entrevistasItem: any[] = GenerateContractingDocumentsComponent.entrevistasDelContratoEnCurso(datoCandidato);
         this.entrevistaDoc =
           entrevistasItem.find((e: any) => e?.proceso?.publicacion != null)
           ?? entrevistasItem.find((e: any) => e?.proceso?.contrato_codigo || e?.proceso?.contrato?.codigo_contrato)
@@ -10060,6 +10270,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
           // el estado del candidato original y leer this.* archivaba todos
           // los contratos con el código del candidato equivocado.
           item.codigoContrato = this.codigoContratacion || '';
+          item.procesoId = this.entrevistaDoc?.proceso?.id ?? null;
           item.tipoDoc = String(datoCandidato?.tipo_doc || '').trim() || undefined;
           item.status = 'Done';
         } else {
@@ -10106,11 +10317,12 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
     for (const item of items) {
       try {
-        await firstValueFrom(this.gestionDocumentalService.guardarDocumento(
-          // Código y tipo POR ÍTEM (capturados al generar): this.codigoContratacion
-          // ya volvió a ser el del candidato original al terminar el lote.
-          item.file.name, item.cedula, typeId, item.file, item.codigoContrato, item.tipoDoc
-        ));
+        // Código y tipo POR ÍTEM (capturados al generar): this.codigoContratacion
+        // ya volvió a ser el del candidato original al terminar el lote.
+        await this.guardarConRespaldo('Contrato', {
+          fileName: item.file.name, cedula: item.cedula, typeId, file: item.file,
+          codigo: item.codigoContrato, tipoDoc: item.tipoDoc, procesoId: item.procesoId ?? null,
+        });
         item.guardado = true;
         success++;
       } catch (e: any) {
@@ -10152,7 +10364,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
   async generarContratoCompletoTrabajoTuAlianza(isBatch: boolean = false) {
     const respContratacion: any = await firstValueFrom(
-      this.contratacionService.buscarEncontratacion(this.cedula).pipe(
+      this.fuenteDatos.contratacion(this.cedula).pipe(
         take(1),
         catchError((err) => {
           console.error('Error buscando contratación:', err);
@@ -10599,7 +10811,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     doc.line(50, y, 122, y);
     if (this.firma && this.firma !== '') {
       try {
-        const rFirma = await fetch(this.firma);
+        const rFirma = await this.recursos.fetch(this.firma);
         if (rFirma.ok) {
           const bFirma = await rFirma.blob();
           const base64Firma = await new Promise<string>((resolve) => {
@@ -10628,48 +10840,16 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
     // El Empleador (Izquierda)
     try {
-      doc.addImage('firma/firmaselloalianza.jpeg', 'PNG', 4, y - 18, 28, 14);
+      // Firma y sello Tu Alianza (217x82 px, ~2,65): misma base, sin deformar
+      doc.addImage('firma/firmaselloalianza.jpeg', 'JPEG', 3, y - 16.8, 34, 12.8);
     } catch (e) { }
     doc.setFont('helvetica', 'bold');
     doc.text('El Empleador', 11, y);
     doc.text('Heidy J. Torres S.', 8, y + 4);
     doc.text('C.C. 52,440,635', 10, y + 8);
 
-    // Testigo 1 (Centro)
-    doc.text('Firma y C.C. Testigo 1', 43, y);
-    doc.line(75, y, 130, y);
-    try {
-      doc.addImage('firma/Angela.png', 'PNG', 85, y - 16, 30, 14);
-    } catch (e) { }
-    doc.text('Angie Gutiérrez C.C.1.073.174.200', 76, y + 4);
-
-    // Testigo 2 (Derecha)
-    doc.text('Firma y CC Testigo 2', 135, y);
-    doc.line(165, y, 203, y);
-
-    if (this.firmaPersonalAdministrativo && this.firmaPersonalAdministrativo !== '') {
-      try {
-        const rAdmin = await fetch(this.firmaPersonalAdministrativo);
-        if (rAdmin.ok) {
-          const bAdmin = await rAdmin.blob();
-          const base64Admin = await new Promise<string>((resolve) => {
-            const fr = new FileReader();
-            fr.onload = () => resolve(String(fr.result));
-            fr.readAsDataURL(bAdmin);
-          });
-          doc.addImage(base64Admin, 'PNG', 165, y - 16, 35, 14);
-        } else {
-          doc.addImage(this.firmaPersonalAdministrativo, 'PNG', 165, y - 16, 35, 14);
-        }
-      } catch (e) {
-        try { doc.addImage(this.firmaPersonalAdministrativo, 'PNG', 165, y - 16, 35, 14); } catch (ex) { }
-      }
-    }
-
-    const user = this.utilService.getUser();
-    // nombre y cc del que esta iniciado sesion
-    doc.text(user.datos_basicos.nombres + ' ' + user.datos_basicos.apellidos, 165, y + 4);
-    doc.text(user.numero_de_documento, 165, y + 7);
+    // Testigos: 1 = líder de la oficina (o quien puso APLICA), 2 = quien contrató.
+    await this.pintarTestigosTuAlianza(doc, y);
 
     // Convertir a Blob y guardar en uploadedFiles
     const pdfBlob = doc.output('blob');
@@ -10689,7 +10869,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
   // Generar contrato de trabajo
   async generarContratoTrabajoTuAlianza() {
     const respContratacion: any = await firstValueFrom(
-      this.contratacionService.buscarEncontratacion(this.cedula).pipe(
+      this.fuenteDatos.contratacion(this.cedula).pipe(
         take(1),
         catchError((err) => {
           console.error('Error buscando contratación:', err);
@@ -11114,7 +11294,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
     doc.line(50, y, 122, y);
     if (this.firma && this.firma !== '') {
       try {
-        const rFirma = await fetch(this.firma);
+        const rFirma = await this.recursos.fetch(this.firma);
         if (rFirma.ok) {
           const bFirma = await rFirma.blob();
           const base64Firma = await new Promise<string>((resolve) => {
@@ -11141,48 +11321,16 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
     // --- Fila 2: Empleador, Testigo 1, Testigo 2 ---
     try {
-      doc.addImage('firma/firmaselloalianza.jpeg', 'PNG', 4, y - 18, 28, 14);
+      // Firma y sello Tu Alianza (217x82 px, ~2,65): misma base, sin deformar
+      doc.addImage('firma/firmaselloalianza.jpeg', 'JPEG', 3, y - 16.8, 34, 12.8);
     } catch (e) { }
     doc.setFont('helvetica', 'bold');
     doc.text('El Empleador', 11, y);
     doc.text('Heidy J. Torres S.', 8, y + 4);
     doc.text('C.C. 52,440,635', 10, y + 8);
 
-    // Testigo 1 (Centro)
-    doc.text('Firma y C.C. Testigo 1', 43, y);
-    doc.line(75, y, 130, y);
-    try {
-      doc.addImage('firma/Angela.png', 'PNG', 85, y - 16, 30, 14);
-    } catch (e) { }
-    doc.text('Angie Gutiérrez C.C.1.073.174.200', 76, y + 4);
-
-    // Testigo 2 (Derecha)
-    doc.text('Firma y CC Testigo 2', 135, y);
-    doc.line(165, y, 203, y);
-
-    if (this.firmaPersonalAdministrativo && this.firmaPersonalAdministrativo !== '') {
-      try {
-        const rAdmin = await fetch(this.firmaPersonalAdministrativo);
-        if (rAdmin.ok) {
-          const bAdmin = await rAdmin.blob();
-          const base64Admin = await new Promise<string>((resolve) => {
-            const fr = new FileReader();
-            fr.onload = () => resolve(String(fr.result));
-            fr.readAsDataURL(bAdmin);
-          });
-          doc.addImage(base64Admin, 'PNG', 165, y - 16, 35, 14);
-        } else {
-          doc.addImage(this.firmaPersonalAdministrativo, 'PNG', 165, y - 16, 35, 14);
-        }
-      } catch (e) {
-        try { doc.addImage(this.firmaPersonalAdministrativo, 'PNG', 165, y - 16, 35, 14); } catch (ex) { }
-      }
-    }
-
-    const usuarioSesion = this.utilService.getUser();
-    // nombre y cc del que está en sesión (testigo 2)
-    doc.text(usuarioSesion.datos_basicos.nombres + ' ' + usuarioSesion.datos_basicos.apellidos, 165, y + 4);
-    doc.text(usuarioSesion.numero_de_documento, 165, y + 7);
+    // Testigos: 1 = líder de la oficina (o quien puso APLICA), 2 = quien contrató.
+    await this.pintarTestigosTuAlianza(doc, y);
 
     // Convertir a Blob y guardar en uploadedFiles
     const pdfBlob = doc.output('blob');
@@ -11369,6 +11517,9 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
       const eps = String(findAnte('EPS')?.observacion ?? '');
       const afp = String(findAnte('AFP')?.observacion ?? '');
+      // Respuesta de Selección › Antecedentes ("Cantidad de semanas cotizadas", obligatoria
+      // desde 2026-11-10). 0 es respuesta; sin respuesta (procesos viejos) queda vacío, no 0.
+      const semanasCotizadas = String(findAnte('SEMANAS_COTIZADAS')?.observacion ?? '').trim();
 
       const mapEstadoCivil = (code: any): string => {
         const c = norm(code);
@@ -11481,7 +11632,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
           contrato?.horas_extras === true ? 'SI' :
             contrato?.horas_extras === false ? 'NO' :
               (contrato?.horas_extras ?? ''),
-        semanas_cotizadas: '0',
+        semanas_cotizadas: semanasCotizadas,
       };
 
       // URLs biometría (NO base64)
@@ -11527,16 +11678,25 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         temporal: this.safe(vac?.temporal ?? this.empresa),
         personaQueFirma: this.safe(`${this.user?.datos_basicos?.nombres ?? ''} ${this.user?.datos_basicos?.apellidos ?? ''}`.trim()),
         usaRuta: this.safe(rutaInfo.usaRuta),
-        auxilio_transporte: this.safe(vac.auxilio_transporte),
+        // El SI/NO guardado en el contrato (Pago y Transporte, ms-hr V80_3) y, si no hay, el de
+        // la vacante: al contratar se ponía NO y la ficha salía con el SI de la vacante.
+        auxilio_transporte: this.safe(auxilioParaDocumento(contrato?.auxilio_transporte, vac.auxilio_transporte)),
         // Centro de costo y cargo: MISMOS valores que imprime el contrato, para
         // que ficha y contrato nunca salgan con datos distintos.
         centroCosto: this.safe(this.centroCostoDoc),
         cargo: this.safe(this.cargoDoc),
-        referenciasA: this.referenciasA,
-        referenciasF: this.referenciasF,
         salarioMinimo: this.salarioMinimoContrato,
       };
       fillFichaTecnicaPdf(form, customFont, cand, vac, ctx);
+
+      // Nº de semanas cotizadas (casilla "N de Semanas Cotizadas" del PDF base): el
+      // llenado general no la escribía. Solo si quedó vacía, para no pisar lo que ya
+      // haya puesto fillFichaTecnicaPdf.
+      try {
+        if (semanasCotizadas && !String(form.getTextField('N de Semanas CotizadasPensionado NO').getText() ?? '').trim()) {
+          this.setText(form, 'N de Semanas CotizadasPensionado NO', semanasCotizadas, customFont);
+        }
+      } catch { /* el PDF base no trae la casilla */ }
 
       // Firmas Biométricas y Administrativas
       this.setText(form, 'Persona que firma', this.safe(`${this.user?.datos_basicos?.nombres ?? ''} ${this.user?.datos_basicos?.apellidos ?? ''}`.trim()), customFont);
@@ -11609,7 +11769,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       if (!numeroDoc) throw new Error('El candidato no tiene número de documento.');
 
       const respContratacion: any = await firstValueFrom(
-        this.contratacionService.buscarEncontratacion(numeroDoc).pipe(
+        this.fuenteDatos.contratacion(numeroDoc).pipe(
           take(1),
           catchError((err) => {
             console.error('Error buscando contratación:', err);
@@ -12199,25 +12359,12 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       this.setText(form, 'nombre-referencia-familiar1', this.safe(datoContratacion.nombre_referencia_familiar1 || refsF_modelo[0]?.nombre || ''), customFont);
       this.setText(form, 'nombre-referencia-familiar2', this.safe(datoContratacion.nombre_referencia_familiar2 || refsF_modelo[1]?.nombre || ''), customFont);
 
-      // aleatorios descripciones (robusto y sin repetidos en el par)
-      const normalize = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ');
-
-      const pickTwoDistinct = (arr: readonly string[]): [string, string] => {
-        const unique = Array.from(new Set((arr ?? []).map(normalize).filter(v => v.length > 0)));
-        if (unique.length === 0) return ['', ''];
-        if (unique.length === 1) return [unique[0], ''];
-        const i = Math.floor(Math.random() * unique.length);
-        const j = (i + 1 + Math.floor(Math.random() * (unique.length - 1))) % unique.length;
-        return [unique[i], unique[j]];
-      };
-
-      const [personal1, personal2] = pickTwoDistinct(this.referenciasA);
-      this.setText(form, 'descripcion-personal1', personal1, customFont);
-      this.setText(form, 'descripcion-personal2', personal2, customFont);
-
-      const [familiar1, familiar2] = pickTwoDistinct(this.referenciasF);
-      this.setText(form, 'descripcion-familiar1', familiar1, customFont);
-      this.setText(form, 'descripcion-familiar2', familiar2, customFont);
+      // Resultado REAL de cada referencia (req. 15-16, 2026-10-22): antes salía un texto al
+      // azar de REFERENCIAS_A/F. Sin resultado, en blanco para llenarlo a mano.
+      this.setText(form, 'descripcion-personal1', this.safe(refsP_modelo[0]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-personal2', this.safe(refsP_modelo[1]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-familiar1', this.safe(refsF_modelo[0]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-familiar2', this.safe(refsF_modelo[1]?.referenciacion || ''), customFont);
       // Parentesco con fallback al modelo nuevo. Una sola escritura por campo
       // (antes había duplicados que se pisaban entre sí).
       this.setText(form, 'parentesco_familiar_1', this.safe(datoContratacion.parentesco_referencia_familiar1 || datoContratacion.parentesco_familiar_1 || refsF_modelo[0]?.parentesco || '').toUpperCase(), customFont);
@@ -12260,7 +12407,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       if (!numeroDoc) throw new Error('El candidato no tiene número de documento.');
 
       const respContratacion: any = await firstValueFrom(
-        this.contratacionService.buscarEncontratacion(numeroDoc).pipe(
+        this.fuenteDatos.contratacion(numeroDoc).pipe(
           take(1),
           catchError((err) => {
             console.error('Error buscando contratación:', err);
@@ -12766,33 +12913,12 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       this.setText(form, 'nombre-referencia-familiar1', this.safe(datoContratacion.nombre_referencia_familiar1 || refsF_modelo[0]?.nombre || ''), customFont);
       this.setText(form, 'nombre-referencia-familiar2', this.safe(datoContratacion.nombre_referencia_familiar2 || refsF_modelo[1]?.nombre || ''), customFont);
 
-      // aleatorios descripciones (robusto y sin repetidos en el par)
-      const normalize = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ');
-
-      const pickTwoDistinct = (arr: readonly string[]): [string, string] => {
-        // 1) Normaliza, limpia vacíos y elimina duplicados reales
-        const unique = Array.from(
-          new Set((arr ?? []).map(normalize).filter(v => v.length > 0))
-        );
-
-        // 2) Casos límite
-        if (unique.length === 0) return ['', ''];
-        if (unique.length === 1) return [unique[0], '']; // ✅ NUNCA repite
-
-        // 3) Selección aleatoria sin while infinito
-        const i = Math.floor(Math.random() * unique.length);
-        const j = (i + 1 + Math.floor(Math.random() * (unique.length - 1))) % unique.length;
-
-        return [unique[i], unique[j]];
-      };
-
-      const [personal1, personal2] = pickTwoDistinct(this.referenciasA);
-      this.setText(form, 'descripcion-personal1', personal1, customFont);
-      this.setText(form, 'descripcion-personal2', personal2, customFont);
-
-      const [familiar1, familiar2] = pickTwoDistinct(this.referenciasF);
-      this.setText(form, 'descripcion-familiar1', familiar1, customFont);
-      this.setText(form, 'descripcion-familiar2', familiar2, customFont);
+      // Resultado REAL de cada referencia (req. 15-16, 2026-10-22): antes salía un texto al
+      // azar de REFERENCIAS_A/F. Sin resultado, en blanco para llenarlo a mano.
+      this.setText(form, 'descripcion-personal1', this.safe(refsP_modelo[0]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-personal2', this.safe(refsP_modelo[1]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-familiar1', this.safe(refsF_modelo[0]?.referenciacion || ''), customFont);
+      this.setText(form, 'descripcion-familiar2', this.safe(refsF_modelo[1]?.referenciacion || ''), customFont);
       this.setText(form, 'parentesco_familiar_1', this.safe(datoContratacion.parentesco_referencia_familiar1 || datoContratacion.parentesco_familiar_1 || refsF_modelo[0]?.parentesco || '').toUpperCase(), customFont);
       this.setText(form, 'parentesco_familiar_2', this.safe(datoContratacion.parentesco_referencia_familiar2 || datoContratacion.parentesco_familiar_2 || refsF_modelo[1]?.parentesco || '').toUpperCase(), customFont);
       // descripcion-laboral1 en este tengo que dejar la info de 
@@ -13231,7 +13357,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         const numeroDoc = numeroCedula;
         if (numeroDoc) {
           const respContratacion: any = await firstValueFrom(
-            this.contratacionService.buscarEncontratacion(numeroDoc).pipe(
+            this.fuenteDatos.contratacion(numeroDoc).pipe(
               take(1),
               catchError((err) => {
                 console.error('[FormatoSolicitud] Error buscando contratación:', err);
@@ -13563,7 +13689,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return new Promise((resolve) => {
             const reader = new FileReader();
@@ -13587,7 +13713,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       try {
         const selloData = await toDataURL('firma/firmaselloalianza.jpeg');
         if (selloData) {
-          doc.addImage(selloData, 'JPEG', mL, y, 45, 20);
+          doc.addImage(selloData, 'JPEG', mL, y + 1.9, 48, 18.1); // firma y sello (~2,65), misma base
         }
       } catch { }
 
@@ -13773,7 +13899,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
@@ -13793,7 +13919,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
 
       try {
         const selloData = await toDataURL('firma/firmaselloalianza.jpeg');
-        if (selloData) doc.addImage(selloData, 'JPEG', mL + 5, y, 45, 20);
+        if (selloData) doc.addImage(selloData, 'JPEG', mL + 5, y + 1.9, 48, 18.1); // firma y sello (~2,65), misma base
       } catch { }
 
       try {
@@ -13925,7 +14051,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return new Promise((resolve) => {
             const reader = new FileReader();
@@ -14078,7 +14204,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       // Sello empleador (izquierda)
       try {
         const selloData = await toDataURL('firma/firmaselloalianza.jpeg');
-        if (selloData) doc.addImage(selloData, 'JPEG', mL, y, 42, 19);
+        if (selloData) doc.addImage(selloData, 'JPEG', mL, y + 2, 45, 17); // firma y sello (~2,65), misma base
       } catch { }
 
       // Firma del candidato (derecha)
@@ -14294,7 +14420,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return new Promise((resolve) => {
             const reader = new FileReader();
@@ -14318,7 +14444,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
       try {
         const selloData = await toDataURL('firma/firmaselloalianza.jpeg');
         if (selloData) {
-          doc.addImage(selloData, 'JPEG', mL, y, 45, 20);
+          doc.addImage(selloData, 'JPEG', mL, y + 1.9, 48, 18.1); // firma y sello (~2,65), misma base
         }
       } catch { }
 
@@ -14504,7 +14630,7 @@ export class GenerateContractingDocumentsComponent implements OnInit {
         if (!url) return null;
         if (url.startsWith('data:')) return url;
         try {
-          const res = await fetch(url);
+          const res = await this.recursos.fetch(url);
           const blob = await res.blob();
           return new Promise((resolve) => {
             const reader = new FileReader();

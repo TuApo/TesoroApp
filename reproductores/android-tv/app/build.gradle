@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+// La firma se lee de variables de entorno o de keystore/firma.properties (ignorado por git).
+// Sin contraseña no hay firma de release y assembleRelease deja la APK sin firmar.
+def propsFirma = new Properties()
+def archivoProps = rootProject.file('keystore/firma.properties')
+if (archivoProps.exists()) { archivoProps.withInputStream { propsFirma.load(it) } }
+def claveFirma = System.getenv('REPRODUCTOR_KEYSTORE_PASSWORD') ?: propsFirma.getProperty('clave')
+def archivoKeystore = rootProject.file('keystore/reproductor.p12')
+
+android {
+    namespace 'co.tuapo.reproductor'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'co.tuapo.reproductor'
+        minSdk 21
+        // 36 y no 37 a propósito: con 37 Android ignora la orientación fijada en tablets
+        // (sw >= 600dp) sin opción de excluirse, y el kiosco la necesita configurable.
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildFeatures { buildConfig true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    signingConfigs {
+        if (claveFirma && archivoKeystore.exists()) {
+            propia {
+                storeFile archivoKeystore
+                storeType 'pkcs12'
+                storePassword claveFirma
+                keyAlias 'reproductor'
+                keyPassword claveFirma
+                enableV1Signing true   // Android 5-6 solo entiende v1
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (claveFirma && archivoKeystore.exists()) { signingConfig signingConfigs.propia }
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

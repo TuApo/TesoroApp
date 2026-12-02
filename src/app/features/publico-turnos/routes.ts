@@ -10,7 +10,14 @@ import { Routes } from '@angular/router';
  * `seguimiento` va antes de `:codigo` a propósito, o la ruta paramétrica se lo traga.
  */
 export const routesPantalla: Routes = [
+  // Sin código: el televisor recién llegado muestra su código de emparejamiento (o usa el ya asignado).
+  { path: '', pathMatch: 'full', loadComponent: () => import('./pantalla-sala/pantalla-sala').then(m => m.PantallaSala) },
   { path: ':codigo', loadComponent: () => import('./pantalla-sala/pantalla-sala').then(m => m.PantallaSala) },
+];
+
+/** /kiosco/:codigo — sacar turno en la pantalla táctil de la oficina. */
+export const routesKiosco: Routes = [
+  { path: ':codigo', loadComponent: () => import('./kiosco/kiosco').then(m => m.KioscoPublico) },
 ];
 
 /** /agendar/:codigo — pedir cita sin sesión (aspirantes y empleados). */

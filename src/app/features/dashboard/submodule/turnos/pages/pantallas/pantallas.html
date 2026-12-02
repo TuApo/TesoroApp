@@ -10,6 +10,11 @@
     </div>
   </header>
 
+  <div class="pestanas" role="tablist" aria-label="Vistas de pantallas">
+    <button type="button" role="tab" class="pestana" data-prueba="pestana-lista" [class.pestana--on]="pestana() === 'lista'" [attr.aria-selected]="pestana() === 'lista'" (click)="pestana.set('lista')"><mat-icon>tv</mat-icon> Pantallas</button>
+    <button type="button" role="tab" class="pestana" data-prueba="pestana-monitor" [class.pestana--on]="pestana() === 'monitor'" [attr.aria-selected]="pestana() === 'monitor'" (click)="pestana.set('monitor')"><mat-icon>monitor_heart</mat-icon> Monitor</button>
+  </div>
+
   @if (error()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ error() }}</div> }
   @if (aviso()) { <div class="tn-aviso tn-aviso--ok"><mat-icon>check_circle</mat-icon> {{ aviso() }}</div> }
 
@@ -37,7 +42,7 @@
         <div class="tn-campo">
           <span class="eti">Comportamiento</span>
           <label class="tn-check"><input type="checkbox" name="reloj" [(ngModel)]="form.mostrar_reloj"> Reloj</label>
-          <label class="tn-check"><input type="checkbox" name="croq" [(ngModel)]="form.mostrar_croquis"> Mini-mapa con el área resaltada al llamar</label>
+          <label class="tn-check"><input type="checkbox" name="croq" [(ngModel)]="form.mostrar_croquis"> Mostrar plano: al llamar, ilumina el puesto a donde debe ir la persona</label>
           <label class="tn-check"><input type="checkbox" name="son" [(ngModel)]="form.sonido"> Campanilla</label>
           <label class="tn-check"><input type="checkbox" name="vz" [(ngModel)]="form.voz"> Voz</label>
           @if (editando()) { <label class="tn-check"><input type="checkbox" name="act" [(ngModel)]="form.activa"> Activa</label> }
@@ -57,7 +62,9 @@
     </form>
   }
 
-  @if (!pantallas().length) {
+  @if (pestana() === 'monitor') {
+    <app-monitor-pantallas (pantallaCreada)="recargarLista()" />
+  } @else if (!pantallas().length) {
     <div class="tn-tarjeta tn-vacio"><mat-icon>tv_off</mat-icon><span>Esta oficina no tiene pantallas. Cree una y abra su enlace en el televisor (navegador en pantalla completa).</span></div>
   } @else {
     <div class="tn-rejilla">

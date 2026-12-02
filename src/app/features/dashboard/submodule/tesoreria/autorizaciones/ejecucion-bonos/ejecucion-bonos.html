@@ -1,0 +1,483 @@
+<div class="tsr-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Ejecución de bonos</h1>
+      <p>
+        Digita el número de autorización (o elígelo de la lista) y el valor real de la compra.
+        Si la persona compró menos de lo autorizado, lo que sobra vuelve a su cupo.
+      </p>
+    </div>
+  </header>
+
+  <!-- ── 1. Número de autorización ── -->
+  <section class="tsr-tarjeta">
+    <form class="buscar-codigo" (submit)="buscarPorCodigo($event)" novalidate autocomplete="off">
+      <div class="tsr-campo autz-campo-grande">
+        <label for="eb-codigo">Número de autorización</label>
+        <input #campoCodigo id="eb-codigo" type="text" spellcheck="false" autocapitalize="characters"
+               placeholder="Ej.: MER-261111-0001"
+               [value]="codigoTexto()" (input)="codigoTexto.set(campoCodigo.value)" />
+      </div>
+      <button type="submit" class="tsr-boton principal grande" [disabled]="buscando() || enVuelo() || !codigoTexto().trim()">
+        <mat-icon>search</mat-icon> {{ buscando() ? 'Buscando…' : 'Buscar' }}
+      </button>
+    </form>
+
+    @if (errorBusqueda(); as e) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ tituloErrorBusqueda() }}</span>
+          <span class="detalle">{{ e.mensaje }}</span>
+          @if (e.codigo === 'YA_EJECUTADA' && e.datos['codigo_ejecucion']) {
+            <!-- R4-T6: el ÚNICO código de ejecución (autorización + «-EJ»), también si se buscó por el código viejo del escritorio. -->
+            <span class="detalle">
+              Ejecución <span class="autz-mono">{{ codigoEjecucion(e.datos['codigo_autorizacion'] ?? null, e.datos['codigo_ejecucion'] ?? null) }}</span>
+              @if (e.datos['ejecutado_por']) { · {{ e.datos['ejecutado_por'] }} }
+              @if (e.datos['ejecutado_en']) { · {{ fechaHora(e.datos['ejecutado_en']) }} }
+            </span>
+          }
+          @if (idYaEjecutada(e)) {
+            <!-- R4-T7 b / R4-T8 (modo prueba): firmar después y registrar quién lo recibió, con su carta. -->
+            <div class="autz-pie-formulario izquierda">
+              <button type="button" class="tsr-boton" (click)="firmarYaEjecutada(e)">
+                <mat-icon>draw</mat-icon> Firmar la libranza o registrar quién lo recibió
+              </button>
+            </div>
+          }
+          @if (puedeLegalizarBusqueda()) {
+            <!-- Solo aparece si el servidor dice que quien consulta puede registrar la entrega tardía. -->
+            <span class="detalle">
+              Si el mercado YA se entregó y no se marcó a tiempo, puedes registrar la entrega tardía con el valor real
+              y el motivo. Queda en la auditoría con tu nombre.
+            </span>
+            <div class="autz-pie-formulario izquierda">
+              <button type="button" class="tsr-boton" (click)="iniciarLegalizacion()">
+                <mat-icon>history_edu</mat-icon> Registrar entrega tardía
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- ── 2. Resultado de la última ejecución ── -->
+  @if (hecha(); as h) {
+    <section class="tsr-tarjeta">
+      <div class="autz-resultado" role="status">
+        <p class="rotulo"><mat-icon>check_circle</mat-icon> {{ hechaLegalizada() ? 'Entrega tardía registrada' : 'Bono ejecutado' }}</p>
+        <p class="codigo">{{ codigoEjecucion(h.codigo_autorizacion ?? hechaDe()?.codigo, h.codigo_ejecucion) ?? codigoEjecucionDe(hechaDe()?.codigo) }}</p>
+        <p class="detalle">
+          @if (hechaDe(); as de) { {{ de.nombre || 'Sin nombre' }} · {{ de.documento }} · autorización {{ de.codigo }} }
+        </p>
+        <p class="detalle">
+          Autorizado <strong>{{ pesos(h.monto_autorizado) }}</strong> · ejecutado
+          <strong>{{ pesos(h.monto_ejecutado) }}</strong>
+          @if (excesoHecho() > 0) {
+            · <strong>{{ pesos(excesoHecho()) }}</strong> por encima de lo autorizado
+          } @else if (sobranteHecho() > 0) {
+            · <strong>{{ pesos(sobranteHecho()) }}</strong> sin usar, que vuelven al cupo
+          }
+        </p>
+        @if (h.ejecutado_por) {
+          <p class="detalle">Ejecutó {{ h.ejecutado_por }} · {{ fechaHora(h.ejecutado_en) }}</p>
+        }
+      </div>
+      @if (h.id) {
+        <!-- T10 (modo prueba): firma en pantalla al entregar, o foto de la libranza firmada; opcional. -->
+        <details class="autz-firma-prueba" (toggle)="firmaEjecucionAbierta.set($any($event.target).open)">
+          <summary><mat-icon>draw</mat-icon> Firmar en pantalla o adjuntar la libranza firmada <span class="autz-firma-etiqueta">modo prueba</span></summary>
+          @if (firmaEjecucionAbierta()) {
+            <!-- Otra ejecución = otro bloque (se vuelve a crear con su transacción). -->
+            @for (id of [h.id]; track id) {
+              <app-tes-firmas-libranza [transaccionId]="id" momento="EJECUTAR" [abrirFirma]="true" />
+            }
+          }
+        </details>
+        <!-- R4-T7 d / R4-T8 (modo prueba): queda registrado quién recibió el bono, con la carta si fue otra persona. -->
+        @for (id of [h.id]; track id) {
+          <app-tes-entrega-bono class="eb-entrega" [transaccionId]="id" [bono]="bonoHecho()" [pendiente]="entregaHecha()" />
+        }
+      }
+      @if (h.sobregiro_por_legalizacion) {
+        <!-- Lo pidió el servidor: avisarlo en grande. La entrega ya ocurrió; el cupo quedó por debajo de cero. -->
+        <div class="tsr-alerta critica sobregiro" role="alert">
+          <mat-icon>warning</mat-icon>
+          <div>
+            <span class="titulo">La persona quedó por encima de su cupo con esta entrega tardía</span>
+            <span class="detalle">
+              @if (h.cupo_disponible_antes !== null && h.cupo_disponible_antes !== undefined) {
+                Antes de registrarla le quedaban {{ pesos(h.cupo_disponible_antes) }}.
+              }
+              Avisa a tesorería para que lo revise antes de autorizarle otro bono.
+            </span>
+          </div>
+        </div>
+      }
+      @if (hechaLegalizada() && h.estado_anterior === 'ANULADA') {
+        <div class="tsr-alerta info">
+          <mat-icon>info</mat-icon>
+          <div><span class="detalle">El bono estaba anulado por vencimiento; quedó ejecutado con este registro.</span></div>
+        </div>
+      }
+      @if (h.creada_en_escritorio) {
+        <div class="tsr-alerta aviso" role="alert">
+          <mat-icon>desktop_windows</mat-icon>
+          <div>
+            <span class="titulo">No lo entregues también en el escritorio</span>
+            <span class="detalle">Este bono se autorizó en el programa de escritorio, que lo seguirá mostrando como pendiente.</span>
+          </div>
+        </div>
+      }
+      @if (h.repetida) {
+        <div class="tsr-alerta info">
+          <mat-icon>info</mat-icon>
+          <div><span class="detalle">Este mismo envío ya estaba registrado: no se ejecutó dos veces.</span></div>
+        </div>
+      }
+      @if (h.con_excepcion_de_rol) {
+        <div class="tsr-alerta aviso">
+          <mat-icon>admin_panel_settings</mat-icon>
+          <div><span class="detalle">Quedó registrado como excepción de rol, con tu nombre.</span></div>
+        </div>
+      }
+      <div class="autz-pie-formulario">
+        <button #botonOtro type="button" class="tsr-boton principal grande" (click)="otro()">
+          <mat-icon>add</mat-icon> Ejecutar otro bono
+        </button>
+      </div>
+    </section>
+  }
+
+  <!-- ── 3. La autorización y el valor real ── -->
+  @if (detalle(); as d) {
+    <section class="tsr-tarjeta autz-formulario">
+      <h2><mat-icon>receipt_long</mat-icon> Autorización {{ d.autorizacion.codigo_autorizacion }}</h2>
+      @if (legalizando()) {
+        <div class="tsr-alerta aviso legalizacion" role="note">
+          <mat-icon>history_edu</mat-icon>
+          <div>
+            <span class="titulo">Entrega tardía de un bono vencido</span>
+            <span class="detalle">
+              El mercado ya se entregó y no se marcó a tiempo. Escribe el valor real de lo entregado y explica qué pasó:
+              queda en la auditoría con tu nombre.
+              @if (d.autorizacion.vence_en) { Venció el {{ fechaCorta(d.autorizacion.vence_en) }}. }
+            </span>
+          </div>
+        </div>
+      }
+
+      <dl class="resumen">
+        <div class="ancho">
+          <dt>Persona</dt>
+          <dd>
+            <strong>{{ d.persona.nombre || d.autorizacion.nombre || 'Sin nombre' }}</strong>
+            <span class="tenue">· {{ d.persona.numero_documento || d.autorizacion.numero_documento }}</span>
+            @if (d.persona.temporal) { <span class="tenue">· {{ d.persona.temporal }}</span> }
+          </dd>
+        </div>
+        <div><dt>Autorizado</dt><dd class="cifra">{{ pesos(d.autorizacion.monto_autorizado) }}</dd></div>
+        <div><dt>Cuotas</dt><dd>{{ d.autorizacion.cuotas ?? '—' }}</dd></div>
+        <div>
+          <dt>Autorizó</dt>
+          <dd>
+            {{ d.autorizacion.autorizado_por || '—' }}
+            <span class="tenue">· {{ fechaHora(d.autorizacion.autorizado_en) }}</span>
+          </dd>
+        </div>
+        <div><dt>Sede</dt><dd>{{ etiquetaSede(d.autorizacion.sede_autorizacion) || '—' }}</dd></div>
+        <div>
+          <dt>Vence</dt>
+          <dd>{{ fechaCorta(d.autorizacion.vence_en) || 'Sin fecha de vencimiento' }}</dd>
+        </div>
+        @if (d.autorizacion.observacion) {
+          <div class="ancho"><dt>Observación de la autorización</dt><dd>{{ d.autorizacion.observacion }}</dd></div>
+        }
+      </dl>
+
+      @if (delEscritorio()) {
+        <div class="tsr-alerta aviso del-escritorio" role="alert">
+          <mat-icon>desktop_windows</mat-icon>
+          <div>
+            <span class="titulo">Autorizada en el escritorio</span>
+            <span class="detalle">{{ avisoEscritorio }}</span>
+          </div>
+        </div>
+      }
+
+      @if (rechazo(); as r) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ tituloRechazo() }}</span>
+            <span class="detalle">{{ r.mensaje }}</span>
+            @if (r.codigo === 'YA_EJECUTADA' && r.datos['codigo_ejecucion']) {
+              <span class="detalle">
+                <strong>Ya quedó registrada</strong> con la ejecución <span class="autz-mono">{{ codigoEjecucion($any(r.datos['codigo_autorizacion']) ?? codigoTexto(), $any(r.datos['codigo_ejecucion'])) }}</span>
+                @if (r.datos['ejecutado_por']) { · {{ r.datos['ejecutado_por'] }} }
+                @if (r.datos['ejecutado_en']) { · {{ fechaHora(r.datos['ejecutado_en']) }} }. No la repitas.
+              </span>
+              @if (idYaEjecutada(r)) {
+                <div class="autz-atajos">
+                  <button type="button" class="autz-atajo" (click)="firmarYaEjecutada(r)">
+                    <mat-icon>draw</mat-icon> Firmar la libranza o registrar quién lo recibió
+                  </button>
+                </div>
+              }
+            }
+            @if (comprobando()) {
+              <span class="detalle">Comprobando con el servidor cómo quedó ese bono…</span>
+            } @else if (comprobado() === 'PENDIENTE') {
+              <span class="detalle"><strong>Comprobado: el bono sigue pendiente, no se ejecutó.</strong> Puedes volver a intentarlo.</span>
+            } @else if (sinResolver() && comprobado()) {
+              <span class="detalle">Tampoco se pudo comprobar con el servidor. No lo vuelvas a ejecutar hasta comprobarlo.</span>
+              <div class="autz-atajos">
+                <button type="button" class="autz-atajo" (click)="volverAComprobar()">Volver a comprobar</button>
+              </div>
+            } @else if (comprobado()) {
+              <span class="detalle"><strong>Comprobado:</strong> {{ $any(comprobado()).mensaje }}</span>
+            }
+            @if (reglasDelRechazo().length) {
+              <ul>
+                @for (regla of reglasDelRechazo(); track regla.codigo) {
+                  <li><strong>{{ regla.nombre }}:</strong> {{ regla.mensaje }}</li>
+                }
+              </ul>
+            }
+            @if (maximoDelRechazo(); as max) {
+              <div class="autz-atajos">
+                <button type="button" class="autz-atajo" (click)="ponerValor(max)">
+                  Usar el máximo: {{ pesos(max) }}
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      <form (submit)="ejecutar($event)" novalidate autocomplete="off">
+        <fieldset class="autz-campos" [disabled]="enVuelo()">
+        <div class="tsr-fila">
+          <div class="tsr-campo autz-campo-grande" [class.con-error]="!!errorValor()">
+            <label for="eb-valor">Valor real de la compra <span class="obligatorio">*</span></label>
+            <div class="autz-con-prefijo">
+              <span class="prefijo" aria-hidden="true">$</span>
+              <input #campoValor id="eb-valor" type="text" inputmode="decimal" placeholder="Lo que dice la factura"
+                     [value]="valorTexto()" (input)="alEscribirValor(campoValor)"
+                     (focus)="alEntrarAlValor(campoValor)" (blur)="alSalirDelValor(campoValor)"
+                     [attr.aria-invalid]="!!errorValor()" aria-describedby="eb-valor-ayuda" />
+            </div>
+            <div class="autz-atajos">
+              <button type="button" class="autz-atajo" [class.activo]="valor() === d.autorizacion.monto_autorizado"
+                      (click)="ponerValor(d.autorizacion.monto_autorizado)">
+                Compró todo lo autorizado: {{ pesos(d.autorizacion.monto_autorizado) }}
+              </button>
+            </div>
+            <div id="eb-valor-ayuda" aria-live="polite">
+              @if (conCentavos() && valor() !== null) {
+                <span class="centavos">Sin centavos: se toma {{ pesos(valor()) }}.</span>
+              }
+              @if (errorValor(); as ev) {
+                <span class="error-campo">{{ ev }}</span>
+              } @else if (diferencia() !== null) {
+                @if (diferencia()! > 0) {
+                  <span class="ayuda">Sobran <strong>{{ pesos(diferencia()) }}</strong>: vuelven al cupo de la persona.</span>
+                } @else if (diferencia() === 0) {
+                  <span class="ayuda">Igual a lo autorizado.</span>
+                } @else {
+                  <span class="ayuda excede">
+                    <strong>{{ pesos(exceso()) }}</strong> por encima de lo autorizado.
+                    @if (maximo() !== null) { Máximo ejecutable: <strong>{{ pesos(maximo()) }}</strong>. }
+                  </span>
+                }
+              }
+            </div>
+          </div>
+
+          <div class="tsr-campo">
+            <label for="eb-factura">Número de factura</label>
+            <input #campoFactura id="eb-factura" type="text" maxlength="60" placeholder="Opcional"
+                   [value]="factura()" (input)="factura.set(campoFactura.value)" />
+          </div>
+        </div>
+
+        <!-- Qué permite el servidor cuando la compra pasa de lo autorizado. -->
+        @if (!d.permite_exceso) {
+          <p class="autz-ayuda regla-exceso">
+            <mat-icon>info</mat-icon>
+            Por ahora no se puede ejecutar por encima de lo autorizado ({{ pesos(d.autorizacion.monto_autorizado) }}).
+            Si la compra fue mayor, hay que autorizar otro bono por la diferencia.
+          </p>
+        } @else {
+          <p class="autz-ayuda regla-exceso">
+            <mat-icon>info</mat-icon>
+            Si la compra pasó de lo autorizado se puede ejecutar
+            @if (maximo() !== null) { hasta <strong>{{ pesos(maximo()) }}</strong> }
+            dejando una observación.
+            @if (d.cupo_disponible !== null && d.cupo_disponible !== undefined) {
+              Cupo que le queda a la persona: {{ pesos(d.cupo_disponible) }}.
+            }
+          </p>
+        }
+
+        @if (pasaDelCupoPorRol()) {
+          <div class="tsr-alerta aviso">
+            <mat-icon>admin_panel_settings</mat-icon>
+            <div>
+              <span class="titulo">Pasa del cupo de la persona</span>
+              <span class="detalle">Tu rol puede ejecutarlo. Quedará registrado como excepción, con tu nombre.</span>
+            </div>
+          </div>
+        }
+
+        <div class="tsr-campo" [class.con-error]="intentado() && !!errorObservacion()">
+          <label for="eb-observacion">
+            Observación
+            @if (observacionObligatoria()) { <span class="obligatorio">* obligatoria</span> }
+          </label>
+          <input #campoObservacion id="eb-observacion" type="text" maxlength="250"
+                 [placeholder]="legalizando() ? 'Qué se entregó y por qué no se marcó a tiempo' : (observacionObligatoria() ? 'Por qué la compra superó lo autorizado' : 'Opcional')"
+                 [value]="observacion()" (input)="observacion.set(campoObservacion.value)" />
+          @if (intentado() && errorObservacion()) { <span class="error-campo">{{ errorObservacion() }}</span> }
+        </div>
+
+        <!-- R4-T7 d / R4-T8 (modo prueba): titular con «Revisé el carné», u otra persona con su carta de autorización. -->
+        @for (id of [d.autorizacion.id]; track id) {
+          <app-tes-entrega-formulario class="eb-entrega" [bono]="bonoParaCarta()" [ocupado]="enVuelo()"
+                                      (cambio)="entregaPendiente.set($event)" />
+        }
+
+        <div class="autz-pie-formulario">
+          <button type="button" class="tsr-boton" [disabled]="enVuelo()" (click)="otro()">Cancelar</button>
+          <button type="submit" class="tsr-boton principal grande" [disabled]="!puedeEjecutar()"
+                  [attr.aria-busy]="ejecutando()">
+            <mat-icon>{{ legalizando() ? 'history_edu' : 'point_of_sale' }}</mat-icon>
+            {{ ejecutando() ? (legalizando() ? 'Registrando…' : 'Ejecutando…')
+              : (legalizando() ? 'Registrar entrega tardía por ' : 'Ejecutar por ') + (valor() !== null ? pesos(valor()) : '$ 0') }}
+          </button>
+        </div>
+        </fieldset>
+      </form>
+    </section>
+  }
+
+  <!-- ── 4. Autorizados sin ejecutar ── -->
+  <section class="tsr-tarjeta">
+    <h2><mat-icon>pending_actions</mat-icon> Autorizados sin ejecutar</h2>
+    @if (filtrosDelServidor()) {
+      <div class="autz-atajos solo-mios" role="group" aria-label="De quién son los bonos">
+        <button type="button" class="autz-atajo" [class.activo]="!soloMios()" [attr.aria-pressed]="!soloMios()"
+                (click)="elegirSoloMios(false)">Todos</button>
+        <button type="button" class="autz-atajo" [class.activo]="soloMios()" [attr.aria-pressed]="soloMios()"
+                (click)="elegirSoloMios(true)"><mat-icon>person</mat-icon> Solo los que autoricé yo</button>
+      </div>
+      @if (plazoDias(); as dias) {
+        <p class="autz-total">
+          Un bono vence a los <strong>{{ dias }} días</strong> sin reclamar. Si ya entregaste el mercado, márcalo aquí antes de que venza.
+        </p>
+      }
+    }
+    @if (rango().desde && rango().hasta) {
+      <p class="autz-total">
+        Bonos de mercado autorizados del <strong>{{ fechaCorta(rango().desde) }}</strong> al
+        <strong>{{ fechaCorta(rango().hasta) }}</strong> que siguen vigentes. Los más antiguos no salen aquí: búscalos por su número arriba.
+      </p>
+    }
+
+    @if (errorPendientes(); as ep) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="detalle">{{ ep }}</span>
+          <div class="reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="cargarPendientes()">
+              <mat-icon>refresh</mat-icon> Reintentar
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <app-tabla-estandar
+      id="tesoreria-ejecucion-bonos-pendientes"
+      titulo="Bonos autorizados sin ejecutar"
+      modulo="Tesorería"
+      busqueda="Buscar por cédula, nombre o número de autorización"
+      vacio="No hay bonos de mercado pendientes de ejecutar con esta búsqueda."
+      textoDetalle="Ejecutar"
+      [datos]="pendientes()"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [seleccionable]="false"
+      [pegable]="false"
+      [cargando]="cargandoPendientes()"
+      [totalServidor]="total()"
+      [paginaServidor]="pagina()"
+      [filasPorPagina]="porPagina()"
+      [opcionesPorPagina]="[25, 50, 100, 200]"
+      (paginaCambio)="paginar($event)"
+      (busquedaCambio)="buscarEnLista($event)"
+      (filaClick)="elegirPendiente($event)">
+
+      <ng-template tablaCelda="codigo" let-a>
+        <span class="autz-mono">{{ a.codigo_autorizacion }}</span>
+      </ng-template>
+    </app-tabla-estandar>
+  </section>
+
+  <!-- ── 5. Vencidos sin marcar (solo con un servidor que los dé) ── -->
+  @if (filtrosDelServidor()) {
+    <section class="tsr-tarjeta vencidos">
+      <h2>
+        <mat-icon>event_busy</mat-icon> Vencidos sin marcar
+        @if (totalVencidas() > 0) { <span class="tsr-chip rojo">{{ totalVencidas() }}</span> }
+      </h2>
+      <p class="autz-total">
+        Bonos que vencieron sin que nadie los marcara como ejecutados{{ soloMios() ? ' (solo los que autorizaste tú)' : '' }}.
+        Si el mercado no se entregó, la persona necesita un bono nuevo. Si ya se entregó, quien administra tesorería registra la
+        entrega tardía con el valor real.
+      </p>
+
+      @if (errorVencidas(); as ev) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div>
+            <span class="detalle">{{ ev }}</span>
+            <div class="reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargarVencidas()">
+                <mat-icon>refresh</mat-icon> Reintentar
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <app-tabla-estandar
+        id="tesoreria-ejecucion-bonos-vencidos"
+        titulo="Bonos vencidos sin marcar"
+        modulo="Tesorería"
+        vacio="No hay bonos vencidos sin marcar."
+        textoDetalle="Revisar"
+        [datos]="vencidas()"
+        [columnas]="columnasVencidas"
+        [filaId]="idFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargandoVencidas()"
+        [totalServidor]="totalVencidas()"
+        [paginaServidor]="paginaVencidas()"
+        [filasPorPagina]="porPaginaVencidas()"
+        [opcionesPorPagina]="[25, 50, 100]"
+        (paginaCambio)="paginarVencidas($event)"
+        (filaClick)="elegirVencida($event)">
+
+        <ng-template tablaCelda="codigo" let-a>
+          <span class="autz-mono">{{ a.codigo_autorizacion }}</span>
+        </ng-template>
+      </app-tabla-estandar>
+    </section>
+  }
+</div>

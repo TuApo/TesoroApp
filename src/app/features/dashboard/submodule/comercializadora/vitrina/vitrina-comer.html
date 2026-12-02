@@ -1,0 +1,241 @@
+<div class="mc-pagina vt">
+  <app-comer-navegacion
+    titulo="Vitrina"
+    descripcion="Lo que vende la comercializadora, con foto y precio. Toca un producto para ver su ficha."
+    [esComercializadora]="tablero()?.es_comercializadora ?? null" [guia]="guia">
+    <div acciones class="tsr-acciones">
+      @if (esComercializadora()) {
+        <a class="tsr-boton" routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'productos' }">
+          <mat-icon aria-hidden="true">upload_file</mat-icon> Cargar o editar productos</a>
+        <!-- R4-C1: un producto suelto, con su foto, sin pasar por el Excel -->
+        <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'productos', nuevo: 'producto' }">
+          <mat-icon aria-hidden="true">add_box</mat-icon> Nuevo producto</a>
+      }
+    </div>
+  </app-comer-navegacion>
+
+  @if (cargando()) {
+    <p class="tsr-cargando">Abriendo la vitrina…</p>
+  } @else if (error()) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon aria-hidden="true">error</mat-icon><div><div class="titulo">{{ error() }}</div>
+      <div class="acciones"><button type="button" class="tsr-boton" (click)="cargar()">Reintentar</button></div></div></div>
+  } @else {
+
+    <!-- Buscador y pasillos -->
+    <div class="vt-barra" data-guia="vt-buscar">
+      <label class="vt-buscar">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <span class="mc-oculto">Buscar en la vitrina</span>
+        <input type="search" placeholder="Buscar: trapero, bicicleta, TS-18…" [ngModel]="buscar()" (ngModelChange)="buscar.set($event)" autocomplete="off">
+      </label>
+      <label class="vt-orden">
+        <span>Ordenar</span>
+        <select [ngModel]="orden()" (ngModelChange)="orden.set($event)">
+          <option value="pasillos">Por pasillo</option>
+          <option value="precio-menor">Precio: menor a mayor</option>
+          <option value="precio-mayor">Precio: mayor a menor</option>
+          <option value="nombre">Nombre</option>
+        </select>
+      </label>
+      @if (esComercializadora()) {
+        <label class="vt-check"><input type="checkbox" [ngModel]="verInactivos()" (ngModelChange)="verInactivos.set($event)"> Ver desactivados</label>
+      }
+    </div>
+
+    <div class="vt-pasillos-botones" role="group" aria-label="Pasillos">
+      <button type="button" class="vt-chip" [class.activo]="!pasilloElegido()" (click)="pasilloElegido.set(null)">Todo <span>{{ cuentaTodo() }}</span></button>
+      @for (b of botonesPasillo(); track b.nombre) {
+        <button type="button" class="vt-chip" [class.activo]="pasilloElegido() === b.nombre" [attr.aria-pressed]="pasilloElegido() === b.nombre"
+                (click)="elegirPasillo(b.nombre)">{{ b.nombre }} <span>{{ b.n }}</span></button>
+      }
+    </div>
+
+    @if (rangoPrecios(); as r) {
+      <p class="vt-resumen">{{ totalActivos() }} productos · de <b>{{ pesos(r.min) }}</b> a <b>{{ pesos(r.max) }}</b>
+        @if (hayDePrueba()) { <span class="vt-prueba-nota">· los marcados «prueba» se cargaron para revisarlos en la reunión</span> }
+      </p>
+    }
+
+    <!-- Combos de oficina -->
+    <section class="vt-combos" aria-labelledby="vt-combos-titulo" data-guia="vt-combos">
+      <h2 id="vt-combos-titulo" class="vt-rotulo"><span>Combos de oficina</span></h2>
+      @if (!combosActivos().length) {
+        <div class="vt-combo-vacio">
+          <mat-icon aria-hidden="true">shopping_basket</mat-icon>
+          <div>
+            <p><strong>Aún no hay combos de oficina.</strong> Son los mercados que se mandan a las oficinas con precio estándar
+              (combo aseo, combo de 75, combo de 120). Se arman con productos de esta vitrina.</p>
+            @if (esComercializadora()) {
+              <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'oficina', nuevo: 1 }">
+                <mat-icon aria-hidden="true">add</mat-icon> Crear el primer combo</a>
+            }
+          </div>
+        </div>
+      } @else {
+        <div class="vt-combos-fila">
+          @for (c of combosActivos(); track c.id) {
+            <button type="button" class="vt-combo" (click)="abrirCombo(c)" [attr.aria-label]="c.nombre + ', ' + pesos(c.precio)">
+              <span class="vt-combo-foto">
+                @if (foto('COMBO', c.id, c.imagen_version); as src) { <img [src]="src" alt="" loading="lazy"> }
+                @else { <mat-icon aria-hidden="true">shopping_basket</mat-icon> }
+              </span>
+              <span class="vt-combo-texto">
+                <b>{{ c.nombre }}</b>
+                <span>{{ c.productos ? c.productos + ' productos' : 'Composición por definir' }}</span>
+                <app-comer-etiqueta [precio]="c.precio" tamano="chica" />
+              </span>
+            </button>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- Pasillos -->
+    <div data-guia="vt-pasillos">
+      @if (!articulos().length) {
+        <div class="mc-vacio">
+          <mat-icon aria-hidden="true">storefront</mat-icon>
+          <p><strong>La vitrina está vacía.</strong></p>
+          <p>Carga el listado de productos con la plantilla de Excel (o uno a uno) en «Combos y productos».</p>
+          @if (esComercializadora()) { <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'productos' }">Cargar productos</a> }
+        </div>
+      } @else if (!pasillos().length) {
+        <div class="mc-vacio">
+          <mat-icon aria-hidden="true">search_off</mat-icon>
+          <p><strong>Nada coincide con «{{ buscar() }}».</strong></p>
+          <p>Prueba con otra palabra o con el código (TS-01…).</p>
+          <button type="button" class="tsr-boton" (click)="buscar.set(''); pasilloElegido.set(null)">Ver todo</button>
+        </div>
+      }
+      @for (g of pasillos(); track g.nombre) {
+        <section class="vt-pasillo" [attr.aria-label]="g.nombre ? 'Pasillo ' + g.nombre : 'Productos'">
+          @if (g.nombre) {
+            <h2 class="vt-rotulo"><span>{{ g.nombre }}</span><small>{{ g.articulos.length }}</small></h2>
+          }
+          <div class="vt-grilla">
+            @for (a of g.articulos; track a.producto.id) {
+              <button type="button" class="vt-tarjeta" [class.apagada]="!a.producto.activo" (click)="abrir(a)"
+                      [attr.aria-label]="a.producto.nombre + ', ' + pesos(a.producto.precio)">
+                <span class="vt-foto">
+                  @if (foto('PRODUCTO', a.producto.id, a.producto.imagen_version); as src) { <img [src]="src" alt="" loading="lazy"> }
+                  @else { <mat-icon aria-hidden="true">image</mat-icon> }
+                  @if (a.especial) { <span class="vt-sello" title="También se puede llevar con el Bono mercado como producto especial">Bono · hasta {{ cuotasEspecial() }} cuotas</span> }
+                  <app-comer-etiqueta class="vt-precio" [precio]="a.producto.precio" />
+                </span>
+                <span class="vt-info">
+                  <span class="vt-nombre">{{ a.producto.nombre }}</span>
+                  <span class="vt-meta">
+                    <span class="com-mono">{{ a.producto.codigo }}</span>
+                    @if (a.deprueba) { <span class="vt-marca-prueba">prueba</span> }
+                    @if (!a.producto.activo) { <span class="vt-marca-apagado">desactivado</span> }
+                    @if (a.enOficinas.length) { <span class="vt-en">{{ totalEn(a.enOficinas) }} en oficinas</span> }
+                  </span>
+                </span>
+              </button>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+</div>
+
+<!-- Ficha de producto -->
+@if (ficha(); as a) {
+  <div class="mc-velo" (click)="cerrar()" aria-hidden="true"></div>
+  <aside class="mc-panel vt-ficha" role="dialog" aria-modal="true" [attr.aria-label]="a.producto.nombre">
+    <div class="mc-panel-cab">
+      <div><span class="vt-ceja">{{ a.pasillo }}@if (a.deprueba) { · prueba }</span><h2>{{ a.producto.nombre }}</h2></div>
+      <button type="button" class="mc-cerrar" (click)="cerrar()" aria-label="Cerrar ficha"><mat-icon>close</mat-icon></button>
+    </div>
+
+    <div class="vt-ficha-foto">
+      @if (foto('PRODUCTO', a.producto.id, a.producto.imagen_version); as src) { <img [src]="src" [alt]="'Foto de ' + a.producto.nombre"> }
+      @else { <mat-icon aria-hidden="true">image</mat-icon><span>Sin foto</span> }
+    </div>
+
+    <div class="vt-ficha-precio">
+      <app-comer-etiqueta [precio]="a.producto.precio" tamano="grande" />
+      <span class="vt-ficha-unidad">por {{ a.producto.unidad || 'unidad' }}</span>
+    </div>
+
+    <dl class="vt-datos">
+      <div><dt>Código</dt><dd class="com-mono">{{ a.producto.codigo }}</dd></div>
+      <div><dt>Estado</dt><dd>{{ a.producto.activo ? 'Activo' : 'Desactivado' }}</dd></div>
+    </dl>
+
+    @if (a.rasgos.length) {
+      <section>
+        <h3 class="vt-sub">Cómo es</h3>
+        <ul class="vt-rasgos">@for (r of a.rasgos; track $index) { <li>{{ r }}</li> }</ul>
+      </section>
+    }
+
+    @if (a.especial) {
+      <div class="vt-especial">
+        <mat-icon aria-hidden="true">credit_score</mat-icon>
+        <div><b>También es producto especial del Bono mercado.</b>
+          Se puede llevar de 2 a {{ cuotasEspecial() }} cuotas (Tesorería › Bono mercado › «Producto especial»). Qué productos califican se confirma en la reunión.</div>
+      </div>
+    }
+
+    <section>
+      <h3 class="vt-sub">En las oficinas</h3>
+      @if (a.enOficinas.length) {
+        <ul class="vt-oficinas">@for (o of a.enOficinas; track o.oficina) { <li><span>{{ o.oficina }}</span><b>{{ o.stock }}</b></li> }</ul>
+      } @else {
+        <p class="mc-nota">Todavía no hay unidades en ninguna oficina{{ tablero() ? '' : ' (o no tienes acceso al tablero)' }}.</p>
+      }
+    </section>
+
+    @if (okFicha()) { <p class="tsr-alerta ok" role="status">{{ okFicha() }}</p> }
+    @if (errorFicha()) { <p class="mc-error" role="alert">{{ errorFicha() }}</p> }
+
+    @if (esComercializadora()) {
+      <div class="vt-acciones">
+        <button type="button" class="tsr-boton principal" (click)="enviar('PRODUCTO', a.producto.id)" [disabled]="!a.producto.activo">
+          <mat-icon aria-hidden="true">local_shipping</mat-icon> Enviar a una oficina</button>
+        <label class="tsr-boton" [class.deshabilitado]="subiendo()">
+          <mat-icon aria-hidden="true">photo_camera</mat-icon> {{ subiendo() ? 'Guardando foto…' : 'Cambiar foto' }}
+          <input type="file" accept="image/*" class="mc-oculto" (change)="cambiarFoto($event)" [disabled]="subiendo()"></label>
+        <button type="button" class="tsr-boton" (click)="editar(a.producto)"><mat-icon aria-hidden="true">edit</mat-icon> Editar datos</button>
+      </div>
+    }
+  </aside>
+}
+
+<!-- Ficha de combo -->
+@if (fichaCombo(); as c) {
+  <div class="mc-velo" (click)="cerrar()" aria-hidden="true"></div>
+  <aside class="mc-panel vt-ficha" role="dialog" aria-modal="true" [attr.aria-label]="c.nombre">
+    <div class="mc-panel-cab">
+      <div><span class="vt-ceja">Combo de oficina</span><h2>{{ c.nombre }}</h2></div>
+      <button type="button" class="mc-cerrar" (click)="cerrar()" aria-label="Cerrar ficha"><mat-icon>close</mat-icon></button>
+    </div>
+    <div class="vt-ficha-foto">
+      @if (foto('COMBO', c.id, c.imagen_version); as src) { <img [src]="src" [alt]="'Foto de ' + c.nombre"> }
+      @else { <mat-icon aria-hidden="true">shopping_basket</mat-icon><span>Sin foto</span> }
+    </div>
+    <div class="vt-ficha-precio"><app-comer-etiqueta [precio]="c.precio" tamano="grande" /><span class="vt-ficha-unidad">precio estándar en la oficina</span></div>
+    @if (c.descripcion) { <p class="mc-nota">{{ c.descripcion }}</p> }
+    <section>
+      <h3 class="vt-sub">Qué trae</h3>
+      @if (c.composicion?.length) {
+        <ul class="vt-oficinas">@for (i of c.composicion ?? []; track i.producto_id) { <li><span>{{ i.nombre }}</span><b>× {{ i.cantidad }}</b></li> }</ul>
+      } @else { <p class="mc-nota">Sin composición cargada.</p> }
+    </section>
+    <section>
+      <h3 class="vt-sub">En las oficinas</h3>
+      @if (stockDeCombo(c); as s) {
+        @if (s.length) { <ul class="vt-oficinas">@for (o of s; track o.oficina) { <li><span>{{ o.oficina }}</span><b>{{ o.stock }}</b></li> }</ul> }
+        @else { <p class="mc-nota">Todavía no hay unidades en ninguna oficina.</p> }
+      }
+    </section>
+    @if (esComercializadora()) {
+      <div class="vt-acciones">
+        <button type="button" class="tsr-boton principal" (click)="enviar('COMBO', c.id)"><mat-icon aria-hidden="true">local_shipping</mat-icon> Enviar a una oficina</button>
+        <a class="tsr-boton" routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'oficina' }"><mat-icon aria-hidden="true">edit</mat-icon> Editar combo</a>
+      </div>
+    }
+  </aside>
+}

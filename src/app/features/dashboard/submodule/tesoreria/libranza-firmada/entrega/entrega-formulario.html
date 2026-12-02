@@ -1,0 +1,76 @@
+<fieldset class="teb" [disabled]="ocupado()">
+  <legend class="teb-titulo"><mat-icon>how_to_reg</mat-icon> ¿Quién recibe el bono?</legend>
+  @if (!sinLetrero()) {
+    <app-tes-modo-prueba [compacto]="true"
+      detalle="Quién recibe el bono y, si es otra persona, la carta de autorización del trabajador (auditoría de la fiduciaria)." />
+  }
+
+  <div class="teb-opciones" role="radiogroup" aria-label="Quién recibe el bono">
+    <label class="teb-opcion">
+      <input type="radio" [name]="id + '-recibe'" value="TITULAR" [checked]="recibe() === 'TITULAR'" (change)="elegir('TITULAR')" />
+      Lo recibe el titular
+    </label>
+    <label class="teb-opcion">
+      <input type="radio" [name]="id + '-recibe'" value="TERCERO" [checked]="recibe() === 'TERCERO'" (change)="elegir('TERCERO')" />
+      Lo reclama otra persona
+    </label>
+  </div>
+
+  <label class="teb-opcion">
+    <input type="checkbox" [checked]="carne()" (change)="carne.set($any($event.target).checked)" />
+    {{ recibe() === 'TERCERO' ? 'Revisé la cédula de quien recibe y el carné del trabajador' : 'Revisé el carné' }}
+  </label>
+
+  @if (recibe() === 'TERCERO') {
+    <div class="tsr-fila">
+      <div class="tsr-campo">
+        <label [for]="id + '-nombre'">Nombre completo de quien recibe <span class="obligatorio">*</span></label>
+        <input #campoNombre [id]="id + '-nombre'" type="text" maxlength="160" autocomplete="off" autocapitalize="characters"
+               [value]="nombre()" (input)="escribirNombre(campoNombre.value)" />
+      </div>
+      <div class="tsr-campo">
+        <label [for]="id + '-cedula'">Cédula de quien recibe <span class="obligatorio">*</span></label>
+        <input #campoCedula [id]="id + '-cedula'" type="text" inputmode="numeric" maxlength="20" autocomplete="off"
+               [value]="documento()" (input)="escribirDocumento(campoCedula.value)" />
+      </div>
+    </div>
+
+    <div class="teb-carta">
+      <p class="teb-carta-titulo">
+        Carta de autorización del trabajador @if (cartaObligatoria()) { <span class="obligatorio">*</span> }
+      </p>
+      @if (carta(); as c) {
+        <div class="teb-carta-lista">
+          <mat-icon>{{ c.clase === 'PANTALLA' ? 'draw' : 'picture_as_pdf' }}</mat-icon>
+          <span>{{ c.clase === 'PANTALLA' ? 'Carta llenada y firmada en pantalla' : 'Escaneo de la carta firmada' }}</span>
+          <button type="button" class="tsr-boton pequeno" (click)="verCarta()"><mat-icon>visibility</mat-icon> Ver</button>
+          <button type="button" class="tsr-boton pequeno" (click)="quitarCarta()"><mat-icon>close</mat-icon> Quitar</button>
+        </div>
+      } @else if (firmando()) {
+        <app-tes-lienzo-firma indicacion="Firma del TRABAJADOR que autoriza (el titular del bono), dentro del recuadro."
+                              (guardado)="cartaEnPantalla($event)" (cancelar)="firmando.set(false)" />
+      } @else {
+        <div class="teb-acciones">
+          <button type="button" class="tsr-boton pequeno" [disabled]="!puedeLlenarCarta()" (click)="firmando.set(true)"
+                  [title]="puedeLlenarCarta() ? 'El trabajador firma la carta en la pantalla' : 'Primero escribe el nombre y la cédula de quien recibe'">
+            <mat-icon>edit_document</mat-icon> Llenar carta en pantalla
+          </button>
+          <button type="button" class="tsr-boton pequeno" (click)="campoCarta.click()">
+            <mat-icon>add_a_photo</mat-icon> Cargar escaneo de la carta física
+          </button>
+          <button type="button" class="tsr-boton pequeno" (click)="imprimirEnBlanco()" title="Para que el trabajador la llene y la firme en papel">
+            <mat-icon>print</mat-icon> Carta para imprimir
+          </button>
+          <input #campoCarta class="teb-archivo" type="file" accept="image/*,application/pdf" tabindex="-1" aria-hidden="true"
+                 (change)="cargarEscaneo($event)" />
+        </div>
+      }
+    </div>
+
+    @if (falta(); as f) { <p class="teb-falta" role="status"><mat-icon inline>info</mat-icon> {{ f }}</p> }
+  }
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+  }
+</fieldset>

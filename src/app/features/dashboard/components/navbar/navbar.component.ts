@@ -29,6 +29,7 @@ import { getLocalStorageItem, setLocalStorageItem } from '../../../../core/utils
 import { ThemeService } from '../../../../core/services/theme.service';
 import { NavegacionService } from '../../../../core/services/navegacion.service';
 import { SesionService } from '../../../../core/services/sesion.service';
+import { SedeScopeService } from '../../../../shared/services/sede-scope/sede-scope.service';
 
 export interface PermNode {
   id: string;
@@ -61,6 +62,7 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
   public readonly theme = inject(ThemeService);
   private readonly navegacion = inject(NavegacionService);
   private readonly sesion = inject(SesionService);
+  private readonly sedeScope = inject(SedeScopeService);
 
   public isSidebarHidden = false;
   public isMobile = false;
@@ -219,6 +221,7 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
       this.loadUIState();
       this.checkMobile();
       window.addEventListener('resize', this.onResize);
+      window.addEventListener('menu-modulos-actualizado', this.onMenuActualizado);
     }
 
     this.routerSubscription = this.router.events
@@ -293,13 +296,17 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
     const espera = 2;                              // quieto 2 s en cada extremo
     const total = (viaje + espera) * 2;
     const en = (segundos: number) => segundos / total;
-    return el.animate([
-      { textIndent: '0px', offset: 0 },
-      { textIndent: '0px', offset: en(espera) },
-      { textIndent: `${-recorrido}px`, offset: en(espera + viaje) },
-      { textIndent: `${-recorrido}px`, offset: en(espera * 2 + viaje) },
-      { textIndent: '0px', offset: 1 },
-    ], { duration: total * 1000, iterations: Infinity, easing: 'ease-in-out' });
+    // transform en el <span> interior: va por el compositor y no se traba cuando
+    // el hilo principal está ocupado (con text-indent cada cuadro era relayout).
+    const texto = (el.querySelector<HTMLElement>(':scope > .nombre-txt')) ?? el;
+    const x = (px: number) => `translate3d(${px}px, 0, 0)`;
+    return texto.animate([
+      { transform: x(0), offset: 0 },
+      { transform: x(0), offset: en(espera), easing: 'ease-in-out' },
+      { transform: x(-recorrido), offset: en(espera + viaje) },
+      { transform: x(-recorrido), offset: en(espera * 2 + viaje), easing: 'ease-in-out' },
+      { transform: x(0), offset: 1 },
+    ], { duration: total * 1000, iterations: Infinity });
   }
 
   ngOnDestroy(): void {
@@ -315,6 +322,7 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
     this.offlineSubs = [];
     if (this.isBrowser) {
       window.removeEventListener('resize', this.onResize);
+      window.removeEventListener('menu-modulos-actualizado', this.onMenuActualizado);
       if (this.onQueueUpdated) {
         window.removeEventListener('offline-queue-updated', this.onQueueUpdated);
         this.onQueueUpdated = undefined;
@@ -670,6 +678,7 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
     // rol que solo puede leer una de sus hojas).
     return {
       ...n,
+      nombre: NavbarComponent.NOMBRE_VISIBLE_POR_RUTA[n.ruta ?? ''] ?? n.nombre,
       acciones: n.acciones ?? [],
       permiso_ids: n.permiso_ids ?? {},
       hijos: hijos.filter(h => h.__canRead),
@@ -678,6 +687,20 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
       __canRead: this.computeCanRead(n, hijos),
     };
   }
+
+  /**
+   * Nombre en pantalla distinto del de `db_admin.modulo` (17-nov-2026). El nombre de la BD NO se
+   * cambia porque con él se arman los permisos (`<nombre>:LEER`, AuthService/ModuloService) y ms-hr
+   * exige `Aspirante:LEER`: renombrarlo dejaría sin acceso a todo el que no sea ADMIN.
+   */
+  private static readonly NOMBRE_VISIBLE_POR_RUTA: Readonly<Record<string, string>> = {
+    '/dashboard/aspirante': 'Formulario contratación',
+    // R4-C2 (reunión 27-nov, r4-comer): el menú de Comercializadora dice lo mismo que sus pestañas.
+    '/dashboard/comercializadora/inicio': 'Inicio',
+    '/dashboard/comercializadora/envios': 'Enviar mercados',
+    '/dashboard/comercializadora/recepcion': 'Recibir y vender',
+    '/dashboard/comercializadora/inventario': 'Tablero de oficinas',
+  };
 
   private computeRoute(node: PermNode): string {
     const base = '/dashboard';
@@ -746,6 +769,9 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
         next: (resp) => {
           this.lsSet('user', JSON.stringify(resp));
           this.loadPermTreeFromStorage();
+          // Este detalle trae solo las sedes asignadas y no el alcance (todas_sedes):
+          // se vuelve a poner encima para no perderlo según qué respuesta llegue última.
+          void this.sedeScope.sincronizar();
         },
         error: (err) => console.error('Error fetching dynamic perms', err),
       });
@@ -811,9 +837,11 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
       // Un nodo CON hijos que además tiene pantalla propia (p. ej. "Novedades" con un
       // formulario dinámico colgado debajo) debe SEGUIR navegando a su pantalla, no solo
       // expandir. Los contenedores puros (sin ruta propia) solo expanden.
-      if (this.hasOwnScreen(node)) {
+      // Pero abrir o cerrar una carpeta no es elegir una pantalla final: el menú se
+      // queda abierto (antes onLeafClick lo replegaba y había que volver a abrirlo para
+      // ver los hijos recién desplegados). Al cerrarla tampoco se navega.
+      if (this.hasOwnScreen(node) && this.isExpanded(node.id)) {
         this.router.navigateByUrl(this.getNodeRoute(node));
-        this.onLeafClick();
       }
       return;
     }
@@ -839,6 +867,25 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
   // ===== rutas / íconos (lectura cacheada) =====
   public getNodeRoute(node: PermNode): string {
     return node.__route ?? this.computeRoute(node);
+  }
+
+  /**
+   * Carpetas (submódulos con hijos) que muestran su propio icono en vez de «folder» (24-nov-2026).
+   * Lista cerrada a propósito: las demás carpetas siguen con «folder». Se identifican por id del módulo.
+   */
+  private static readonly ICONO_PROPIO_CARPETA: ReadonlySet<string> = new Set([
+    'c3000000-0000-4000-8000-000000000182', // Selección y Contratación › Cierre de contratación (V184)
+    // Parametrización (V189, 27-nov-2026): las seis carpetas del módulo.
+    'b1890000-0000-4000-8000-000000000010', // Parametrización › Organizacion
+    'b1890000-0000-4000-8000-000000000020', // Parametrización › Cargos
+    'b1890000-0000-4000-8000-000000000030', // Parametrización › Vacantes
+    'b1890000-0000-4000-8000-000000000040', // Parametrización › Documentos de contratacion
+    'b1890000-0000-4000-8000-000000000050', // Parametrización › Valores legales
+    'b1890000-0000-4000-8000-000000000060', // Parametrización › Catalogos generales
+  ]);
+
+  public iconoCarpeta(node: PermNode): string {
+    return NavbarComponent.ICONO_PROPIO_CARPETA.has(String(node?.id ?? '')) ? this.getNodeIcon(node) : 'folder';
   }
 
   public getNodeIcon(node: PermNode): string {
@@ -934,6 +981,8 @@ export class NavbarComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // ===== responsive =====
   private onResize = () => this.checkMobile();
+  /** Gestión de Módulos avisa cuando cambia el árbol (orden, nombre, altas): se relee en caliente. */
+  private onMenuActualizado = () => this.refreshPermisos();
 
   private checkMobile(): void {
     if (!this.isBrowser) return;

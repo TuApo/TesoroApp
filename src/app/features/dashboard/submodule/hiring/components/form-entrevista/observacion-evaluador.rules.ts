@@ -4,7 +4,8 @@
  * Son TRES estados excluyentes y cada uno tiene su consecuencia:
  *
  *  · `APLICA`     — sigue el proceso. No pide motivo.
- *  · `NO_APLICA`  — no se puede contratar; hay que decir POR QUÉ.
+ *  · `NO_APLICA`  — no se puede contratar; hay que decir POR QUÉ, con detalle
+ *                   (mínimo {@link MIN_MOTIVO_NO_APLICA} caracteres) y bloquea a la persona.
  *  · `EN_ESPERA`  — sirve, pero no para las vacantes de ahora; hay que dejar
  *                   la observación que lo explique.
  *
@@ -52,6 +53,60 @@ export function campoMotivoContrario(estado: unknown): 'motivoEspera' | 'motivoN
   return null;
 }
 
+// ── NO APLICA con trazabilidad (REQ-001, 28-nov-2026) ─────────────────────────
+//
+// CC 1000459291 quedó NO APLICA en oct-2025; el 28-nov una usuaria registró que no lo
+// reciben en la finca La Primavera, otra lo pasó a APLICA, la observación se perdió y se
+// pudo seguir hacia la contratación. Ahora ms-hr (`NoAplicaReglas`):
+//  · exige un motivo detallado al poner NO APLICA (422 MOTIVO_NO_APLICA_REQUERIDO);
+//  · bloquea a la persona —en cualquier oficina, sede o usuario— hasta que Gestión Humana
+//    levante la restricción (409 CANDIDATO_BLOQUEADO_NO_APLICA);
+//  · guarda cada cambio del concepto sin pisar el anterior.
+// Reemplaza la justificación libre del 18-nov (cualquiera la escribía y seguía).
+
+/** Mínimo del motivo del NO APLICA: el mismo que valida ms-hr. */
+export const MIN_MOTIVO_NO_APLICA = 15;
+
+/** Texto como lo cuenta ms-hr: sin espacios sobrantes. */
+export function limpiarTexto(texto: unknown): string {
+  return String(texto ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** ¿Alcanza el motivo del NO APLICA? */
+export function motivoNoAplicaSuficiente(texto: unknown): boolean {
+  const t = limpiarTexto(texto);
+  return t.length >= MIN_MOTIVO_NO_APLICA && t.length <= MAX_MOTIVO;
+}
+
+/** Códigos y frases fijas de ms-hr (`by-document-upsert` reescribe los 4xx y se pierde el código). */
+export const CODIGO_BLOQUEO_NO_APLICA = 'CANDIDATO_BLOQUEADO_NO_APLICA';
+export const CODIGO_MOTIVO_NO_APLICA = 'MOTIVO_NO_APLICA_REQUERIDO';
+const FRASE_BLOQUEO = 'Candidato bloqueado por NO APLICA';
+const FRASE_MOTIVO = 'El motivo del NO APLICA es obligatorio';
+
+/** ¿Es un rechazo del NO APLICA de ms-hr? 'BLOQUEO' (409), 'MOTIVO' (422) o null. */
+export function esRechazoNoAplica(err: any): 'BLOQUEO' | 'MOTIVO' | null {
+  const cuerpo = err?.error;
+  const texto = String(cuerpo?.error ?? cuerpo?.message ?? cuerpo?.detail ?? '');
+  if (cuerpo?.codigo === CODIGO_BLOQUEO_NO_APLICA || (err?.status === 409 && texto.includes(FRASE_BLOQUEO))) return 'BLOQUEO';
+  if (cuerpo?.codigo === CODIGO_MOTIVO_NO_APLICA || (err?.status === 422 && texto.includes(FRASE_MOTIVO))) return 'MOTIVO';
+  return null;
+}
+
+/** El mensaje que manda ms-hr en el rechazo (para mostrarlo tal cual). */
+export function mensajeDelRechazo(err: any): string {
+  const cuerpo = err?.error;
+  return String(cuerpo?.detail ?? cuerpo?.error ?? cuerpo?.message ?? '');
+}
+
+/**
+ * ¿Pasar a `nuevo` lo frena el bloqueo? Solo al PONER APLICA sobre un proceso que no lo
+ * tenía guardado (reenviar el mismo APLICA no cuenta: lo mismo decide ms-hr).
+ */
+export function pasaAAplica(nuevo: unknown, guardado: unknown): boolean {
+  return nuevo === 'APLICA' && String(guardado ?? '').trim().toUpperCase() !== 'APLICA';
+}
+
 /**
  * ¿La observación está completa?
  *
@@ -65,6 +120,8 @@ export function observacionCompleta(
   if (estado !== 'APLICA' && estado !== 'NO_APLICA' && estado !== 'EN_ESPERA') return false;
   const campo = campoMotivoDe(estado);
   if (!campo) return true;
+  // NO APLICA: motivo detallado (REQ-001); EN ESPERA: basta con que diga algo.
+  if (campo === 'motivoNoAplica') return motivoNoAplicaSuficiente(motivos[campo]);
   const texto = String(motivos[campo] ?? '').trim();
   return texto.length > 0 && texto.length <= MAX_MOTIVO;
 }

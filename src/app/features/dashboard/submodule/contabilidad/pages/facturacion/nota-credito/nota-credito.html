@@ -1,0 +1,103 @@
+@let d = doc();
+<div class="nc-velo" (click)="!ocupado() && cerrar.emit()"></div>
+<section class="nc" role="dialog" aria-modal="true" aria-labelledby="nc-titulo">
+  <header class="nc-cab">
+    <div>
+      <div class="fin-miga"><mat-icon>assignment_return</mat-icon> Nota crédito</div>
+      <h2 id="nc-titulo">Corregir la factura {{ d.numero }}</h2>
+      <p class="fin-mute">{{ d.cliente.nombre }} · total facturado {{ pesos(d.total, { decimales: true }) }}
+        @if (previas() > 0) { · ya acreditado {{ pesos(previas(), { decimales: true }) }} }
+      </p>
+    </div>
+    <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" [disabled]="ocupado()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+  </header>
+
+  <div class="nc-cuerpo">
+    <div class="nc-alcance" role="radiogroup" aria-label="Alcance de la nota">
+      <button type="button" role="radio" class="nc-op" [class.activo]="alcance() === 'total'" [attr.aria-checked]="alcance() === 'total'" (click)="ponerAlcance('total')">
+        <mat-icon>block</mat-icon>
+        <span><strong>Anular la factura completa</strong><small>Se acreditan todas las líneas; la factura queda anulada.</small></span>
+      </button>
+      <button type="button" role="radio" class="nc-op" [class.activo]="alcance() === 'lineas'" [attr.aria-checked]="alcance() === 'lineas'" (click)="ponerAlcance('lineas')">
+        <mat-icon>checklist</mat-icon>
+        <span><strong>Corregir por líneas</strong><small>Devolución parcial, rebaja o ajuste de precio.</small></span>
+      </button>
+    </div>
+
+    <div class="nc-campos">
+      <label class="fin-campo">
+        <span>Concepto de corrección (DIAN)</span>
+        <select id="nc-concepto" class="fin-select" [value]="concepto()" (change)="concepto.set($any($event.target).value)">
+          @for (c of conceptos; track c.valor) { <option [value]="c.valor" [selected]="c.valor === concepto()">{{ c.valor }} · {{ c.texto }}</option> }
+        </select>
+      </label>
+      <label class="fin-campo">
+        <span>Motivo (queda en el documento y en la bitácora)</span>
+        <textarea class="fin-textarea" rows="2" [value]="motivo()" (input)="motivo.set($any($event.target).value)"
+                  [class.fin-input--error]="intento() && !motivo().trim()" placeholder="Ej.: el puesto 3 no se prestó del 1 al 10 de septiembre"></textarea>
+      </label>
+    </div>
+
+    @if (alcance() === 'lineas') {
+      <div class="fin-tabla-envoltura nc-tabla">
+        <table class="fin-tabla">
+          <thead>
+            <tr>
+              <th><span class="nc-sr">Incluir</span></th>
+              <th>Descripción</th>
+              <th class="fin-cifra">Facturado</th>
+              <th class="fin-cifra">Cantidad</th>
+              <th class="fin-cifra">V. unitario</th>
+              <th class="fin-cifra">Total NC</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of lineas(); track l.orig.id; let i = $index) {
+              <tr [class.nc-off]="!l.sel">
+                <td><input type="checkbox" [checked]="l.sel" (change)="marcar(i, $any($event.target).checked)" [attr.aria-label]="'Incluir la línea ' + l.orig.linea" /></td>
+                <td class="nc-desc">{{ l.orig.descripcion }}<small class="fin-mute">{{ l.orig.codigo }} · {{ l.orig.impuesto }}</small></td>
+                <td class="fin-cifra fin-mute">{{ l.orig.cantidad }} × {{ cifra(l.orig.precio_unitario) }}</td>
+                <td class="fin-cifra">
+                  <input class="fin-input fin-input--num nc-num" [value]="l.cantidadTxt" [disabled]="!l.sel" inputmode="decimal"
+                         (input)="escribir(i, 'cantidad', $any($event.target).value)" (blur)="salir(i, 'cantidad')" [attr.aria-label]="'Cantidad a acreditar de la línea ' + l.orig.linea" />
+                </td>
+                <td class="fin-cifra">
+                  <input class="fin-input fin-input--num nc-num nc-num--ancho" [value]="l.precioTxt" [disabled]="!l.sel" inputmode="decimal"
+                         (input)="escribir(i, 'precio', $any($event.target).value)" (blur)="salir(i, 'precio')" [attr.aria-label]="'Valor unitario a acreditar de la línea ' + l.orig.linea" />
+                </td>
+                <td class="fin-cifra"><strong>{{ l.sel ? cifra(subLinea(l).total) : '—' }}</strong></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    <dl class="nc-resumen">
+      <div><dt>Líneas</dt><dd>{{ calculo().lineas }}</dd></div>
+      <div><dt>Subtotal</dt><dd class="fin-cifra">{{ pesos(calculo().subtotal, { decimales: true }) }}</dd></div>
+      <div><dt>IVA</dt><dd class="fin-cifra">{{ pesos(calculo().iva, { decimales: true }) }}</dd></div>
+      <div class="nc-resumen__total"><dt>Total nota crédito</dt><dd class="fin-cifra">{{ pesos(calculo().total, { decimales: true }) }}</dd></div>
+    </dl>
+
+    @if (superaSaldo()) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon>
+        <span>Con las notas ya emitidas se acreditaría más que el saldo de la factura ({{ pesos(saldo(), { decimales: true }) }}).</span></div>
+    }
+    @if (intento() && problemas().length) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon>
+        <ul class="nc-lista">@for (p of problemas(); track p) { <li>{{ p }}</li> }</ul></div>
+    }
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+    }
+    <p class="fin-ayuda">La nota se numera con su propia resolución y se transmite en el acto. El IVA mostrado es el de las tarifas de la factura; el servidor lo recalcula con las vigentes.</p>
+  </div>
+
+  <footer class="nc-pie">
+    <button type="button" class="fin-btn" (click)="cerrar.emit()" [disabled]="ocupado()">Cancelar</button>
+    <button type="button" class="fin-btn fin-btn--primario" (click)="emitir()" [disabled]="ocupado()">
+      <mat-icon>{{ ocupado() ? 'hourglass_top' : 'send' }}</mat-icon> {{ ocupado() ? 'Emitiendo…' : 'Emitir nota crédito' }}
+    </button>
+  </footer>
+</section>

@@ -7,12 +7,13 @@ import { RouterLink } from '@angular/router';
 import { SelectorOficina } from '../../components/selector-oficina/selector-oficina';
 import { ContextoTurnosService } from '../../service/contexto-turnos.service';
 import { Pantalla, PantallaIn, Playlist, Servicio, TurnosService } from '../../service/turnos.service';
+import { MonitorPantallas } from './monitor-pantallas';
 
 /** Los televisores de la sala: cómo se ven, qué cantan y qué publicidad circulan. */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-turnos-pantallas',
-  imports: [CommonModule, FormsModule, MatIconModule, RouterLink, SelectorOficina],
+  imports: [CommonModule, FormsModule, MatIconModule, RouterLink, SelectorOficina, MonitorPantallas],
   templateUrl: './pantallas.html',
   styleUrls: ['../../styles/turnos-comun.css', './pantallas.css'],
 })
@@ -29,6 +30,8 @@ export class Pantallas implements OnInit {
   readonly error = signal<string | null>(null);
   readonly aviso = signal<string | null>(null);
   readonly qrGrande = signal<Pantalla | null>(null);
+  /** El Monitor solo existe mientras su pestaña está abierta: así no refresca de fondo. */
+  readonly pestana = signal<'lista' | 'monitor'>('lista');
 
   form: PantallaIn & { servicios: string[]; playlists: string[] } = this.vacio();
 
@@ -40,6 +43,8 @@ export class Pantallas implements OnInit {
   }
 
   ngOnInit(): void { this.ctx.cargar(); }
+
+  recargarLista(): void { this.cargar(this.ctx.oficinaId()); }
 
   nueva(): void { this.form = this.vacio(); this.editando.set(null); this.formAbierto.set(true); }
 

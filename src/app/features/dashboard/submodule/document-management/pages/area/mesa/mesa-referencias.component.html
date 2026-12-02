@@ -1,0 +1,54 @@
+<section class="rf" aria-labelledby="rf-titulo">
+  <header class="rf__cab">
+    <div>
+      <h2 id="rf-titulo">Preparar referencias</h2>
+      <p>Toma documentos reales de cada tipo, de personas distintas, y aprende cómo reconocerlo. No guarda texto, nombres ni cédulas y no copia archivos.</p>
+    </div>
+    <div class="rf__acciones">
+      <label>Por tipo <input type="number" min="2" max="50" [(ngModel)]="porTipo" /></label>
+      <button mat-stroked-button type="button" [disabled]="enCurso()" (click)="simular()">Simular</button>
+      <button mat-flat-button type="button" [disabled]="enCurso() || !simulada() || corrida()?.porTipo !== porTipo" (click)="aplicar()">Aplicar</button>
+    </div>
+  </header>
+
+  @if (error(); as e) { <p class="rf__error" role="alert">{{ e }}</p> }
+  @if (enCurso()) { <p role="status">Revisando los tipos…</p> }
+  @if (corrida(); as c) {
+    @if (c.estado === 'ERROR') { <p class="rf__error" role="alert">{{ c.error }}</p> }
+    @if (c.informe; as i) {
+      <p class="rf__resumen" role="status">
+        {{ c.modo === 'APLICAR' ? 'Aplicado' : 'Simulación' }}: de {{ i.tiposAnalizados }} tipos que reciben archivos,
+        <strong>{{ i.listos }}</strong> con referencia, {{ i.pocos }} con pocos datos y <strong>{{ i.sinReferencia }}</strong> sin referencia.
+      </p>
+
+      @if (conPropuesta().length) {
+        <details class="rf__ocr">
+          <summary>Propuesta de OCR: {{ i.documentosPropuestosOcr }} documentos de {{ conPropuesta().length }} tipos, unas {{ i.horasEstimadasOcr }} horas con docai. No se ejecuta sola.</summary>
+          <ul>
+            @for (t of conPropuesta(); track t.typeId) { <li>{{ t.tipo }}: {{ t.propuestaOcr?.aEncolar }} de {{ t.documentos }} documentos@if (t.propuestaOcr?.tipoSaltaOcr) { · el tipo salta el OCR a propósito }</li> }
+          </ul>
+        </details>
+      }
+
+      <div class="rf__filtros" role="group" aria-label="Filtrar tipos">
+        <button mat-button type="button" [class.activo]="filtro() === 'todos'" (click)="filtro.set('todos')">Todos</button>
+        <button mat-button type="button" [class.activo]="filtro() === 'listos'" (click)="filtro.set('listos')">Con referencia</button>
+        <button mat-button type="button" [class.activo]="filtro() === 'sin'" (click)="filtro.set('sin')">Sin referencia</button>
+      </div>
+      <div class="rf__tabla">
+        <table>
+          <thead><tr><th>Tipo</th><th>Documentos</th><th>Con texto</th><th>Personas</th><th>Elegidos</th><th>Estado</th><th>Por qué</th></tr></thead>
+          <tbody>
+            @for (t of tipos(); track t.typeId) {
+              <tr>
+                <td>{{ t.tipo }}</td><td>{{ t.documentos }}</td><td>{{ t.candidatos }}</td><td>{{ t.duenos }}</td><td>{{ t.elegidas }}</td>
+                <td><span class="rf__chip" [class.ok]="t.estado === 'LISTO'" [class.mal]="t.estado === 'SIN_REFERENCIA'">{{ etiqueta(t.estado) }}</span></td>
+                <td>{{ t.motivo }}@if (t.palabras != null) { {{ t.palabras }} palabras, {{ t.frases }} frases }</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  } @else if (!enCurso()) { <p>Aún no se ha preparado nada. Empieza simulando.</p> }
+</section>

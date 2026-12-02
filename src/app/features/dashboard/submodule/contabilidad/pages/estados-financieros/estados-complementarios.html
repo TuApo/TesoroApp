@@ -1,0 +1,132 @@
+<div class="ec">
+  <div class="ec-cab">
+    <span class="fin-chip fin-chip--warn"><mat-icon>edit_note</mat-icon> {{ naturaleza() }}</span>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+  }
+  @if (cargando()) {
+    <div class="ec-esqueleto">@for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="fin-esqueleto"></div> }</div>
+  }
+
+  <ng-template #formClasificar>
+    <div class="ec-clasificar">
+      <label class="fin-campo"><span>Prefijo de cuenta</span>
+        <input class="fin-input fin-mono" inputmode="numeric" [value]="prefijo()" (input)="prefijo.set($any($event.target).value)" />
+      </label>
+      <label class="fin-campo"><span>Rubro</span>
+        <select class="fin-select" (change)="rubro.set($any($event.target).value)">
+          <option value="" [selected]="!rubro()" disabled>Elija…</option>
+          @for (r of rubros(); track r) { <option [value]="r" [selected]="r === rubro()">{{ textoRubro(r) }}</option> }
+        </select>
+      </label>
+      <label class="fin-campo ec-clasificar__ancho"><span>Criterio (queda en la auditoría)</span>
+        <textarea class="fin-textarea" rows="2" [value]="motivo()" (input)="motivo.set($any($event.target).value)"></textarea>
+      </label>
+      @if (errorClasificar()) { <p class="ec-error ec-clasificar__ancho" role="alert">{{ errorClasificar() }}</p> }
+      <div class="ec-clasificar__acciones ec-clasificar__ancho">
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="clasificando.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="clasificar()" [disabled]="guardando() || !rubro() || !motivo().trim() || !prefijo().trim()">{{ guardando() ? 'Guardando…' : 'Clasificar' }}</button>
+      </div>
+    </div>
+  </ng-template>
+
+  @if (flujo(); as f) {
+    @if (!f.cuadra) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon>
+        <span><strong>No cuadra.</strong> El efectivo calculado ({{ pesos(f.efectivo_calculado) }}) no es igual al efectivo final ({{ pesos(f.efectivo_final) }}): diferencia {{ pesos(diferenciaFlujo(), { decimales: true }) }}.</span>
+      </div>
+    }
+    @if (f.aviso) { <p class="ec-nota">{{ f.aviso }}</p> }
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla ec-tabla">
+        <thead><tr><th>Concepto</th><th class="fin-cifra">Valor</th><th class="ef-no-imprimir" aria-label="Clasificar"></th></tr></thead>
+        <tbody>
+          <tr class="ec-total"><td>Utilidad neta del período</td><td class="fin-cifra">{{ cifra(f.utilidad_neta) }}</td><td></td></tr>
+          @for (s of seccionesFlujo(); track s.titulo) {
+            <tr class="ec-seccion"><td colspan="3">{{ s.titulo }}</td></tr>
+            @for (x of s.filas; track x.cuenta) {
+              <tr>
+                <td class="ec-rubro"><span class="fin-mono ec-cod">{{ x.cuenta }}</span> {{ x.nombre }}@if (x.regla) { <small class="fin-mute"> · {{ x.regla }}</small> }</td>
+                <td class="fin-cifra" [class.fin-neg]="x.flujo < 0">{{ cifra(x.flujo) }}</td>
+                <td class="ec-accion ef-no-imprimir"><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="abrirClasificar(x)" [attr.aria-label]="'Reclasificar la cuenta ' + x.cuenta">Reclasificar</button></td>
+              </tr>
+              @if (clasificando() === x.cuenta) { <tr><td colspan="3"><ng-container [ngTemplateOutlet]="formClasificar" /></td></tr> }
+            } @empty { <tr><td colspan="3" class="fin-mute ec-rubro">Sin cuentas.</td></tr> }
+            @if (s.total !== null) { <tr class="ec-total"><td>{{ s.rotulo }}</td><td class="fin-cifra" [class.fin-neg]="s.total < 0">{{ cifra(s.total) }}</td><td></td></tr> }
+          }
+
+          <tr class="ec-seccion ec-seccion--sin"><td colspan="3">Sin clasificar</td></tr>
+          @if (!f.completo) {
+            <tr><td colspan="3"><div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>El flujo está incompleto: {{ f.sin_clasificar.length }} cuenta(s) sin regla. Clasifíquelas para ubicarlas en operación, inversión o financiación.</span></div></td></tr>
+          }
+          @for (x of f.sin_clasificar; track x.cuenta) {
+            <tr>
+              <td class="ec-rubro"><span class="fin-mono ec-cod">{{ x.cuenta }}</span> {{ x.nombre }}</td>
+              <td class="fin-cifra" [class.fin-neg]="x.flujo < 0">{{ cifra(x.flujo) }}</td>
+              <td class="ec-accion ef-no-imprimir"><button type="button" class="fin-btn fin-btn--sm" (click)="abrirClasificar(x)" [attr.aria-label]="'Clasificar la cuenta ' + x.cuenta">Clasificar</button></td>
+            </tr>
+            @if (clasificando() === x.cuenta) { <tr><td colspan="3"><ng-container [ngTemplateOutlet]="formClasificar" /></td></tr> }
+          } @empty { <tr><td colspan="3" class="fin-mute ec-rubro">Ninguna cuenta sin clasificar.</td></tr> }
+          <tr class="ec-total"><td>Total sin clasificar</td><td class="fin-cifra" [class.fin-neg]="f.total_sin_clasificar < 0">{{ cifra(f.total_sin_clasificar) }}</td><td></td></tr>
+
+          <tr class="ec-seccion"><td colspan="3">Efectivo</td></tr>
+          <tr><td class="ec-rubro">Efectivo al inicio</td><td class="fin-cifra">{{ cifra(f.efectivo_inicial) }}</td><td></td></tr>
+          <tr><td class="ec-rubro">Efectivo calculado</td><td class="fin-cifra">{{ cifra(f.efectivo_calculado) }}</td><td></td></tr>
+          <tr class="ec-total"><td>Efectivo al final (libro)</td><td class="fin-cifra" [class.fin-neg]="!f.cuadra">{{ cifra(f.efectivo_final) }}</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    @if (reglas().length) {
+      <details class="ec-reglas ef-no-imprimir">
+        <summary>Reglas de clasificación ({{ reglas().length }})</summary>
+        <ul>@for (r of reglas(); track r.prefijo + r.etiqueta) { <li><span class="fin-mono">{{ r.prefijo }}</span> → {{ textoRubro(r.rubro) }} · <span class="fin-mute">{{ r.etiqueta }}</span></li> }</ul>
+      </details>
+    }
+  }
+
+  @if (patrimonio(); as p) {
+    @if (!p.cuadra) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon>
+        <span><strong>No cuadra.</strong> El total ({{ pesos(p.total_final) }}) no es igual al patrimonio del estado de situación financiera ({{ pesos(p.patrimonio_esf) }}): diferencia {{ pesos(diferenciaPatrimonio(), { decimales: true }) }}.</span>
+      </div>
+    }
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla ec-tabla">
+        <thead><tr><th>Concepto</th>@for (c of p.columnas; track c) { <th class="fin-cifra">{{ textoColumna(c) }}</th> }<th class="fin-cifra">Total</th></tr></thead>
+        <tbody>
+          @for (m of filasPatrimonio; track m.clave) {
+            <tr><td>{{ m.titulo }}</td>@for (c of p.columnas; track c) { <td class="fin-cifra">{{ cifra(celda(p, m.clave, c), true) }}</td> }<td class="fin-cifra">{{ cifra(totalFila(p, m.clave)) }}</td></tr>
+          }
+          <tr class="ec-sinfila"><td><strong>Sin clasificar</strong></td>@for (c of p.columnas; track c) { <td class="fin-cifra">{{ cifra(celda(p, 'sin_clasificar', c), true) }}</td> }<td class="fin-cifra">{{ cifra(totalFila(p, 'sin_clasificar')) }}</td></tr>
+          <tr class="ec-total"><td>Saldo final</td>@for (c of p.columnas; track c) { <td class="fin-cifra">{{ cifra(celda(p, 'saldo_final', c)) }}</td> }<td class="fin-cifra">{{ cifra(p.total_final) }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    @if (!p.completo) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>El estado está incompleto: hay movimientos del patrimonio sin clasificar (fila «Sin clasificar»).</span></div>
+    }
+    <p class="ec-nota">Patrimonio del estado de situación financiera: {{ pesos(p.patrimonio_esf) }}.</p>
+  }
+
+  @if (indicadores(); as x) {
+    @if (x.parcial) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Hay cuentas sin clasificar como corrientes o no corrientes: la razón corriente y la prueba ácida son parciales.</span></div>
+    }
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla ec-tabla">
+        <thead><tr><th>Indicador</th><th class="fin-cifra">Valor</th><th>Observación</th></tr></thead>
+        <tbody>
+          @for (i of x.indicadores; track i.clave) {
+            <tr>
+              <td>{{ i.nombre }}</td>
+              <td class="fin-cifra">@if (i.valor === null || i.valor === undefined) { <span class="fin-mute">Sin valor</span> } @else { {{ textoIndicador(i) }} }</td>
+              <td class="fin-ayuda">{{ i.motivo }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

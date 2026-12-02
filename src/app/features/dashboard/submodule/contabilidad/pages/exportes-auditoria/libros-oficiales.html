@@ -1,0 +1,43 @@
+<section class="fin-card es-seccion" aria-label="Libros oficiales">
+  <h2><mat-icon>auto_stories</mat-icon> Libros oficiales</h2>
+  <p class="es-nota" style="padding-top:10px">Una emisión por libro y período cerrado: folios continuos del año, totales del mes y huella del contenido para verificar que se reproduce igual. Por ahora sin PDF/A ni firma.</p>
+  <div class="es-formulario">
+    <label>Libro <select class="fin-select" (change)="tipo.set($any($event.target).value)"><option value="DIARIO" [selected]="tipo() === 'DIARIO'">Diario</option><option value="MAYOR" [selected]="tipo() === 'MAYOR'">Mayor</option></select></label>
+    <label>Año <select class="fin-select" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+    <label>Período <select class="fin-select" (change)="periodo.set(+$any($event.target).value)">@for (p of periodos; track p) { <option [value]="p" [selected]="p === periodo()">{{ p === 13 ? '13 (cierre)' : p }}</option> }</select></label>
+  </div>
+  <div class="es-acciones">
+    <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+      <button type="button" class="fin-btn fin-btn--primario" (click)="emitir()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>verified</mat-icon> Emitir libro</button>
+    </span>
+    <button type="button" class="fin-btn fin-btn--fantasma" (click)="cargar()" [disabled]="!!ocupado()"><mat-icon>refresh</mat-icon> Actualizar</button>
+  </div>
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px 10px"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (verificacion(); as v) {
+    <div [class]="'fin-aviso ' + (v['integro'] ? 'fin-aviso--ok' : 'fin-aviso--error')" style="margin:0 14px 10px" role="status"><mat-icon>{{ v['integro'] ? 'verified' : 'gpp_bad' }}</mat-icon>
+      <span>Libro {{ v['tipo'] }} {{ v['anio'] }}-{{ v['periodo'] }}, folios {{ v['folio_desde'] }} a {{ v['folio_hasta'] }}: {{ v['integro'] ? 'íntegro' : 'NO íntegro' }}.</span></div>
+    <ul class="es-hallazgos">
+      <li><mat-icon>{{ v['contenido_integro'] ? 'check_circle' : 'error' }}</mat-icon> Contenido {{ v['contenido_integro'] ? 'igual al emitido' : 'distinto del emitido' }}</li>
+      <li><mat-icon>{{ v['totales_coinciden'] ? 'check_circle' : 'error' }}</mat-icon> Totales {{ v['totales_coinciden'] ? 'coinciden' : 'no coinciden' }}</li>
+      <li><mat-icon>{{ v['archivo_integro'] ? 'check_circle' : 'error' }}</mat-icon> Archivo {{ v['archivo_integro'] ? 'íntegro' : 'alterado o ausente' }}</li>
+      <li><mat-icon>{{ v['folios_continuos'] ? 'check_circle' : 'error' }}</mat-icon> Folios {{ v['folios_continuos'] ? 'continuos' : 'con saltos' }}</li>
+      <li class="es-mono">Emitido: {{ v['sha256_contenido_emitido'] }}</li>
+      <li class="es-mono">Actual: {{ v['sha256_contenido_actual'] }}</li>
+    </ul>
+  }
+
+  <div class="fin-tabla-envoltura"><table class="fin-tabla">
+    <thead><tr><th>Libro</th><th>Período</th><th>Folios</th><th class="fin-cifra">Registros</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th><th>Huella del archivo</th><th>Emitió</th><th>Cuándo</th><th></th></tr></thead>
+    <tbody>
+      @for (f of filas(); track f['id']) {
+        <tr><td>{{ f['tipo'] }}</td><td>{{ f['anio'] }}-{{ f['periodo'] }}</td><td>{{ f['folio_desde'] }} a {{ f['folio_hasta'] }}</td><td class="fin-cifra">{{ f['registros'] }}</td>
+          <td class="fin-cifra">{{ cifra(f['total_debito']) }}</td><td class="fin-cifra">{{ cifra(f['total_credito']) }}</td><td class="es-mono">{{ f['sha256_archivo'] }}</td><td>{{ f['creado_por_ref'] }}</td><td>{{ fechaHora(f['creado_en']) }}</td>
+          <td style="white-space:nowrap">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="bajar(f)" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> Archivo</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="verificar(f)" [disabled]="!!ocupado()"><mat-icon>rule</mat-icon> Verificar</button>
+          </td></tr>
+      } @empty { <tr><td colspan="10"><div class="fin-vacio">Sin libros emitidos en {{ anio() }}.</div></td></tr> }
+    </tbody>
+  </table></div>
+</section>

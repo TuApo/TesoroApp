@@ -1,0 +1,301 @@
+<div class="mc-pagina">
+  <app-comer-navegacion
+    titulo="Enviar mercados a las oficinas"
+    descripcion="Arma el envío, la oficina lo recibe con acta y lo vende de a uno. Aquí ves lo que cada oficina tiene antes de mandarle más."
+    [esComercializadora]="tablero()?.es_comercializadora ?? true" [guia]="guia">
+    <div acciones class="tsr-acciones">
+      <button type="button" class="tsr-boton" [class.principal]="vista() === 'nuevo'" (click)="vista.set('nuevo')">
+        <mat-icon aria-hidden="true">add_box</mat-icon> Nuevo envío</button>
+      <button type="button" class="tsr-boton" data-guia="en-lista" [class.principal]="vista() === 'lista'" (click)="verLista()">
+        <mat-icon aria-hidden="true">list_alt</mat-icon> Envíos hechos</button>
+    </div>
+  </app-comer-navegacion>
+
+  @if (cargando()) {
+    <p class="tsr-cargando">Cargando oficinas y combos…</p>
+  } @else if (error()) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon aria-hidden="true">error</mat-icon><div><div class="titulo">{{ error() }}</div></div></div>
+  } @else if (vista() === 'nuevo') {
+
+    @if (hecho(); as h) {
+      <div class="tsr-alerta ok" role="status">
+        <mat-icon aria-hidden="true">local_shipping</mat-icon>
+        <div>
+          <div class="titulo">Envío {{ h.numero }} registrado: {{ h.total_unidades }} unidades para {{ h.oficina }}</div>
+          <div class="detalle">Queda «en camino» hasta que la encargada lo reciba y firme en el sistema. A la oficina le llegó el aviso a la campana.
+            Imprime el memorando de remisión para que viaje con la mercancía.</div>
+          <div class="acciones">
+            <button type="button" class="tsr-boton principal" (click)="imprimir(h)"><mat-icon aria-hidden="true">print</mat-icon> Imprimir memorando de remisión</button>
+            <button type="button" class="tsr-boton" (click)="verLista()">Ver envíos hechos</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <ol class="mc-pasos" aria-label="Pasos del envío" data-guia="en-pasos">
+      <li class="mc-paso" [class.actual]="paso() === 1" [class.hecho]="paso() > 1">
+        <button type="button" class="en-paso" (click)="irA(1)"><span class="num">1</span>
+          <span><strong>¿A qué oficina?</strong><span>{{ oficina()?.nombre ?? 'Elige una' }}</span></span></button></li>
+      <li class="mc-paso" [class.actual]="paso() === 2" [class.hecho]="paso() > 2">
+        <button type="button" class="en-paso" (click)="irA(2)" [disabled]="!oficinaId()"><span class="num">2</span>
+          <span><strong>¿Qué va?</strong><span>{{ totalUnidades() ? totalUnidades() + ' unidades' : 'Combos y productos' }}</span></span></button></li>
+      <li class="mc-paso" [class.actual]="paso() === 3">
+        <button type="button" class="en-paso" (click)="irA(3)" [disabled]="!totalUnidades()"><span class="num">3</span>
+          <span><strong>Revisar y enviar</strong><span>{{ totalUnidades() ? pesos(totalValor()) : 'Queda en camino' }}</span></span></button></li>
+    </ol>
+
+    @if (paso() === 1) {
+      @if (totalUnidades() && !oficinaId()) {
+        <div class="tsr-alerta info en-preelegido" role="status"><mat-icon aria-hidden="true">shopping_cart</mat-icon>
+          <div><div class="titulo">Ya va en el envío: @for (r of renglones(); track r.tipo + r.id; let ultimo = $last) { {{ r.cantidad }} × {{ r.nombre }}{{ ultimo ? '' : ', ' }} }</div>
+            <div class="detalle">Ahora elige a qué oficina va.</div></div></div>
+      }
+      @if (!oficinas().length) {
+        <div class="mc-vacio"><mat-icon aria-hidden="true">apartment</mat-icon><p><strong>No hay oficinas activas.</strong></p>
+          <a class="tsr-boton" routerLink="/dashboard/comercializadora/oficinas">Ir a Oficinas</a></div>
+      }
+      <div class="en-oficinas" data-guia="en-oficinas">
+        @for (o of oficinas(); track o.id) {
+          <button type="button" class="en-oficina" [class.elegida]="oficinaId() === o.id" (click)="elegirOficina(o.id)">
+            <span class="en-oficina-nombre">{{ o.nombre }}</span>
+            <span class="en-oficina-dato"><b>{{ o.stock_total }}</b> en inventario</span>
+            @if (o.en_camino) { <span class="en-oficina-dato">+{{ o.en_camino }} en camino</span> }
+            @if (o.por_reponer) { <span class="tsr-chip ambar">{{ o.por_reponer }} por reponer</span> }
+            @else { <span class="tsr-chip verde">Al día</span> }
+          </button>
+        }
+      </div>
+    }
+
+    @if (paso() === 2) {
+      @if (opciones().length) {
+        <p class="mc-nota" data-guia="en-cajas">Lo que tiene {{ oficina()?.nombre }} de cada combo y su mínimo. «Sugerido» la deja con el doble del mínimo.</p>
+      }
+
+      <!-- R4-C3: cuántas unidades van, siempre a la vista -->
+      <section class="en-resumen" [class.vacio]="!totalUnidades()" aria-labelledby="en-resumen-titulo" data-guia="en-resumen">
+        <h3 id="en-resumen-titulo" class="mc-oculto">Lo que va en este envío</h3>
+        @if (totalUnidades()) {
+          <div class="en-resumen-cab">
+            <p class="en-resumen-total" aria-live="polite">En este envío: <b>{{ totalUnidades() }} {{ totalUnidades() === 1 ? 'unidad' : 'unidades' }}</b> · <b>{{ pesos(totalValor()) }}</b></p>
+            <button type="button" class="tsr-boton pequeno" (click)="vaciar()"><mat-icon aria-hidden="true">delete_sweep</mat-icon> Vaciar</button>
+          </div>
+          <ul class="en-resumen-lista" aria-label="Renglones del envío">
+            @for (r of renglonesResumen(); track r.tipo + r.id) {
+              <li><b>{{ r.cantidad }}</b> × {{ r.nombre }}</li>
+            }
+            @if (renglonesDeMas()) { <li class="en-resumen-mas">y {{ renglonesDeMas() }} más</li> }
+          </ul>
+        } @else {
+          <p class="en-resumen-total" aria-live="polite"><mat-icon aria-hidden="true">info</mat-icon>
+            Todavía no has agregado nada: pon las unidades en cada combo o busca un producto abajo.</p>
+        }
+      </section>
+
+      @if (!opciones().length) {
+        <div class="mc-vacio">
+          <mat-icon aria-hidden="true">shopping_basket</mat-icon>
+          <p><strong>Todavía no hay combos de oficina.</strong></p>
+          <p>Crea primero tus combos (por ejemplo «Combo aseo», «Combo 75», «Combo 120») con su precio y su foto.</p>
+          <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/catalogo">Crear combos</a>
+        </div>
+      } @else {
+        <div class="mc-cajas">
+          @for (o of opciones(); track o.tipo + o.id) {
+            <article class="mc-caja" [class.elegida]="cantidadDe(o) > 0">
+              <div class="mc-foto">
+                @if (imagenes.url(o.tipo, o.id, o.imagen_version); as src) { <img [src]="src" [alt]="o.nombre" loading="lazy"> }
+                @else { <mat-icon aria-hidden="true">shopping_basket</mat-icon> }
+                @if (o.nivel === 'MINIMO' || o.nivel === 'AGOTADO') {
+                  <span class="mc-etiqueta" [class.agotado]="o.nivel === 'AGOTADO'" [class.minimo]="o.nivel === 'MINIMO'">
+                    {{ o.nivel === 'AGOTADO' ? 'Agotado' : 'Por reponer' }}</span>
+                }
+              </div>
+              <div class="mc-cuerpo">
+                <div class="mc-nombre">{{ o.nombre }}</div>
+                <div class="mc-precio">{{ pesos(o.precio) }}</div>
+                <div class="mc-stock"><b>{{ o.stock }}</b><span>tiene · mín. {{ o.minimo }}{{ o.en_camino ? ' · +' + o.en_camino + ' en camino' : '' }}</span></div>
+                <app-comer-nivel [stock]="o.stock" [minimo]="o.minimo" [nivel]="o.nivel" />
+                <div class="en-cant">
+                  <label class="en-cant-rotulo" [attr.for]="'en-cant-' + o.tipo + '-' + o.id">Unidades a enviar</label>
+                  <div class="mc-contador" role="group" [attr.aria-label]="'Unidades a enviar de ' + o.nombre">
+                    <button type="button" (click)="sumar(o, -1)" [disabled]="cantidadDe(o) <= 0" aria-label="Una unidad menos">−</button>
+                    <input type="number" inputmode="numeric" min="0" step="1" [id]="'en-cant-' + o.tipo + '-' + o.id"
+                           [ngModel]="cantidadDe(o)" (ngModelChange)="poner(o, $event)">
+                    <button type="button" (click)="sumar(o, 1)" aria-label="Una unidad más">+</button>
+                  </div>
+                  @if (cantidadDe(o) > 0) { <span class="en-cant-subtotal">= {{ pesos(subtotalDe(o)) }}</span> }
+                </div>
+                <div class="mc-atajos">
+                  <button type="button" (click)="sumar(o, 5)">+5</button>
+                  <button type="button" (click)="sumar(o, 10)">+10</button>
+                  @if (sugerida(o) > 0) { <button type="button" (click)="poner(o, sugerida(o))">Sugerido: {{ sugerida(o) }}</button> }
+                </div>
+              </div>
+            </article>
+          }
+        </div>
+      }
+
+      <!-- R4-C3: lo que no es un combo -->
+      <section class="en-productos" aria-labelledby="en-sueltos-titulo" data-guia="en-sueltos">
+        <h3 id="en-sueltos-titulo">¿No es un combo? Agrega productos del catálogo</h3>
+        <p class="mc-nota">Bicicletas, televisores, un producto de aseo suelto… Busca por nombre o código, o mira todos los productos activos.</p>
+        <div class="en-buscador">
+          <label class="tsr-campo en-buscar">
+            <span class="mc-oculto">Buscar producto</span>
+            <input type="search" placeholder="Busca por nombre, código o categoría" [ngModel]="buscarProducto()" (ngModelChange)="buscarProducto.set($event)">
+          </label>
+          <button type="button" class="tsr-boton" [class.principal]="verTodos()" [attr.aria-expanded]="verTodos()" (click)="alternarVerTodos()">
+            <mat-icon aria-hidden="true">{{ verTodos() ? 'expand_less' : 'view_list' }}</mat-icon> {{ verTodos() ? 'Ocultar la lista' : 'Ver todos' }}</button>
+        </div>
+
+        @if (listaCatalogo().length) {
+          <ul class="en-catalogo" [attr.aria-label]="verTodos() ? 'Productos activos del catálogo' : 'Productos que coinciden'">
+            @for (p of listaCatalogo(); track p.id) {
+              <li class="en-cat-item">
+                <span class="en-mini">@if (imagenes.url('PRODUCTO', p.id, p.imagen_version); as src) { <img [src]="src" alt="" loading="lazy"> }
+                  @else { <mat-icon aria-hidden="true">sell</mat-icon> }</span>
+                <span class="en-cat-texto"><b>{{ p.nombre }}</b><small>{{ p.codigo }}{{ p.categoria ? ' · ' + p.categoria : '' }}</small></span>
+                <span class="en-cat-precio">{{ pesos(p.precio) }}</span>
+                <button type="button" class="tsr-boton pequeno" (click)="agregarProducto(p)" [attr.aria-label]="'Agregar ' + p.nombre">
+                  <mat-icon aria-hidden="true">add</mat-icon> Agregar</button>
+              </li>
+            }
+          </ul>
+          @if (verTodos() && cuantosDisponibles() > todosLosProductos().length) {
+            <div class="en-mas"><span class="mc-nota">Mostrando {{ todosLosProductos().length }} de {{ cuantosDisponibles() }}. Escribe arriba para filtrar.</span>
+              <button type="button" class="tsr-boton pequeno" (click)="verMasProductos()">Ver más</button></div>
+          }
+        } @else if (verTodos() || buscarProducto().trim()) {
+          <p class="mc-nota">{{ buscarProducto().trim() ? 'Ningún producto activo coincide con «' + buscarProducto().trim() + '».' : 'Ya agregaste todos los productos activos.' }}</p>
+        }
+
+        @if (productosElegidos().length) {
+          <ul class="en-elegidos" aria-label="Productos sueltos en el envío">
+            @for (o of productosElegidos(); track o.id) {
+              <li class="en-producto">
+                <span class="en-mini">@if (imagenes.url('PRODUCTO', o.id, o.imagen_version); as src) { <img [src]="src" alt="" loading="lazy"> }
+                  @else { <mat-icon aria-hidden="true">sell</mat-icon> }</span>
+                <span class="en-cat-texto"><b>{{ o.nombre }}</b><small>{{ pesos(o.precio) }} c/u</small></span>
+                <div class="en-cant">
+                  <label class="en-cant-rotulo" [attr.for]="'en-cant-' + o.tipo + '-' + o.id">Unidades</label>
+                  <div class="mc-contador" role="group" [attr.aria-label]="'Unidades de ' + o.nombre">
+                    <button type="button" (click)="sumar(o, -1)" [disabled]="cantidadDe(o) <= 1" aria-label="Una unidad menos">−</button>
+                    <input type="number" inputmode="numeric" min="1" step="1" [id]="'en-cant-' + o.tipo + '-' + o.id"
+                           [ngModel]="cantidadDe(o)" (ngModelChange)="poner(o, $event)">
+                    <button type="button" (click)="sumar(o, 1)" aria-label="Una unidad más">+</button>
+                  </div>
+                  <span class="en-cant-subtotal">= {{ pesos(subtotalDe(o)) }}</span>
+                </div>
+                <button type="button" class="tsr-boton pequeno com-boton-fila" (click)="quitarProducto(o)" [attr.aria-label]="'Quitar ' + o.nombre">Quitar</button>
+              </li>
+            }
+          </ul>
+        }
+
+        <p class="mc-nota en-ayuda"><mat-icon aria-hidden="true">help_outline</mat-icon>
+          <span>¿No está en la vitrina? →
+            <a routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'productos', nuevo: 'producto' }">Nuevo producto</a>
+            o <a routerLink="/dashboard/comercializadora/catalogo" [queryParams]="{ pestana: 'productos' }">Cargar con plantilla Excel</a>.
+            Después vuelve aquí: el producto ya aparece para agregarlo.</span></p>
+      </section>
+
+      <div class="en-barra" data-guia="en-barra">
+        <span><b>{{ totalUnidades() }}</b> {{ totalUnidades() === 1 ? 'unidad' : 'unidades' }} · <b>{{ pesos(totalValor()) }}</b></span>
+        <button type="button" class="tsr-boton" (click)="irA(1)">Cambiar oficina</button>
+        <button type="button" class="tsr-boton principal grande" (click)="irA(3)" [disabled]="!totalUnidades()">Revisar envío</button>
+      </div>
+    }
+
+    @if (paso() === 3) {
+      <section class="tsr-tarjeta">
+        <h2><mat-icon aria-hidden="true">fact_check</mat-icon> Envío para {{ oficina()?.nombre }} · {{ totalUnidades() }} {{ totalUnidades() === 1 ? 'unidad' : 'unidades' }}</h2>
+        <table class="mc-renglones">
+          <thead><tr><th>Qué</th><th class="num">Unidades</th><th class="num">Precio</th><th class="num">Subtotal</th></tr></thead>
+          <tbody>
+            @for (r of renglones(); track r.tipo + r.id) {
+              <tr><td><b>{{ r.nombre }}</b></td><td class="num" data-etiqueta="Unidades">{{ r.cantidad }}</td>
+                <td class="num" data-etiqueta="Precio">{{ pesos(r.precio) }}</td><td class="num" data-etiqueta="Subtotal">{{ pesos(r.cantidad * r.precio) }}</td></tr>
+            }
+          </tbody>
+          <tfoot><tr><th>Total</th><th class="num">{{ totalUnidades() }}</th><th></th><th class="num">{{ pesos(totalValor()) }}</th></tr></tfoot>
+        </table>
+        <label class="tsr-campo">
+          <span>Nota para la oficina (opcional)</span>
+          <textarea rows="2" maxlength="500" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)"
+                    placeholder="Ej.: van en la camioneta de las 10 a.m."></textarea>
+        </label>
+        @if (errorEnvio()) { <p class="mc-error" role="alert">{{ errorEnvio() }}</p> }
+        <div class="mc-pie">
+          <span class="mc-nota">Al enviar, la oficina recibe el aviso y el envío queda «en camino» hasta que firme el acta.</span>
+          <button type="button" class="tsr-boton" (click)="irA(2)" [disabled]="enviando()">Volver</button>
+          <button type="button" class="tsr-boton principal grande" (click)="enviar()" [disabled]="enviando()">
+            <mat-icon aria-hidden="true">send</mat-icon> {{ enviando() ? 'Enviando…' : 'Enviar a ' + (oficina()?.nombre ?? '') }}
+          </button>
+        </div>
+      </section>
+    }
+
+  } @else {
+    <!-- Envíos hechos -->
+    <div class="mc-atajos en-filtros" role="group" aria-label="Filtrar por estado">
+      <button type="button" [class.activo]="!filtroEstado()" (click)="filtrar('')">Todos</button>
+      <button type="button" [class.activo]="filtroEstado() === 'EN_CAMINO'" (click)="filtrar('EN_CAMINO')">En camino {{ lista()?.por_estado?.EN_CAMINO ?? '' }}</button>
+      <button type="button" [class.activo]="filtroEstado() === 'RECIBIDO_CON_NOVEDAD'" (click)="filtrar('RECIBIDO_CON_NOVEDAD')">Con novedad {{ lista()?.por_estado?.RECIBIDO_CON_NOVEDAD ?? '' }}</button>
+      <button type="button" [class.activo]="filtroEstado() === 'RECIBIDO'" (click)="filtrar('RECIBIDO')">Recibidos {{ lista()?.por_estado?.RECIBIDO ?? '' }}</button>
+      <button type="button" [class.activo]="filtroEstado() === 'DEVUELTO'" (click)="filtrar('DEVUELTO')">Devueltos {{ lista()?.por_estado?.DEVUELTO ?? '' }}</button>
+      <button type="button" [class.activo]="filtroEstado() === 'ANULADO'" (click)="filtrar('ANULADO')">Anulados</button>
+    </div>
+    @if (errorLista()) { <p class="mc-error" role="alert">{{ errorLista() }}</p> }
+    @if (lista(); as l) {
+      @if (!l.items.length) {
+        <div class="mc-vacio"><mat-icon aria-hidden="true">inbox</mat-icon><p>No hay envíos {{ filtroEstado() ? 'con ese estado' : 'todavía' }}.</p></div>
+      }
+      <div class="en-lista">
+        @for (e of l.items; track e.id) {
+          <article class="mc-doc" [class]="'mc-doc ' + claseEstado(e)">
+            <div class="mc-doc-cab">
+              <div><span class="numero">{{ e.numero }}</span> → <b>{{ e.oficina }}</b>
+                <span class="tsr-chip" [class]="'tsr-chip ' + chipEstado(e)">{{ ETIQUETA_ESTADO[e.estado] }}</span></div>
+              <span class="meta">{{ fechaHora(e.enviado_en) }} · {{ e.total_unidades }} und · {{ pesos(e.total_valor) }}</span>
+            </div>
+            <app-comer-linea-envio class="en-linea" [envio]="e" [seguimiento]="seguimiento(e)" />
+            <table class="mc-renglones">
+              <thead><tr><th>Qué</th><th class="num">Enviado</th>@if (e.acta_numero) {<th class="num">Llegó</th><th class="num">Dañado</th><th class="num">Faltó</th>}</tr></thead>
+              <tbody>
+                @for (i of e.items; track i.linea) {
+                  <tr><td>{{ i.nombre }}</td><td class="num" data-etiqueta="Enviado">{{ i.cantidad }}</td>
+                    @if (e.acta_numero) {
+                      <td class="num" data-etiqueta="Llegó">{{ i.recibidas }}</td><td class="num" data-etiqueta="Dañado">{{ i.averias }}</td>
+                      <td class="num" data-etiqueta="Faltó">{{ i.faltantes }}</td>
+                    }</tr>
+                }
+              </tbody>
+            </table>
+            @if (e.acta_numero) { <p class="mc-nota">Acta {{ e.acta_numero }} · recibido {{ fechaHora(e.recibido_en) }} por {{ e.recibido_por }}
+              @if (e.firma === 'TRAZO') { · firmó en pantalla } @else if (e.firma === 'APROBACION') { · aprobó con su usuario }
+              @if (e.observacion_recepcion) { · «{{ e.observacion_recepcion }}» }</p> }
+            @if (e.estado === 'DEVUELTO') { <p class="mc-nota en-devuelto"><mat-icon aria-hidden="true">assignment_return</mat-icon>
+              Devuelto {{ fechaHora(e.devuelto_en ?? null) }} por {{ e.devuelto_por }}: «{{ e.motivo_devolucion }}». No entró nada al inventario de la oficina.</p> }
+            @if (e.estado === 'ANULADO') { <p class="mc-nota">Anulado por {{ e.anulado_por }}: {{ e.motivo_anulacion }}</p> }
+            <div class="mc-pie">
+              <button type="button" class="tsr-boton pequeno" (click)="imprimir(e)"><mat-icon aria-hidden="true">print</mat-icon> Memorando</button>
+              @if (e.estado === 'EN_CAMINO') {
+                @if (anulando() === e.id) {
+                  <input class="en-motivo" type="text" maxlength="500" placeholder="¿Por qué se anula?" [ngModel]="motivoAnular()" (ngModelChange)="motivoAnular.set($event)" aria-label="Motivo de anulación">
+                  <button type="button" class="tsr-boton pequeno" (click)="anulando.set(null)">No</button>
+                  <button type="button" class="tsr-boton pequeno peligro" (click)="anular(e)">Anular envío</button>
+                } @else {
+                  <button type="button" class="tsr-boton pequeno" (click)="pedirAnular(e)">Anular</button>
+                }
+              }
+            </div>
+          </article>
+        }
+      </div>
+    } @else if (!errorLista()) {
+      <p class="tsr-cargando">Cargando envíos…</p>
+    }
+  }
+</div>

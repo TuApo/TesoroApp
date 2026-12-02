@@ -1,0 +1,248 @@
+<section class="ac">
+  <header>
+    <h1>Accesos a documentos</h1>
+    <p>Quién vería qué documentos, por rol, persona, empresa usuaria, oficina o finca.</p>
+  </header>
+
+  <p class="ac__nota" role="note">
+    <mat-icon aria-hidden="true">info</mat-icon>
+    <span><strong>Estas reglas todavía no cambian lo que nadie ve.</strong> Se guardan y se pueden simular, pero ninguna pantalla documental las aplica aún.</span>
+  </p>
+
+  @if (error(); as e) { <p class="ac__error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="ac__ok" role="status">{{ a }}</p> }
+
+  <mat-tab-group>
+    <mat-tab label="Reglas">
+      <div class="ac__panel">
+        @if (puedeEditar() && !mostrarFormulario()) {
+          <button mat-flat-button class="ac__accion" (click)="nuevaRegla()"><mat-icon>add</mat-icon>Nueva regla</button>
+        }
+
+        @if (mostrarFormulario()) {
+          <form class="ac__form" (ngSubmit)="guardar()">
+            <h2>{{ editandoId() == null ? 'Nueva regla' : 'Editar regla ' + editandoId() }}</h2>
+            @if (editandoId() == null) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Quién</mat-label>
+                <mat-select name="sujetoTipo" [(ngModel)]="form.sujetoTipo" (ngModelChange)="form.sujetoValores = []">
+                  @for (s of sujetosLista; track s.valor) { <mat-option [value]="s.valor">{{ s.texto }}</mat-option> }
+                </mat-select></mat-form-field>
+              @if (form.sujetoTipo === 'USUARIO') {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédulas</mat-label>
+                  <input matInput name="cedulas" [(ngModel)]="form.cedulas" placeholder="Separadas por coma o espacio" /></mat-form-field>
+              } @else if (form.sujetoTipo !== 'USUARIOS_CLIENTE') {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cuáles</mat-label>
+                  <mat-select name="sujetoValores" multiple [(ngModel)]="form.sujetoValores">
+                    @for (o of opcionesSujeto(); track o.valor) { <mat-option [value]="o.valor">{{ o.texto }}</mat-option> }
+                  </mat-select></mat-form-field>
+              }
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Dónde</mat-label>
+                <mat-select name="alcanceTipo" [(ngModel)]="form.alcanceTipo" (ngModelChange)="form.alcanceValores = []">
+                  @for (a of alcancesLista; track a.valor) { <mat-option [value]="a.valor">{{ a.texto }}</mat-option> }
+                </mat-select></mat-form-field>
+              @if (form.alcanceTipo !== 'TODO' && form.alcanceTipo !== 'SU_CLIENTE') {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cuáles</mat-label>
+                  <mat-select name="alcanceValores" multiple [(ngModel)]="form.alcanceValores">
+                    @for (o of opcionesAlcance(); track o.valor) { <mat-option [value]="o.valor">{{ o.texto }}</mat-option> }
+                  </mat-select></mat-form-field>
+              }
+            }
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipos documentales (vacío = todos)</mat-label>
+              <mat-select name="tipos" multiple [(ngModel)]="form.tipos">
+                @for (t of catalogo()?.tipos ?? []; track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+              </mat-select></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Vigente desde</mat-label>
+              <input matInput type="date" name="vigenteDesde" [(ngModel)]="form.vigenteDesde" /></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Vigente hasta</mat-label>
+              <input matInput type="date" name="vigenteHasta" [(ngModel)]="form.vigenteHasta" /></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre</mat-label>
+              <input matInput name="nombre" maxlength="200" [(ngModel)]="form.nombre" /></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Motivo</mat-label>
+              <input matInput name="motivo" maxlength="2000" [(ngModel)]="form.motivo" /></mat-form-field>
+            <div class="ac__checks">
+              <mat-checkbox name="ver" [(ngModel)]="form.ver">Ver</mat-checkbox>
+              <mat-checkbox name="descargar" [(ngModel)]="form.descargar">Descargar</mat-checkbox>
+            </div>
+            <div class="ac__botones">
+              <button mat-flat-button type="submit" [disabled]="guardando()">Guardar</button>
+              <button mat-stroked-button type="button" (click)="cancelarFormulario()">Cancelar</button>
+            </div>
+          </form>
+        }
+
+        <app-tabla-estandar id="area-accesos-reglas" titulo="Reglas de acceso" modulo="Gestión Documental"
+          [datos]="reglas()" [columnas]="columnas" [filaId]="idRegla" [cargando]="cargando()" anchoAcciones="132px"
+          vacio="Aún no hay reglas.">
+          <ng-template tablaAcciones let-r>
+            <button type="button" mat-icon-button matTooltip="Historial de cambios" aria-label="Historial de cambios" (click)="verHistorial(r)"><mat-icon>history</mat-icon></button>
+            @if (puedeEditar()) {
+              <button type="button" mat-icon-button matTooltip="Editar" aria-label="Editar" (click)="editar(r)"><mat-icon>edit</mat-icon></button>
+              <button type="button" mat-icon-button [matTooltip]="r.activa ? 'Desactivar' : 'Reactivar'" [attr.aria-label]="r.activa ? 'Desactivar' : 'Reactivar'" (click)="alternar(r)">
+                <mat-icon>{{ r.activa ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+              </button>
+            }
+          </ng-template>
+        </app-tabla-estandar>
+
+        @if (historialDe(); as r) {
+          <div class="ac__bloque">
+            <h2>Historial de {{ r.nombre || 'la regla ' + r.id }}</h2>
+            <app-tabla-estandar id="area-accesos-historial" titulo="Historial de la regla" modulo="Gestión Documental"
+              [datos]="historial()" [columnas]="columnasCambios" [filaId]="idCambio" vacio="Sin cambios registrados." />
+            <button mat-stroked-button class="ac__accion" (click)="historialDe.set(null)">Cerrar historial</button>
+          </div>
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Modos por rol">
+      <div class="ac__panel">
+        <p class="ac__texto">Con «Por reglas», un rol vería solo lo suyo y lo que le den las reglas. Quien tiene otro rol abierto no queda acotado. Por ahora el modo solo cuenta en el simulador.</p>
+        <app-tabla-estandar id="area-accesos-modos" titulo="Modos por rol" modulo="Gestión Documental"
+          [datos]="filasModos()" [columnas]="columnasModos" [filaId]="idModo" anchoAcciones="150px" vacio="No hay roles.">
+          <ng-template tablaAcciones let-m>
+            @if (rolFijo(m.rol); as fijo) {
+              <mat-icon [matTooltip]="fijo" [attr.aria-label]="fijo">lock</mat-icon>
+            } @else if (puedeEditar()) {
+              <button type="button" mat-button (click)="cambiarModo(m, m.modo === 'POR_REGLAS' ? 'ABIERTO' : 'POR_REGLAS')">
+                {{ m.modo === 'POR_REGLAS' ? 'Abrir' : 'Por reglas' }}
+              </button>
+            }
+          </ng-template>
+        </app-tabla-estandar>
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Usuarios de cliente">
+      <div class="ac__panel">
+        <p class="ac__texto">Une un usuario que ya existe con una empresa usuaria. Las cuentas no se crean aquí: las crea administración.</p>
+        @if (puedeEditar()) {
+          <form class="ac__form" (ngSubmit)="vincular()">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+              <input matInput name="vinculoCedula" inputmode="numeric" [(ngModel)]="vinculo.cedula" /></mat-form-field>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Empresa usuaria</mat-label>
+              <mat-select name="vinculoCliente" [(ngModel)]="vinculo.cliente">
+                @for (c of catalogo()?.clientes ?? []; track c.valor) { <mat-option [value]="c.valor">{{ c.texto }}</mat-option> }
+              </mat-select></mat-form-field>
+            <div class="ac__botones"><button mat-flat-button type="submit">Vincular</button></div>
+          </form>
+        }
+        <app-tabla-estandar id="area-accesos-vinculos" titulo="Usuarios de cliente" modulo="Gestión Documental"
+          [datos]="vinculos()" [columnas]="columnasVinculos" [filaId]="idVinculo" anchoAcciones="120px"
+          vacio="Aún no hay usuarios vinculados a una empresa usuaria.">
+          <ng-template tablaAcciones let-v>
+            @if (puedeEditar()) {
+              <button type="button" mat-button (click)="alternarVinculo(v)">{{ v.activo ? 'Desactivar' : 'Reactivar' }}</button>
+            }
+          </ng-template>
+        </app-tabla-estandar>
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Simulador">
+      <div class="ac__panel">
+        <div class="ac__simbar">
+          <form class="ac__form" (ngSubmit)="simularPersona()">
+            <h2>¿Qué vería esta persona?</h2>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+              <input matInput name="simCedula" inputmode="numeric" [(ngModel)]="simCedula" /></mat-form-field>
+            <div class="ac__botones"><button mat-flat-button type="submit" [disabled]="simulandoPersona()">Simular</button></div>
+          </form>
+          <form class="ac__form" (ngSubmit)="simularDocumento()">
+            <h2>¿Quién vería este documento?</h2>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Número del documento</mat-label>
+              <input matInput type="number" name="simDocumento" [(ngModel)]="simDocumento" /></mat-form-field>
+            <div class="ac__botones"><button mat-flat-button type="submit" [disabled]="simulandoDocumento()">Simular</button></div>
+          </form>
+        </div>
+
+        @if (simulandoPersona() || simulandoDocumento()) { <p class="ac__texto" role="status">Calculando…</p> }
+
+        @if (simPersona(); as s) {
+          <article class="ac__bloque">
+            <h2>{{ s.persona.nombre || s.persona.cedula }}</h2>
+            <dl class="ac__datos">
+              <div><dt>Cédula</dt><dd>{{ s.persona.cedula }}</dd></div>
+              <div><dt>Roles</dt><dd>{{ s.roles.join(', ') || 'Sin rol' }}</dd></div>
+              <div><dt>Oficinas</dt><dd>{{ s.sedes.join(', ') || 'Sin oficina' }}</dd></div>
+              <div><dt>Empresas usuarias</dt><dd>{{ s.clientes.join(', ') || 'Ninguna' }}</dd></div>
+              <div><dt>Documentos a su nombre</dt><dd>{{ numero(s.documentosPropios) }}</dd></div>
+            </dl>
+
+            <div class="ac__columnas">
+              <section class="ac__fuente">
+                <h3>Lo que rige hoy</h3>
+                <p class="ac__texto">{{ s.vigente.aviso }}</p>
+                @if (s.vigente.tipos.length) {
+                  <ul>@for (t of s.vigente.tipos; track t.id) { <li>{{ t.nombre }}</li> }</ul>
+                } @else {
+                  <p class="ac__texto">Esta persona no tiene permisos en esa tabla (la tabla tiene {{ numero(s.vigente.filasEnTabla) }} filas en total).</p>
+                }
+              </section>
+              <section class="ac__fuente ac__fuente--simulada">
+                <h3>Lo que darían las reglas (simulado)</h3>
+                <p class="ac__texto"><strong>{{ s.simulado.aviso }}</strong></p>
+                <p class="ac__texto">{{ s.simulado.resumen }}</p>
+                @if (s.simulado.reglas.length) {
+                  <ul>
+                    @for (f of s.simulado.reglas; track f.regla.id) {
+                      <li>{{ f.regla.nombre || 'Regla ' + f.regla.id }}: {{ donde(f.regla) }}. Documentos: {{ numero(f.documentos) }}</li>
+                    }
+                  </ul>
+                  <p class="ac__texto">{{ s.simulado.conteoSinUnir }}</p>
+                } @else {
+                  <p class="ac__texto">Ninguna regla vigente le aplica.</p>
+                }
+              </section>
+            </div>
+
+            @if (s.comparacion.length) {
+              <h3>Por tipo documental</h3>
+              <div class="ac__lista">
+                @for (c of s.comparacion; track c.tipoId) {
+                  <div class="ac__fila">
+                    <span>{{ c.nombre }}</span>
+                    <span class="ac__marcas">
+                      @if (c.enPermisoVigente) { <span class="ac__marca">Rige hoy</span> }
+                      @if (c.enReglasSimuladas) { <span class="ac__marca ac__marca--sim">Simulado</span> }
+                    </span>
+                  </div>
+                }
+              </div>
+            }
+            @for (a of s.avisos; track a) { <p class="ac__texto">{{ a }}</p> }
+          </article>
+        }
+
+        @if (simDoc(); as s) {
+          <article class="ac__bloque">
+            <h2>{{ s.documento.titulo }}</h2>
+            <dl class="ac__datos">
+              <div><dt>Tipo</dt><dd>{{ s.documento.tipo }}</dd></div>
+              <div><dt>Cédula del dueño</dt><dd>{{ s.documento.cedula }}</dd></div>
+              <div><dt>Contratos evaluados</dt><dd>{{ s.contratos.length }}</dd></div>
+              <div><dt>Estado</dt><dd>{{ s.documento.activo ? 'Activo' : 'Inactivo' }}</dd></div>
+            </dl>
+            <div class="ac__columnas">
+              <section class="ac__fuente">
+                <h3>Lo que rige hoy</h3>
+                <p class="ac__texto">{{ s.vigente.aviso }}</p>
+                <p class="ac__texto">Cédulas con permiso sobre este tipo: {{ s.vigente.cedulasConPermisoDelTipo.join(', ') || 'ninguna' }}</p>
+              </section>
+              <section class="ac__fuente ac__fuente--simulada">
+                <h3>Reglas que lo abrirían (simulado)</h3>
+                <p class="ac__texto"><strong>{{ s.simulado.aviso }}</strong></p>
+                @if (s.simulado.reglas.length) {
+                  <ul>@for (r of s.simulado.reglas; track r.id) { <li>{{ quien(r) }}. {{ donde(r) }}</li> }</ul>
+                } @else {
+                  <p class="ac__texto">Ninguna regla vigente lo abre.</p>
+                }
+              </section>
+            </div>
+            @for (a of s.avisos; track a) { <p class="ac__texto">{{ a }}</p> }
+          </article>
+        }
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</section>

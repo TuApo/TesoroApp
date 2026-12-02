@@ -1,10 +1,14 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { BehaviorSubject, firstValueFrom } from 'rxjs';
 import { environment } from '@/environments/environment';
 import { NetworkStatusService } from './network-status.service';
 import { PermissionsService } from './permissions.service';
 import { getLocalStorageItem, setLocalStorageItem } from '../utils/safe-storage';
+import { tokenVigente } from '../utils/sesion-vigente';
+import { esModoAspirante } from '../utils/modo-aspirante';
+import { CABECERA_DESDE_CACHE } from '../interceptors/offline.interceptor';
+import { SIN_REINTENTO_429 } from '../interceptors/reintento-429.interceptor';
 import {
   CatalogEndpoint,
   META_TABLAS_PATH,
@@ -69,6 +73,8 @@ export class CatalogPreloadService {
 
   private readonly apiBase = (environment.apiUrl || '').replace(/\/$/, '');
   private preloading = false;
+  private huboFalloPasajero = false;
+  private ultimoParcial = 0;
 
   /** Progreso en vivo mientras corre; null en reposo. */
   public readonly progress$ = new BehaviorSubject<CatalogPreloadProgress | null>(null);
@@ -78,6 +84,7 @@ export class CatalogPreloadService {
   private static readonly LAST_RUN_KEY = 'catalogPreload:lastRun';
   /** La parametrización cambia poco: se refresca como mucho cada 6 h. */
   private static readonly TTL_MS = 6 * 60 * 60 * 1000;
+  private static readonly REINTENTO_PARCIAL_MS = 30 * 60 * 1000;
   /** Mismo ritmo que refreshCache(): 3 peticiones cada 150 ms ≈ 20 req/s,
    *  por debajo del límite de 50 req/s por usuario del gateway. */
   private static readonly LOTE = 3;
@@ -85,6 +92,8 @@ export class CatalogPreloadService {
   private static readonly PAUSA_TRAS_429_MS = 3000;
   /** Margen para que syncQueue() y refreshCache() vayan primero al reconectar. */
   private static readonly RETRASO_ARRANQUE_MS = 8000;
+  /** Nombre del Web Lock que reparte la precarga entre pestañas. */
+  private static readonly CERROJO = 'tesoro-catalog-preload';
 
   constructor() {
     this.lastRun$.next(getLocalStorageItem(CatalogPreloadService.LAST_RUN_KEY));
@@ -97,7 +106,10 @@ export class CatalogPreloadService {
 
   /** True si la última precarga es lo bastante reciente como para no repetirla. */
   get estaAlDia(): boolean {
-    const last = this.lastRun$.value;
+    // Del storage y no de lastRun$: el logout (clearLocalStorage) y el 401 borran la caché y esta
+    // marca, pero lastRun$ vive en memoria hasta recargar, y al volver a entrar los catálogos se
+    // daban por "al día" con la caché vacía durante 6 h.
+    const last = getLocalStorageItem(CatalogPreloadService.LAST_RUN_KEY);
     if (!last) return false;
     const t = new Date(last).getTime();
     if (Number.isNaN(t)) return false;
@@ -112,16 +124,44 @@ export class CatalogPreloadService {
     return this.preload({ force: true });
   }
 
-  public async preload({ force = false }: { force?: boolean } = {}): Promise<CatalogPreloadResult> {
+  /**
+   * Una sola pestaña a la vez. Todas las pestañas de la sesión comparten el cupo del gateway
+   * (50/s, ráfaga 100 por usuario) y cada una arrancaba su precarga 8 s después de cargar: tras un
+   * despliegue se recargaban juntas y sus tandas sumadas lo agotaban, dejando en 429 (y en
+   * «0 registros») la pantalla que el usuario tenía abierta (2026-11-11). Con el cerrojo, la que
+   * no lo consigue no espera: la otra deja el sello «al día» en localStorage, que es compartido.
+   */
+  public async preload(opciones: { force?: boolean } = {}): Promise<CatalogPreloadResult> {
+    const locks = typeof navigator !== 'undefined' ? (navigator as any).locks : undefined;
+    if (!locks?.request) return this.preloadEnEstaPestana(opciones);
+    return locks.request(CatalogPreloadService.CERROJO, { ifAvailable: true },
+      (cerrojo: unknown) => cerrojo
+        ? this.preloadEnEstaPestana(opciones)
+        : ({ ok: 0, fallidos: 0, total: 0, omitido: 'en curso en otra pestaña' } as CatalogPreloadResult));
+  }
+
+  private async preloadEnEstaPestana({ force = false }: { force?: boolean } = {}): Promise<CatalogPreloadResult> {
     const vacio = (omitido: string | null): CatalogPreloadResult =>
       ({ ok: 0, fallidos: 0, total: 0, omitido });
 
     if (this.preloading) return vacio('ya en curso');
     if (!this.networkService.isOnline) return vacio('sin conexión');
     if (!this.haySesion()) return vacio('sin sesión');
+    // Modo aspirante (18-nov-2026): el login ya no la pide, pero la dispara también la reconexión
+    // (constructor) y el ciclo de offline-sync. Su formulario pide sus propios catálogos; esto son
+    // decenas de GET de parametrización de empleado (roles, empresas, nómina…) que no usa.
+    // Se mira en cada llamada: en el mismo equipo puede entrar después alguien del personal.
+    if (esModoAspirante()) return vacio('modo aspirante');
+    // Token vencido: el primer 401 borraría toda la caché offline (auth.interceptor).
+    if (!tokenVigente()) return vacio('sesión vencida');
     if (!force && this.estaAlDia) return vacio('al día');
+    // Sin sello, el ciclo de 10 min lo repetiría todo mientras un solo catálogo siga caído.
+    if (!force && Date.now() - this.ultimoParcial < CatalogPreloadService.REINTENTO_PARCIAL_MS) {
+      return vacio('reintento pendiente');
+    }
 
     this.preloading = true;
+    this.huboFalloPasajero = false;
     let ok = 0;
     let fallidos = 0;
 
@@ -169,13 +209,17 @@ export class CatalogPreloadService {
       ok += res.ok;
       fallidos += res.fallidos;
 
-      // El sello de "al día" solo se pone si se recorrió TODA la lista. Si se
-      // cortó a mitad por perder la conexión, el TTL dejaría el equipo seis
-      // horas con media parametrización creyendo que está completa.
-      if (res.completo) {
+      // El sello de "al día" solo se pone si se recorrió TODA la lista y sin fallos
+      // pasajeros (429, 5xx, red). Si no, el TTL dejaría el equipo seis horas con media
+      // parametrización creyendo que está completa. Un 403/404 no impide sellar: repetir
+      // no lo arregla.
+      if (res.completo && !this.huboFalloPasajero) {
         const iso = new Date().toISOString();
         setLocalStorageItem(CatalogPreloadService.LAST_RUN_KEY, iso);
         this.lastRun$.next(iso);
+        this.ultimoParcial = 0;
+      } else {
+        this.ultimoParcial = Date.now();
       }
 
       console.log(`[Catálogos] Precarga ${res.completo ? 'completada' : 'interrumpida'}: `
@@ -288,9 +332,10 @@ export class CatalogPreloadService {
       const tanda = objetivos.slice(i, i + LOTE);
       this.progress$.next({ current: i + 1, total, label: tanda[0].label });
 
+      // pedir() anota los fallos pasajeros; aquí solo importa el resultado.
       const resultados = await Promise.all(
         tanda.map(o =>
-          firstValueFrom(this.http.get(o.url))
+          this.pedir(o.url)
             .then(() => ({ ok: true, status: 200 }))
             // El status se conserva para distinguir "no se pudo" de "me están
             // limitando", que exigen reacciones distintas.
@@ -313,7 +358,25 @@ export class CatalogPreloadService {
 
   /** GET suelto que devuelve null en vez de reventar (las semillas son opcionales). */
   private pedirJson<T>(path: string): Promise<T | null> {
-    return firstValueFrom(this.http.get<T>(this.abs(path))).catch(() => null);
+    return this.pedir<T>(this.abs(path)).catch(() => null);
+  }
+
+  /**
+   * GET que anota si el resultado sirve para sellar "al día". Una respuesta de la caché local (el
+   * interceptor la da ante 502/503/504 o sin red) llega como éxito, pero no es un dato fresco.
+   */
+  private async pedir<T>(url: string): Promise<T | null> {
+    try {
+      // Sin reintento automático ante 429: bajarTodos() ya frena y pausa por su cuenta.
+      const context = new HttpContext().set(SIN_REINTENTO_429, true);
+      const r = await firstValueFrom(this.http.get<T>(url, { observe: 'response', context }));
+      if (r.headers.has(CABECERA_DESDE_CACHE)) this.huboFalloPasajero = true;
+      return r.body;
+    } catch (e: any) {
+      const status = e?.status ?? 0;
+      if (status === 0 || status === 408 || status === 429 || status >= 500) this.huboFalloPasajero = true;
+      throw e;
+    }
   }
 
   // ── Utilidades ───────────────────────────────────────────────────────────

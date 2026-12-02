@@ -1,0 +1,467 @@
+<div class="tsr-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Bono mercado</h1>
+      <p>
+        Busca a la persona, mira su cupo y lo que ha movido hoy, y autoriza. El cupo, las cuotas y
+        las reglas los decide el sistema; si algo no se puede, aquí mismo dice por qué.
+      </p>
+    </div>
+  </header>
+
+  <!-- Mientras se envía una autorización no se puede cambiar de persona (`inert` apaga el buscador). -->
+  <div class="tsr-tarjeta buscador-tarjeta" [attr.inert]="bloqueada() ? '' : null">
+    <app-buscador-persona (seleccionada)="alElegirPersona($event)" />
+    <p class="autz-ayuda">
+      Escribe la cédula, el nombre o el código de contrato. Con un solo resultado, Enter lo elige.
+    </p>
+  </div>
+
+  @if (vivo.cargando()) {
+    <div class="tsr-tarjeta tsr-cargando" role="status">Consultando a la persona…</div>
+  } @else if (!panel() && vivo.error()) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <div>
+        <span class="titulo">No se pudo consultar a la persona</span>
+        <span class="detalle">{{ vivo.error()?.mensaje }}</span>
+        <div class="reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="reintentarPanel()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  } @else if (panel()) {
+    @let p = panel()!;
+    @if (!p.existe) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>person_off</mat-icon>
+        <div>
+          <span class="titulo">Esta persona no está en tesorería</span>
+          <span class="detalle">
+            {{ p.mensaje || 'No aparece con el documento ' + p.numero_documento + '. Revisa el número o consulta con tesorería.' }}
+          </span>
+        </div>
+      </div>
+      <!-- T-A7 (24-nov): si tiene nómina, aquí se ve su último desprendible y por qué el bono no la encuentra. -->
+      <app-tes-deuda-desprendible [cedula]="p.numero_documento" />
+    } @else {
+      <div class="autz-rejilla">
+
+        <!-- ── Lo que se decide ── -->
+        <section class="tsr-tarjeta autz-formulario">
+          @if (creada(); as c) {
+            <app-autz-resultado-autorizacion
+              titulo="Bono de mercado"
+              [creada]="c"
+              [panel]="panelDeLaCreada() ?? p"
+              [sede]="sedeUsada()"
+              [productos]="productosDeLaCreada()"
+              (siguiente)="siguiente()" />
+          } @else {
+            <h2><mat-icon>shopping_cart</mat-icon> Autorizar bono de mercado</h2>
+            <p class="autz-sub">
+              @if (multiplo() > 0) { Solo múltiplos de {{ pesos(multiplo()) }}, sin mínimo. }
+              @if (cuotasMaximas(); as max) { Hasta {{ max }} cuotas quincenales. }
+            </p>
+
+            @if (incierto(); as i) {
+              <div class="tsr-alerta critica incierto" role="alert">
+                <mat-icon>help_outline</mat-icon>
+                <div>
+                  <span class="titulo">{{ tituloIncierto() }}</span>
+                  <span class="detalle">{{ i.mensaje }}</span>
+                  <span class="detalle">
+                    Para no duplicarla, no se puede cambiar nada ni volver a intentar hasta consultar de nuevo a la persona y mirar su
+                    historial reciente: si la autorización ya aparece, quedó hecha.
+                  </span>
+                  <div class="autz-atajos">
+                    <button type="button" class="autz-atajo" (click)="revisarTrasIncierto()">Volver a consultar a la persona</button>
+                    <button type="button" class="autz-atajo" [disabled]="!puedeDescartarIncierto()" (click)="confirmarQueNoQuedo()">
+                      Ya revisé el historial: no quedó hecha
+                    </button>
+                    <button type="button" class="autz-atajo" [disabled]="!puedeDescartarIncierto()" (click)="darPorHecha()">
+                      Sí aparece: quedó hecha
+                    </button>
+                  </div>
+                </div>
+              </div>
+            } @else if (intentoPendiente()) {
+              <!-- Ya se comprobó que no quedó: el reintento manda lo mismo que la primera vez (datos, oficina y clave). -->
+              <div class="tsr-alerta aviso" role="status">
+                <mat-icon>replay</mat-icon>
+                <div>
+                  <span class="titulo">Listo para reintentar el mismo envío</span>
+                  <span class="detalle">
+                    Se mandará exactamente lo de la primera vez: {{ pesos(intentoPendiente()!.solicitud.monto) }} en
+                    {{ intentoPendiente()!.solicitud.cuotas }} {{ intentoPendiente()!.solicitud.cuotas === 1 ? 'cuota' : 'cuotas' }}. Si prefieres cambiar algo, descártalo primero.
+                  </span>
+                  <div class="autz-atajos">
+                    <button type="button" class="autz-atajo" [disabled]="autorizando()" (click)="descartarIntento()">Descartar este envío</button>
+                  </div>
+                </div>
+              </div>
+            }
+
+            @if (rechazo(); as r) {
+              <div class="tsr-alerta critica" role="alert">
+                <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+                <div>
+                  <span class="titulo">
+                    {{ tituloRechazo() }}
+                  </span>
+                  <span class="detalle">{{ r.mensaje }}</span>
+                  @if (reglasDelRechazo().length) {
+                    <ul>
+                      @for (regla of reglasDelRechazo(); track regla.codigo) {
+                        <li><strong>{{ regla.nombre }}:</strong> {{ regla.mensaje }}</li>
+                      }
+                    </ul>
+                  }
+                  @if (r.datos['cupo_disponible'] !== undefined && r.datos['cupo_disponible'] !== null) {
+                    <span class="detalle">
+                      Cupo disponible: <strong>{{ pesos(r.datos['cupo_disponible']) }}</strong>
+                      @if (r.datos['tope_aplicado'] !== undefined) { · tope {{ pesos(r.datos['tope_aplicado']) }} }
+                      @if (r.datos['deuda_total'] !== undefined) { · deuda {{ pesos(r.datos['deuda_total']) }} }
+                    </span>
+                  }
+                </div>
+              </div>
+            }
+
+            <form (submit)="autorizar($event)" novalidate autocomplete="off">
+              <fieldset class="autz-campos" [disabled]="bloqueada()">
+
+              <div class="tsr-campo autz-campo-grande" [class.con-error]="!!errorValor() || (superaCupo() && !porExcepcion())">
+                <label for="bm-valor">Valor del bono <span class="obligatorio">*</span></label>
+                <div class="autz-con-prefijo">
+                  <span class="prefijo" aria-hidden="true">$</span>
+                  <input #campoValor id="bm-valor" type="text" inputmode="decimal" placeholder="0"
+                         [value]="valorEnCampo()" (input)="alEscribirValor(campoValor)"
+                         (focus)="alEntrarAlValor(campoValor)" (blur)="alSalirDelValor(campoValor)"
+                         [readOnly]="valorFijo() !== null" [class.bm-valor-fijo]="valorFijo() !== null"
+                         [attr.aria-invalid]="!!errorValor()" aria-describedby="bm-valor-ayuda" />
+                </div>
+                <div id="bm-valor-ayuda">
+                  @if (valorFijo() !== null) {
+                    <span class="ayuda">Es el total de los productos especiales del carrito: cambia al agregar o quitar productos.</span>
+                  }
+                  @if (conCentavos() && valor() !== null) {
+                    <span class="centavos">Sin centavos: se toma {{ pesos(valor()) }}.</span>
+                  }
+                  @if (errorValor(); as ev) {
+                    <span class="error-campo">{{ ev }}</span>
+                    @if (multiplosCercanos().length) {
+                      <div class="autz-atajos">
+                        @for (m of multiplosCercanos(); track m) {
+                          <button type="button" class="autz-atajo" (click)="ponerValor(m)">Usar {{ pesos(m) }}</button>
+                        }
+                      </div>
+                    }
+                  } @else if (superaCupo() && !porExcepcion() && !vivo.recalculando()) {
+                    <span class="error-campo">Supera el cupo disponible ({{ pesos(cupoDisponible()) }}).</span>
+                  }
+                </div>
+                <!-- Con producto especial el valor es su precio (o el total del carrito): los atajos de monto confundirían. -->
+                @if (!productoEspecial() && (atajos().montos.length || atajos().todoElCupo)) {
+                  <div class="autz-atajos" aria-label="Montos frecuentes">
+                    @for (m of atajos().montos; track m) {
+                      <button type="button" class="autz-atajo" [class.activo]="valor() === m" (click)="ponerValor(m)">
+                        {{ pesos(m) }}
+                      </button>
+                    }
+                    @if (atajos().todoElCupo; as todo) {
+                      <button type="button" class="autz-atajo" [class.activo]="valor() === todo" (click)="ponerValor(todo)">
+                        Todo el cupo · {{ pesos(todo) }}
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+
+              <!-- Reunión 20-nov: mercado (2 cuotas) o producto especial (bicicleta, televisor… hasta 12) -->
+              <div class="tsr-campo bm-especial" [class.con-error]="intentado() && !!errorEspecial()">
+                <span class="bm-especial-rotulo" id="bm-especial-rotulo">¿Qué se lleva?</span>
+                <div class="bm-modos" role="radiogroup" aria-labelledby="bm-especial-rotulo">
+                  <button type="button" role="radio" class="bm-modo" [class.activo]="!modoEspecial()" [attr.aria-checked]="!modoEspecial()"
+                          (click)="elegirModo(false)" [disabled]="bloqueada()">
+                    <mat-icon>shopping_basket</mat-icon><span><strong>Mercado</strong><small>2 cuotas</small></span>
+                  </button>
+                  <button type="button" role="radio" class="bm-modo" [class.activo]="modoEspecial()" [attr.aria-checked]="modoEspecial()"
+                          (click)="elegirModo(true)" [disabled]="bloqueada()">
+                    <mat-icon>pedal_bike</mat-icon><span><strong>Producto especial</strong><small>bicicleta, televisor… hasta 12 cuotas</small></span>
+                  </button>
+                </div>
+
+                @if (modoEspecial()) {
+                  <app-tes-modo-prueba [compacto]="true" [detalle]="detalleModoPruebaEspecial()" />
+                  @if (cargandoEspeciales()) {
+                    <p class="ayuda">Cargando productos especiales…</p>
+                  } @else if (especiales() === 'NO_DISPONIBLE') {
+                    <p class="ayuda bm-aviso">El listado de productos especiales aún no está activo. Por ahora autoriza como mercado:
+                      con más de 2 cuotas escribe en la observación qué se lleva y quién lo autorizó.</p>
+                  } @else if (especialesFiltrados(); as lista) {
+                    @if (especiales()?.length === 0) {
+                      <p class="ayuda bm-aviso">Todavía no hay productos especiales cargados (se cargan en Condiciones de topes).</p>
+                    } @else {
+                      @if (permiteVarios()) {
+                        <p class="ayuda bm-ayuda-carrito">
+                          Toca un producto para agregarlo al carrito. Los que están dentro del tope van varios;
+                          uno que <strong>supera el tope</strong> se lleva solo.
+                        </p>
+                      }
+                      @if ((especiales()?.length ?? 0) > 6) {
+                        <input type="search" class="bm-especial-buscar" placeholder="Buscar producto…" aria-label="Buscar producto especial"
+                               [value]="filtroEspecial()" (input)="filtroEspecial.set($any($event.target).value)" />
+                      }
+                      <div class="bm-productos" role="group" aria-label="Productos especiales">
+                        @for (pe of lista; track pe.id) {
+                          @let enCarrito = cantidadEnCarrito(pe.id);
+                          <button type="button" class="bm-producto" [class.activo]="enCarrito > 0"
+                                  [attr.aria-pressed]="enCarrito > 0"
+                                  [attr.aria-label]="(permiteVarios() ? 'Agregar ' : 'Elegir ') + pe.nombre"
+                                  (click)="agregarProducto(pe)" [disabled]="bloqueada()">
+                            <span class="bm-producto-foto">
+                              @if (imagenesEspeciales.url(pe); as url) { <img [src]="url" [alt]="pe.nombre" loading="lazy" /> }
+                              @else { <mat-icon aria-hidden="true">inventory_2</mat-icon> }
+                            </span>
+                            @if (enCarrito > 1) { <span class="bm-producto-cantidad" aria-hidden="true">×{{ enCarrito }}</span> }
+                            <span class="bm-producto-nombre">{{ pe.nombre }}</span>
+                            @if (pe.categoria) { <span class="bm-producto-cat">{{ pe.categoria }}</span> }
+                            @if (reglasNuevas() && precioDeTarjeta(pe); as precio) {
+                              <span class="bm-producto-valor">{{ pesos(precio) }}</span>
+                              @if (supera(pe)) { <span class="bm-producto-marca supera">Supera el tope · va solo</span> }
+                            } @else if (pe.valor_referencia) {
+                              <span class="bm-producto-valor">{{ pesos(pe.valor_referencia) }}</span>
+                            }
+                          </button>
+                        } @empty {
+                          <p class="ayuda">Ningún producto coincide con «{{ filtroEspecial() }}».</p>
+                        }
+                      </div>
+                    }
+                  }
+
+                  @if (avisoCarrito(); as aviso) {
+                    <p class="bm-aviso" role="status">{{ aviso }}</p>
+                  }
+
+                  <!-- R4-T5 (reunión 27-nov): el carrito, con cantidad, subtotal y total (que es el valor del bono). -->
+                  @if (reglasNuevas() && lineas().length) {
+                    <div class="bm-carrito" aria-label="Carrito de productos especiales">
+                      <ul class="bm-carrito-lineas">
+                        @for (l of lineasMostradas(); track l.id) {
+                          <li class="bm-carrito-linea" [class.supera]="l.supera_tope">
+                            <span class="bm-carrito-foto">
+                              @if (imagenesEspeciales.url(l); as url) { <img [src]="url" [alt]="l.nombre" /> }
+                              @else { <mat-icon aria-hidden="true">inventory_2</mat-icon> }
+                            </span>
+                            <span class="bm-carrito-texto">
+                              <strong>{{ l.nombre }}</strong>
+                              <small>
+                                {{ l.categoria || 'Sin categoría' }} · {{ pesos(l.unitario) }} c/u
+                                @if (l.supera_tope) { · <span class="bm-carrito-supera">supera el tope</span> }
+                              </small>
+                            </span>
+                            <span class="bm-carrito-cantidad" role="group" [attr.aria-label]="'Cantidad de ' + l.nombre">
+                              @if (l.supera_tope) {
+                                <span class="bm-carrito-uno">1 unidad</span>
+                              } @else {
+                                <button type="button" class="bm-cant" [disabled]="bloqueada() || l.cantidad <= 1"
+                                        [attr.aria-label]="'Una unidad menos de ' + l.nombre" (click)="cambiarCantidad(l.id, -1)">
+                                  <mat-icon>remove</mat-icon>
+                                </button>
+                                <span class="bm-cant-valor" aria-live="polite">{{ l.cantidad }}</span>
+                                <button type="button" class="bm-cant" [disabled]="bloqueada()"
+                                        [attr.aria-label]="'Una unidad más de ' + l.nombre" (click)="cambiarCantidad(l.id, 1)">
+                                  <mat-icon>add</mat-icon>
+                                </button>
+                              }
+                            </span>
+                            <span class="bm-carrito-subtotal">{{ pesos(l.subtotal) }}</span>
+                            <button type="button" class="bm-quitar" [disabled]="bloqueada()"
+                                    [attr.aria-label]="'Quitar ' + l.nombre + ' del carrito'" title="Quitar del carrito"
+                                    (click)="quitarProducto(l.id)">
+                              <mat-icon>close</mat-icon>
+                            </button>
+                          </li>
+                        }
+                      </ul>
+                      <p class="bm-carrito-total">
+                        <span>Total del bono</span>
+                        <strong>{{ pesos(valorFijo()) }}</strong>
+                      </p>
+                      @if (reglasCarrito(); as r) {
+                        <p class="bm-especial-info" role="status">
+                          <mat-icon>info</mat-icon>
+                          <span>
+                            @if (r.supera) {
+                              Supera el tope{{ topeReferencia() ? ' (' + pesos(topeReferencia()) + ')' : '' }}: se lleva solo,
+                              hasta {{ cuotasMaximas() }} cuotas{{ r.observacionSiempre ? ' y con observación obligatoria' : '' }}.
+                              @if (textoCondicionesSupera(); as cond) { Necesita {{ cond }}. }
+                              @if (cupoDisponible() !== null) { El cupo de este bono es <strong>{{ pesos(cupoDisponible()) }}</strong>. }
+                            } @else {
+                              Dentro del tope{{ topeReferencia() ? ' (' + pesos(topeReferencia()) + ')' : '' }}: el total no puede pasar el cupo.
+                              @if (cuotasSinObservacion() !== null) { Hasta {{ cuotasSinObservacion() }} cuotas sin observación; }
+                              @if (cuotasMaximas(); as max) { máximo {{ max }} cuotas{{ cuotasSinObservacion() !== null && max > cuotasSinObservacion()! ? ', con observación' : '' }}. }
+                            }
+                          </span>
+                        </p>
+                      }
+                    </div>
+                  } @else if (infoEspecial(); as ie) {
+                    <!-- Servidor anterior (ronda 3): lo que el motor aplica al producto elegido. -->
+                    <p class="bm-especial-info" role="status">
+                      <mat-icon>info</mat-icon>
+                      <span>
+                        <strong>{{ ie.nombre }}</strong>: hasta {{ ie.cuotas_maximas }} cuotas.
+                        @if (ie.cupo_del_producto) {
+                          Lleva {{ ie.dias_minimos }} días o más: el cupo de este bono es <strong>{{ pesos(ie.cupo_del_producto) }}</strong>,
+                          el precio del producto ({{ pesos(ie.precio) }}) redondeado. No se suma al cupo de mercado.
+                        } @else if (ie.sube_tope) { Lleva {{ ie.dias_minimos }} días o más; este producto no tiene precio: el tope sube hasta {{ pesos(ie.tope) }} (menos lo que debe). }
+                        @else { Aún no cumple {{ ie.dias_minimos }} días: el cupo es el de su tramo. }
+                      </span>
+                    </p>
+                  }
+                  @if (infoEspecial()?.sin_pagar; as sinPagar) {
+                    <p class="bm-aviso" role="alert">Ya tiene un producto especial sin terminar de pagar ({{ sinPagar }}): no puede sacar otro hasta pagarlo.</p>
+                  }
+                  @for (e of erroresCarrito(); track e) {
+                    <p class="bm-aviso bm-error" role="alert">{{ e }}</p>
+                  }
+                  @for (r of reglasDelProducto(); track r.codigo) {
+                    <p class="bm-aviso bm-error" role="alert"><strong>{{ r.nombre }}:</strong> {{ r.mensaje }}</p>
+                  }
+                  @if (intentado() && errorEspecial() && !lineas().length) { <span class="error-campo">{{ errorEspecial() }}</span> }
+                }
+              </div>
+
+              <div class="tsr-campo" [class.con-error]="intentado() && !!errorCuotas()">
+                <label id="bm-cuotas-rotulo" for="bm-cuotas">Cuotas quincenales <span class="obligatorio">*</span></label>
+                @if (opcionesCuotas().length) {
+                  <div class="autz-cuotas" role="radiogroup" aria-labelledby="bm-cuotas-rotulo">
+                    @for (n of opcionesCuotas(); track n) {
+                      <label class="autz-cuota" [class.activa]="cuotas() === n">
+                        <input type="radio" name="bm-cuotas" [value]="n" [checked]="cuotas() === n"
+                               (change)="elegirCuotas(n)" />
+                        <span>{{ n }}</span>
+                      </label>
+                    }
+                  </div>
+                } @else {
+                  <input #campoCuotas id="bm-cuotas" type="text" inputmode="numeric" autocomplete="off"
+                         [value]="cuotasTexto()" (input)="escribirCuotas(campoCuotas.value)" />
+                }
+                @if (intentado() && errorCuotas()) { <span class="error-campo">{{ errorCuotas() }}</span> }
+              </div>
+
+              <!-- T-A3/T-A4 (24-nov) y R4-T5 (27-nov): lo que se lleva, con foto, junto a lo que se autoriza: si no es, se ve. -->
+              @if (productoEspecial(); as pe) {
+                <div class="autz-productos-elegidos" aria-live="polite">
+                  @for (l of lineasMostradas(); track l.id) {
+                    <div class="autz-producto-elegido">
+                      <span class="autz-producto-foto">
+                        @if (imagenesEspeciales.url(l); as url) { <img [src]="url" [alt]="l.nombre" /> } @else { <mat-icon aria-hidden="true">inventory_2</mat-icon> }
+                      </span>
+                      <span class="autz-producto-texto">
+                        @if ($first) { <span class="autz-producto-rotulo">Se lleva</span> }
+                        <strong>{{ l.nombre }}@if (lineas().length > 1 || l.cantidad > 1) { ×{{ l.cantidad }} }</strong>
+                        @if (valorFijo() !== null) {
+                          <span>{{ l.categoria || 'Sin categoría' }} · {{ pesos(l.subtotal) }}</span>
+                        } @else {
+                          <span>{{ pe.categoria || 'Sin categoría' }}@if (pe.valor_referencia) { · precio {{ pesos(pe.valor_referencia) }} }</span>
+                        }
+                      </span>
+                    </div>
+                  }
+                </div>
+                @if (valorDistintoDelProducto()) {
+                  <p class="bm-aviso" role="alert">
+                    El valor escrito ({{ pesos(valor()) }}) no es el de {{ pe.nombre }} ({{ pesos(valorDelProducto()) }}). ¿Es el producto correcto?
+                    <button type="button" class="autz-atajo" (click)="ponerValorDelProducto(valorDelProducto()!)">Usar {{ pesos(valorDelProducto()) }}</button>
+                  </p>
+                }
+              }
+
+              <div class="tsr-campo" [class.con-error]="intentado() && !!errorObservacion()">
+                <label for="bm-observacion">
+                  Observación
+                  @if (observacionObligatoria()) { <span class="obligatorio">* obligatoria</span> }
+                </label>
+                <input #campoObservacion id="bm-observacion" type="text" maxlength="250"
+                       [placeholder]="observacionPorProducto() ? 'Quién lo autorizó y la referencia: autorizó gerencia, ref 4521' : observacionObligatoria() ? 'Qué lleva y quién lo autorizó: bicicleta, televisor… / autorizó gerencia' : 'Opcional'"
+                       [value]="observacion()" (input)="alEscribirObservacion(campoObservacion.value)" />
+                @if (intentado() && errorObservacion()) {
+                  <span class="error-campo">{{ errorObservacion() }}</span>
+                } @else if (observacionPorProducto()) {
+                  <span class="ayuda">
+                    {{ reglasNuevas() ? 'Este producto supera el tope:' : 'Para un producto especial' }} hay que dejar escrito quién lo autorizó (y la referencia si la hay).
+                  </span>
+                } @else if (observacionObligatoria()) {
+                  <span class="ayuda">
+                    Con más de {{ cuotasSinObservacion() }} cuotas hay que dejar escrito qué producto lleva y quién lo autorizó.
+                  </span>
+                }
+              </div>
+
+              </fieldset>
+              <div class="autz-pie-formulario">
+                <span class="nota" aria-live="polite">{{ notaDelBoton() }}</span>
+                <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="siguiente()">Cancelar</button>
+                <button type="submit" class="tsr-boton principal grande" [disabled]="!puedeAutorizar()"
+                        [attr.aria-busy]="autorizando()">
+                  <mat-icon>{{ porExcepcion() ? 'admin_panel_settings' : 'check_circle' }}</mat-icon>
+                  {{ autorizando() ? 'Autorizando…' : (intentoPendiente() ? 'Reintentar el mismo envío' : (porExcepcion() ? 'Autorizar por excepción' : 'Autorizar')) }}
+                  @if (!autorizando() && valor() !== null) { {{ pesos(valor()) }} }
+                </button>
+              </div>
+            </form>
+          }
+        </section>
+
+        <!-- ── Lo que se mira ── -->
+        <app-autz-panel-persona
+          [panel]="p"
+          [tipo]="'MERCADO'"
+          [recalculando]="vivo.recalculando()"
+          [montoSolicitado]="creada() ? null : valor()"
+          [errorActualizacion]="vivo.error()?.mensaje ?? null" />
+      </div>
+
+      <!-- T-A7 (24-nov, modo prueba): la deuda con la regla de tesorería, junto a la del escritorio. Con R4-T1 el panel ya la
+           pinta (deuda_vigente): aquí queda como detalle plegado, que solo consulta al abrirlo. -->
+      <app-tes-deuda-desprendible [cedula]="documento()" [plegada]="!!p.cupo?.deuda_vigente" />
+
+      @if (avisoReimpresion(); as aviso) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div><span class="titulo">No se reimprimió la libranza</span><span class="detalle">{{ aviso }}</span></div>
+        </div>
+      }
+      <app-autz-historial-reciente
+        [movimientos]="p.historial_reciente"
+        [conLibranza]="true"
+        [generando]="reimprimiendo()"
+        (reimprimir)="reimprimirLibranza($event)"
+        (verLibranza)="verLibranza($event)" />
+
+      <div class="ficha-completa">
+        <button type="button" class="tsr-boton" [attr.aria-expanded]="verFicha()" (click)="verFicha.set(!verFicha())">
+          <mat-icon>{{ verFicha() ? 'expand_less' : 'expand_more' }}</mat-icon>
+          {{ verFicha() ? 'Ocultar la ficha completa' : 'Ver la ficha completa de la persona' }}
+        </button>
+        @if (verFicha()) {
+          <app-ficha-persona [documento]="documento()" [sede]="sedeDeFicha" />
+        }
+      </div>
+    }
+  } @else {
+    <div class="tsr-tarjeta tsr-vacio">
+      <mat-icon class="icono">person_search</mat-icon>
+      <p>Busca a una persona para empezar.</p>
+      <p class="sugerencia">Verás su cupo disponible y su historial reciente antes de autorizar.</p>
+    </div>
+  }
+</div>

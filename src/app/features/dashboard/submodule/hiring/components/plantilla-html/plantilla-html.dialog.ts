@@ -46,6 +46,12 @@ export interface PlantillaHtmlData {
    * —el borrador y, si toca, los datos de la persona— y viaja en la solicitud de firma.
    */
   requiereFirma?: boolean;
+  /**
+   * Documento YA FIRMADO que se sigue editando (ficha y contrato de foráneos: primero la firma, después
+   * los datos). Al guardar, ms-templates lo regenera con la misma firma del trabajador y lo consolida
+   * como versión nueva; queda quién cambió qué, con el motivo que se escriba aquí.
+   */
+  editarFirmado?: boolean;
 }
 
 /** Llave del borrador en localStorage. Sin turno tras baja, la de siempre. */
@@ -57,7 +63,8 @@ function llaveBorrador(clave: string, cedula: string, centroCostoId: number, tur
  * `guardado`: el PDF quedó en el expediente. `soloDiligenciado`: requiere firma, así que se guardó lo
  * escrito (borrador y datos de la persona) sin consolidar. `undefined` = se canceló.
  */
-export type PlantillaHtmlResultado = { guardado: true } | { soloDiligenciado: true } | undefined;
+export type PlantillaHtmlResultado = { guardado: true } | { soloDiligenciado: true }
+  | { reconsolidado: true; version: number; cambios: number } | undefined;
 
 /** Código de ms-templates al consolidar un documento que solo entra al expediente al firmarlo. */
 export const SE_CONSOLIDA_AL_FIRMAR = 'SE_CONSOLIDA_AL_FIRMAR';
@@ -234,6 +241,8 @@ export class PlantillaHtmlDialogComponent {
    * pantalla no lo sabía, el 409 SE_CONSOLIDA_AL_FIRMAR de ms-templates lo enciende.
    */
   readonly requiereFirma = signal(false);
+  /** Motivo del cambio de un documento ya firmado (queda en el historial y en la hoja de cambios del PDF). */
+  readonly motivo = signal('');
   readonly error = signal<string | null>(null);
   readonly campos = signal(0);
   readonly vacios = signal(0);
@@ -628,6 +637,10 @@ export class PlantillaHtmlDialogComponent {
   }
 
   private consolidar(valores: Record<string, string>, confirmarSobrescritura: boolean): void {
+    if (this.data.editarFirmado) {
+      this.reconsolidarFirmado(valores, confirmarSobrescritura);
+      return;
+    }
     this.guardando.set(true);
     this.error.set(null);
     // Con firma requerida solo se guardan los datos de la persona: el PDF no va al expediente.
@@ -657,6 +670,34 @@ export class PlantillaHtmlDialogComponent {
             msg = cuerpo?.error || msg;
           } catch { /* se deja el mensaje genérico */ }
           this.error.set(msg);
+        },
+      });
+  }
+
+  /**
+   * Documento ya firmado: se regenera con lo de ahora, se le vuelve a poner la misma firma y queda como
+   * versión nueva en el expediente, con quién cambió qué. Si no cambió nada, el servidor lo dice.
+   */
+  private reconsolidarFirmado(valores: Record<string, string>, confirmarSobrescritura: boolean): void {
+    this.guardando.set(true);
+    this.error.set(null);
+    const tocaDatos = Object.keys(valores).some((k) => this.guardables.has(k));
+    this.docs.editarFirmado(this.data.clave, this.data.cedula, this.data.centroCostoId, valores, this.data.usuario,
+      { motivo: this.motivo(), guardar: tocaDatos, confirmarSobrescritura })
+      .pipe(take(1))
+      .subscribe({
+        next: (r) => {
+          this.guardarBorrador();
+          this.ref.close({ reconsolidado: true, version: r.version, cambios: r.cambios?.length ?? 0 });
+        },
+        error: (e) => {
+          this.guardando.set(false);
+          const cuerpo = e?.error;
+          if (cuerpo?.codigo === 'DATOS_SOBRESCRIBEN' && cuerpo.revision) {
+            this.revision.set(cuerpo.revision as RevisionDatosPlantilla);
+            return;
+          }
+          this.error.set(cuerpo?.error || cuerpo?.message || 'No se pudo re-consolidar el documento firmado.');
         },
       });
   }

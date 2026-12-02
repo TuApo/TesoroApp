@@ -1,0 +1,221 @@
+<div class="ca">
+  <!-- ═══════════ Columna principal: en qué va + documentos ═══════════ -->
+  <div class="ca-main">
+    <header class="ca-cab">
+      <h4><mat-icon class="ca-ico">route</mat-icon> Expediente del caso</h4>
+      @if (caso(); as c) {
+        <span class="ca-estado ca-estado--{{ c.estadoClave }}">{{ c.estadoTexto }}</span>
+        @if (c.eps) { <span class="ca-eps"><mat-icon>health_and_safety</mat-icon>{{ c.eps }}</span> }
+        @if (c.tramiteCreadoAhora) { <span class="ca-auto" matTooltip="El trámite EPS se abrió solo al abrir el caso">trámite abierto automáticamente</span> }
+      }
+      <span class="ca-flex"></span>
+      <button mat-icon-button type="button" (click)="cargar(false)" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar">
+        <mat-icon>refresh</mat-icon>
+      </button>
+    </header>
+    @if (cargando()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+
+    @if (caso(); as c) {
+      @if (c.tramiteAviso) {
+        <p class="ca-aviso"><mat-icon>info</mat-icon> {{ c.tramiteAviso }}</p>
+      }
+
+      <!-- Stepper del proceso completo -->
+      <ol class="ca-pasos" aria-label="Avance del proceso">
+        @for (p of pasos(); track p.clave; let ultimo = $last) {
+          <li class="ca-paso ca-paso--{{ p.estado }}" [class.ca-paso--actual]="esActual(p.clave)">
+            <span class="ca-punto"><mat-icon>{{ icono(p.estado) }}</mat-icon></span>
+            @if (!ultimo) { <span class="ca-linea"></span> }
+            <span class="ca-paso-txt">
+              <strong>{{ p.titulo }}</strong>
+              @if (p.sub) {
+                <span class="ca-subs">
+                  @for (s of p.sub; track s.clave) {
+                    <span class="ca-sub ca-sub--{{ s.estado }}"
+                          [matTooltip]="s.titulo + ': ' + (s.estado === 'hecho' ? (fecha(s.fecha) + (s.usuario ? ' · ' + s.usuario : '') + (s.detalle ? ' · ' + s.detalle : '')) : 'sin confirmar')">
+                      <mat-icon>{{ s.estado === 'hecho' ? 'check_circle' : 'radio_button_unchecked' }}</mat-icon>{{ s.titulo }}
+                    </span>
+                  }
+                </span>
+              } @else {
+                <em>{{ p.detalle }}</em>
+              }
+              @if (p.fecha) { <small>{{ fecha(p.fecha) }}</small> }
+              @if (p.usuario) { <small class="ca-quien" [matTooltip]="p.usuario">{{ quien(p.usuario) }}</small> }
+            </span>
+          </li>
+        }
+      </ol>
+
+      <!-- Checklist de documentos con vista previa -->
+      <section class="ca-docs">
+        <h5><mat-icon>fact_check</mat-icon> Documentos</h5>
+        <ul>
+          @for (d of c.documentos; track d.clave) {
+            <li class="ca-doc ca-doc--{{ d.estado }}" [class.ca-doc--abierto]="abierto() === d.clave">
+              <button type="button" class="ca-doc-fila" (click)="alternar(d)" [disabled]="!d.archivos.length"
+                      [attr.aria-expanded]="abierto() === d.clave">
+                <mat-icon class="ca-doc-ico">{{ d.estado === 'ok' ? 'task_alt' : d.estado === 'falta' ? 'error_outline' : 'help_outline' }}</mat-icon>
+                <span class="ca-doc-tit">{{ d.titulo }}</span>
+                <span class="ca-doc-det">{{ d.detalle }}</span>
+                <span class="ca-doc-meta">{{ fecha(d.fecha) }}{{ d.usuario ? ' · ' + quien(d.usuario) : '' }}</span>
+                @if (d.total > 1) { <span class="ca-n">{{ d.total }}</span> }
+                @if (d.archivos.length) { <mat-icon class="ca-chev">{{ abierto() === d.clave ? 'expand_less' : 'expand_more' }}</mat-icon> }
+              </button>
+              @if (abierto() === d.clave) {
+                <ul class="ca-arch">
+                  @for (a of d.archivos; track claveArchivo(a)) {
+                    <li>
+                      <button type="button" class="ca-arch-btn" [class.on]="enVista(a)" (click)="previsualizar(a)">
+                        <mat-icon>{{ esImagen(a) ? 'image' : 'description' }}</mat-icon>
+                        <span class="ca-arch-nom">{{ a.nombre || 'documento' }}</span>
+                        <span class="ca-arch-meta">{{ fecha(a.fecha) }} {{ peso(a.tamanoBytes) }}{{ a.usuario ? ' · ' + quien(a.usuario) : '' }}</span>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+
+        @if (vista(); as v) {
+          <div class="ca-vista">
+            <div class="ca-vista-cab">
+              <mat-icon>visibility</mat-icon>
+              <span class="ca-arch-nom">{{ v.archivo.nombre || 'documento' }}</span>
+              <span class="ca-flex"></span>
+              <button mat-icon-button type="button" (click)="abrirPestana(v.archivo)" matTooltip="Abrir en otra pestaña" aria-label="Abrir en otra pestaña"><mat-icon>open_in_new</mat-icon></button>
+              <button mat-icon-button type="button" (click)="descargar(v.archivo)" matTooltip="Descargar" aria-label="Descargar"><mat-icon>download</mat-icon></button>
+              <button mat-icon-button type="button" (click)="vista.set(null)" matTooltip="Cerrar vista previa" aria-label="Cerrar vista previa"><mat-icon>close</mat-icon></button>
+            </div>
+            @if (v.cargando) {
+              <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+            } @else if (v.error) {
+              <p class="ca-vista-msg"><mat-icon>error_outline</mat-icon> No se pudo cargar el archivo.</p>
+            } @else if (v.kind === 'pdf' && v.segura) {
+              <iframe class="ca-vista-pdf" [src]="v.segura" title="Vista previa"></iframe>
+            } @else if (v.kind === 'imagen' && v.url) {
+              <img class="ca-vista-img" [src]="v.url" [alt]="v.archivo.nombre || 'imagen'">
+            } @else {
+              <p class="ca-vista-msg">Este tipo de archivo no tiene vista previa: ábrelo en otra pestaña o descárgalo.</p>
+            }
+          </div>
+        }
+      </section>
+
+      <!-- Acciones del trámite EPS (el padre proyecta app-tramite-eps-panel) -->
+      <ng-content></ng-content>
+
+      @if (c.participantes.length) {
+        <section class="ca-part">
+          <h5><mat-icon>groups</mat-icon> Quién ha trabajado el caso</h5>
+          <div class="ca-part-lista">
+            @for (u of c.participantes; track u.usuario) {
+              <span class="ca-part-chip" [matTooltip]="u.usuario + ' · último: ' + fecha(u.ultimo)">
+                <span class="ca-av" [style.--h]="tono(u.usuario)">{{ iniciales(u.usuario) }}</span>
+                {{ quien(u.usuario) }} <b>{{ u.movimientos }}</b>
+              </span>
+            }
+          </div>
+        </section>
+      }
+    }
+  </div>
+
+  <!-- ═══════════ Bitácora (chat), fija arriba a la derecha ═══════════ -->
+  <aside class="ca-chat" [class.ca-chat--drop]="arrastrando()"
+         appZonaArchivos [zonaDeshabilitada]="enviando()"
+         (archivos)="recibir($event)" (arrastrando)="arrastrando.set($event)">
+    <header class="ca-chat-cab">
+      <mat-icon>forum</mat-icon>
+      <strong>Bitácora del caso</strong>
+      <span class="ca-flex"></span>
+      <div class="ca-filtro" role="group" aria-label="Filtrar la bitácora">
+        <button type="button" [class.on]="filtro() === 'todo'" (click)="filtro.set('todo')">Todo</button>
+        <button type="button" [class.on]="filtro() === 'notas'" (click)="filtro.set('notas')">Notas</button>
+        <button type="button" [class.on]="filtro() === 'sistema'" (click)="filtro.set('sistema')">Sistema</button>
+      </div>
+    </header>
+
+    <div class="ca-hilo" #hilo>
+      @for (g of grupos(); track g.dia) {
+        <div class="ca-dia"><span>{{ g.dia }}</span></div>
+        @for (e of g.eventos; track e.id) {
+          @if (e.tipo === 'SISTEMA') {
+            <div class="ca-sis ca-sis--{{ e.categoria.toLowerCase() }}">
+              <mat-icon>{{ iconoEvento(e) }}</mat-icon>
+              <div class="ca-sis-txt">
+                <span><b>{{ e.titulo }}</b>@if (e.detalle) { · {{ e.detalle }} }</span>
+                @for (a of e.adjuntos; track claveArchivo(a)) {
+                  <button type="button" class="ca-adj-link" (click)="previsualizar(a)">
+                    <mat-icon>attach_file</mat-icon>{{ a.nombre || 'documento' }}
+                  </button>
+                }
+                <small>{{ hora(e.fecha) }}{{ e.usuario ? ' · ' + quien(e.usuario) : '' }}</small>
+              </div>
+            </div>
+          } @else {
+            <div class="ca-msg">
+              <span class="ca-av" [style.--h]="tono(e.usuario)" [matTooltip]="e.usuario || ''">{{ iniciales(e.usuario) }}</span>
+              <div class="ca-burbuja">
+                <div class="ca-msg-cab"><b>{{ quien(e.usuario) }}</b><small>{{ hora(e.fecha) }}</small></div>
+                @if (e.detalle) { <p class="ca-msg-txt">{{ e.detalle }}</p> }
+                @if (e.adjuntos.length) {
+                  <div class="ca-adjs">
+                    @for (a of e.adjuntos; track claveArchivo(a)) {
+                      @if (esImagen(a) && miniaturas()[claveArchivo(a)]; as src) {
+                        <button type="button" class="ca-thumb" (click)="previsualizar(a)" [matTooltip]="a.nombre || ''">
+                          <img [src]="src" [alt]="a.nombre || 'pantallazo'">
+                        </button>
+                      } @else {
+                        <button type="button" class="ca-adj" (click)="previsualizar(a)">
+                          <mat-icon>{{ esImagen(a) ? 'image' : 'description' }}</mat-icon>
+                          <span>{{ a.nombre || 'archivo' }}</span><small>{{ peso(a.tamanoBytes) }}</small>
+                        </button>
+                      }
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        }
+      } @empty {
+        @if (!cargando()) { <p class="ca-vacio">Aún no hay movimientos. Escribe la primera nota del caso.</p> }
+      }
+    </div>
+
+    @if (arrastrando()) {
+      <div class="ca-drop"><mat-icon>file_upload</mat-icon> Suelta aquí los archivos</div>
+    }
+
+    <footer class="ca-comp">
+      @if (pendientes().length) {
+        <div class="ca-pend">
+          @for (p of pendientes(); track p) {
+            <span class="ca-pend-item">
+              @if (p.url) { <img [src]="p.url" alt=""> } @else { <mat-icon>description</mat-icon> }
+              <span class="ca-pend-nom">{{ p.file.name }}</span>
+              <button type="button" (click)="quitar(p)" aria-label="Quitar adjunto"><mat-icon>close</mat-icon></button>
+            </span>
+          }
+        </div>
+      }
+      <div class="ca-comp-fila">
+        <label class="ca-clip" matTooltip="Adjuntar archivos (también puedes pegar un pantallazo o arrastrar)">
+          <input type="file" multiple hidden accept="application/pdf,image/*,.msg,.eml,.doc,.docx,.xls,.xlsx,.txt"
+                 (change)="elegir($event)" [disabled]="enviando()">
+          <mat-icon>attach_file</mat-icon>
+        </label>
+        <textarea class="ca-input" rows="2" [(ngModel)]="mensaje" (keydown)="teclado($event)"
+                  [disabled]="enviando()" placeholder="Escribe una nota… (Enter envía · Shift+Enter salto · Ctrl+V pega un pantallazo · arrastra archivos aquí)"></textarea>
+        <button mat-flat-button color="primary" type="button" class="ca-enviar" (click)="enviar()"
+                [disabled]="enviando() || (!mensaje.trim() && !pendientes().length)" aria-label="Enviar">
+          <mat-icon>send</mat-icon>
+        </button>
+      </div>
+      @if (enviando()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+    </footer>
+  </aside>
+</div>

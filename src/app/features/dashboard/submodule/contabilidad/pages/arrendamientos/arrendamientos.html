@@ -1,0 +1,457 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>real_estate_agent</mat-icon> Activos · Arrendamientos (NIIF 16)</div>
+      <h1>Arrendamientos (NIIF 16)</h1>
+      <p>Cada contrato reconoce un derecho de uso y un pasivo por el valor presente de los cánones; cada mes se causan el interés, el canon y la depreciación. Los de corto plazo o bajo valor quedan exentos.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar(); cargarCorridas()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevo()"><mat-icon>add</mat-icon> Nuevo contrato</button>
+    </div>
+  </div>
+
+  <div class="ar-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="ar-pestana" [class.activa]="vista() === 'contratos'" [attr.aria-selected]="vista() === 'contratos'" (click)="elegirVista('contratos')">
+      <mat-icon>description</mat-icon> Contratos @if (porAprobar()) { <span class="ar-n ar-n--warn" matTooltip="En borrador: los aprueba otra persona">{{ porAprobar() }}</span> }</button>
+    <button type="button" role="tab" class="ar-pestana" [class.activa]="vista() === 'causacion'" [attr.aria-selected]="vista() === 'causacion'" (click)="elegirVista('causacion')">
+      <mat-icon>event_repeat</mat-icon> Causación mensual @if (ultimaCorrida(); as u) { <span class="ar-n">hasta {{ mesCorto(u.anio, u.periodo) }}</span> }</button>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="ar-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ══ Contratos (tablero) ═════════════════════════════════════════ -->
+  @if (vista() === 'contratos') {
+    @let r = resumen();
+    <div class="ar-anio">
+      <span class="fin-mute">Revelaciones al cierre del último mes causado · gasto del año</span>
+      <select class="fin-select" [value]="anioResumen()" (change)="cambiarAnioResumen(+$any($event.target).value)" aria-label="Año del gasto">
+        @for (a of anios(); track a) { <option [value]="a" [selected]="a === anioResumen()">{{ a }}</option> }
+      </select>
+    </div>
+    <section class="ar-kpis" aria-label="Resumen de arrendamientos">
+      <div class="fin-card ar-kpi ar-kpi--activo"><span>Derecho de uso neto</span><b class="fin-cifra" [matTooltip]="pesos(r?.derecho_uso_neto ?? 0)">{{ compacto(r?.derecho_uso_neto ?? 0) }}</b><small>activo − depreciación acumulada</small></div>
+      <div class="fin-card ar-kpi ar-kpi--pasivo"><span>Pasivo corriente</span><b class="fin-cifra" [matTooltip]="pesos(r?.pasivo_corriente ?? 0)">{{ compacto(r?.pasivo_corriente ?? 0) }}</b><small>capital de los próximos 12 meses</small></div>
+      <div class="fin-card ar-kpi ar-kpi--pasivo"><span>Pasivo no corriente</span><b class="fin-cifra" [matTooltip]="pesos(r?.pasivo_no_corriente ?? 0)">{{ compacto(r?.pasivo_no_corriente ?? 0) }}</b><small>después de 12 meses</small></div>
+      <div class="fin-card ar-kpi"><span>Intereses {{ anioResumen() }}</span><b class="fin-cifra" [matTooltip]="pesos(r?.gasto_intereses ?? 0)">{{ compacto(r?.gasto_intereses ?? 0) }}</b><small>gasto financiero causado</small></div>
+      <div class="fin-card ar-kpi"><span>Depreciación {{ anioResumen() }}</span><b class="fin-cifra" [matTooltip]="pesos(r?.gasto_depreciacion ?? 0)">{{ compacto(r?.gasto_depreciacion ?? 0) }}</b><small>del derecho de uso · cánones {{ compacto(r?.pagos ?? 0) }}</small></div>
+      <div class="fin-card ar-kpi ar-kpi--exento"><span>Exentos</span><b>{{ exentos().n }}</b><small>canon {{ pesos(exentos().canon) }}/mes al gasto</small></div>
+    </section>
+    @if (r?.por_tipo?.length) {
+      <div class="ar-tipos">
+        @for (t of r!.por_tipo; track t.tipo_bien) {
+          <span class="ar-tipo"><mat-icon>{{ iconoTipo(t.tipo_bien) }}</mat-icon><b>{{ textoTipo(t.tipo_bien) }}</b> · {{ t.contratos }} contrato(s) · derecho de uso {{ compacto(t.derecho_uso_neto) }}
+            · pasivo {{ compacto(t.pasivo_corriente + t.pasivo_no_corriente) }}</span>
+        }
+      </div>
+    }
+
+    <section class="fin-card ar-tabla-card" [class.ar-atenuado]="cargando()">
+      <div class="ar-herr">
+        <select class="fin-select" [value]="filtroEstado()" (change)="filtroEstado.set($any($event.target).value)" aria-label="Estado">
+          <option value="">Todos ({{ contratos().length }})</option>
+          @for (e of ['BORRADOR', 'VIGENTE', 'TERMINADO', 'ANULADO']; track e) { <option [value]="e">{{ estados[e] }} ({{ conteo()[e] || 0 }})</option> }
+        </select>
+        <span class="ar-flex"></span>
+        @if (porAprobar()) { <span class="fin-chip fin-chip--warn"><mat-icon>pending_actions</mat-icon> {{ porAprobar() }} por aprobar</span> }
+      </div>
+      <div class="ar-tabla-env">
+        <table class="fin-tabla ar-tabla ar-tabla--ancha">
+          <thead><tr><th>Número</th><th>Arrendador</th><th>Bien</th><th>Inicio · plazo</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Tasa EA</th>
+            <th>Estado</th><th class="fin-cifra">Pasivo</th><th class="fin-cifra">Derecho de uso neto</th><th>Causado hasta</th></tr></thead>
+          <tbody>
+            @for (c of visibles(); track c.id) {
+              <tr class="ar-fila" [class.activa]="detalle()?.id === c.id" [class.ar-fila--anulada]="c.estado === 'ANULADO'" (click)="abrir(c.id)">
+                <td><button type="button" class="fin-enlace fin-mono" (click)="$event.stopPropagation(); abrir(c.id)">{{ c.numero }}</button></td>
+                <td class="ar-arr">{{ c.arrendador ?? '—' }}<small class="ar-sub fin-mono">{{ c.arrendador_documento }}</small></td>
+                <td class="ar-bien"><span class="ar-bien__t"><mat-icon>{{ iconoTipo(c.tipo_bien) }}</mat-icon>{{ c.descripcion }}</span>
+                  @if (c.exencion !== 'NINGUNA') { <small class="ar-sub"><span class="fin-chip fin-chip--info">{{ textoExencion(c.exencion) }}</span></small> }</td>
+                <td class="ar-nowrap">{{ fecha(c.fecha_inicio) }}<small class="ar-sub">{{ c.plazo_meses }} meses</small></td>
+                <td class="fin-cifra">{{ cifra(c.canon) }}<small class="ar-sub">{{ c.pago === 'ANTICIPADO' ? 'anticipado' : 'vencido' }}</small></td>
+                <td class="fin-cifra">{{ c.exencion === 'NINGUNA' ? pct(c.tasa_anual) : '—' }}</td>
+                <td><span [class]="claseEstado(c.estado)">{{ textoEstado(c.estado) }}</span></td>
+                <td class="fin-cifra">{{ c.exencion === 'NINGUNA' && c.estado !== 'ANULADO' ? cifra(c.pasivo_saldo) : '—' }}</td>
+                <td class="fin-cifra"><b>{{ c.exencion === 'NINGUNA' && c.estado !== 'ANULADO' ? cifra(c.derecho_uso_neto) : '—' }}</b></td>
+                <td class="ar-nowrap">{{ c.causado_hasta ? fecha(c.causado_hasta) : (c.estado === 'VIGENTE' && c.exencion === 'NINGUNA' ? 'sin causar' : '—') }}</td>
+              </tr>
+            } @empty { <tr><td colspan="10" class="ar-sin">{{ cargando() ? 'Cargando…' : contratos().length ? 'Ningún contrato con este filtro.' : 'Aún no hay contratos: registre el primero con «Nuevo contrato».' }}</td></tr> }
+          </tbody>
+          @if (visibles().length) {
+            <tfoot><tr><td colspan="7">{{ visibles().length }} contrato(s) · reconocidos</td><td class="fin-cifra">{{ cifra(totalesTabla().pasivo) }}</td><td class="fin-cifra">{{ cifra(totalesTabla().neto) }}</td><td></td></tr></tfoot>
+          }
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Causación mensual ═══════════════════════════════════════════ -->
+  @if (vista() === 'causacion') {
+    <section class="fin-card ar-caus-cab">
+      <div class="ar-caus-mes">
+        <label class="fin-campo"><span>Mes</span>
+          <select class="fin-select" (change)="cambiarMesCaus(anioCaus(), +$any($event.target).value)">@for (m of meses; track $index) { <option [value]="$index + 1" [selected]="$index + 1 === periodoCaus()">{{ m }}</option> }</select></label>
+        <label class="fin-campo"><span>Año</span>
+          <select class="fin-select" (change)="cambiarMesCaus(+$any($event.target).value, periodoCaus())">@for (a of anios(); track a) { <option [value]="a" [selected]="a === anioCaus()">{{ a }}</option> }</select></label>
+        <button type="button" class="fin-btn" (click)="cargarCausacion()" [disabled]="cargandoCaus()"><mat-icon>visibility</mat-icon> Previsualizar</button>
+      </div>
+      <div class="ar-caus-acc">
+        @if (corridaDelMes(); as c) {
+          <span class="fin-chip fin-chip--ok"><mat-icon>task_alt</mat-icon> Causado</span>
+          @if (c.entry_id) { <button type="button" class="fin-btn" (click)="verComprobante(c.entry_id, 'Arrendamientos ' + mesCorto(c.anio, c.periodo))"><mat-icon>receipt_long</mat-icon> Ver comprobante</button> }
+        } @else {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="causar()" [disabled]="!causacion()?.contratos || cargandoCaus() || trabajando()"><mat-icon>task_alt</mat-icon> Causar {{ meses[periodoCaus() - 1] }}</button>
+        }
+      </div>
+    </section>
+
+    @if (errorCaus()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>info</mat-icon><span>{{ errorCaus() }}</span></div> }
+    @if (causacion(); as c) {
+      <div [class.ar-atenuado]="cargandoCaus()" class="ar-caus">
+        @if (corridaDelMes(); as h) {
+          <div class="fin-aviso fin-aviso--ok"><mat-icon>task_alt</mat-icon><span class="ar-flex">{{ meses[h.periodo - 1] }} {{ h.anio }} ya se causó: {{ h.contratos }} contrato(s), interés {{ pesos(h.total_interes) }},
+            canon {{ pesos(h.total_pago) }}, depreciación {{ pesos(h.total_depreciacion) }}. Para repetirlo, reverse esa corrida en el historial.</span></div>
+        } @else {
+          <section class="ar-kpis ar-kpis--4">
+            <div class="fin-card ar-kpi"><span>Contratos</span><b>{{ c.contratos }}</b><small>vigentes, reconocidos</small></div>
+            <div class="fin-card ar-kpi"><span>Interés</span><b class="fin-cifra">{{ pesos(c.total_interes) }}</b><small>gasto financiero</small></div>
+            <div class="fin-card ar-kpi"><span>Canon</span><b class="fin-cifra">{{ pesos(c.total_pago) }}</b><small>baja el pasivo contra la CxP</small></div>
+            <div class="fin-card ar-kpi"><span>Depreciación</span><b class="fin-cifra">{{ pesos(c.total_depreciacion) }}</b><small>del derecho de uso</small></div>
+          </section>
+          @for (h of c.hallazgos; track $index) {
+            <div class="fin-aviso" [class.fin-aviso--warn]="h.codigo === 'PUESTA_AL_DIA'" [class.fin-aviso--info]="h.codigo !== 'PUESTA_AL_DIA'">
+              <mat-icon>{{ h.codigo === 'PUESTA_AL_DIA' ? 'history' : 'info' }}</mat-icon>
+              <span class="ar-flex"><strong>{{ hallazgoTexto(h.codigo) }}{{ h.contrato ? ' · ' + h.contrato : '' }}</strong> {{ h.mensaje }}
+                @if (h.codigo === 'EXENTOS') { <span class="fin-mute">— no generan asiento aquí.</span> }</span>
+            </div>
+          }
+          @if (c.contratos) {
+            <section class="fin-card ar-asiento-caus">
+              <div class="ar-sec-cab"><mat-icon>receipt</mat-icon><strong>Lo que se contabilizará</strong><span class="fin-mute">un comprobante CC al {{ fecha(finMes(c.anio, c.periodo)) }}, con el tercero y el centro de costo de cada contrato</span></div>
+              <div class="ar-tabla-env"><table class="fin-tabla ar-asiento ar-asiento--caus">
+                <thead><tr><th>Concepto</th><th>Débito</th><th>Crédito</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>
+                  <tr><td>Intereses del mes</td><td>Gasto por intereses</td><td>Pasivo por arrendamiento</td><td class="fin-cifra">{{ cifra(c.total_interes) }}</td></tr>
+                  <tr><td>Canon</td><td>Pasivo por arrendamiento</td><td>CxP del arrendador</td><td class="fin-cifra">{{ cifra(c.total_pago) }}</td></tr>
+                  <tr><td>Depreciación</td><td>Gasto de depreciación</td><td>Depreciación acumulada</td><td class="fin-cifra">{{ cifra(c.total_depreciacion) }}</td></tr>
+                </tbody>
+              </table></div>
+            </section>
+            <section class="fin-card ar-tabla-card">
+              <div class="ar-tabla-env">
+                <table class="fin-tabla ar-tabla">
+                  <thead><tr><th>Contrato</th><th>Bien</th><th>Meses</th><th class="fin-cifra">Interés</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Depreciación</th><th class="fin-cifra">Pasivo al cierre</th></tr></thead>
+                  <tbody>
+                    @for (l of c.detalle; track l.lease_id) {
+                      <tr class="ar-fila" (click)="abrir(l.lease_id)">
+                        <td><button type="button" class="fin-enlace fin-mono" (click)="$event.stopPropagation(); abrir(l.lease_id)">{{ l.numero }}</button></td>
+                        <td>{{ l.descripcion }}@if (l.termina) { <small class="ar-sub"><span class="fin-chip fin-chip--info">termina este mes</span></small> }</td>
+                        <td class="ar-nowrap">{{ l.meses === 1 ? 'mes ' + l.desde_mes : 'meses ' + l.desde_mes + '–' + l.hasta_mes }}@if (l.meses > 1) { <small class="ar-sub ar-ambar">puesta al día</small> }</td>
+                        <td class="fin-cifra">{{ cifra(l.interes) }}</td><td class="fin-cifra">{{ cifra(l.pago) }}</td><td class="fin-cifra">{{ cifra(l.depreciacion) }}</td><td class="fin-cifra">{{ cifra(l.saldo_pasivo) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot><tr><td colspan="3">{{ c.contratos }} contrato(s)</td><td class="fin-cifra">{{ cifra(c.total_interes) }}</td><td class="fin-cifra">{{ cifra(c.total_pago) }}</td><td class="fin-cifra">{{ cifra(c.total_depreciacion) }}</td><td></td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+          } @else {
+            <div class="fin-card ar-vacio"><mat-icon>event_available</mat-icon><div><strong>Nada que causar en {{ meses[c.periodo - 1] }} {{ c.anio }}</strong>
+              <p class="fin-mute">No hay contratos vigentes reconocidos con meses pendientes hasta esa fecha.</p></div></div>
+          }
+        }
+      </div>
+    } @else if (cargandoCaus()) { <div class="fin-card ar-esq"><div class="fin-esqueleto" style="height:140px"></div></div> }
+
+    <section class="fin-card ar-tabla-card">
+      <div class="ar-sec-cab ar-pad"><mat-icon>history</mat-icon><strong>Corridas</strong><span class="fin-mute">una por mes, en orden · solo se reversa la última</span></div>
+      <div class="ar-tabla-env">
+        <table class="fin-tabla ar-tabla ar-tabla--ancha">
+          <thead><tr><th>Mes</th><th>Estado</th><th class="fin-cifra">Contratos</th><th class="fin-cifra">Interés</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Depreciación</th><th>Por</th><th></th></tr></thead>
+          <tbody>
+            @for (c of corridas(); track c.id) {
+              <tr [class.ar-fila--sel]="c.anio === anioCaus() && c.periodo === periodoCaus()" [class.ar-fila--anulada]="c.estado === 'REVERSADA'">
+                <td><button type="button" class="fin-enlace" (click)="cambiarMesCaus(c.anio, c.periodo)">{{ meses[c.periodo - 1] }} {{ c.anio }}</button></td>
+                <td><span [class]="c.estado === 'CONTABILIZADA' ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.estado === 'CONTABILIZADA' ? 'Contabilizada' : c.estado === 'REVERSADA' ? 'Reversada' : c.estado }}</span></td>
+                <td class="fin-cifra">{{ c.contratos }}</td><td class="fin-cifra">{{ cifra(c.total_interes) }}</td><td class="fin-cifra">{{ cifra(c.total_pago) }}</td><td class="fin-cifra">{{ cifra(c.total_depreciacion) }}</td>
+                <td>{{ c.creado_por ?? '—' }}<small class="ar-sub">{{ fechaHora(c.creado_en) }}</small></td>
+                <td class="ar-nowrap ar-der">
+                  @if (c.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(c.entry_id, 'Arrendamientos ' + mesCorto(c.anio, c.periodo))"><mat-icon>receipt_long</mat-icon> CC</button> }
+                  @if (esUltima(c)) { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversar(c)" [disabled]="trabajando()"><mat-icon>undo</mat-icon> Reversar la última</button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="ar-sin">Aún no se ha causado ningún mes.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Detalle del contrato ════════════════════════════════════════ -->
+  @if (detalle() || cargandoDetalle()) {
+    <div class="ar-velo" (click)="cerrar()"></div>
+    <aside class="ar-panel" role="dialog" aria-modal="true" aria-labelledby="ar-det-tit" (keydown.escape)="escDetalle()" tabindex="-1">
+      @if (detalle(); as d) {
+        <div class="ar-panel__cab">
+          <div class="ar-flex">
+            <span class="ar-eti fin-mono">{{ d.numero }} <span [class]="claseEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+              @if (d.exencion !== 'NINGUNA') { <span class="fin-chip fin-chip--info">{{ textoExencion(d.exencion) }}</span> }</span>
+            <h2 id="ar-det-tit"><mat-icon>{{ iconoTipo(d.tipo_bien) }}</mat-icon> {{ d.descripcion }}</h2>
+            <small class="fin-mute">Arrendador <button type="button" class="fin-enlace" (click)="verTercero(d.arrendador_id, d.arrendador)">{{ d.arrendador ?? '—' }}</button>
+              · registró {{ d.creado_por ?? '—' }}{{ d.aprobado_por ? ' · aprobó ' + d.aprobado_por : '' }}{{ d.documento_ref ? ' · ' + d.documento_ref : '' }}</small>
+          </div>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+        </div>
+        <div class="ar-panel__cuerpo" [class.ar-atenuado]="cargandoDetalle()">
+          <dl class="ar-datos">
+            <div><dt>Inicio</dt><dd>{{ fecha(d.fecha_inicio) }}</dd></div>
+            <div><dt>Plazo</dt><dd>{{ plazoTexto(d.plazo_meses) }}</dd></div>
+            <div><dt>Canon</dt><dd class="fin-cifra">{{ pesos(canonVigente()) }}@if (canonVigente() !== d.canon) { <small class="ar-sub">desde el reajuste: {{ pesos(d.canon) }}</small> }</dd></div>
+            <div><dt>Pago</dt><dd>{{ d.pago === 'ANTICIPADO' ? 'Anticipado (inicio de mes)' : 'Vencido (fin de mes)' }}</dd></div>
+            @if (d.exencion === 'NINGUNA') { <div><dt>Tasa incremental</dt><dd>{{ pct(d.tasa_anual) }} EA</dd></div> }
+            @if (d.costos_directos) { <div><dt>Costos directos</dt><dd class="fin-cifra">{{ pesos(d.costos_directos) }}</dd></div> }
+            @if (d.incentivos) { <div><dt>Incentivos</dt><dd class="fin-cifra">{{ pesos(d.incentivos) }}</dd></div> }
+            <div><dt>CC · sede</dt><dd>{{ nombreDim('CC', d.cc) }} · {{ nombreDim('SEDE', d.sede) }}</dd></div>
+          </dl>
+
+          @if (d.exencion === 'NINGUNA' && d.estado !== 'ANULADO') {
+            <div class="ar-cifras">
+              <div class="ar-cifra--pasivo"><small>Pasivo</small><b class="fin-cifra">{{ pesos(d.pasivo_saldo) }}</b><span>corriente {{ compacto(d.pasivo_corriente) }} · no corriente {{ compacto(d.pasivo_no_corriente) }}</span></div>
+              <div class="ar-cifra--activo"><small>Derecho de uso neto</small><b class="fin-cifra">{{ pesos(d.derecho_uso_neto) }}</b><span>{{ compacto(d.activo_valor) }} − depreciación {{ compacto(d.dep_acum) }}</span></div>
+              <div><small>Causado hasta</small><b>{{ d.causado_hasta ? fecha(d.causado_hasta) : 'sin causar' }}</b><span>{{ causadoTotales().n }} de {{ d.plazo_meses }} meses</span></div>
+            </div>
+          } @else if (d.exencion !== 'NINGUNA') {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span class="ar-flex">Exento: no se reconocen derecho de uso ni pasivo. El canon de {{ pesos(d.canon) }} se lleva al gasto con la factura del arrendador.</span></div>
+          }
+
+          <div class="ar-acciones">
+            @if (d.estado === 'BORRADOR') {
+              @let mot = motivoNoAprobar();
+              <span [matTooltip]="mot ?? ''"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobar(d)" [disabled]="!!mot || trabajando()"><mat-icon>verified</mat-icon> Aprobar</button></span>
+              <button type="button" class="fin-btn fin-btn--fantasma ar-peligro" (click)="anular(d)" [disabled]="trabajando()"><mat-icon>block</mat-icon> Anular</button>
+            }
+            @if (d.estado === 'VIGENTE' && d.exencion === 'NINGUNA' && !formReajuste()) {
+              <button type="button" class="fin-btn fin-btn--primario" (click)="abrirReajuste()"><mat-icon>trending_up</mat-icon> Reajustar canon</button>
+            }
+            @if (d.reconocimiento_entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(d.reconocimiento_entry_id, 'Reconocimiento ' + d.numero)"><mat-icon>receipt_long</mat-icon> Reconocimiento</button> }
+          </div>
+          @if (d.estado === 'BORRADOR') {
+            <p class="ar-regla"><mat-icon>rule</mat-icon> Lo aprueba una persona distinta de quien lo registró. Al aprobar se contabiliza el reconocimiento con fecha de inicio (exige ese período abierto); un exento solo queda vigente.
+              @if (motivoNoAprobar(); as m) { <b>{{ m }}.</b> }</p>
+          }
+
+          <!-- Reajuste -->
+          @if (formReajuste(); as f) {
+            @let rj = reajuste();
+            <div class="ar-form">
+              <h4 class="ar-sec"><span>Reajuste del canon (remedición)</span></h4>
+              <p class="ar-nota">El pasivo se recalcula con la tasa original desde el mes del reajuste; la diferencia ajusta el derecho de uso (NIIF 16.42). Solo para meses aún sin causar.</p>
+              <div class="ar-rejilla">
+                <label class="fin-campo"><span>Rige desde (mes)</span><input class="fin-input" type="month" [value]="f.desde" (change)="cambiarReajuste({ desde: $any($event.target).value })" /></label>
+                <label class="fin-campo"><span>Canon nuevo</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.canon" (input)="cambiarReajuste({ canon: $any($event.target).value })" [placeholder]="cifra(canonVigente())" /></label>
+              </div>
+              @if (calculandoReajuste()) { <small class="fin-mute"><mat-icon class="ar-ico-sm ar-gira">autorenew</mat-icon> Calculando…</small> }
+              @if (errorReajuste()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorReajuste() }}</span></div> }
+              @if (rj) {
+                <div class="ar-ecuacion">
+                  <div><small>Pasivo antes</small><b class="fin-cifra">{{ pesos(rj.pasivo_antes) }}</b></div><span>→</span>
+                  <div><small>Pasivo remedido</small><b class="fin-cifra">{{ pesos(rj.pasivo_remedido) }}</b></div><span>=</span>
+                  <div [class.ar-ec--sube]="rj.ajuste > 0" [class.ar-ec--baja]="rj.ajuste < 0"><small>Ajuste al derecho de uso</small><b class="fin-cifra">{{ pesos(rj.ajuste, { signo: true }) }}</b></div>
+                </div>
+                <small class="fin-mute">Desde el mes {{ rj.mes_desde }} · canon {{ pesos(rj.canon_anterior) }} → {{ pesos(rj.canon_nuevo) }} · derecho de uso {{ pesos(d.activo_valor) }} → {{ pesos(rj.derecho_uso_nuevo) }}</small>
+                <table class="fin-tabla ar-asiento">
+                  <thead><tr><th>Cuenta</th><th>Detalle</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                  <tbody>
+                    <tr><td class="fin-mono">{{ d.cuentas.activo }}</td><td>Derecho de uso</td><td class="fin-cifra">{{ rj.ajuste > 0 ? cifra(rj.ajuste) : '' }}</td><td class="fin-cifra">{{ rj.ajuste < 0 ? cifra(-rj.ajuste) : '' }}</td></tr>
+                    <tr><td class="fin-mono">{{ d.cuentas.pasivo }}</td><td>Pasivo por arrendamiento</td><td class="fin-cifra">{{ rj.ajuste < 0 ? cifra(-rj.ajuste) : '' }}</td><td class="fin-cifra">{{ rj.ajuste > 0 ? cifra(rj.ajuste) : '' }}</td></tr>
+                  </tbody>
+                </table>
+                <div class="ar-pag">
+                  <span class="fin-mute">Tabla nueva</span>
+                  @for (i of paginas(paginasReajuste()); track i) { <button type="button" class="ar-pag__b" [class.activa]="i === paginaReajuste()" (click)="paginaReajuste.set(i)">{{ etiquetaPagina(rj.tabla, i) }}</button> }
+                </div>
+                <div class="ar-tabla-env ar-tabla-env--borde">
+                  <table class="fin-tabla ar-tabla ar-amort">
+                    <thead><tr><th>Mes</th><th>Fecha</th><th class="fin-cifra">Saldo inicial</th><th class="fin-cifra">Interés</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Saldo final</th><th class="fin-cifra">Depreciación</th></tr></thead>
+                    <tbody>@for (m of filasReajuste(); track m.mes) { <tr><td>{{ m.mes }}</td><td class="ar-nowrap">{{ fecha(m.fecha) }}</td><td class="fin-cifra">{{ cifra(m.saldo_inicial) }}</td><td class="fin-cifra">{{ cifra(m.interes) }}</td><td class="fin-cifra">{{ cifra(m.pago) }}</td><td class="fin-cifra">{{ cifra(m.saldo_final) }}</td><td class="fin-cifra">{{ cifra(m.depreciacion) }}</td></tr> }</tbody>
+                  </table>
+                </div>
+                <label class="fin-campo"><span>Motivo</span><input class="fin-input" [value]="f.motivo" (input)="cambiarReajuste({ motivo: $any($event.target).value })" placeholder="Reajuste IPC 2027, otrosí n.º…" /></label>
+              }
+              <div class="ar-acciones"><button type="button" class="fin-btn" (click)="formReajuste.set(null); reajuste.set(null)">Cancelar</button>
+                <button type="button" class="fin-btn fin-btn--primario" (click)="confirmarReajuste(d)" [disabled]="!rj || !f.motivo.trim() || trabajando()"><mat-icon>task_alt</mat-icon> Reajustar</button></div>
+            </div>
+          }
+
+          <!-- Amortización -->
+          @if (d.tabla.length) {
+            <h4 class="ar-sec"><span>Tabla de amortización</span><span class="fin-mute ar-sec__n">{{ causadoTotales().n }} causado(s) · interés {{ compacto(causadoTotales().interes) }} · depreciación {{ compacto(causadoTotales().dep) }}</span></h4>
+            <div class="ar-pag" role="tablist" aria-label="Años del contrato">
+              @for (i of paginas(paginasTabla()); track i) { <button type="button" role="tab" class="ar-pag__b" [class.activa]="i === paginaTabla()" [attr.aria-selected]="i === paginaTabla()" (click)="paginaTabla.set(i)">{{ etiquetaPagina(d.tabla, i) }}</button> }
+            </div>
+            <div class="ar-tabla-env ar-tabla-env--borde">
+              <table class="fin-tabla ar-tabla ar-amort">
+                <thead><tr><th>Mes</th><th>Fecha</th><th class="fin-cifra">Saldo inicial</th><th class="fin-cifra">Interés</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Saldo final</th><th class="fin-cifra">Depreciación</th><th></th></tr></thead>
+                <tbody>
+                  @for (m of filasTabla(); track m.mes) {
+                    <tr [class.ar-causado]="m.causado" [class.ar-proximo]="m.mes === proximoMes()">
+                      <td>{{ m.mes }}</td><td class="ar-nowrap">{{ fecha(m.fecha) }}</td><td class="fin-cifra">{{ cifra(m.saldo_inicial) }}</td><td class="fin-cifra">{{ cifra(m.interes) }}</td>
+                      <td class="fin-cifra">{{ cifra(m.pago) }}</td><td class="fin-cifra">{{ cifra(m.saldo_final) }}</td><td class="fin-cifra">{{ cifra(m.depreciacion) }}</td>
+                      <td class="ar-marca">@if (m.causado) { <mat-icon matTooltip="Causado">check_circle</mat-icon> } @else if (m.mes === proximoMes()) { <span class="fin-chip fin-chip--warn">próximo</span> }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          <!-- Eventos -->
+          <h4 class="ar-sec"><span>Eventos</span></h4>
+          <ol class="ar-eventos">
+            @for (e of d.eventos; track e.id) {
+              @let ei = eventoInfo(e.tipo);
+              <li>
+                <span class="ar-ev__punto"><mat-icon>{{ ei.icono }}</mat-icon></span>
+                <div class="ar-flex"><b>{{ ei.nombre }}</b> · {{ fecha(e.fecha) }}@if (e.valor) { · <span class="fin-cifra">{{ pesos(e.valor) }}</span> }
+                  <small class="ar-sub">{{ eventoTexto(e) }}@if (e.por) { · {{ e.por }} }</small></div>
+                @if (e.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(e.entry_id, ei.nombre + ' ' + d.numero)"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+              </li>
+            } @empty { <li class="fin-mute">Sin eventos.</li> }
+          </ol>
+        </div>
+      } @else {
+        <div class="ar-esq"><div class="fin-esqueleto" style="height:22px;width:50%"></div><div class="fin-esqueleto" style="height:200px;margin-top:12px"></div></div>
+      }
+    </aside>
+  }
+
+  <!-- ══ Asistente: nuevo contrato ═══════════════════════════════════ -->
+  @if (form(); as f) {
+    @let fl = faltan();
+    @let p = previa();
+    <div class="ar-velo ar-velo--dlg" (click)="form.set(null)"></div>
+    <section class="ar-dlg" role="dialog" aria-modal="true" aria-labelledby="ar-nuevo-tit" (keydown.escape)="form.set(null)">
+      <div class="ar-dlg__cab">
+        <h2 id="ar-nuevo-tit"><mat-icon>real_estate_agent</mat-icon> Nuevo contrato de arrendamiento</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="form.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <ol class="ar-pasos" aria-label="Pasos">
+        <li [class.activo]="f.paso === 1" [class.hecho]="f.paso > 1"><button type="button" (click)="irAPaso(1)"><span>1</span> Datos</button></li>
+        <li [class.activo]="f.paso === 2" [class.hecho]="f.paso > 2" [class.omitido]="f.exencion !== 'NINGUNA'"><button type="button" (click)="irAPaso(2)" [disabled]="!!fl.datos.length || f.exencion !== 'NINGUNA'"><span>2</span> Cuentas</button></li>
+        <li [class.activo]="f.paso === 3"><button type="button" (click)="irAPaso(3)" [disabled]="!!fl.datos.length || !!fl.cuentas.length"><span>3</span> Vista previa</button></li>
+      </ol>
+      <div class="ar-dlg__cuerpo">
+        @if (f.paso === 1) {
+          <div class="ar-rejilla">
+            <div class="fin-campo ar-c2"><span>Arrendador</span><app-fin-selector-tercero [terceroId]="f.arrendadorId" (terceroIdChange)="cambiar({ arrendadorId: $event })" placeholder="NIT o nombre" [error]="!f.arrendadorId" /></div>
+            <label class="fin-campo ar-c2"><span>Bien arrendado</span><input class="fin-input" [value]="f.descripcion" (input)="cambiar({ descripcion: $any($event.target).value })" placeholder="Sede Soacha · oficina 201" /></label>
+            <div class="fin-campo ar-c2"><span>Tipo de bien</span>
+              <div class="ar-seg ar-seg--4">@for (t of tiposBien; track t.v) { <button type="button" [class.activo]="f.tipoBien === t.v" (click)="cambiar({ tipoBien: t.v })"><mat-icon>{{ t.icono }}</mat-icon> {{ t.t }}</button> }</div></div>
+            <label class="fin-campo"><span>Fecha de inicio</span><input class="fin-input" type="date" [value]="f.inicio" (change)="cambiar({ inicio: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Plazo (meses)</span><input class="fin-input fin-input--num" inputmode="numeric" [value]="f.plazo" (input)="cambiar({ plazo: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Canon mensual</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.canon" (input)="cambiar({ canon: $any($event.target).value })" placeholder="2.600.000" /></label>
+            <div class="fin-campo"><span>Pago</span>
+              <div class="ar-seg"><button type="button" [class.activo]="f.pago === 'VENCIDO'" (click)="cambiar({ pago: 'VENCIDO' })">Vencido</button><button type="button" [class.activo]="f.pago === 'ANTICIPADO'" (click)="cambiar({ pago: 'ANTICIPADO' })">Anticipado</button></div></div>
+            <div class="fin-campo ar-c2"><span>Exención</span>
+              <div class="ar-seg ar-seg--3">
+                <button type="button" [class.activo]="f.exencion === 'NINGUNA'" (click)="cambiar({ exencion: 'NINGUNA' })">Ninguna (se reconoce)</button>
+                <button type="button" [class.activo]="f.exencion === 'CORTO_PLAZO'" (click)="cambiar({ exencion: 'CORTO_PLAZO' })">Corto plazo</button>
+                <button type="button" [class.activo]="f.exencion === 'BAJO_VALOR'" (click)="cambiar({ exencion: 'BAJO_VALOR' })">Bajo valor</button>
+              </div>
+              @if (f.exencion !== 'NINGUNA') { <small class="fin-mute">Exento: no hay derecho de uso ni pasivo; el canon va al gasto con la factura. No pide cuentas.</small> }</div>
+            <label class="fin-campo"><span>Tasa incremental (EA %)</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.tasa" (input)="cambiar({ tasa: $any($event.target).value })"
+              [placeholder]="f.exencion === 'NINGUNA' ? '12' : 'no aplica'" [disabled]="f.exencion !== 'NINGUNA'" /></label>
+            <label class="fin-campo"><span>Costos directos</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.costos" (input)="cambiar({ costos: $any($event.target).value })" placeholder="0" [disabled]="f.exencion !== 'NINGUNA'" /></label>
+            <label class="fin-campo"><span>Incentivos recibidos</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.incentivos" (input)="cambiar({ incentivos: $any($event.target).value })" placeholder="0" [disabled]="f.exencion !== 'NINGUNA'" /></label>
+            <label class="fin-campo"><span>N.º de contrato</span><input class="fin-input fin-mono" [value]="f.documento" (input)="cambiar({ documento: $any($event.target).value })" placeholder="CTO-2026-045" /></label>
+            <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiar({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+              @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+            <label class="fin-campo"><span>Sede</span><select class="fin-select" (change)="cambiar({ sede: $any($event.target).value })"><option value="" [selected]="!f.sede">—</option>
+              @for (x of sedes(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.sede">{{ x.nombre }}</option> }</select></label>
+            <label class="ar-archivo ar-c2"><input type="file" accept="image/*,application/pdf" (change)="elegirArchivo($event)" /><mat-icon>attach_file</mat-icon> {{ f.archivo?.name ?? 'Adjuntar el contrato firmado (PDF, opcional)' }}</label>
+          </div>
+        }
+
+        @if (f.paso === 2) {
+          @if (politica()) {
+            <div class="fin-aviso fin-aviso--ok"><mat-icon>task_alt</mat-icon><span class="ar-flex">Cuentas precargadas de la política <b class="fin-mono">arrendamientos.cuentas</b>. Cambie solo las de este contrato.</span></div>
+          } @else {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+              <span class="ar-flex">La empresa no tiene la política <b class="fin-mono">arrendamientos.cuentas</b>: elija las cuentas de este contrato.
+                <a [routerLink]="rutaParametros" [queryParams]="{ clave: 'arrendamientos.cuentas' }" class="fin-enlace">Definirla en Parámetros</a> evita repetirlas.</span>
+              @if (sugerencia(); as s) { <button type="button" class="fin-btn fin-btn--sm" (click)="usarSugerencia()"><mat-icon>content_copy</mat-icon> Usar las de {{ s.numero }}</button> }
+            </div>
+          }
+          <div class="ar-cuentas">
+            @for (x of cuentasDef; track x.clave) {
+              @let req = x.clave !== 'contrapartida_inicial' || pideContrapartida(f);
+              <div class="ar-cuenta" [class.ar-cuenta--opc]="!req">
+                <div class="ar-cuenta__t"><b>{{ x.nombre }}</b><small>{{ x.ayuda }}@if (!req) { · no se usa en este contrato } @else if (x.clave === 'contrapartida_inicial') { · la pide {{ f.pago === 'ANTICIPADO' ? 'el primer canon anticipado' : 'costos directos o incentivos' }} }</small></div>
+                <app-fin-selector-cuenta [codigo]="f.cuentas[x.clave] || politica()?.[x.clave] || ''" (codigoChange)="cambiarCuenta(x.clave, $event)" (elegida)="nombreCuenta(x.clave, $event)"
+                  [placeholder]="x.ejemplo" [error]="req && !cuentaEfectiva(f, x.clave)" />
+              </div>
+            }
+          </div>
+        }
+
+        @if (f.paso === 3) {
+          @if (calculando() && !p) { <div class="fin-esqueleto" style="height:180px"></div> }
+          @if (errorPrevia()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div> }
+          @if (p) {
+            <div [class.ar-atenuado]="calculando()" class="ar-previa">
+              @for (a of p.avisos; track a.codigo) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span><b>{{ hallazgoTexto(a.codigo) }}.</b> {{ a.mensaje }}</span></div> }
+              @if (p.exencion === 'NINGUNA') {
+                <div class="ar-cifras ar-cifras--4">
+                  <div class="ar-cifra--pasivo"><small>Pasivo inicial</small><b class="fin-cifra">{{ pesos(p.pasivo_inicial) }}</b><span>valor presente de los cánones</span></div>
+                  <div class="ar-cifra--activo"><small>Derecho de uso</small><b class="fin-cifra">{{ pesos(p.activo_inicial) }}</b><span>depreciación {{ pesos(p.depreciacion_mensual) }}/mes</span></div>
+                  <div><small>Tasa mensual</small><b>{{ pct(p.tasa_mensual, 4) }}</b><span>equivalente a {{ f.tasa }} % EA</span></div>
+                  <div><small>Intereses totales</small><b class="fin-cifra">{{ pesos(p.total_intereses) }}</b><span>cánones {{ compacto(p.total_pagos) }}</span></div>
+                </div>
+                <p class="ar-nota">{{ p.explicacion }}</p>
+                @if (asientoReconocimiento(); as a) {
+                  <table class="fin-tabla ar-asiento">
+                    <thead><tr><th>Cuenta</th><th>Al aprobar (reconocimiento)</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                    <tbody>
+                      <tr><td class="fin-mono">{{ a.activo }}</td><td>Derecho de uso</td><td class="fin-cifra">{{ cifra(a.derecho) }}</td><td></td></tr>
+                      <tr><td class="fin-mono">{{ a.pasivo }}</td><td>Pasivo por arrendamiento</td><td></td><td class="fin-cifra">{{ cifra(a.pasivoV) }}</td></tr>
+                      @if (Math.abs(a.contra) >= 0.5) {
+                        <tr><td class="fin-mono">{{ a.contrapartida || '—' }}</td><td>Costos directos / primer canon / incentivos</td><td class="fin-cifra">{{ a.contra < 0 ? cifra(-a.contra) : '' }}</td><td class="fin-cifra">{{ a.contra > 0 ? cifra(a.contra) : '' }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                }
+                <div class="ar-pag">
+                  @for (i of paginas(paginasPrevia()); track i) { <button type="button" class="ar-pag__b" [class.activa]="i === paginaPrevia()" (click)="paginaPrevia.set(i)">{{ etiquetaPagina(p.tabla, i) }}</button> }
+                </div>
+                <div class="ar-tabla-env ar-tabla-env--borde">
+                  <table class="fin-tabla ar-tabla ar-amort">
+                    <thead><tr><th>Mes</th><th>Fecha</th><th class="fin-cifra">Saldo inicial</th><th class="fin-cifra">Interés</th><th class="fin-cifra">Canon</th><th class="fin-cifra">Saldo final</th><th class="fin-cifra">Depreciación</th></tr></thead>
+                    <tbody>@for (m of filasPrevia(); track m.mes) { <tr><td>{{ m.mes }}</td><td class="ar-nowrap">{{ fecha(m.fecha) }}</td><td class="fin-cifra">{{ cifra(m.saldo_inicial) }}</td><td class="fin-cifra">{{ cifra(m.interes) }}</td><td class="fin-cifra">{{ cifra(m.pago) }}</td><td class="fin-cifra">{{ cifra(m.saldo_final) }}</td><td class="fin-cifra">{{ cifra(m.depreciacion) }}</td></tr> }</tbody>
+                    <tfoot><tr><td colspan="3">{{ p.tabla.length }} meses</td><td class="fin-cifra">{{ cifra(p.total_intereses) }}</td><td class="fin-cifra">{{ cifra(p.total_pagos) }}</td><td></td><td class="fin-cifra">{{ cifra(p.activo_inicial) }}</td></tr></tfoot>
+                  </table>
+                </div>
+              } @else {
+                <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>{{ p.explicacion }} Cánones del contrato: {{ pesos(p.total_pagos) }} ({{ p.plazo }} × {{ pesos(p.canon) }}).</span></div>
+              }
+            </div>
+          }
+        }
+      </div>
+      <div class="ar-dlg__pie">
+        @if (f.paso === 1 && fl.datos.length) { <span class="ar-flex fin-ayuda">Falta: {{ fl.datos.join(', ') }}</span> }
+        @else if (f.paso === 2 && fl.cuentas.length) { <span class="ar-flex fin-ayuda">Falta: {{ fl.cuentas.join(', ') }}</span> }
+        @else if (p && f.paso !== 3) { <span class="ar-flex ar-vivo"><mat-icon>bolt</mat-icon> Pasivo {{ compacto(p.pasivo_inicial) }} · derecho de uso {{ compacto(p.activo_inicial) }}</span> }
+        @else if (f.paso === 3) { <span class="ar-flex fin-ayuda">Queda en borrador: lo aprueba otra persona.</span> }
+        @else { <span class="ar-flex"></span> }
+        @if (f.paso > 1) { <button type="button" class="fin-btn" (click)="anterior()"><mat-icon>arrow_back</mat-icon> Atrás</button> }
+        @if (f.paso < 3) {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="siguiente()" [disabled]="f.paso === 1 ? !!fl.datos.length : !!fl.cuentas.length">Siguiente <mat-icon>arrow_forward</mat-icon></button>
+        } @else {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="registrar()" [disabled]="!p || !!errorPrevia() || calculando() || trabajando()"><mat-icon>save</mat-icon> Registrar contrato</button>
+        }
+      </div>
+    </section>
+  }
+</div>

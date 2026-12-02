@@ -1,0 +1,101 @@
+<section class="vl">
+  <header>
+    <h1>Validadores</h1>
+    <p>Reglas por tipo documental sobre el texto ya leído. Solo informan: nunca detienen una carga.</p>
+  </header>
+
+  @if (error(); as e) { <p class="vl__error" role="alert">{{ e }}</p> }
+
+  <div class="vl__fila">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Validador</mat-label>
+      <mat-select [ngModel]="elegidoId()" (ngModelChange)="elegir($event)">
+        <mat-option [value]="null">Elige uno</mat-option>
+        @for (v of validadores(); track v.id) { <mat-option [value]="v.id">{{ v.tipo }}@if (!v.activo) { (apagado) }</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nuevo validador para</mat-label>
+      <mat-select [(ngModel)]="nuevoTipo">
+        @for (t of libres(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+      </mat-select></mat-form-field>
+    <button mat-stroked-button type="button" [disabled]="nuevoTipo === null" (click)="crear()"><mat-icon>add</mat-icon>Crear</button>
+  </div>
+
+  @if (elegido(); as v) {
+    <div class="vl__panel">
+      <div class="vl__fila">
+        <h2>{{ v.tipo }}</h2>
+        <button mat-flat-button type="button" [disabled]="!v.activo || ejecutando()" (click)="ejecutar(v, null)"><mat-icon>play_arrow</mat-icon>Validar documentos</button>
+        @if (continuar(); as c) {
+          <button mat-stroked-button type="button" [disabled]="ejecutando()" (click)="ejecutar(v, c)">Validar los siguientes</button>
+        }
+        <button mat-button type="button" (click)="activar(v, !v.activo)">{{ v.activo ? 'Apagar' : 'Encender' }}</button>
+      </div>
+      @if (aviso(); as a) { <p role="status">{{ a }}</p> }
+
+      <ul class="vl__reglas">
+        @for (r of v.reglas; track r.id) {
+          <li [class.vl__inactiva]="!r.activo">
+            <div>
+              <strong>{{ r.nombre }}</strong>
+              <small>{{ textoTipoRegla(r.tipo) }}@if (r.valor) { : {{ r.valor }} } · {{ r.severidad }}@if (!r.activo) { · inactiva }</small>
+            </div>
+            <span>
+              <button mat-button type="button" (click)="editar(r)">Editar</button>
+              <button mat-button type="button" (click)="cambiarRegla(v, r, !r.activo)">{{ r.activo ? 'Desactivar' : 'Activar' }}</button>
+            </span>
+          </li>
+        } @empty { <li>Este validador aún no tiene reglas.</li> }
+      </ul>
+
+      <form class="vl__fila" (ngSubmit)="guardarRegla(v)">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre de la regla</mat-label>
+          <input matInput name="nombre" maxlength="160" required [(ngModel)]="regla.nombre" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Condición</mat-label>
+          <mat-select name="tipo" [(ngModel)]="regla.tipo">
+            @for (t of tiposRegla; track t.valor) { <mat-option [value]="t.valor">{{ t.texto }}</mat-option> }
+          </mat-select></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>{{ ayudaTipo() }}</mat-label>
+          <input matInput name="valor" maxlength="1000" [disabled]="regla.tipo === 'CEDULA_TITULAR'" [(ngModel)]="regla.valor" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Si no cumple</mat-label>
+          <mat-select name="severidad" [(ngModel)]="regla.severidad">
+            <mat-option value="ERROR">Error</mat-option>
+            <mat-option value="ADVERTENCIA">Advertencia</mat-option>
+            <mat-option value="INFORMATIVA">Informativa</mat-option>
+          </mat-select></mat-form-field>
+        <button mat-stroked-button type="submit" [disabled]="!regla.nombre.trim()">{{ editandoId() === null ? 'Agregar regla' : 'Guardar regla' }}</button>
+        @if (editandoId() !== null) { <button mat-button type="button" (click)="cancelarEdicion()">Cancelar</button> }
+      </form>
+    </div>
+  }
+
+  <h2>Resultados</h2>
+  <div class="vl__fila">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Resultado</mat-label>
+      <mat-select [(ngModel)]="filtroEstado" (ngModelChange)="consultarResultados()">
+        <mat-option [value]="null">Todos</mat-option>
+        @for (e of estadosFiltro; track e.valor) { <mat-option [value]="e.valor">{{ e.texto }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Ver detalle del documento</mat-label>
+      <input matInput #doc inputmode="numeric" (keydown.enter)="verDetalle(doc.value)" /></mat-form-field>
+    <button mat-stroked-button type="button" (click)="verDetalle(doc.value)">Ver detalle</button>
+  </div>
+
+  @if (detalle(); as lista) {
+    <div class="vl__panel">
+      @for (d of lista; track d.id) {
+        <h3>{{ d.tipo }} · {{ d.estado }}</h3>
+        <ul class="vl__reglas">
+          @for (r of d.reglas; track r.reglaId) {
+            <li><div><strong>{{ r.cumple ? 'Cumple' : 'No cumple' }}: {{ r.nombre }}</strong>@if (r.detalle) { <small>{{ r.detalle }}</small> }</div></li>
+          }
+        </ul>
+      } @empty { <p>Este documento no se ha validado.</p> }
+    </div>
+  }
+
+  <app-tabla-estandar id="area-validadores-resultados" titulo="Resultados de validación" modulo="Gestión Documental"
+    [datos]="resultados()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()"
+    vacio="Todavía no hay resultados con este filtro." />
+  @if (siguiente() !== null) {
+    <button mat-stroked-button class="vl__mas" [disabled]="cargando()" (click)="verMas()">Ver más antiguos</button>
+  }
+</section>

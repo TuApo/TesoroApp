@@ -1,0 +1,315 @@
+<div class="fin-pagina fd" [class.fd--previa]="!!selId()">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga">
+        <button type="button" class="fd-miga" (click)="irTablero()">Facturación electrónica</button>
+        <mat-icon>chevron_right</mat-icon> Documentos
+      </div>
+      <h1>Documentos electrónicos</h1>
+      <p>Facturas, notas y documentos soporte de {{ ctx.empresa()?.nombre_corto }}. Haga clic en uno para verlo al lado, tal como lo recibe el cliente.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="recargar()" matTooltip="Actualizar" aria-label="Actualizar la lista"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="facturarPeriodo()">
+        <mat-icon>autorenew</mat-icon> Facturar período
+      </button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="nueva()"><mat-icon>add_card</mat-icon> Nueva factura</button>
+    </div>
+  </header>
+
+  <!-- ── Chips por estado (filtran al instante) ─────────────────────────── -->
+  <div class="fd-chips" role="group" aria-label="Filtrar por estado">
+    <button type="button" class="fd-chip" [class.activo]="!estado()" [attr.aria-pressed]="!estado()" (click)="poner('estado', '')">
+      Todos <strong>{{ totalConteo() }}</strong>
+    </button>
+    @for (e of chipsEstado(); track e.valor) {
+      <button type="button" [class]="'fd-chip fd-chip--' + e.tono" [class.activo]="estado() === e.valor" [attr.aria-pressed]="estado() === e.valor"
+              (click)="alternarEstado(e.valor)">
+        <mat-icon>{{ e.icono }}</mat-icon> {{ e.texto }} <strong>{{ e.n }}</strong>
+      </button>
+    }
+    <span class="fd-hueco"></span>
+    <span class="fd-suma" [matTooltip]="sumaParcial() ? 'Facturas menos notas crédito de la página visible (sin anuladas)' : 'Facturas menos notas crédito de lo filtrado (sin anuladas)'">
+      Σ{{ sumaParcial() ? ' esta página' : '' }} <strong class="fin-cifra">{{ pesos(sumaTotal()) }}</strong>
+    </span>
+  </div>
+
+  <!-- ── Filtros de negocio ─────────────────────────────────────────────── -->
+  <section class="fin-card fd-filtros" aria-label="Filtros">
+    <div class="fd-filtros__rejilla">
+      <label class="fin-campo">
+        <span>Tipo</span>
+        <select class="fin-select" (change)="poner('tipo', $any($event.target).value)">
+          <option value="" [selected]="!tipo()">Todos</option>
+          @for (t of tipos; track t.valor) { <option [value]="t.valor" [selected]="t.valor === tipo()">{{ t.texto }}</option> }
+        </select>
+      </label>
+      <label class="fin-campo">
+        <span>Desde</span>
+        <input type="date" class="fin-input" [value]="desde()" (change)="poner('desde', $any($event.target).value)" />
+      </label>
+      <label class="fin-campo">
+        <span>Hasta</span>
+        <input type="date" class="fin-input" [value]="hasta()" (change)="poner('hasta', $any($event.target).value)" />
+      </label>
+      <label class="fin-campo fd-f-texto">
+        <span>Número, cliente, NIT o CUFE</span>
+        <input type="search" class="fin-input" [value]="texto()" (input)="poner('texto', $any($event.target).value)"
+               placeholder="SETT12, Clínica…, 902000100, 2c92…" autocomplete="off" />
+      </label>
+      <label class="fin-campo">
+        <span>RADIAN</span>
+        <select class="fin-select" (change)="poner('radian', $any($event.target).value)">
+          <option value="" [selected]="!radian()">Todos</option>
+          @for (r of radianOpcionesConteo(); track r.valor) { <option [value]="r.valor" [selected]="r.valor === radian()">{{ r.texto }} · {{ r.n }}</option> }
+        </select>
+      </label>
+      <div class="fin-campo fd-f-cliente">
+        <span>Cliente</span>
+        @for (k of [reinicio()]; track k) {
+          <app-fin-selector-tercero [terceroId]="cliente()" [etiqueta]="clienteEtiqueta()" rol="CLIENTE" placeholder="NIT o nombre" (elegido)="ponerCliente($event)" />
+        }
+      </div>
+    </div>
+    <div class="fd-filtros__pie">
+      <span class="fin-ayuda">
+        @if (!desde() && !hasta()) { Todas las fechas. }
+        @else if (desde() === ctx.rangoPeriodo().desde && hasta() === ctx.rangoPeriodo().hasta) { Período {{ ctx.etiquetaPeriodo() }} (cámbielo en la barra superior). }
+        @else { Del {{ desde() ? fecha(desde()) : 'inicio' }} al {{ hasta() ? fecha(hasta()) : 'hoy' }}. }
+      </span>
+      <span class="fd-hueco"></span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="periodo()"><mat-icon>event</mat-icon> {{ ctx.etiquetaPeriodo() }}</button>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="todasLasFechas()"><mat-icon>all_inclusive</mat-icon> Todas las fechas</button>
+      @if (filtrosActivos()) {
+        <button type="button" class="fin-btn fin-btn--sm" (click)="limpiar()"><mat-icon>filter_alt_off</mat-icon> Limpiar ({{ filtrosActivos() }})</button>
+      }
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="fd-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="recargar()">Reintentar</button>
+    </div>
+  }
+
+  <div class="fd-split">
+    <div class="fd-lista">
+      <app-tabla-estandar
+        id="fincore-fe-documentos"
+        titulo="Documentos electrónicos"
+        modulo="Contabilidad"
+        entidad="documentos electrónicos"
+        claveMasiva="numero"
+        [datos]="filas()"
+        [columnas]="columnas"
+        [filaId]="idFila"
+        [filaClase]="claseFila"
+        [cargando]="cargando()"
+        [busqueda]="false"
+        [totalServidor]="total()"
+        [filasPorPagina]="porPagina()"
+        [paginaServidor]="pagina()"
+        [opcionesPorPagina]="tamanos"
+        [pie]="pie"
+        [accionesMasivas]="accionesMasivas"
+        textoDetalle="Vista previa"
+        (filaClick)="ver($event)"
+        (paginaCambio)="paginar($event)">
+
+        <ng-template tablaCelda="numero" let-f>
+          <button type="button" class="fin-enlace fin-mono fd-num" [class.fd-num--borrador]="!f.numero" (click)="ver(f)"
+                  [attr.aria-label]="'Vista previa de ' + nombreDoc(f)">{{ f.numero ?? 'Borrador' }}</button>
+          @if (f.tipo !== 'FACTURA') { <span class="fin-chip fin-chip--violeta fd-tipo">{{ f.tipo === 'NOTA_CREDITO' ? 'NC' : f.tipo === 'NOTA_DEBITO' ? 'ND' : 'DS' }}</span> }
+          @if (f.origen === 'NOMINA') {
+            <span class="fin-chip fin-chip--info fd-tipo" [matTooltip]="'Nómina EST · usuaria ' + (f.usuaria ?? '') + ' · con anexo por trabajador'"><mat-icon>groups</mat-icon> Nómina EST</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="cliente" let-f>
+          <span class="fd-cliente">
+            <span class="fd-cliente__nom">{{ f.cliente_nombre }}</span>
+            <small class="fin-mute fin-mono">{{ f.cliente_documento }}</small>
+          </span>
+        </ng-template>
+
+        <ng-template tablaCelda="radian" let-f>
+          @if (f.cufe_cude && f.tipo === 'FACTURA') { <span [class]="chipRadian(f.radian_estado)">{{ textoRadian(f.radian_estado) }}</span> }
+        </ng-template>
+
+        <ng-template tablaAcciones let-f>
+          <div class="fd-acc">
+            @if (editable(f.estado)) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="editar(f)"
+                      [matTooltip]="esBorrador(f.estado) ? 'Editar borrador' : 'Corregir (conserva el número)'" [attr.aria-label]="esBorrador(f.estado) ? 'Editar borrador' : 'Corregir'">
+                <mat-icon>{{ esBorrador(f.estado) ? 'edit' : 'build' }}</mat-icon></button>
+            }
+            @if (emitible(f.estado)) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono fd-ok" (click)="emitir(f)" [disabled]="ocupado() === f.id"
+                      [matTooltip]="f.numero ? 'Reenviar con su número' : 'Emitir'" [attr.aria-label]="f.numero ? 'Reenviar' : 'Emitir'">
+                <mat-icon>{{ f.numero ? 'replay' : 'send' }}</mat-icon></button>
+            }
+            @if (descartable(f)) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono fd-peligro" (click)="descartar(f)" matTooltip="Descartar borrador"
+                      aria-label="Descartar borrador"><mat-icon>delete_outline</mat-icon></button>
+            }
+            @if (f.cufe_cude) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="xml(f)" matTooltip="Descargar XML" aria-label="Descargar XML"><mat-icon>code</mat-icon></button>
+            }
+            @if (f.entry_id) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="asiento(f)" matTooltip="Ver asiento contable" aria-label="Ver asiento contable"><mat-icon>receipt_long</mat-icon></button>
+            }
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirPagina(f)" matTooltip="Abrir en página" aria-label="Abrir en página"><mat-icon>open_in_new</mat-icon></button>
+          </div>
+        </ng-template>
+
+        <ng-template tablaVacio>
+          <div class="fin-vacio">
+            <mat-icon>receipt</mat-icon>
+            <h3>No hay documentos con estos filtros</h3>
+            <p>Amplíe las fechas, quite filtros o cree una factura nueva.</p>
+            <div class="fd-fila-botones">
+              <button type="button" class="fin-btn" (click)="todasLasFechas()"><mat-icon>all_inclusive</mat-icon> Todas las fechas</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="nueva()"><mat-icon>add_card</mat-icon> Nueva factura</button>
+            </div>
+          </div>
+        </ng-template>
+      </app-tabla-estandar>
+      @if (borradoresVisibles() > 0) {
+        <p class="fin-ayuda fd-ayuda-masiva"><mat-icon>tips_and_updates</mat-icon> Marque varios borradores y use «Emitir» (o «Descartar») en la barra de la tabla para hacerlo de una vez.</p>
+      }
+    </div>
+
+    <!-- ── Vista previa lateral ─────────────────────────────────────────── -->
+    @if (selId()) {
+      <div class="fd-velo" (click)="cerrarPrevia()"></div>
+      <aside class="fd-previa" aria-label="Vista previa del documento">
+        <header class="fd-previa__cab">
+          <div class="fd-previa__tit">
+            <span class="fd-previa__etq">Vista previa</span>
+            @if (previa(); as d) {
+              <strong class="fin-mono">{{ d.numero ?? 'Borrador' }}</strong>
+              <span [class]="chipEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+              @if (admiteRadian(d)) { <span [class]="chipRadian(d.radian_estado)">{{ textoRadian(d.radian_estado) }}</span> }
+            }
+          </div>
+          <div class="fd-previa__nav">
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="mover(-1)" [disabled]="indiceSel() <= 0"
+                    matTooltip="Anterior (Alt ↑)" aria-label="Documento anterior"><mat-icon>keyboard_arrow_up</mat-icon></button>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="mover(1)" [disabled]="indiceSel() >= filas().length - 1"
+                    matTooltip="Siguiente (Alt ↓)" aria-label="Documento siguiente"><mat-icon>keyboard_arrow_down</mat-icon></button>
+            @if (previa(); as d) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirPagina(d)" matTooltip="Abrir en página"
+                      aria-label="Abrir en página"><mat-icon>open_in_new</mat-icon></button>
+            }
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarPrevia()" matTooltip="Cerrar (Esc)"
+                    aria-label="Cerrar la vista previa"><mat-icon>close</mat-icon></button>
+          </div>
+        </header>
+
+        <div class="fd-previa__cuerpo" [class.fd-atenuado]="cargandoPrevia() && !!previa()">
+          @if (cargandoPrevia() && !previa()) {
+            <div class="fd-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto fd-esq-hoja"></div></div>
+          } @else if (errorPrevia()) {
+            <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div>
+          } @else if (previa(); as d) {
+            <!-- Acciones según el estado -->
+            <div class="fd-acciones">
+              @if (esBorrador(d.estado)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="emitir(d)" [disabled]="ocupado() === d.id">
+                  <mat-icon>{{ d.numero ? 'replay' : 'send' }}</mat-icon> {{ d.numero ? 'Reenviar ' + d.numero : 'Emitir' }}</button>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="editar(d)"><mat-icon>edit</mat-icon> Editar</button>
+                @if (!d.numero && descartable(d)) {
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fd-peligro" (click)="descartar(d)"><mat-icon>delete_outline</mat-icon> Descartar</button>
+                }
+              } @else if (d.estado === 'RECHAZADO_DIAN') {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="editar(d)"><mat-icon>build</mat-icon> Corregir</button>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="emitir(d)" [disabled]="ocupado() === d.id"><mat-icon>replay</mat-icon> Reenviar sin cambios</button>
+              } @else if (emitible(d.estado)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="emitir(d)" [disabled]="ocupado() === d.id"><mat-icon>replay</mat-icon> Reintentar emisión</button>
+              }
+              @if (d.numero && descartable(d)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" [title]="d.sin_salida ?? ''" (click)="descartar(d)" [disabled]="ocupado() === d.id"><mat-icon>delete</mat-icon> Descartar</button>
+              }
+              @if (entregable(d.estado)) {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="entregar(d)"><mat-icon>forward_to_inbox</mat-icon> {{ d.estado === 'ENTREGADO_CLIENTE' ? 'Entregar de nuevo' : 'Entregar' }}</button>
+              }
+              @if (admiteRadian(d)) {
+                @for (ev of siguientesRadian(d.radian_estado); track ev.codigo) {
+                  <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--peligro]="ev.codigo === '031'" (click)="registrarRadian(d, ev)" [matTooltip]="ev.ayuda">
+                    <mat-icon>{{ ev.icono }}</mat-icon> {{ ev.codigo }} · {{ ev.codigo === '030' ? 'Acuse' : ev.codigo === '032' ? 'Recibo' : ev.codigo === '033' ? 'Aceptación' : 'Reclamo' }}
+                  </button>
+                }
+              }
+              @if (admiteNotaCredito(d)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="notaCredito(d)"><mat-icon>assignment_return</mat-icon> Nota crédito</button>
+              }
+              @if (d.cufe_cude) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="xml(d)"><mat-icon>code</mat-icon> XML</button>
+              }
+              @if (d.entry_id) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="asiento(d)"><mat-icon>receipt_long</mat-icon> Asiento</button>
+              }
+              @if (d.origen === 'NOMINA') {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="anexoCsv(d)"><mat-icon>download</mat-icon> Anexo (CSV)</button>
+              }
+            </div>
+
+            @if (d.origen === 'NOMINA') {
+              <div class="fin-aviso fin-aviso--info">
+                <mat-icon>groups</mat-icon>
+                <span>Factura de nómina EST para la usuaria <strong>{{ d.usuaria }}</strong>: costo real de la liquidación más AIU.
+                  <button type="button" class="fin-enlace" (click)="abrirPagina(d)">Ver el anexo por trabajador →</button></span>
+              </div>
+            }
+
+            @if (d.estado === 'RECHAZADO_DIAN') {
+              <div class="fin-aviso fin-aviso--error">
+                <mat-icon>gpp_bad</mat-icon>
+                <div class="fd-aviso-txt">
+                  <strong>Rechazado por el canal. «Corregir» lo abre en el editor con el mismo número; al guardar vuelve a borrador y se reenvía.</strong>
+                  @for (r of rechazo(d); track r.codigo) {
+                    <span><code>{{ r.codigo }}</code> {{ r.texto }}</span>
+                    @if (r.accion) { <small>→ {{ r.accion }}</small> }
+                  }
+                </div>
+              </div>
+            }
+            @if (d.estado === 'EN_CONTINGENCIA') {
+              <div class="fin-aviso fin-aviso--warn"><mat-icon>cloud_off</mat-icon>
+                <span>En contingencia: {{ ultimoEvento(d)?.detalle ?? 'el canal no respondió' }}. Conserva su número; reintente cuando el canal esté disponible.</span></div>
+            }
+            @if (d.referencia; as ref) {
+              <div class="fin-aviso fin-aviso--info"><mat-icon>link</mat-icon>
+                <span>Corrige la factura <button type="button" class="fin-enlace" (click)="selId.set(ref.id)">{{ ref.numero }}</button> del {{ fecha(ref.fecha_emision) }}.</span></div>
+            }
+            @if (d.notas.length) {
+              <div class="fin-aviso fin-aviso--info"><mat-icon>assignment_return</mat-icon>
+                <span>Notas asociadas:
+                  @for (n of d.notas; track n.id; let ultimo = $last) {
+                    <button type="button" class="fin-enlace fin-mono" (click)="selId.set(n.id)">{{ n.numero ?? 'borrador' }}</button> ({{ pesos(n.total) }}){{ ultimo ? '' : ', ' }}
+                  }
+                </span></div>
+            }
+
+            @if (vistaPrevia(); as v) {
+              <app-fin-fe-representacion [vista]="v" [empresa]="ctx.empresa()" />
+            }
+
+            <div class="fd-meta">
+              <button type="button" class="fin-enlace" (click)="tercero(d.cliente_id)"><mat-icon>person</mat-icon> Ficha del cliente</button>
+              @if (ultimoEvento(d); as ev) {
+                <span class="fin-mute">Último evento: {{ ev.tipo.toLowerCase() }} · {{ fechaHora(ev.fecha) }}</span>
+              }
+              <button type="button" class="fin-enlace" (click)="abrirPagina(d)">Línea de tiempo completa →</button>
+            </div>
+          }
+        </div>
+      </aside>
+    }
+  </div>
+</div>
+
+@if (ncDoc(); as d) {
+  <app-fin-fe-nota-credito [doc]="d" (cerrar)="ncDoc.set(null)" (emitida)="notaEmitida($event)" />
+}

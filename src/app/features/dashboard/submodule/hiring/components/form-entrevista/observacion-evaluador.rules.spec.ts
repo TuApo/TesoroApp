@@ -1,9 +1,17 @@
 import {
   campoMotivoContrario,
   campoMotivoDe,
+  CODIGO_BLOQUEO_NO_APLICA,
+  CODIGO_MOTIVO_NO_APLICA,
+  esRechazoNoAplica,
   ESTADOS_OBSERVACION,
+  limpiarTexto,
   MAX_MOTIVO,
+  mensajeDelRechazo,
+  MIN_MOTIVO_NO_APLICA,
+  motivoNoAplicaSuficiente,
   observacionCompleta,
+  pasaAAplica,
 } from './observacion-evaluador.rules';
 
 describe('observación del evaluador', () => {
@@ -49,5 +57,37 @@ describe('observación del evaluador', () => {
     expect(campoMotivoContrario('NO_APLICA')).toBe('motivoEspera');
     expect(campoMotivoContrario('EN_ESPERA')).toBe('motivoNoAplica');
     expect(campoMotivoContrario('APLICA')).toBeNull();
+  });
+});
+
+describe('NO APLICA con trazabilidad (REQ-001)', () => {
+  it('el motivo del NO APLICA tiene que ser detallado', () => {
+    expect(motivoNoAplicaSuficiente('no sirve')).toBeFalse();
+    expect(motivoNoAplicaSuficiente(' '.repeat(20) + 'x'.repeat(MIN_MOTIVO_NO_APLICA - 1))).toBeFalse();
+    expect(motivoNoAplicaSuficiente('MEDIDAS CORRECTIVAS')).toBeTrue();
+    expect(motivoNoAplicaSuficiente('x'.repeat(MAX_MOTIVO + 1))).toBeFalse();
+    expect(observacionCompleta('NO_APLICA', { motivoNoAplica: 'no sirve' })).toBeFalse();
+    expect(limpiarTexto('  a   b \n c ')).toBe('a b c');
+  });
+
+  it('solo frena al PONER APLICA', () => {
+    expect(pasaAAplica('APLICA', '')).toBeTrue();
+    expect(pasaAAplica('APLICA', 'NO_APLICA')).toBeTrue();
+    expect(pasaAAplica('APLICA', 'APLICA')).toBeFalse();
+    expect(pasaAAplica('NO_APLICA', 'APLICA')).toBeFalse();
+    expect(pasaAAplica('EN_ESPERA', null)).toBeFalse();
+  });
+
+  it('reconoce el 409 y el 422 de ms-hr aunque el upsert les quite el código', () => {
+    const bloqueo = 'Candidato bloqueado por NO APLICA (proceso 211: «MEDIDAS CORRECTIVAS»). No se puede marcarla APLICA'
+      + ' sin autorización de Gestión Humana. Pida el levantamiento de la restricción desde la Entrevista.';
+    expect(esRechazoNoAplica({ status: 409, error: { ok: false, error: bloqueo } })).toBe('BLOQUEO');
+    expect(esRechazoNoAplica({ status: 409, error: { codigo: CODIGO_BLOQUEO_NO_APLICA } })).toBe('BLOQUEO');
+    expect(mensajeDelRechazo({ status: 409, error: { ok: false, error: bloqueo } })).toBe(bloqueo);
+    const motivo = 'El motivo del NO APLICA es obligatorio: escriba por qué el candidato no es apto (mínimo 15 caracteres).';
+    expect(esRechazoNoAplica({ status: 422, error: { ok: false, error: motivo } })).toBe('MOTIVO');
+    expect(esRechazoNoAplica({ status: 422, error: { codigo: CODIGO_MOTIVO_NO_APLICA } })).toBe('MOTIVO');
+    expect(esRechazoNoAplica({ status: 409, error: { error: 'No se puede guardar la entrevista: falta foto.' } })).toBeNull();
+    expect(esRechazoNoAplica({ status: 500, error: { error: bloqueo } })).toBeNull();
   });
 });

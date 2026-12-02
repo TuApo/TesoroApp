@@ -1,0 +1,119 @@
+/* Copia del diseño de la cámara del formulario de vacantes (Tu-Apo-Web, form-vacancies-v2.css). */
+:host {
+  --verde: #8dd603;
+  --verde-oscuro: #0f5e15;
+  --gris: #5C6B63;
+  --blanco: #fff;
+  --linea: #DCE3DD;
+  display: block; height: 100%;
+}
+.camara {
+  position: fixed; inset: 0; z-index: 1000; background: #000;
+  display: grid; place-items: center; font-family: inherit;
+}
+.camara video { width: 100%; height: 100%; object-fit: cover; }
+.camara video.espejo { transform: scaleX(-1); }
+.camara video.oculto { visibility: hidden; }
+
+/* El marco marca la zona que se guarda: fuera queda oscurecido para que se vea qué entra. */
+.camara-guia {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 86vw; max-width: 720px; aspect-ratio: 85.6 / 54;
+  border: 3px dashed #fff; border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55);
+  transition: border-color .15s;
+}
+.camara-guia.ok { border-color: #22c55e; border-style: solid; border-width: 4px; }
+/* Contraseña de la Registraduría: hoja casi cuadrada (un poco más alta que ancha). */
+.camara-guia.contrasena { width: min(80vw, 58vh); max-width: 560px; aspect-ratio: 11 / 12; }
+
+.camara-tipo {
+  display: inline-flex; padding: 3px; gap: 3px; border-radius: 999px;
+  background: rgba(0, 0, 0, .6); border: 1px solid rgba(255, 255, 255, .35);
+}
+.camara-tipo button {
+  border: 0; border-radius: 999px; padding: 7px 16px; min-height: 36px; cursor: pointer;
+  background: transparent; color: #fff; font: inherit; font-size: 14px; font-weight: 700;
+}
+.camara-tipo button.activo { background: var(--blanco); color: var(--verde-oscuro); }
+.camara-tipo button:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+
+.camara-cabecera {
+  position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: 92vw;
+}
+.camara-paso {
+  color: var(--verde-oscuro); background: var(--verde); font-weight: 800; font-size: 13px;
+  padding: 6px 14px; border-radius: 999px; letter-spacing: .02em;
+}
+.camara-ayuda {
+  margin: 0; color: #fff; font-size: 14px; text-align: center;
+  background: rgba(0, 0, 0, .55); padding: 10px 16px; border-radius: 999px; max-width: 88vw;
+}
+.camara-encuadre {
+  position: absolute; bottom: calc(92px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  margin: 0; color: #fff; font-size: 14px; text-align: center; line-height: 1.35;
+  background: rgba(0, 0, 0, .65); padding: 10px 16px; border-radius: 14px; width: max-content; max-width: 88vw;
+}
+.camara-encuadre.ok { background: rgba(21, 128, 61, .9); }
+.camara-encuadre.error { background: rgba(185, 28, 28, .9); }
+
+.camara-botones {
+  position: absolute; bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); display: flex; gap: 12px;
+}
+.camara-botones.estatico { position: static; transform: none; justify-content: center; margin-top: 20px; }
+.btn {
+  min-width: 150px; font: inherit; font-weight: 700; font-size: 16px;
+  border-radius: 999px; padding: 15px 18px; border: 1.5px solid transparent; cursor: pointer;
+}
+.btn-atras { background: var(--blanco); border-color: var(--linea); color: var(--gris); }
+.btn-sigue { background: var(--verde); color: var(--verde-oscuro); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:active:not(:disabled) { transform: scale(.99); }
+
+/* Revisión de las dos caras. */
+.revision {
+  position: absolute; inset: 0; overflow: auto; background: #0b0f0c; color: #fff;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center;
+}
+.revision h2 { margin: 0 0 6px; font-size: 20px; }
+.revision-ayuda { margin: 0 0 18px; color: #c9d3cc; font-size: 14px; text-align: center; }
+.revision-caras { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; width: 100%; max-width: 1100px; }
+.revision-cara {
+  margin: 0; flex: 1 1 320px; max-width: 520px; background: #151b17; border-radius: 14px; padding: 10px;
+}
+.revision-cara img { width: 100%; border-radius: 10px; display: block; }
+.revision-cara figcaption {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700;
+}
+.btn-repetir {
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--verde); background: transparent; border: 1.5px solid var(--verde); border-radius: 999px;
+  padding: 6px 12px; cursor: pointer;
+}
+.btn-repetir mat-icon { font-size: 18px; width: 18px; height: 18px; }
+
+/* Pausa entre frente y reverso. */
+.voltear {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 16px;
+  background: rgba(0, 0, 0, .78); color: #fff;
+}
+.voltear-caja {
+  width: min(440px, 92vw); background: #0f1a12; border: 2px solid var(--verde); border-radius: 18px;
+  padding: 20px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
+  animation: aparecer .25s ease-out;
+}
+.voltear-ok {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--verde); color: var(--verde-oscuro); font-size: 32px; font-weight: 900;
+}
+.voltear h2 { margin: 0; font-size: 22px; }
+.voltear img { width: 70%; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .2); }
+.voltear p { margin: 0; font-size: 18px; line-height: 1.4; }
+.voltear p span { font-size: 14px; color: #c9d3cc; }
+.voltear-botones { display: flex; gap: 10px; width: 100%; margin-top: 4px; }
+.voltear-botones .btn { min-width: 0; flex: 1; padding: 14px 10px; font-size: 15px; }
+@keyframes aparecer { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+.revision-error { margin: 14px 0 0; color: #fecaca; background: rgba(185, 28, 28, .35); padding: 10px 14px; border-radius: 12px; }

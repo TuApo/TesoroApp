@@ -1,14 +1,14 @@
 <!-- Campana del top bar -->
 <button type="button" class="campana" cdkOverlayOrigin #origen="cdkOverlayOrigin"
-        [class.campana--alerta]="conteos().INMEDIATA > 0 && sinLeer() > 0"
+        [class.campana--alerta]="enAlerta()"
         [attr.aria-expanded]="abierto()" aria-haspopup="dialog"
-        [attr.aria-label]="sinLeer() > 0 ? sinLeer() + ' notificaciones sin leer' : 'Notificaciones'"
-        [matTooltip]="sinLeer() > 0 ? sinLeer() + ' sin leer' : 'Notificaciones'"
+        [attr.aria-label]="etiquetaAria()"
+        [matTooltip]="etiquetaGlobo()"
         (click)="alternar()">
   <mat-icon>notifications</mat-icon>
-  @if (sinLeer() > 0) {
-    <span class="globo" [class.globo--alerta]="conteos().INMEDIATA > 0">
-      {{ sinLeer() > 99 ? '99+' : sinLeer() }}
+  @if (totalGlobo() > 0) {
+    <span class="globo" [class.globo--alerta]="enAlerta()">
+      {{ totalGlobo() > 99 ? '99+' : totalGlobo() }}
     </span>
   }
 </button>
@@ -17,6 +17,8 @@
              [cdkConnectedOverlayOrigin]="origen"
              [cdkConnectedOverlayOpen]="abierto()"
              [cdkConnectedOverlayHasBackdrop]="true"
+             [cdkConnectedOverlayPush]="true"
+             [cdkConnectedOverlayViewportMargin]="8"
              cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
              [cdkConnectedOverlayPositions]="[
                { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 10 },
@@ -69,14 +71,53 @@
     }
 
     <div class="panel__cuerpo">
+      <!-- Lo que aporta el módulo abierto (CampanaModulosService). -->
+      @for (s of secciones(); track s.id) {
+        <section class="grupo sec-modulo" [attr.aria-label]="s.titulo">
+          <h3 class="grupo__titulo sec-modulo__titulo">
+            {{ s.titulo }}
+            @if (s.total() > 0) { <span class="grupo__cuenta">{{ s.total() }}</span> }
+            @if (s.resumen()) { <span class="sec-modulo__resumen">{{ s.resumen() }}</span> }
+          </h3>
+          @if (s.error() && !s.avisos().length) {
+            <p class="sec-modulo__nota"><mat-icon>cloud_off</mat-icon> {{ s.error() }}</p>
+          }
+          @for (a of s.avisos(); track a.clave) {
+            <button type="button" class="sec-aviso" [attr.data-sev]="a.severidad" (click)="abrirAvisoModulo(s, a)">
+              <span class="sec-aviso__icono"><mat-icon>{{ a.icono }}</mat-icon></span>
+              <span class="sec-aviso__texto">
+                <span class="sec-aviso__titulo">{{ a.titulo }}</span>
+                @if (a.detalle) { <span class="sec-aviso__detalle">{{ a.detalle }}</span> }
+              </span>
+              <mat-icon class="sec-aviso__ir">arrow_forward</mat-icon>
+            </button>
+          } @empty {
+            @if (s.cargando()) {
+              <p class="sec-modulo__nota">Cargando…</p>
+            } @else if (!s.error()) {
+              <p class="sec-modulo__nota"><mat-icon>task_alt</mat-icon> {{ s.textoVacio }}</p>
+            }
+          }
+          @if (s.verTodos; as vt) {
+            <button type="button" class="enlace sec-modulo__todos" (click)="verTodosModulo(s)">
+              {{ vt.etiqueta() }} <mat-icon>arrow_forward</mat-icon>
+            </button>
+          }
+        </section>
+      }
+
       @if (cargando() && bandejaVacia()) {
         <p class="estado" aria-live="polite">Cargando tus notificaciones…</p>
       } @else if (bandejaVacia()) {
-        <div class="estado estado--vacio">
-          <mat-icon>notifications_none</mat-icon>
-          <p class="estado__titulo">Estás al día</p>
-          <p class="estado__texto">Aquí aparecerán los avisos de tus módulos, con lo urgente arriba.</p>
-        </div>
+        @if (secciones().length) {
+          <p class="sec-modulo__nota">No hay notificaciones de la plataforma.</p>
+        } @else {
+          <div class="estado estado--vacio">
+            <mat-icon>notifications_none</mat-icon>
+            <p class="estado__titulo">Estás al día</p>
+            <p class="estado__texto">Aquí aparecerán los avisos de tus módulos, con lo urgente arriba.</p>
+          </div>
+        }
       } @else if (vacioPorFiltro()) {
         <div class="estado estado--vacio">
           <mat-icon>filter_alt_off</mat-icon>

@@ -52,10 +52,8 @@ export class CatalogoComponent implements OnInit, OnDestroy {
 
   /** Definición para la tabla estándar del proyecto (filtros, orden, export). */
   readonly columnasTabla: ColumnDefinition[] = [
-    { name: 'nombre',   header: 'Documento',        type: 'custom', filterable: true,  sortable: true,  width: '40%' },
-    { name: 'modo',     header: 'Cómo se construye', type: 'custom', filterable: true, sortable: true,  width: '20%' },
-    { name: 'motor',    header: 'Generado por',     type: 'custom', filterable: true,  sortable: true,  width: '20%' },
-    { name: 'acciones', header: 'Acciones',         type: 'custom', filterable: false, sortable: false, width: '20%', align: 'center' },
+    { name: 'nombre',   header: 'Documento', type: 'custom', filterable: true,  sortable: true,  width: '85%' },
+    { name: 'acciones', header: 'Ver',       type: 'custom', filterable: false, sortable: false, width: '15%', align: 'center' },
   ];
 
   /**
@@ -85,7 +83,14 @@ export class CatalogoComponent implements OnInit, OnDestroy {
   cargar(): void {
     this.cargando.set(true);
     this.srv.listar().subscribe({
-      next: p => { this.plantillas.set(p); this.cargando.set(false); },
+      // Solo las plantillas HTML que hoy usa contratación. Las de la primera
+      // versión del módulo (PDF_FORM, OVERLAY, HTML, RICH) nunca generaron nada.
+      next: p => {
+        this.plantillas.set(p
+          .filter(x => x.modo === 'HTML_EXCEL' && x.activa)
+          .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+        this.cargando.set(false);
+      },
       error: () => {
         this.cargando.set(false);
         this.snack.open('No se pudo cargar el catálogo de documentos.', 'Cerrar', { duration: 6000 });
@@ -104,7 +109,7 @@ export class CatalogoComponent implements OnInit, OnDestroy {
    */
   verDocumento(p: Plantilla): void {
     this.cargandoVisor.set(p.id);
-    this.srv.previsualizarPlantilla(p.id).subscribe({
+    this.srv.plantillaEnBlanco(p.clave).subscribe({
       next: blob => {
         this.cargandoVisor.set(null);
         this.cerrarVisor();
@@ -132,7 +137,8 @@ export class CatalogoComponent implements OnInit, OnDestroy {
     try {
       if (err?.error instanceof Blob) {
         const texto = await err.error.text();
-        return JSON.parse(texto)?.message ?? texto;
+        const j = JSON.parse(texto);
+        return j?.message ?? j?.error ?? texto;
       }
       return (err?.error as { message?: string })?.message
         ?? 'Este documento aún no tiene una versión con su formato cargado.';
@@ -152,7 +158,7 @@ export class CatalogoComponent implements OnInit, OnDestroy {
     if (!v) return;
     const a = document.createElement('a');
     a.href = v.url;
-    a.download = `${v.plantilla.clave}-previsualizacion.pdf`;
+    a.download = `${v.plantilla.clave}-en-blanco.pdf`;
     a.click();
   }
 

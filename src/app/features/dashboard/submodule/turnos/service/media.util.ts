@@ -6,3 +6,9 @@ export function idYoutube(url: string | null): string | null {
   const m = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/.exec(url);
   return m ? m[1] : null;
 }
+
+/** Esta pieza no se puede ver sin internet: se salta y se avisa (plan de turnos sin internet §6.6). */
+export function requiereInternet(p: { tipo: string; url: string | null }): boolean {
+  if (p.tipo === 'YOUTUBE' || p.tipo === 'VIMEO') return true;
+  return /^https?:\/\//i.test(p.url ?? '');
+}

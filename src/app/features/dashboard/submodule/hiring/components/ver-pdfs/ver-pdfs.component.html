@@ -98,14 +98,36 @@
                 </p>
               </div>
             }
-            <!-- PDF -->
-            @if (isPdf(doc)) {
-              <!-- Error específico de carga -->
-              @if (loadError) {
+            <!-- Error al bajar el documento (cualquier tipo) -->
+            @if (loadError) {
+              <div class="generic-preview">
+                <mat-icon class="big-icon">error_outline</mat-icon>
+                <p class="info-text">
+                  {{ loadError }}
+                </p>
+                <button
+                  mat-raised-button
+                  color="primary"
+                  type="button"
+                  (click)="retry()">
+                  Reintentar
+                </button>
+              </div>
+            } @else if (isPdf(doc)) {
+              <!-- PDF -->
+              @if (currentSafeUrl) {
+                <iframe
+                  class="pdf-frame"
+                  [src]="currentSafeUrl"
+                  title="Vista previa PDF"
+                  (load)="onIframeLoaded()">
+                </iframe>
+              } @else if (!loading) {
+                <!-- No se pudo construir la URL -->
                 <div class="generic-preview">
-                  <mat-icon class="big-icon">error_outline</mat-icon>
+                  <mat-icon class="big-icon">picture_as_pdf</mat-icon>
                   <p class="info-text">
-                    {{ loadError }}
+                    No fue posible cargar la vista previa del PDF.
                   </p>
                   <button
                     mat-raised-button
@@ -115,47 +137,35 @@
                     Descargar PDF
                   </button>
                 </div>
+              }
+            } @else if (!loading) {
+              <!-- NO PDF -->
+              @if (isImage(doc)) {
+                <!-- Imagen (de la API: el blob: ya bajado con token) -->
+                @if (imageSrc(doc); as src) {
+                  <img
+                    class="image-preview"
+                    [src]="src"
+                    [alt]="doc.title" />
+                }
               } @else {
-                @if (currentSafeUrl) {
-                  <iframe
-                    class="pdf-frame"
-                    [src]="currentSafeUrl"
-                    title="Vista previa PDF"
-                    (load)="onIframeLoaded()">
-                  </iframe>
-                } @else {
-                  <div class="generic-preview">
-                    <mat-icon class="big-icon">picture_as_pdf</mat-icon>
-                    <p class="info-text">
-                      No fue posible cargar la vista previa del PDF.
-                    </p>
+                <!-- Excel / otros -->
+                <div class="generic-preview">
+                  <mat-icon class="big-icon">
+                    {{ getIcon(doc) }}
+                  </mat-icon>
+                  <p class="info-text">
+                    Vista previa no disponible para este tipo de archivo.
+                  </p>
+                  @if (isExcel(doc)) {
                     <button
                       mat-raised-button
                       color="primary"
                       type="button"
                       (click)="download(doc)">
-                      Descargar PDF
+                      Descargar Excel
                     </button>
-                  </div>
-                }
-                <!-- No se pudo construir la URL -->
-              }
-              <!-- PDF sin error -->
-            } @else {
-              <!-- Imagen -->
-              @if (isImage(doc)) {
-                <img
-                  class="image-preview"
-                  [src]="doc.file_url"
-                  [alt]="doc.title" />
-                } @else {
-                  <div class="generic-preview">
-                    <mat-icon class="big-icon">
-                      {{ getIcon(doc) }}
-                    </mat-icon>
-                    <p class="info-text">
-                      Vista previa no disponible para este tipo de archivo.
-                    </p>
+                  } @else {
                     <button
                       mat-raised-button
                       color="primary"
@@ -163,12 +173,11 @@
                       (click)="openInNewTab(doc)">
                       Abrir en nueva pestaña
                     </button>
-                  </div>
-                }
-                <!-- Excel / otros -->
+                  }
+                </div>
               }
-              <!-- NO PDF -->
-            </div>
+            }
+          </div>
           }
         </section>
       </div>

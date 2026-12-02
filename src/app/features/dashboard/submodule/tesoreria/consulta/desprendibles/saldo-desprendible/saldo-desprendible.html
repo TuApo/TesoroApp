@@ -1,0 +1,84 @@
+<section class="tsr-tarjeta sd" aria-labelledby="sd-titulo" [attr.aria-busy]="cargando()">
+  <h2 id="sd-titulo"><mat-icon>receipt_long</mat-icon> Saldo con tesorería según el último desprendible</h2>
+  <app-tes-modo-prueba [compacto]="true" />
+
+  @if (cargando()) {
+    <p class="tes-parrafo sd-cargando" role="status">
+      <mat-icon class="sd-girando">progress_activity</mat-icon> Leyendo el último desprendible de nómina…
+    </p>
+  } @else if (noDisponibleEnServidor()) {
+    <p class="tes-nota" role="status"><mat-icon>info</mat-icon>
+      <span>Esta lectura todavía no está disponible en el servidor. Mientras tanto, abre el desprendible desde la tabla.</span></p>
+  } @else if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">No se pudo leer el desprendible</span><span class="detalle">{{ e.mensaje }}</span>
+        <div class="tes-reintento"><button type="button" class="tsr-boton pequeno" (click)="reintentar()">
+          <mat-icon>refresh</mat-icon> Reintentar</button></div>
+      </div>
+    </div>
+  } @else if (resultado(); as r) {
+    @if (r.estado !== 'LEIDO') {
+      <p class="tes-nota" role="status"><mat-icon>info</mat-icon><span>{{ r.mensaje }}</span></p>
+    }
+    @if (detalle(); as d) {
+      <p class="tes-parrafo sd-origen">
+        <strong>{{ d.concepto || d.encabezado || 'Último desprendible' }}</strong>
+        @if (d.fecha_subida) { · cargado el {{ fechaCorta(d.fecha_subida) }} }
+        · <a [href]="d.enlace" target="_blank" rel="noopener noreferrer">Ver el desprendible <mat-icon inline>open_in_new</mat-icon></a>
+      </p>
+
+      @if (d.con_detalle) {
+        <div class="tsr-cifras">
+          <div class="tsr-cifra" [class.buena]="comparacion()?.saldo_coincide" [class.aviso]="comparacion() && !comparacion()!.saldo_coincide">
+            <span class="valor">{{ pesos(d.saldo_total_final) }}</span>
+            <span class="etiqueta">Saldo total final (desprendible)</span>
+            <span class="nota">Lo que queda debiendo a tesorería después de esta quincena</span>
+          </div>
+          @if (tesoreria(); as t) {
+            <div class="tsr-cifra" [class.buena]="comparacion()?.saldo_coincide" [class.aviso]="comparacion() && !comparacion()!.saldo_coincide">
+              <span class="valor">{{ pesos(t.saldos) }}</span>
+              <span class="etiqueta">Saldo en tesorería</span>
+              <span class="nota">
+                @if (comparacion()?.saldo_coincide) { Coincide con el desprendible }
+                @else { Diferencia: {{ pesos(comparacion()?.diferencia_saldo) }} — se corrige con la carga de saldos }
+              </span>
+            </div>
+          }
+          <div class="tsr-cifra">
+            <span class="valor">{{ pesos(d.descuento_total) }}</span>
+            <span class="etiqueta">Descontado en la quincena</span>
+            <span class="nota">Mercado {{ pesos(d.adelanto_mercado) }} · Efectivo {{ pesos(d.adelanto_efectivo) }} · Saldo anterior {{ pesos(d.saldo_anterior) }}</span>
+          </div>
+          <div class="tsr-cifra">
+            <span class="valor">{{ d.fondo_empleados === null ? '—' : pesos(d.fondo_empleados) }}</span>
+            <span class="etiqueta">Fondo de empleados</span>
+            <span class="nota">Deducción del desprendible (no es saldo de tesorería)</span>
+          </div>
+        </div>
+      }
+
+      @if (tesoreria(); as t) {
+        @if (deudaDistintaDelSaldo()) {
+          <div class="tsr-alerta info sd-bloque" role="note">
+            <mat-icon>calculate</mat-icon>
+            <div>
+              <span class="titulo">La «deuda» que resta cupo en tesorería es {{ pesos(t.deuda_total) }}</span>
+              <span class="detalle">
+                Además del saldo ({{ pesos(t.saldos) }}) suma otros conceptos de la base de tesorería, entre ellos el
+                fondo de empleados: {{ pesos(t.fondos) }} (columna «fondos», del archivo de saldos) + {{ pesos(t.fondo) }}
+                (columna «fondo», de la BASE de la quincena) = {{ pesos(fondoEnTesoreria()) }}.
+                @if (comparacion()?.fondo_en_dos_columnas) {
+                  <strong>El fondo aparece en las dos columnas: puede estar contado dos veces.</strong>
+                }
+              </span>
+            </div>
+          </div>
+        }
+      } @else {
+        <p class="tes-nota"><mat-icon>person_off</mat-icon><span>Esta cédula no está en la base de tesorería.</span></p>
+      }
+    }
+  }
+</section>

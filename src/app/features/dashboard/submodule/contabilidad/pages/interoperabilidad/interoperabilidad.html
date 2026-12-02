@@ -1,0 +1,363 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>hub</mat-icon> Datos</div>
+      <h1>Recepción de archivos</h1>
+      <p>
+        Suba facturas electrónicas (XML o ZIP de la DIAN), hojas de cálculo, PDF o fotos. Cada archivo se guarda intacto con su huella,
+        se clasifica y, si es una factura, se lee con su puntaje de calidad y pasa a la bandeja de compras.
+      </p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar historial y calidad">
+        <mat-icon>refresh</mat-icon>
+      </button>
+      <button type="button" class="fin-btn" (click)="irACompras()"><mat-icon>inventory</mat-icon> Bandeja de compras</button>
+    </div>
+  </header>
+
+  <!-- ── Zona de recepción ───────────────────────────────────────────────── -->
+  <div class="io-arriba">
+    <div class="io-zona" [class.io-zona--sobre]="arrastrando()" [class.io-zona--ocupada]="enviando() > 0"
+         role="button" tabindex="0" aria-label="Soltar archivos aquí o pulsar para elegirlos"
+         (click)="elegir()" (keydown)="teclaZona($event)" (dragover)="sobre($event)" (dragenter)="sobre($event)"
+         (dragleave)="salir($event)" (drop)="soltar($event)">
+      <input #selector type="file" multiple [accept]="acepta" hidden (change)="alElegir($event)" />
+      <span class="io-zona__icono" aria-hidden="true"><mat-icon>{{ arrastrando() ? 'file_download' : 'cloud_upload' }}</mat-icon></span>
+      <strong class="io-zona__titulo">
+        @if (arrastrando()) { Suelte para recibir } @else { Arrastre aquí sus archivos o haga clic para elegirlos }
+      </strong>
+      <span class="io-zona__sub">Varios a la vez · también puede pegarlos con <kbd>Ctrl V</kbd> · máximo 60 MB cada uno</span>
+      <span class="io-zona__formatos">
+        <span class="fin-chip fin-chip--violeta"><mat-icon>receipt</mat-icon> XML UBL</span>
+        <span class="fin-chip fin-chip--violeta"><mat-icon>folder_zip</mat-icon> ZIP DIAN</span>
+        <span class="fin-chip fin-chip--info"><mat-icon>table_view</mat-icon> Excel</span>
+        <span class="fin-chip fin-chip--info"><mat-icon>table_rows</mat-icon> CSV</span>
+        <span class="fin-chip"><mat-icon>picture_as_pdf</mat-icon> PDF</span>
+        <span class="fin-chip"><mat-icon>image</mat-icon> Imágenes</span>
+      </span>
+      @if (enviando() > 0) {
+        <span class="io-zona__avance" role="status"><span class="io-giro"></span> Recibiendo {{ enviando() }} archivo(s)…</span>
+      }
+    </div>
+
+    <!-- KPI de calidad: también filtran el historial -->
+    <div class="io-kpis">
+      <button type="button" class="fin-card fin-kpi" (click)="filtrar(null)" [attr.aria-pressed]="!filtro()">
+        <span class="fin-kpi__nombre">Archivos recibidos</span>
+        <span class="fin-kpi__valor">{{ cargando() ? '—' : kpis().archivos }}</span>
+        <span class="fin-kpi__pie">{{ kpis().docs }} documento(s) leídos</span>
+      </button>
+      <button type="button" class="fin-card fin-kpi" (click)="pestana.set('calidad')">
+        <span class="fin-kpi__nombre">Calidad promedio</span>
+        <span class="fin-kpi__valor" [class]="'fin-kpi__valor' + (kpis().promedio !== null ? ' io-tono--' + tonoPuntaje(kpis().promedio ?? 0) : '')">
+          {{ kpis().promedio === null ? '—' : kpis().promedio }}<small>/100</small>
+        </span>
+        <span class="fin-kpi__pie">{{ kpis().aceptados }} aceptados · umbral {{ umbralAcepta() }}</span>
+      </button>
+      <button type="button" class="fin-card fin-kpi" (click)="filtrar({ etiqueta: 'Archivos en cuarentena', estado: 'CUARENTENA' })">
+        <span class="fin-kpi__nombre">Cuarentena / rechazo</span>
+        <span class="fin-kpi__valor" [class.io-tono--warn]="kpis().cuarentena + kpis().rechazados > 0">{{ kpis().cuarentena + kpis().rechazados }}</span>
+        <span class="fin-kpi__pie">{{ kpis().cuarentena }} en cuarentena · {{ kpis().rechazados }} rechazados</span>
+      </button>
+      <button type="button" class="fin-card fin-kpi" (click)="filtrar({ etiqueta: 'Hojas de cálculo', clasificaciones: ['EXCEL', 'CSV'] })">
+        <span class="fin-kpi__nombre">Hojas de cálculo</span>
+        <span class="fin-kpi__valor" [class.io-tono--info]="kpis().hojas > 0">{{ kpis().hojas }}</span>
+        <span class="fin-kpi__pie">{{ kpis().soportes }} PDF/foto para lectura IA · {{ kpis().errores }} con error</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Resultado de lo recibido en esta sesión ─────────────────────────── -->
+  @if (envios().length) {
+    <section class="fin-card" aria-labelledby="io-envios">
+      <div class="fin-card__cab">
+        <h2 id="io-envios"><mat-icon>fact_check</mat-icon> Lo que acaba de recibir</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="limpiarEnvios()" [disabled]="enviando() === envios().length">
+          <mat-icon>clear_all</mat-icon> Limpiar
+        </button>
+      </div>
+      <ul class="io-envios">
+        @for (e of envios(); track e.clave) {
+          <li class="io-envio" [class]="'io-envio io-envio--' + tonoEnvio(e)">
+            <div class="io-envio__cab">
+              <mat-icon class="io-envio__icono" [class.io-girando]="e.estado === 'ENVIANDO'">{{ iconoEnvio(e) }}</mat-icon>
+              <div class="io-envio__txt">
+                <strong [title]="e.nombre">{{ e.nombre }}</strong>
+                <span class="io-envio__meta">
+                  {{ tamano(e.tamano) }}
+                  @if (e.resultado; as r) {
+                    · <span class="fin-chip">{{ textoClase(r.clasificacion) }}</span>
+                    <span [class]="chipEstado(r.estado)">{{ textoEstado(r.estado) }}</span>
+                  } @else if (e.estado === 'ESPERA') {
+                    · en espera
+                  } @else if (e.estado === 'ENVIANDO') {
+                    · enviando…
+                  }
+                </span>
+              </div>
+              @if (e.resultado; as r) {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="verArchivoDeEnvio(r)">
+                  <mat-icon>{{ esHoja(r.clasificacion) ? 'table_view' : 'visibility' }}</mat-icon>
+                  {{ esHoja(r.clasificacion) ? 'Vista previa' : 'Ver archivo' }}
+                </button>
+              }
+              @if (e.estado === 'LISTO' || e.estado === 'ERROR') {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarEnvio(e.clave)" aria-label="Quitar de la lista">
+                  <mat-icon>close</mat-icon>
+                </button>
+              }
+            </div>
+
+            @if (e.estado === 'ERROR') {
+              <p class="io-envio__msj io-envio__msj--error">{{ e.error }}</p>
+            } @else if (e.resultado; as r) {
+              @if (r.estado === 'DUPLICADO') {
+                <div class="fin-aviso fin-aviso--info io-dup">
+                  <mat-icon>content_copy</mat-icon>
+                  <span>
+                    <strong>Ya se había recibido</strong> el {{ cuandoDuplicado(r.mensaje) }}: el contenido es idéntico (misma huella sha256), así que
+                    no se vuelve a procesar para no duplicar facturas ni asientos. Abajo, lo que se leyó entonces.
+                  </span>
+                </div>
+              } @else if (r.mensaje) {
+                <p class="io-envio__msj">{{ r.mensaje }}</p>
+              }
+              @if (esHoja(r.clasificacion)) {
+                <div class="io-doc__acciones">
+                  <span class="fin-ayuda">Para cargar hojas de cálculo contables (plan de cuentas, terceros, saldos, cartera…) use Migración y pruebas.</span>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="irAMigracion()"><mat-icon>move_up</mat-icon> Migración y pruebas</button>
+                </div>
+              }
+
+              @for (d of r.documentos; track docId(d)) {
+                <div class="io-doc">
+                  <div class="io-doc__fila">
+                    <span class="io-doc__tipo">{{ textoTipoDoc(d) }}@if (d.numero) { <span class="fin-mono"> {{ d.numero }}</span> }</span>
+                    @if (d.emisor || d.emisor_nit) {
+                      <span class="io-doc__emisor">{{ d.emisor || 'Emisor' }}@if (d.emisor_nit) { <span class="fin-mute fin-mono"> · NIT {{ d.emisor_nit }}</span> }</span>
+                    }
+                    <span class="io-hueco"></span>
+                    @if (d.total !== undefined && d.total !== null) { <span class="fin-cifra io-doc__total">{{ pesos(d.total) }}</span> }
+                    <span class="io-puntaje" [class]="'io-puntaje io-puntaje--' + tonoPuntaje(d.quality_score)" [attr.aria-label]="'Calidad ' + d.quality_score + ' de 100'"
+                          [matTooltip]="ayudaPuntaje()">
+                      <span class="io-puntaje__barra"><span [style.width.%]="d.quality_score"></span></span>
+                      <span class="fin-cifra">{{ d.quality_score }}</span>
+                    </span>
+                    <span [class]="chipEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+                  </div>
+                  @if (d.hallazgos?.length) {
+                    <ul class="io-hallazgos">
+                      @for (h of d.hallazgos; track h.codigo) {
+                        <li><span class="fin-chip fin-chip--warn">{{ h.codigo }}</span> {{ h.mensaje }} <span class="fin-mute fin-cifra">−{{ h.peso }}</span></li>
+                      }
+                    </ul>
+                  } @else if (d.hallazgos) {
+                    <p class="io-limpio"><mat-icon>verified</mat-icon> Sin hallazgos: CUFE, NIT, DV y cuadre de líneas correctos.</p>
+                  }
+                  @if (d.factura_compra_id) {
+                    <div class="io-doc__acciones">
+                      <span class="fin-ayuda">Quedó en la bandeja de compras con la cuenta sugerida, lista para causar.</span>
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="irACompras(d.factura_compra_id)">
+                        <mat-icon>inventory</mat-icon> Abrir en compras
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="io-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Historial / Calidad ─────────────────────────────────────────────── -->
+  <div class="io-pestanas" role="tablist" aria-label="Historial o calidad">
+    <button type="button" role="tab" class="io-pestana" [class.activa]="pestana() === 'historial'" [attr.aria-selected]="pestana() === 'historial'"
+            (click)="pestana.set('historial')">
+      <mat-icon>history</mat-icon> Historial de archivos <span class="fin-chip">{{ archivos().length }}</span>
+    </button>
+    <button type="button" role="tab" class="io-pestana" [class.activa]="pestana() === 'calidad'" [attr.aria-selected]="pestana() === 'calidad'"
+            (click)="pestana.set('calidad')">
+      <mat-icon>insights</mat-icon> Tablero de calidad
+    </button>
+  </div>
+
+  @if (pestana() === 'historial') {
+    @if (filtro(); as f) {
+      <div class="io-filtro">
+        <mat-icon>filter_alt</mat-icon> Mostrando: <strong>{{ f.etiqueta }}</strong> ({{ archivosVista().length }})
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="filtro.set(null)"><mat-icon>close</mat-icon> Quitar filtro</button>
+      </div>
+    }
+    <app-tabla-estandar
+      id="fincore-archivos"
+      titulo="Archivos recibidos"
+      modulo="Contabilidad"
+      entidad="archivos"
+      [datos]="archivosVista()"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [cargando]="cargando()"
+      [seleccionable]="false"
+      busqueda="Buscar por nombre, tipo, estado…"
+      (filaClick)="verDetalle($event)">
+
+      <ng-template tablaCelda="nombre" let-a>
+        <button type="button" class="fin-enlace io-nombre" (click)="verDetalle(a)" [attr.aria-label]="'Ver detalle de ' + a.nombre">
+          <mat-icon>{{ iconoClase(a.clasificacion) }}</mat-icon><span>{{ a.nombre }}</span>
+        </button>
+      </ng-template>
+
+      <ng-template tablaAcciones let-a>
+        <div class="io-acciones">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="verDetalle(a)"
+                  [matTooltip]="esHoja(a.clasificacion) ? 'Vista previa de la hoja' : 'Ver detalle'" aria-label="Ver detalle">
+            <mat-icon>{{ esHoja(a.clasificacion) ? 'table_view' : 'visibility' }}</mat-icon>
+          </button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="descargar(a)"
+                  matTooltip="Descargar original" aria-label="Descargar original"><mat-icon>download</mat-icon></button>
+        </div>
+      </ng-template>
+
+      <ng-template tablaVacio>
+        <div class="fin-vacio">
+          <mat-icon>inbox</mat-icon>
+          @if (filtro()) {
+            <h3>Ningún archivo con este filtro</h3>
+            <button type="button" class="fin-btn" (click)="filtro.set(null)">Ver todos</button>
+          } @else {
+            <h3>Aún no ha recibido archivos</h3>
+            <p>Arrastre a la zona de arriba las facturas XML de sus proveedores, un extracto en Excel o CSV, o una foto de un soporte.</p>
+          }
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else {
+    <!-- Tablero de calidad [HOM-15] -->
+    <div class="fin-aviso fin-aviso--info io-umbral">
+      <mat-icon>rule</mat-icon>
+      <span>
+        Cada documento leído recibe un puntaje de 0 a 100 (CUFE válido, NIT y DV del emisor, cuadre de líneas, que la factura sea para esta empresa).
+        <strong>≥ {{ umbralAcepta() }}</strong> se acepta · <strong>{{ umbralCuarentena() }}–{{ umbralAcepta() - 1 }}</strong> queda en cuarentena ·
+        <strong>&lt; {{ umbralCuarentena() }}</strong> se rechaza. Haga clic en una barra para ver esos archivos.
+      </span>
+    </div>
+    <div class="fin-filtros io-rango">
+      <label class="fin-campo"><span>Recibidos desde</span><input class="fin-input" type="date" [value]="calidadDesde()" (change)="cambiarRangoCalidad($any($event.target).value, calidadHasta())" /></label>
+      <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="calidadHasta()" (change)="cambiarRangoCalidad(calidadDesde(), $any($event.target).value)" /></label>
+      @if (hayRango()) {
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="limpiarRangoCalidad()"><mat-icon>close</mat-icon> Quitar fechas</button>
+      }
+    </div>
+    @if (errorRango()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorRango() }}</span></div>
+    }
+    @if (!graficaEstados() && !graficaClases()) {
+      <div class="fin-card fin-vacio">
+        <mat-icon>insights</mat-icon>
+        <h3>Todavía no hay datos de calidad</h3>
+        <p>El tablero se llena a medida que se reciben facturas y otros documentos.</p>
+      </div>
+    } @else {
+      <div class="fin-grid io-graficas">
+        <section class="fin-card">
+          <div class="fin-card__cab"><h3><mat-icon>verified</mat-icon> Documentos por estado</h3></div>
+          <div class="fin-card__cuerpo">
+            @if (graficaEstados(); as g) {
+              <div echarts [options]="g" class="io-grafica" (chartClick)="clicEstados($event)" role="img" aria-label="Documentos por estado con su calidad promedio"></div>
+            } @else { <p class="fin-mute">Sin documentos leídos.</p> }
+          </div>
+        </section>
+        <section class="fin-card">
+          <div class="fin-card__cab"><h3><mat-icon>category</mat-icon> Archivos por tipo y estado</h3></div>
+          <div class="fin-card__cuerpo">
+            @if (graficaClases(); as g) {
+              <div echarts [options]="g" class="io-grafica" (chartClick)="clicClases($event)" role="img" aria-label="Archivos por tipo y estado"></div>
+            } @else { <p class="fin-mute">Sin archivos.</p> }
+          </div>
+        </section>
+        <section class="fin-card io-grafica--ancha">
+          <div class="fin-card__cab"><h3><mat-icon>show_chart</mat-icon> Tendencia de calidad (últimos 30 días con recepción)</h3></div>
+          <div class="fin-card__cuerpo">
+            @if (graficaTendencia(); as g) {
+              <div echarts [options]="g" class="io-grafica" role="img" aria-label="Documentos por día y calidad promedio"></div>
+            } @else { <p class="fin-mute">Sin datos por día.</p> }
+          </div>
+        </section>
+        <section class="fin-card io-grafica--ancha">
+          <div class="fin-card__cab"><h3><mat-icon>dns</mat-icon> Calidad por fuente</h3></div>
+          @if (calidad()?.por_fuente?.length) {
+            <div class="fin-tabla-envoltura" role="region" aria-label="Calidad de los documentos por fuente" tabindex="0">
+              <table class="fin-tabla">
+                <thead>
+                  <tr>
+                    <th scope="col">Sistema</th><th scope="col">Formato</th><th scope="col" class="fin-cifra">Recibidos</th><th scope="col" class="fin-cifra">Calidad promedio</th>
+                    <th scope="col" class="fin-cifra">Aceptados</th><th scope="col" class="fin-cifra">Cuarentena</th><th scope="col" class="fin-cifra">Rechazados</th><th scope="col" class="fin-cifra">Contabilizados</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of calidad()?.por_fuente ?? []; track f.source_system + f.source_format) {
+                    <tr>
+                      <td>{{ f.source_system }}</td>
+                      <td>{{ f.source_format }}</td>
+                      <td class="fin-cifra">{{ numero(f.recibidos) }}</td>
+                      <td class="fin-cifra" [class]="'fin-cifra io-tono--' + tonoPuntaje(numero(f.promedio))">{{ promedioFuente(f.promedio) }}</td>
+                      <td class="fin-cifra">{{ numero(f.aceptados) }}</td>
+                      <td class="fin-cifra">{{ numero(f.cuarentena) }}</td>
+                      <td class="fin-cifra">{{ numero(f.rechazados) }}</td>
+                      <td class="fin-cifra">{{ numero(f.contabilizados) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="fin-card__cuerpo"><p class="fin-mute">Sin documentos leídos en este periodo.</p></div>
+          }
+        </section>
+        <section class="fin-card io-grafica--ancha">
+          <div class="fin-card__cab"><h3><mat-icon>alt_route</mat-icon> Archivos por canal</h3></div>
+          @if (calidad()?.por_canal?.length) {
+            <div class="fin-tabla-envoltura" role="region" aria-label="Archivos recibidos por canal" tabindex="0">
+              <table class="fin-tabla">
+                <thead>
+                  <tr>
+                    <th scope="col">Canal</th><th scope="col" class="fin-cifra">Recibidos</th><th scope="col" class="fin-cifra">Procesados</th>
+                    <th scope="col" class="fin-cifra">Cuarentena</th><th scope="col" class="fin-cifra">Con error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of calidad()?.por_canal ?? []; track c.canal) {
+                    <tr>
+                      <td>{{ c.canal }}</td>
+                      <td class="fin-cifra">{{ numero(c.recibidos) }}</td>
+                      <td class="fin-cifra">{{ numero(c.procesados) }}</td>
+                      <td class="fin-cifra">{{ numero(c.cuarentena) }}</td>
+                      <td class="fin-cifra">{{ numero(c.errores) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="fin-card__cuerpo"><p class="fin-mute">Sin archivos en este periodo.</p></div>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (detalle(); as d) {
+  <app-fin-archivo-detalle [archivo]="d" [umbrales]="umbrales()" (cerrar)="detalle.set(null)" />
+}

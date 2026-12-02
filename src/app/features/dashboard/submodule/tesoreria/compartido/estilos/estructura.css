@@ -1,0 +1,275 @@
+/*
+ * Estilos comunes de las pantallas de consulta de tesorería (historial, informes). Van DESPUÉS de
+ * `treasury/styles/tesoreria-comun.css` en `styleUrls`.
+ *
+ * Los fondos suaves de tesorería-común son colores claros fijos; aquí se apuntan a los tokens del
+ * tema para que chips, alertas y filtros se lean igual en claro y en oscuro.
+ */
+
+:host {
+  display: block;
+  --tsr-verde-suave: var(--ok-bg);
+  --tsr-ambar-suave: var(--warn-bg);
+  --tsr-rojo-suave: var(--danger-bg);
+  --tsr-azul-suave: var(--info-bg);
+  --tsr-gris-suave: var(--surface-2);
+  /* Color de la serie principal de las gráficas (el mismo que usan las de ECharts en `informes/graficas.ts`). */
+  --tes-serie: #2a78d6;
+}
+
+:host-context(html[data-theme='dark']) {
+  --tes-serie: #3987e5;
+}
+
+.tsr-boton mat-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+}
+
+/* Un enlace con forma de botón (ir a otra pantalla) no lleva subrayado. */
+a.tsr-boton { text-decoration: none; }
+
+/* ── Filtros ──────────────────────────────────────────────────────────────── */
+
+.tes-filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+.tes-filtros .tsr-campo { margin-bottom: 0; min-width: 0; }
+.tes-filtros .doble { grid-column: span 2; }
+
+.tes-filtros input,
+.tes-filtros select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 38px;
+}
+
+.tsr-campo.con-error input { border-color: var(--tsr-rojo); }
+
+.tes-error-campo {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tsr-rojo);
+  color: light-dark(var(--tsr-rojo), #e9aba5);
+}
+
+/* Campo de texto con su botón pegado (buscar). */
+.tes-con-boton {
+  display: flex;
+  gap: 6px;
+}
+
+.tes-con-boton input { flex: 1; min-width: 0; }
+.tes-con-boton .tsr-boton { flex: none; }
+
+/* Renglones de opciones que se marcan (concepto, estado, atajos de fecha, columnas). */
+.tes-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 12px;
+}
+
+.tes-opciones > .rotulo {
+  flex: none;
+  min-width: 68px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tes-chip {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  min-height: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--tsr-borde);
+  background: var(--surface);
+  color: var(--tsr-texto);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background .12s ease, border-color .12s ease;
+}
+
+.tes-chip:hover { background: var(--surface-2); }
+.tes-chip:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+
+.tes-chip[aria-pressed='true'] {
+  background: var(--tsr-verde);
+  border-color: var(--tsr-verde);
+  color: #fff;
+}
+
+.tes-chip mat-icon { font-size: 15px; width: 15px; height: 15px; }
+
+.tes-pie-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ── Pestañas de una pantalla con varias tareas ─────────────────────────────── */
+
+.tes-pestanas {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--tsr-borde);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tes-pestana {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  min-height: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tes-pestana:hover { color: var(--tsr-texto); }
+.tes-pestana:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: -2px; }
+
+.tes-pestana[aria-selected='true'] {
+  color: var(--tsr-texto);
+  border-bottom-color: var(--tsr-verde);
+}
+
+.tes-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+
+/* Pasos numerados de una tarea (1 elegir, 2 revisar, 3 confirmar). */
+.tes-paso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tes-paso .numero {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tsr-verde);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tes-parrafo {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-2);
+  max-width: 85ch;
+}
+
+.tes-botonera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Notas y textos de apoyo ──────────────────────────────────────────────── */
+
+.tes-nota {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.tes-nota mat-icon { flex: none; font-size: 16px; width: 16px; height: 16px; margin-top: 1px; }
+.tes-nota strong { color: var(--tsr-texto); }
+
+.tes-enlace {
+  font: inherit;
+  font-weight: 600;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link, var(--tsr-azul));
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tes-enlace:disabled { opacity: .5; cursor: not-allowed; }
+.tes-enlace:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+
+.tes-mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+.tes-cifra { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tes-tenue { color: var(--muted); }
+
+.tsr-alerta mat-icon { flex: none; }
+.tsr-alerta .tes-reintento { margin-top: 8px; }
+
+/*
+ * Las cifras de arriba de la tabla o del tablero. Van en renglones que se reparten solos: la última
+ * fila se estira hasta llenar el ancho (con una rejilla quedaban celdas vacías a la vista) y en un
+ * teléfono cada cifra larga ocupa su propio renglón en vez de partirse.
+ */
+.tes-totales {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.tes-totales .tsr-cifra {
+  flex: 1 1 var(--tes-base-cifra, 200px);
+  min-width: 0;
+}
+
+.tes-totales .tsr-cifra .valor {
+  font-size: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lo que no aplica mientras hay un error a la vista se esconde sin destruirlo (la tabla conserva su estado). */
+.tes-escondido { display: none !important; }
+
+@media (max-width: 700px) {
+  .tes-filtros .doble { grid-column: auto; }
+  .tes-opciones > .rotulo { min-width: 100%; }
+  .tsr-acciones { width: 100%; }
+  .tsr-acciones .tsr-boton { flex: 1 1 auto; justify-content: center; }
+}

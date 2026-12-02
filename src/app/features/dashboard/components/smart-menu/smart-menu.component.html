@@ -20,7 +20,7 @@
       <input #campo type="text" class="sm-input" autocomplete="off" spellcheck="false"
         [ngModel]="consulta()" (ngModelChange)="onConsulta($event)"
         (focus)="abrir()" (keydown)="onTeclado($event)"
-        placeholder="Buscar módulo, formulario, registro o preguntar a la IA…"
+        [placeholder]="placeholder()"
         aria-label="Buscar módulo, formulario, registro o preguntar a la IA"
         [attr.aria-activedescendant]="abierto() ? 'smart-item-' + activo() : null" />
 
@@ -90,10 +90,10 @@
         </button>
       }
 
-      @if (buscando()) {
+      @if (buscandoAlgo()) {
         <div class="sm-empty sm-empty--cargando" role="status" aria-live="polite">
           <mat-icon>hourglass_top</mat-icon>
-          <span>Buscando formularios y registros…</span>
+          <span>{{ textoBuscando() }}</span>
         </div>
       } @else if (sinResultados() && consulta().trim()) {
         <div class="sm-empty">

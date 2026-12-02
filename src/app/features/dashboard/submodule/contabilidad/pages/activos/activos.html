@@ -1,0 +1,772 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>inventory_2</mat-icon> Contabilidad · Activos fijos</div>
+      <h1>Activos fijos</h1>
+      <p>Doble libro NIIF y fiscal: registro con hoja de vida, depreciación mensual con previa, conciliación contra los libros y diferencias temporarias.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarTodo()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="abrirRegistro('LIBROS')" matTooltip="Activos que ya están en libros (migración con depreciación acumulada)"><mat-icon>move_up</mat-icon> Ya está en libros</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirRegistro('COMPRA')"><mat-icon>add_business</mat-icon> Registrar activo</button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="af-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarTodo()">Reintentar</button></div>
+  }
+
+  <!-- ── KPI ────────────────────────────────────────────────────────── -->
+  @let k = kpis();
+  <section class="af-kpis" aria-label="Resumen de activos">
+    <div class="fin-card af-kpi"><span class="af-kpi__t">Costo total</span><b class="fin-cifra" [matTooltip]="pesos(k.costo, { decimales: true })">{{ compacto(k.costo) }}</b>
+      <span class="af-kpi__p">{{ k.activos }} activos</span></div>
+    <div class="fin-card af-kpi"><span class="af-kpi__t">Depreciación acumulada</span><b class="fin-cifra" [matTooltip]="pesos(k.dep, { decimales: true })">{{ compacto(k.dep) }}</b>
+      <span class="af-kpi__p">{{ k.pctDep.toFixed(1).replace('.', ',') }} % del costo (NIIF)</span></div>
+    <div class="fin-card af-kpi af-kpi--niif"><span class="af-kpi__t">Valor en libros NIIF</span><b class="fin-cifra" [matTooltip]="pesos(k.libros, { decimales: true })">{{ compacto(k.libros) }}</b>
+      <span class="af-kpi__p">costo − depreciación − deterioro</span></div>
+    <div class="fin-card af-kpi af-kpi--fiscal"><span class="af-kpi__t">Valor fiscal</span><b class="fin-cifra" [matTooltip]="pesos(k.fiscal, { decimales: true })">{{ compacto(k.fiscal) }}</b>
+      <span class="af-kpi__p">NIIF − fiscal: <span [class.fin-neg]="k.diferencia < 0">{{ compacto(k.diferencia) }}</span></span></div>
+    <button type="button" class="fin-card af-kpi af-kpi--critico" [class.activo]="soloCriticos()" (click)="pestana.set('registro'); filtrar({ criticos: !soloCriticos() })">
+      <span class="af-kpi__t"><mat-icon>shield</mat-icon> Activos críticos</span><b>{{ k.criticos }}</b>
+      <span class="af-kpi__p">armamento, vehículos, cámaras, GPU · clic: filtrar</span></button>
+    <button type="button" class="fin-card af-kpi" (click)="elegirPestana('depreciacion')">
+      <span class="af-kpi__t"><mat-icon>event_available</mat-icon> Último mes depreciado</span>
+      <b>{{ k.ultima ? mesTexto(k.ultima.anio, k.ultima.periodo) : '—' }}</b>
+      <span class="af-kpi__p">@if (k.ultima) { NIIF {{ compacto(k.ultima.total_niif) }} · fiscal {{ k.ultima.total_fiscal ? compacto(k.ultima.total_fiscal) : 'pendiente' }} } @else { sin corridas }</span></button>
+  </section>
+
+  <!-- ── Por clase ──────────────────────────────────────────────────── -->
+  @if (tarjetasClase().length) {
+    <section class="af-clases" aria-label="Resumen por clase">
+      @for (c of tarjetasClase(); track c.clase) {
+        <button type="button" class="fin-card af-clase" [class.activa]="filtroClase() === c.clase" (click)="verClase(c.clase)" [matTooltip]="'Filtrar el registro por ' + c.nombre">
+          <span class="af-clase__cab"><strong>{{ c.nombre }}</strong><span class="fin-mute">{{ c.activos }}</span></span>
+          <span class="af-clase__barra" [style.width.%]="c.ancho"><i [style.width.%]="c.pctDep"></i></span>
+          <span class="af-clase__pie"><span>Costo <b class="fin-cifra">{{ compacto(c.costo) }}</b></span><span>NIIF <b class="fin-cifra">{{ compacto(c.valor_libros_niif) }}</b></span>
+            <span>Fiscal <b class="fin-cifra">{{ compacto(c.valor_fiscal) }}</b></span></span>
+        </button>
+      }
+    </section>
+  }
+
+  <!-- ── Pestañas ───────────────────────────────────────────────────── -->
+  <div class="af-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'registro'" [attr.aria-selected]="pestana() === 'registro'" (click)="elegirPestana('registro')">
+      <mat-icon>list_alt</mat-icon> Registro <span class="af-pestana__n">{{ activos().length }}</span></button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'depreciacion'" [attr.aria-selected]="pestana() === 'depreciacion'" (click)="elegirPestana('depreciacion')">
+      <mat-icon>trending_down</mat-icon> Depreciación</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'conciliacion'" [attr.aria-selected]="pestana() === 'conciliacion'" (click)="elegirPestana('conciliacion')">
+      <mat-icon>balance</mat-icon> Conciliación
+      @if (conciliacion(); as c) { <span class="af-pestana__n" [class.af-pestana__n--mal]="!c.cuadra" [class.af-pestana__n--ok]="c.cuadra">{{ c.cuadra ? 'cuadra' : 'no cuadra' }}</span> }</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'diferencias'" [attr.aria-selected]="pestana() === 'diferencias'" (click)="elegirPestana('diferencias')">
+      <mat-icon>compare_arrows</mat-icon> Diferencias temporarias</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'deterioro'" [attr.aria-selected]="pestana() === 'deterioro'" (click)="elegirPestana('deterioro')">
+      <mat-icon>heart_broken</mat-icon> Deterioro (NIC 36) @if (deterioros().length) { <span class="af-pestana__n">{{ deterioros().length }}</span> }</button>
+    <button type="button" role="tab" class="af-pestana" [class.activa]="pestana() === 'clases'" [attr.aria-selected]="pestana() === 'clases'" (click)="elegirPestana('clases')">
+      <mat-icon>rule</mat-icon> Clases y política @if (clasesPendientes()) { <span class="af-pestana__n af-pestana__n--warn">{{ clasesPendientes() }}</span> }</button>
+  </div>
+
+  <!-- ══ Registro ════════════════════════════════════════════════════ -->
+  @if (pestana() === 'registro') {
+    <app-tabla-estandar id="fincore-activos-registro" titulo="Activos fijos" modulo="Contabilidad" entidad="activos"
+      [datos]="activos()" [columnas]="columnas" [filaId]="idActivo" [filaClase]="claseFila" [cargando]="cargando()" [pie]="pieActivos"
+      textoDetalle="Hoja de vida" vacio="No hay activos con estos filtros." (filaClick)="abrirHoja($event.id)">
+      <div tablaHerramientas class="af-filtros">
+        <select class="fin-select" [value]="filtroClase()" (change)="filtrar({ clase: $any($event.target).value })" aria-label="Clase">
+          <option value="">Todas las clases</option>
+          @for (c of clases(); track c.codigo) { <option [value]="c.codigo" [selected]="c.codigo === filtroClase()">{{ c.nombre }}</option> }
+        </select>
+        <select class="fin-select" [value]="filtroEstado()" (change)="filtrar({ estado: $any($event.target).value })" aria-label="Estado">
+          <option value="">Todos los estados</option><option value="ACTIVO">Activos</option><option value="DEPRECIADO">Depreciados</option><option value="DADO_DE_BAJA">Dados de baja</option>
+        </select>
+        <label class="fin-check"><input type="checkbox" [checked]="soloCriticos()" (change)="filtrar({ criticos: $any($event.target).checked })" /> Solo críticos</label>
+      </div>
+      <ng-template tablaCelda="codigo" let-a>
+        <button type="button" class="af-activo" (click)="abrirHoja(a.id)">
+          <span class="af-activo__cod fin-mono">{{ a.codigo }}</span>
+          <span class="af-activo__nom">{{ a.nombre }}</span>
+          @if (a.critico) { <mat-icon class="af-critico" matTooltip="Activo crítico">shield</mat-icon> }
+          @if (a.serial) { <span class="af-sub fin-mono">{{ a.serial }}</span> }
+        </button>
+      </ng-template>
+      <ng-template tablaCelda="vida" let-a>
+        @let v = consumida(a);
+        <span class="af-vida" [matTooltip]="pct(v, 1) + ' de la vida útil NIIF consumida' + (a.depreciado_hasta ? ' · depreciado hasta ' + fecha(a.depreciado_hasta) : '')">
+          <span class="af-vida__barra"><i [style.width.%]="v" [class.af-vida__i--alta]="v >= 80"></i></span><span class="af-vida__n">{{ pct(v, 0) }}</span>
+        </span>
+      </ng-template>
+    </app-tabla-estandar>
+  }
+
+  <!-- ══ Depreciación ════════════════════════════════════════════════ -->
+  @if (pestana() === 'depreciacion') {
+    <section class="fin-card af-dep-cab">
+      <div class="af-dep-mes">
+        <label class="fin-campo"><span>Mes</span>
+          <select class="fin-select" [value]="periodoDep()" (change)="cambiarMes(anioDep(), +$any($event.target).value)" aria-label="Mes">
+            @for (m of meses.slice(0, 12); track $index) { <option [value]="$index + 1" [selected]="$index + 1 === periodoDep()">{{ m }}</option> }
+          </select></label>
+        <label class="fin-campo"><span>Año</span>
+          <select class="fin-select" [value]="anioDep()" (change)="cambiarMes(+$any($event.target).value, periodoDep())" aria-label="Año">
+            @for (a of anios(); track a) { <option [value]="a" [selected]="a === anioDep()">{{ a }}</option> }
+          </select></label>
+        <button type="button" class="fin-btn" (click)="cargarPrevia()" [disabled]="cargandoPrevia()"><mat-icon>visibility</mat-icon> {{ corridaDelMes() ? 'Ver corrida' : 'Previsualizar' }}</button>
+      </div>
+      <div class="af-dep-acc">
+        @if (corridaDelMes(); as c) {
+          <span class="fin-chip fin-chip--ok"><mat-icon>task_alt</mat-icon> Contabilizada</span>
+          @if (c.entry_id) { <button type="button" class="fin-btn" (click)="verComprobante(c.entry_id, 'Depreciación ' + mesTexto(c.anio, c.periodo))"><mat-icon>receipt_long</mat-icon> Ver comprobante</button> }
+        } @else {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="contabilizarDepreciacion()" [disabled]="!previa() || cargandoPrevia() || trabajando() || !!errorPrevia()">
+            <mat-icon>task_alt</mat-icon> Contabilizar depreciación</button>
+        }
+      </div>
+    </section>
+
+    @if (errorPrevia()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>info</mat-icon><span>{{ errorPrevia() }}</span></div> }
+    @if (cargandoPrevia() && !previa()) { <div class="fin-card af-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div> }
+
+    @if (previa(); as p) {
+      <div [class.af-atenuado]="cargandoPrevia()" class="af-dep">
+        <div class="af-dep-tot">
+          <div class="fin-card af-kpi"><span class="af-kpi__t">{{ vistaCorrida() === 'previa' ? 'Previa' : 'Corrida' }} · {{ meses[p.periodo - 1] }} {{ p.anio }}</span><b>{{ p.activos }}</b><span class="af-kpi__p">activos</span></div>
+          <div class="fin-card af-kpi af-kpi--niif"><span class="af-kpi__t">Depreciación NIIF</span><b class="fin-cifra">{{ pesos(p.total_niif) }}</b><span class="af-kpi__p">se contabiliza</span></div>
+          <div class="fin-card af-kpi af-kpi--fiscal"><span class="af-kpi__t">Depreciación fiscal</span><b class="fin-cifra">{{ p.total_fiscal ? pesos(p.total_fiscal) : 'pendiente' }}</b>
+            <span class="af-kpi__p">libro fiscal (no genera asiento)</span></div>
+        </div>
+
+        @if (hallazgosPrevia().length) {
+          <div class="fin-card af-hallazgos">
+            @for (h of hallazgosPrevia(); track $index) {
+              <div class="af-hz"><span class="fin-chip fin-chip--warn">{{ hallazgoTexto(h.codigo) }}</span><span class="af-flex">{{ h.mensaje }}</span>
+                @if (h.codigo === 'TASA_FISCAL_PENDIENTE') { <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro(paramTasas)"><mat-icon>tune</mat-icon> Ver tasas</button> }
+              </div>
+            }
+          </div>
+        }
+
+        @if (hayDepPorCuenta()) {
+          <div class="fin-card af-porcuenta">
+            <div class="af-porcuenta__cab"><mat-icon>receipt</mat-icon><strong>{{ vistaCorrida() === 'previa' ? 'Lo que se contabilizará' : 'Lo que se contabilizó' }}</strong><span class="fin-mute">por cuenta, con el centro de costo de cada activo</span>
+              @if (vistaCorrida() === 'corrida' && p.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(p.entry_id, 'Depreciación ' + mesTexto(p.anio, p.periodo))"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+            </div>
+            <table class="fin-tabla">
+              <thead><tr><th>Débito (gasto)</th><th>Crédito (depreciación acumulada)</th><th class="fin-cifra">Activos</th><th class="fin-cifra">Valor</th></tr></thead>
+              <tbody>
+                @for (c of depPorCuenta(); track c.gasto + c.dep) {
+                  <tr><td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c.gasto)">{{ c.gasto }}</button></td>
+                    <td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c.dep)">{{ c.dep }}</button></td>
+                    <td class="fin-cifra">{{ c.n }}</td><td class="fin-cifra"><b>{{ cifra(c.niif) }}</b></td></tr>
+                }
+              </tbody>
+              <tfoot><tr><td colspan="3">Total</td><td class="fin-cifra">{{ cifra(p.total_niif) }}</td></tr></tfoot>
+            </table>
+          </div>
+        }
+
+        <app-tabla-estandar id="fincore-activos-depreciacion" titulo="Depreciación por activo" modulo="Contabilidad" entidad="activos"
+          [datos]="p.detalle ?? []" [columnas]="columnasDep" [filaId]="idLineaDep" [pie]="pieDep" textoDetalle="Hoja de vida" (filaClick)="abrirHoja($event.asset_id)" />
+      </div>
+    }
+
+    <section class="fin-card af-corridas">
+      <div class="fin-card__cab"><h3><mat-icon>history</mat-icon> Corridas de depreciación</h3><span class="fin-mute af-nota">una por mes, en orden · solo se reversa la última</span></div>
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla">
+          <thead><tr><th>Mes</th><th>Estado</th><th class="fin-cifra">Activos</th><th class="fin-cifra">NIIF</th><th class="fin-cifra">Fiscal</th><th class="fin-cifra">Hallazgos</th><th>Por</th><th></th></tr></thead>
+          <tbody>
+            @for (c of corridas(); track c.id) {
+              <tr [class.fin-fila--sel]="c.anio === anioDep() && c.periodo === periodoDep()">
+                <td><button type="button" class="fin-enlace" (click)="verCorrida(c)">{{ meses[c.periodo - 1] }} {{ c.anio }}</button></td>
+                <td><span [class]="c.estado === 'CONTABILIZADA' ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.estado === 'CONTABILIZADA' ? 'Contabilizada' : (c.estado ?? '') }}</span></td>
+                <td class="fin-cifra">{{ c.activos }}</td>
+                <td class="fin-cifra">{{ cifra(c.total_niif) }}</td>
+                <td class="fin-cifra">{{ c.total_fiscal ? cifra(c.total_fiscal) : 'pendiente' }}</td>
+                <td class="fin-cifra">{{ numCorrida(c) }}</td>
+                <td class="af-sub-t">{{ c.creado_por }}<span class="af-sub">{{ fechaHora(c.creado_en) }}</span></td>
+                <td class="af-nowrap">
+                  @if (c.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(c.entry_id, 'Depreciación ' + mesTexto(c.anio, c.periodo))"><mat-icon>receipt_long</mat-icon> CE</button> }
+                  @if (esUltima(c)) { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversarCorrida(c)" [disabled]="trabajando()"><mat-icon>undo</mat-icon> Reversar</button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8"><div class="fin-vacio"><mat-icon>history</mat-icon><span>Aún no se ha depreciado ningún mes.</span></div></td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Conciliación ════════════════════════════════════════════════ -->
+  @if (pestana() === 'conciliacion') {
+    <div class="af-corte">
+      <label class="fin-campo"><span>Fecha de corte</span><input class="fin-input" type="date" [value]="fechaCorte()" (change)="cambiarCorte($any($event.target).value)" /></label>
+      @if (conciliacion(); as c) {
+        <span [class]="c.cuadra ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'"><mat-icon>{{ c.cuadra ? 'task_alt' : 'error' }}</mat-icon> {{ c.cuadra ? 'El registro cuadra con los libros' : 'El registro no cuadra con los libros' }}</span>
+      }
+    </div>
+    @if (errorAnalisis()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorAnalisis() }}</span></div> }
+    @if (conciliacion(); as c) {
+      @let t = conciliacionTotales();
+      @if (!c.cuadra) {
+        <div class="fin-aviso fin-aviso--info af-explica"><mat-icon>lightbulb</mat-icon>
+          <span>Una diferencia en <b>depreciación</b> puede ser una <b>clasificación contable distinta</b> y no un faltante: la depreciación se contabilizó en una cuenta
+            (p. ej. 159210) y la política de la clase la espera en otra (p. ej. 159220).
+            @if (Math.abs(t.dep) < 1) { Aquí las diferencias de depreciación <b>se compensan entre cuentas</b> (suman 0): es una reclasificación. }
+            @else { Neto de depreciación: <b>{{ pesos(t.dep) }}</b> · de costo: <b>{{ pesos(t.costo) }}</b>. }
+            Abra los movimientos de cada cuenta para verlo.</span></div>
+      }
+      <section class="fin-card">
+        <div class="fin-tabla-envoltura">
+          <table class="fin-tabla af-conc">
+            <thead><tr><th>Cuenta</th><th>Tipo</th><th class="fin-cifra">Registro de activos</th><th class="fin-cifra">Libros</th><th class="fin-cifra">Diferencia</th><th></th></tr></thead>
+            <tbody>
+              @for (x of c.cuentas; track x.cuenta) {
+                <tr class="af-clic" tabindex="0" (click)="verMovimientos(x.cuenta)" (keydown.enter)="verMovimientos(x.cuenta)" [attr.aria-label]="'Movimientos de la cuenta ' + x.cuenta">
+                  <td><span class="fin-mono af-cta">{{ x.cuenta }}</span><span class="af-sub">{{ x.cuenta_nombre }}</span></td>
+                  <td><span class="fin-chip">{{ x.tipo === 'COSTO' ? 'Costo' : 'Depreciación acumulada' }}</span></td>
+                  <td class="fin-cifra">{{ cifra(x.registro) }}</td>
+                  <td class="fin-cifra">{{ cifra(x.libros) }}</td>
+                  <td class="fin-cifra"><b [class.fin-neg]="x.diferencia < -0.5">{{ cifra(x.diferencia) }}</b></td>
+                  <td><span [class]="semaforo(x.diferencia)">{{ Math.abs(x.diferencia) < 1 ? 'Cuadra' : 'Revisar' }}</span></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot><tr><td colspan="4">Diferencia neta · costo {{ cifra(t.costo) }} · depreciación {{ cifra(t.dep) }}</td><td class="fin-cifra">{{ cifra(t.costo + t.dep) }}</td><td></td></tr></tfoot>
+          </table>
+        </div>
+      </section>
+    } @else if (cargandoAnalisis()) { <div class="fin-card af-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div> }
+  }
+
+  <!-- ══ Diferencias temporarias ═════════════════════════════════════ -->
+  @if (pestana() === 'diferencias') {
+    <div class="af-corte">
+      <label class="fin-campo"><span>Fecha de corte</span><input class="fin-input" type="date" [value]="fechaCorte()" (change)="cambiarCorte($any($event.target).value)" /></label>
+    </div>
+    @if (errorAnalisis()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorAnalisis() }}</span></div> }
+    @if (diferencias(); as d) {
+      <section class="af-difs">
+        <div class="fin-card af-kpi"><span class="af-kpi__t">Diferencias imponibles</span><b class="fin-cifra">{{ pesos(d.diferencias_imponibles) }}</b><span class="af-kpi__p">NIIF &gt; fiscal</span></div>
+        <div class="fin-card af-kpi"><span class="af-kpi__t">Diferencias deducibles</span><b class="fin-cifra">{{ pesos(d.diferencias_deducibles) }}</b><span class="af-kpi__p">fiscal &gt; NIIF</span></div>
+        <div class="fin-card af-kpi af-kpi--tarifa"><span class="af-kpi__t">Tarifa de renta</span><b>{{ d.tarifa_renta ?? '—' }} %</b>
+          <span class="af-kpi__p">{{ d.tarifa_norma }} · <span [class]="d.tarifa_estado === 'VIGENTE' ? 'fin-pos' : 'fin-neg'">{{ d.tarifa_estado === 'VIGENTE' ? 'vigente' : 'pendiente' }}</span></span></div>
+        <div class="fin-card af-kpi af-kpi--niif"><span class="af-kpi__t">Impuesto diferido activo</span><b class="fin-cifra">{{ pesos(d.activo_diferido) }}</b><span class="af-kpi__p">deducibles × tarifa</span></div>
+        <div class="fin-card af-kpi af-kpi--fiscal"><span class="af-kpi__t">Impuesto diferido pasivo</span><b class="fin-cifra">{{ pesos(d.pasivo_diferido) }}</b><span class="af-kpi__p">imponibles × tarifa</span></div>
+      </section>
+      <app-tabla-estandar id="fincore-activos-diferencias" titulo="Diferencias temporarias" modulo="Contabilidad" entidad="activos"
+        [datos]="d.activos" [columnas]="columnasDif" [filaId]="idDif" [pie]="pieDif" textoDetalle="Hoja de vida" (filaClick)="abrirHoja($event.asset_id)" />
+    } @else if (cargandoAnalisis()) { <div class="fin-card af-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div> }
+  }
+
+  <!-- ══ Deterioro (NIC 36) ══════════════════════════════════════════ -->
+  @if (pestana() === 'deterioro') {
+    @let td = totalesDeterioro();
+    <div class="fin-aviso fin-aviso--info af-explica"><mat-icon>lightbulb</mat-icon>
+      <span>La prueba compara el <b>valor en libros</b> con el <b>importe recuperable</b> (el mayor entre el valor razonable menos costos de disposición y el valor en uso).
+        Si el recuperable es menor, se reconoce la pérdida; si sube después, se revierte hasta lo que valdría sin deterioro. Se hace desde la hoja de vida de cada activo.</span></div>
+    <section class="af-difs af-det-kpis">
+      <div class="fin-card af-kpi af-kpi--det"><span class="af-kpi__t">Pérdidas reconocidas</span><b class="fin-cifra">{{ pesos(td.perdidas) }}</b><span class="af-kpi__p">gasto por deterioro</span></div>
+      <div class="fin-card af-kpi af-kpi--niif"><span class="af-kpi__t">Reversiones</span><b class="fin-cifra">{{ pesos(td.reversiones) }}</b><span class="af-kpi__p">recuperación del deterioro</span></div>
+      <div class="fin-card af-kpi"><span class="af-kpi__t">Pruebas</span><b>{{ td.pruebas }}</b><span class="af-kpi__p">{{ td.activos }} activo(s) · {{ td.sinCambio }} sin cambio</span></div>
+    </section>
+    @if (errorDeterioros()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorDeterioros() }}</span></div> }
+    <section class="fin-card af-det-lista" [class.af-atenuado]="cargandoDeterioros()">
+      <div class="af-det-herr">
+        <select class="fin-select" [value]="filtroDeterioro()" (change)="filtroDeterioro.set($any($event.target).value)" aria-label="Tipo de resultado">
+          <option value="">Todas las pruebas</option><option value="PERDIDA">Pérdidas</option><option value="REVERSION">Reversiones</option><option value="SIN_CAMBIO">Sin cambio</option>
+        </select>
+        <span class="af-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarDeterioros()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      </div>
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla af-det-tabla">
+          <thead><tr><th>Fecha</th><th>Activo</th><th class="fin-cifra">Libros antes</th><th class="fin-cifra">Recuperable</th><th>Resultado</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Libros después</th><th>Evidencia</th><th></th></tr></thead>
+          <tbody>
+            @for (d of deteriorosVisibles(); track d.id) {
+              <tr class="af-clic" (click)="abrirHoja(d.asset_id!)">
+                <td class="af-nowrap">{{ fecha(d.fecha) }}</td>
+                <td><span class="fin-mono">{{ d.codigo }}</span> {{ d.nombre }}<span class="af-sub">{{ nombreClase(d.clase) }}</span></td>
+                <td class="fin-cifra">{{ cifra(d.libros_antes) }}</td><td class="fin-cifra">{{ cifra(d.recuperable) }}</td>
+                <td><span [class]="claseTipoDeterioro(d.tipo)">{{ textoTipoDeterioro(d.tipo) }}</span></td>
+                <td class="fin-cifra"><b>{{ d.valor ? cifra(d.valor) : '—' }}</b></td><td class="fin-cifra">{{ cifra(d.libros_despues) }}</td>
+                <td class="af-det-evid">{{ d.evidencia }}<span class="af-sub">{{ d.creado_por }}</span></td>
+                <td>@if (d.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="$event.stopPropagation(); verComprobante(d.entry_id, 'Deterioro ' + d.codigo)"><mat-icon>receipt_long</mat-icon> CC</button> }</td>
+              </tr>
+            } @empty { <tr><td colspan="9"><div class="fin-vacio"><mat-icon>heart_broken</mat-icon><span>{{ cargandoDeterioros() ? 'Cargando…' : 'Aún no hay pruebas de deterioro: hágalas desde la hoja de vida del activo.' }}</span></div></td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Clases y política ═══════════════════════════════════════════ -->
+  @if (pestana() === 'clases') {
+    <div class="fin-aviso fin-aviso--warn af-tasas"><mat-icon>pending_actions</mat-icon>
+      <span class="af-flex">Las tasas fiscales de depreciación son el parámetro <b class="fin-mono">{{ paramTasas }}</b>, pendiente de validar: mientras tanto el libro fiscal no avanza
+        y la depreciación fiscal del mes queda «pendiente».</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro(paramTasas)"><mat-icon>visibility</mat-icon> Ver</button>
+      <a class="fin-btn fin-btn--sm" [routerLink]="rutaParametros" [queryParams]="{ clave: paramTasas }"><mat-icon>tune</mat-icon> Abrir en Parámetros</a>
+    </div>
+    <section class="fin-card">
+      <div class="fin-card__cab"><h3><mat-icon>rule</mat-icon> Clases de activo</h3>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="editarClase()"><mat-icon>add</mat-icon> Nueva clase</button></div>
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla af-tabla-clases">
+          <thead><tr><th>Clase</th><th>Cuentas (activo · depreciación · gasto)</th><th>Método</th><th class="fin-cifra">Vida NIIF</th><th class="fin-cifra">Residual</th><th>Clase fiscal</th><th>Alcance</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            @for (c of clases(); track c.codigo) {
+              <tr [class.af-pend]="c.estado !== 'VIGENTE'">
+                <td><strong>{{ c.nombre }}</strong><span class="af-sub fin-mono">{{ c.codigo }}</span>
+                  @if (c.critico) { <span class="fin-chip fin-chip--violeta af-mini"><mat-icon>shield</mat-icon> crítico</span> }</td>
+                <td class="af-nowrap">
+                  <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c.cuenta_activo)">{{ c.cuenta_activo }}</button> ·
+                  @if (c.cuenta_depreciacion) { <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c.cuenta_depreciacion)">{{ c.cuenta_depreciacion }}</button> } @else { <span class="fin-neg">falta</span> } ·
+                  @if (c.cuenta_gasto) { <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c.cuenta_gasto)">{{ c.cuenta_gasto }}</button> } @else { <span class="fin-neg">falta</span> }
+                  <span class="af-sub" [matTooltip]="'Deterioro NIC 36: acumulado · gasto · recuperación'">Deterioro:
+                    @if (c.cuenta_deterioro) { <span class="fin-mono">{{ c.cuenta_deterioro }} · {{ c.cuenta_gasto_deterioro ?? '—' }} · {{ c.cuenta_recuperacion_deterioro ?? '—' }}</span> } @else { sin definir }</span>
+                </td>
+                <td>{{ c.metodo === 'LINEA_RECTA' ? 'Línea recta' : 'No deprecia' }}</td>
+                <td class="fin-cifra">{{ c.vida_niif_meses ? c.vida_niif_meses + ' m' : '—' }}</td>
+                <td class="fin-cifra">{{ c.residual_pct }} %</td>
+                <td class="fin-mono af-cf">{{ c.clase_fiscal || '—' }}</td>
+                <td><span [class]="c.alcance === 'EMPRESA' ? 'fin-chip fin-chip--info' : 'fin-chip'">{{ c.alcance === 'EMPRESA' ? 'Empresa' : 'Grupo' }}</span></td>
+                <td>
+                  <span [class]="c.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ c.estado === 'VIGENTE' ? 'Vigente' : 'Pendiente' }}</span>
+                  @if (c.fuente) { <span class="af-sub af-fuente" [matTooltip]="c.fuente">{{ c.fuente }}</span> }
+                </td>
+                <td><button type="button" class="fin-btn fin-btn--sm" (click)="editarClase(c)" [matTooltip]="c.alcance === 'GRUPO' ? 'Crea la política propia de esta empresa (la del grupo no cambia)' : 'Editar la política de la empresa'">
+                  <mat-icon>edit</mat-icon> {{ c.alcance === 'GRUPO' ? 'Adaptar' : 'Editar' }}</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Hoja de vida (panel propio) ═════════════════════════════════ -->
+  @if (hoja() || cargandoHoja()) {
+    <div class="af-velo" (click)="cerrarHoja()"></div>
+    <aside class="af-hoja" role="dialog" aria-modal="true" aria-label="Hoja de vida del activo" (keydown.escape)="escHoja()">
+      @if (hoja(); as h) {
+        @let hv = hojaVida()!;
+        <div class="af-hoja__cab">
+          <div class="af-flex">
+            <div class="af-hoja__cod"><span class="fin-mono">{{ h.codigo }}</span> <span [class]="estadoChip(h.estado)">{{ estadoTexto(h.estado) }}</span>
+              @if (h.critico) { <span class="fin-chip fin-chip--violeta"><mat-icon>shield</mat-icon> crítico</span> }</div>
+            <h2>{{ h.nombre }}</h2>
+            <span class="fin-mute">{{ nombreClase(h.clase) }}@if (h.serial) { · serial <span class="fin-mono">{{ h.serial }}</span> }</span>
+          </div>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarHoja()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+        </div>
+        <div class="af-hoja__acc">
+          @if (h.estado !== 'DADO_DE_BAJA') {
+            <button type="button" class="fin-btn fin-btn--sm" (click)="abrirTraslado()"><mat-icon>swap_horiz</mat-icon> Trasladar</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="abrirPrueba()"><mat-icon>heart_broken</mat-icon> Prueba de deterioro</button>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="abrirBaja()"><mat-icon>remove_circle</mat-icon> Dar de baja</button>
+          }
+          @if (h.alta_entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(h.alta_entry_id, 'Alta ' + h.codigo)"><mat-icon>receipt_long</mat-icon> Alta</button> }
+          @if (h.baja_entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(h.baja_entry_id, 'Baja ' + h.codigo)"><mat-icon>receipt_long</mat-icon> Comprobante de baja</button> }
+        </div>
+        <div class="af-hoja__cuerpo" [class.af-atenuado]="cargandoHoja()">
+          <!-- Dos libros lado a lado -->
+          <div class="af-libros">
+            <div class="af-libro af-libro--niif">
+              <h4>Libro NIIF</h4>
+              <dl>
+                <div><dt>Costo</dt><dd class="fin-cifra">{{ pesos(h.costo) }}</dd></div>
+                <div><dt>Residual</dt><dd class="fin-cifra">{{ pesos(h.residual) }}</dd></div>
+                <div><dt>Vida útil</dt><dd>{{ h.vida_niif_meses ?? '—' }} meses</dd></div>
+                <div><dt>Dep. acumulada</dt><dd class="fin-cifra">{{ pesos(h.dep_acum_niif) }}</dd></div>
+                @if (h.deterioro_acum) { <div><dt>Deterioro</dt><dd class="fin-cifra">{{ pesos(h.deterioro_acum) }}</dd></div> }
+                <div class="af-libro__tot"><dt>Valor en libros</dt><dd class="fin-cifra">{{ pesos(h.valor_libros_niif) }}</dd></div>
+                <div><dt>Depreciado hasta</dt><dd>{{ fecha(h.depreciado_hasta) }}</dd></div>
+              </dl>
+            </div>
+            <div class="af-libro af-libro--fiscal">
+              <h4>Libro fiscal</h4>
+              <dl>
+                <div><dt>Costo fiscal</dt><dd class="fin-cifra">{{ pesos(h.costo_fiscal) }}</dd></div>
+                <div><dt>Clase fiscal</dt><dd class="fin-mono">{{ h.clase_detalle?.clase_fiscal ?? '—' }}</dd></div>
+                <div><dt>Dep. acumulada</dt><dd class="fin-cifra">{{ pesos(h.dep_acum_fiscal) }}</dd></div>
+                <div class="af-libro__tot"><dt>Valor fiscal</dt><dd class="fin-cifra">{{ pesos(h.valor_fiscal) }}</dd></div>
+                <div><dt>Fiscal hasta</dt><dd>{{ h.fiscal_hasta ? fecha(h.fiscal_hasta) : 'pendiente' }}</dd></div>
+                <div><dt>Diferencia NIIF − fiscal</dt><dd class="fin-cifra" [class.fin-neg]="h.diferencia < 0">{{ pesos(h.diferencia) }}</dd></div>
+              </dl>
+            </div>
+          </div>
+          <div class="af-vida af-vida--grande" [matTooltip]="'Cuota mensual NIIF ' + (hv.cuota ? pesos(hv.cuota) : '—')">
+            <span class="af-vida__barra"><i [style.width.%]="hv.consumida" [class.af-vida__i--alta]="hv.consumida >= 80"></i></span>
+            <span class="af-vida__n">{{ pct(hv.consumida, 1) }} consumida@if (hv.mesesRestantes !== null) { · quedan {{ hv.mesesRestantes }} meses } @if (hv.cuota) { · cuota {{ pesos(hv.cuota) }} }</span>
+          </div>
+
+          <h3 class="af-sec">Datos, ubicación y responsable</h3>
+          <dl class="af-datos">
+            <div><dt>Adquisición</dt><dd>{{ fecha(h.fecha_adquisicion) }}</dd></div>
+            <div><dt>Inicio de uso</dt><dd>{{ fecha(h.fecha_inicio_uso) }}</dd></div>
+            <div><dt>Origen del alta</dt><dd>{{ h.origen_alta === 'CONTABILIZADA' ? 'Compra contabilizada' : 'En libros (migración)' }}</dd></div>
+            <div><dt>Proveedor</dt><dd>@if (h.proveedor) { <button type="button" class="fin-enlace" (click)="verTercero(h.proveedor.id, h.proveedor.nombre)">{{ h.proveedor.nombre }}</button> } @else { — }
+              @if (h.documento_ref) { <span class="af-sub fin-mono">{{ h.documento_ref }}</span> }</dd></div>
+            <div><dt>Centro de costo</dt><dd>{{ h.cc || '—' }}</dd></div>
+            <div><dt>Sede</dt><dd>{{ h.sede || '—' }}</dd></div>
+            <div><dt>Puesto</dt><dd>{{ h.puesto || '—' }}</dd></div>
+            <div><dt>Usuaria</dt><dd>{{ h.usuaria || '—' }}</dd></div>
+            <div><dt>Proyecto</dt><dd>{{ h.proyecto || '—' }}</dd></div>
+            <div><dt>Responsable</dt><dd>{{ h.responsable || '—' }}</dd></div>
+          </dl>
+          @if (h.descripcion) { <p class="af-desc">{{ h.descripcion }}</p> }
+
+          @if (hv.campos.length) {
+            <h3 class="af-sec">Campos del activo</h3>
+            <dl class="af-datos">
+              @for (c of hv.campos; track c.clave) { <div [class.af-vence]="!!c.vence"><dt>{{ c.clave }}</dt><dd>{{ c.vence ? fecha(c.vence) : c.valor }}</dd></div> }
+            </dl>
+          }
+
+          @if (h.deterioros.length) {
+            <h3 class="af-sec">Deterioros (NIC 36)</h3>
+            <div class="fin-tabla-envoltura af-deps">
+              <table class="fin-tabla">
+                <thead><tr><th>Fecha</th><th>Resultado</th><th class="fin-cifra">Libros antes</th><th class="fin-cifra">Recuperable</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Libros después</th><th></th></tr></thead>
+                <tbody>
+                  @for (d of h.deterioros; track d.id) {
+                    <tr><td class="af-nowrap">{{ fecha(d.fecha) }}</td><td><span [class]="claseTipoDeterioro(d.tipo)">{{ textoTipoDeterioro(d.tipo) }}</span></td>
+                      <td class="fin-cifra">{{ cifra(d.libros_antes) }}</td>
+                      <td class="fin-cifra">{{ cifra(d.recuperable) }}<span class="af-sub">VRN {{ d.valor_razonable_neto === null ? '—' : compacto(d.valor_razonable_neto) }} · VU {{ d.valor_en_uso === null ? '—' : compacto(d.valor_en_uso) }}</span></td>
+                      <td class="fin-cifra"><b>{{ d.valor ? cifra(d.valor) : '—' }}</b></td><td class="fin-cifra">{{ cifra(d.libros_despues) }}</td>
+                      <td>@if (d.entry_id) { <button type="button" class="fin-enlace" (click)="verComprobante(d.entry_id, 'Deterioro ' + h.codigo)">CC</button> }</td></tr>
+                    <tr class="af-det-ev"><td colspan="7"><mat-icon>description</mat-icon> {{ d.evidencia }}@if (d.creado_por) { · {{ d.creado_por }} }</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          <h3 class="af-sec">Línea de tiempo</h3>
+          <ol class="af-tiempo">
+            @for (e of h.eventos; track e.id) {
+              @let ei = eventoInfo(e.tipo);
+              <li class="af-ev af-ev--{{ e.tipo.toLowerCase() }}">
+                <span class="af-ev__punto"><mat-icon>{{ ei.icono }}</mat-icon></span>
+                <div class="af-ev__txt">
+                  <span class="af-ev__cab"><b>{{ ei.nombre }}</b> · {{ fecha(e.fecha) }}@if (e.valor) { · <span class="fin-cifra">{{ pesos(e.valor) }}</span> }</span>
+                  <span class="fin-mute">{{ eventoTexto(e) }}@if (e.por) { · {{ e.por }} }</span>
+                </div>
+                @if (e.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(e.entry_id, ei.nombre + ' ' + h.codigo)"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+              </li>
+            } @empty { <li class="fin-mute">Sin eventos.</li> }
+          </ol>
+
+          <h3 class="af-sec">Depreciación mes a mes</h3>
+          <div class="fin-tabla-envoltura af-deps">
+            <table class="fin-tabla">
+              <thead><tr><th>Mes</th><th class="fin-cifra">NIIF</th><th class="fin-cifra">Acum. NIIF</th><th class="fin-cifra">Fiscal</th><th class="fin-cifra">Acum. fiscal</th><th></th></tr></thead>
+              <tbody>
+                @for (m of h.depreciaciones; track m.anio * 100 + m.periodo) {
+                  <tr><td>{{ mesTexto(m.anio, m.periodo) }}@if (m.meses > 1) { <span class="af-sub">{{ m.meses }} meses</span> }</td>
+                    <td class="fin-cifra">{{ cifra(m.niif ?? 0) }}</td><td class="fin-cifra">{{ cifra(m.acum_niif ?? 0) }}</td>
+                    <td class="fin-cifra">{{ m.fiscal === null ? 'pendiente' : cifra(m.fiscal) }}</td><td class="fin-cifra">{{ m.acum_fiscal === null ? '—' : cifra(m.acum_fiscal) }}</td>
+                    <td>@if (m.entry_id) { <button type="button" class="fin-enlace" (click)="verComprobante(m.entry_id, 'Depreciación ' + mesTexto(m.anio, m.periodo))">CE</button> }</td></tr>
+                } @empty { <tr><td colspan="6" class="fin-mute">Aún no se ha depreciado con Contabilidad (viene en libros hasta {{ fecha(h.depreciado_hasta) }}).</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      } @else {
+        <div class="af-esq"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+      }
+    </aside>
+  }
+
+  <!-- ══ Diálogo: registrar activo ═══════════════════════════════════ -->
+  @if (formActivo(); as f) {
+    @let pa = previaAlta()!;
+    <div class="af-dvelo" (click)="formActivo.set(null)"></div>
+    <section class="af-dlg af-dlg--ancho" role="dialog" aria-modal="true" aria-labelledby="af-reg-tit" (keydown.escape)="formActivo.set(null)">
+      <div class="af-dlg__cab">
+        <h2 id="af-reg-tit"><mat-icon>add_business</mat-icon> Registrar activo</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formActivo.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="af-dlg__cuerpo">
+        <div class="af-modo" role="radiogroup" aria-label="Cómo entra el activo">
+          <button type="button" role="radio" class="af-modo__op" [class.activo]="f.modo === 'COMPRA'" [attr.aria-checked]="f.modo === 'COMPRA'" (click)="cambiarActivo({ modo: 'COMPRA' })">
+            <mat-icon>shopping_cart</mat-icon><span><b>Compra</b><small>contabiliza el alta contra la contrapartida</small></span></button>
+          <button type="button" role="radio" class="af-modo__op" [class.activo]="f.modo === 'LIBROS'" [attr.aria-checked]="f.modo === 'LIBROS'" (click)="cambiarActivo({ modo: 'LIBROS' })">
+            <mat-icon>move_up</mat-icon><span><b>Ya está en libros / migración</b><small>con depreciación acumulada y fecha de corte, sin comprobante</small></span></button>
+        </div>
+        <div class="af-rejilla">
+          <label class="fin-campo af-c2"><span>Nombre</span><input class="fin-input" type="text" [value]="f.nombre" (input)="cambiarActivo({ nombre: $any($event.target).value })" placeholder="Cámara PTZ 4K · puesto norte" /></label>
+          <label class="fin-campo"><span>Clase</span>
+            <select class="fin-select" [value]="f.clase" (change)="cambiarActivo({ clase: $any($event.target).value })">
+              @for (c of clases(); track c.codigo) { <option [value]="c.codigo" [selected]="c.codigo === f.clase">{{ c.nombre }}{{ c.estado !== 'VIGENTE' ? ' (pendiente)' : '' }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Serial</span><input class="fin-input fin-mono" type="text" [value]="f.serial" (input)="cambiarActivo({ serial: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Fecha de adquisición</span><input class="fin-input" type="date" [value]="f.fechaAdq" (change)="cambiarActivo({ fechaAdq: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Inicio de uso</span><input class="fin-input" type="date" [value]="f.fechaUso" (change)="cambiarActivo({ fechaUso: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Costo</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.costo" (input)="cambiarActivo({ costo: $any($event.target).value })" placeholder="0" /></label>
+          <label class="fin-campo"><span>Costo fiscal (si difiere)</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.costoFiscal" (input)="cambiarActivo({ costoFiscal: $any($event.target).value })" placeholder="igual al costo" /></label>
+          <label class="fin-campo"><span>Residual</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.residual" (input)="cambiarActivo({ residual: $any($event.target).value })" [placeholder]="(pa.clase?.residual_pct ?? 0) + ' % de la clase'" /></label>
+          <label class="fin-campo"><span>Vida útil NIIF (meses)</span><input class="fin-input fin-input--num" type="text" inputmode="numeric" [value]="f.vida" (input)="cambiarActivo({ vida: $any($event.target).value })" [placeholder]="(pa.clase?.vida_niif_meses ?? '—') + ' de la clase'" /></label>
+          <div class="fin-campo af-c2"><span>Proveedor</span>
+            <app-fin-selector-tercero [terceroId]="f.proveedorId" (terceroIdChange)="cambiarActivo({ proveedorId: $event })" placeholder="NIT o nombre del proveedor" [error]="pa.pideProveedor" /></div>
+          <label class="fin-campo"><span>Factura / documento</span><input class="fin-input fin-mono" type="text" [value]="f.documento" (input)="cambiarActivo({ documento: $any($event.target).value })" placeholder="FE-8812" /></label>
+          <label class="fin-campo"><span>Centro de costo</span>
+            <select class="fin-select" [value]="f.cc" (change)="cambiarActivo({ cc: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('CC'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.cc">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Sede</span>
+            <select class="fin-select" [value]="f.sede" (change)="cambiarActivo({ sede: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('SEDE'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.sede">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Puesto</span>
+            <select class="fin-select" [value]="f.puesto" (change)="cambiarActivo({ puesto: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('PUESTO'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.puesto">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Usuaria</span>
+            <select class="fin-select" [value]="f.usuaria" (change)="cambiarActivo({ usuaria: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('USUARIA'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.usuaria">{{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Responsable</span><input class="fin-input" type="text" [value]="f.responsable" (input)="cambiarActivo({ responsable: $any($event.target).value })" placeholder="Supervisor BOG" /></label>
+        </div>
+
+        @if (f.modo === 'LIBROS') {
+          <fieldset class="af-grupo"><legend>Acumulados a la fecha de corte</legend>
+            <div class="af-rejilla">
+              <label class="fin-campo"><span>Dep. acumulada NIIF</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.acumNiif" (input)="cambiarActivo({ acumNiif: $any($event.target).value })" placeholder="0" /></label>
+              <label class="fin-campo"><span>Dep. acumulada fiscal</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.acumFiscal" (input)="cambiarActivo({ acumFiscal: $any($event.target).value })" placeholder="0" /></label>
+              <label class="fin-campo"><span>Depreciado hasta (corte)</span><input class="fin-input" type="date" [value]="f.corte" (change)="cambiarActivo({ corte: $any($event.target).value })" /></label>
+            </div>
+          </fieldset>
+        }
+
+        <fieldset class="af-grupo"><legend>Campos del activo (opcional)</legend>
+          @for (c of f.campos; track $index; let i = $index) {
+            <div class="af-campo-extra">
+              <input class="fin-input" type="text" [value]="c.clave" (input)="cambiarCampo(i, { clave: $any($event.target).value })" placeholder="Nombre (p. ej. permiso de porte)" aria-label="Nombre del campo" />
+              <input class="fin-input" type="text" [value]="c.valor" (input)="cambiarCampo(i, { valor: $any($event.target).value })" placeholder="Valor" aria-label="Valor del campo" />
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarCampo(i)" aria-label="Quitar campo"><mat-icon>delete</mat-icon></button>
+            </div>
+          }
+          <div class="af-sugeridos">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarCampo()"><mat-icon>add</mat-icon> Campo</button>
+            @if (f.clase === 'ARMAMENTO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="agregarCampo('permiso_porte'); agregarCampo('vence_permiso')">+ permiso de porte</button> }
+            @if (f.clase === 'VEHICULOS') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="agregarCampo('soat_vence'); agregarCampo('tecnomecanica_vence')">+ SOAT y tecnomecánica</button> }
+          </div>
+        </fieldset>
+
+        <!-- Previa -->
+        <div class="af-previa">
+          <div class="af-previa__cuota"><span>Cuota mensual NIIF estimada</span><b class="fin-cifra">{{ pa.cuota ? pesos(pa.cuota) : '—' }}</b>
+            <small>(costo − residual) ÷ {{ pa.vida || '—' }} meses@if (pa.restantes !== null) { · quedan {{ pa.restantes }} meses }</small></div>
+          @if (f.modo === 'COMPRA') {
+            <div class="af-previa__asiento">
+              <span class="af-previa__t">Asiento del alta (comprobante CC)</span>
+              <table class="fin-tabla">
+                <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="fin-mono">{{ pa.clase?.cuenta_activo ?? '—' }}</span> <span class="af-sub-in">{{ pa.clase?.nombre }}</span></td><td class="fin-cifra">{{ cifra(pa.costo) }}</td><td></td></tr>
+                  <tr><td><div class="af-contra"><app-fin-selector-cuenta [codigo]="f.contrapartida" (codigoChange)="cambiarActivo({ contrapartida: $event })" placeholder="220505 proveedores" [error]="!f.contrapartida" /></div></td>
+                    <td></td><td class="fin-cifra">{{ cifra(pa.costo) }}</td></tr>
+                </tbody>
+              </table>
+              <small class="fin-ayuda">La contrapartida suele ser el proveedor (220505) o un anticipo; el tercero es el proveedor elegido.</small>
+            </div>
+          } @else {
+            <div class="fin-aviso fin-aviso--info af-previa__libros"><mat-icon>info</mat-icon>
+              <span>No genera comprobante: el activo ya está en libros. Verifique en <b>Conciliación</b> que el registro cuadre con las cuentas {{ pa.clase?.cuenta_activo }} y {{ pa.clase?.cuenta_depreciacion }}.</span></div>
+          }
+        </div>
+      </div>
+      <div class="af-dlg__pie">
+        @if (pa.faltan.length) { <span class="fin-ayuda af-flex">Falta: {{ pa.faltan.join(', ') }}</span> } @else { <span class="af-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formActivo.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarActivo()" [disabled]="!!pa.faltan.length || guardando()">
+          <mat-icon>save</mat-icon> {{ f.modo === 'COMPRA' ? 'Registrar y contabilizar el alta' : 'Registrar en libros' }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: traslado ═══════════════════════════════════════════ -->
+  @if (formTraslado(); as f) {
+    <div class="af-dvelo" (click)="formTraslado.set(null)"></div>
+    <section class="af-dlg" role="dialog" aria-modal="true" aria-labelledby="af-tras-tit" (keydown.escape)="formTraslado.set(null)">
+      <div class="af-dlg__cab"><h2 id="af-tras-tit"><mat-icon>swap_horiz</mat-icon> Trasladar {{ hoja()?.codigo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formTraslado.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="af-dlg__cuerpo">
+        <div class="af-rejilla">
+          <label class="fin-campo"><span>Centro de costo</span>
+            <select class="fin-select" [value]="f.cc" (change)="cambiarTraslado({ cc: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('CC'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.cc">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Sede</span>
+            <select class="fin-select" [value]="f.sede" (change)="cambiarTraslado({ sede: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('SEDE'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.sede">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Puesto</span>
+            <select class="fin-select" [value]="f.puesto" (change)="cambiarTraslado({ puesto: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('PUESTO'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.puesto">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Usuaria</span>
+            <select class="fin-select" [value]="f.usuaria" (change)="cambiarTraslado({ usuaria: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('USUARIA'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.usuaria">{{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Proyecto</span>
+            <select class="fin-select" [value]="f.proyecto" (change)="cambiarTraslado({ proyecto: $any($event.target).value })"><option value="">—</option>
+              @for (v of dim('PROYECTO'); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.proyecto">{{ v.codigo }} · {{ v.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Responsable</span><input class="fin-input" type="text" [value]="f.responsable" (input)="cambiarTraslado({ responsable: $any($event.target).value })" /></label>
+        </div>
+        <label class="fin-campo"><span>Motivo</span><textarea class="fin-textarea" rows="2" [value]="f.motivo" (input)="cambiarTraslado({ motivo: $any($event.target).value })" placeholder="Rotación de puesto, cambio de supervisor…"></textarea></label>
+        <p class="fin-ayuda">Queda como evento en la hoja de vida. No genera comprobante: el centro de costo nuevo se usa desde la próxima depreciación.</p>
+      </div>
+      <div class="af-dlg__pie">
+        <span class="af-flex"></span>
+        <button type="button" class="fin-btn" (click)="formTraslado.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarTraslado()" [disabled]="!f.motivo.trim() || guardando()"><mat-icon>swap_horiz</mat-icon> Trasladar</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: baja ═══════════════════════════════════════════════ -->
+  @if (formBaja(); as f) {
+    @let pb = previaBaja()!;
+    <div class="af-dvelo" (click)="formBaja.set(null)"></div>
+    <section class="af-dlg" role="dialog" aria-modal="true" aria-labelledby="af-baja-tit" (keydown.escape)="formBaja.set(null)">
+      <div class="af-dlg__cab"><h2 id="af-baja-tit"><mat-icon>remove_circle</mat-icon> Dar de baja {{ hoja()?.codigo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formBaja.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="af-dlg__cuerpo">
+        <div class="af-rejilla">
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarBaja({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Valor de venta (opcional)</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.venta" (input)="cambiarBaja({ venta: $any($event.target).value })" placeholder="0" /></label>
+          <label class="fin-campo af-c2"><span>Motivo</span><input class="fin-input" type="text" [value]="f.motivo" (input)="cambiarBaja({ motivo: $any($event.target).value })" placeholder="Hurto, daño irreparable, venta…" /></label>
+          @if (pb.venta > 0) {
+            <div class="fin-campo"><span>Cuenta que recibe la venta</span><app-fin-selector-cuenta [codigo]="f.cuentaVenta" (codigoChange)="cambiarBaja({ cuentaVenta: $event })" placeholder="130505 / 110505" [error]="!f.cuentaVenta" /></div>
+          }
+          @if (pb.resultado > 0) {
+            <div class="fin-campo"><span>Cuenta de pérdida ({{ pesos(pb.resultado) }})</span><app-fin-selector-cuenta [codigo]="f.cuentaPerdida" (codigoChange)="cambiarBaja({ cuentaPerdida: $event })" placeholder="519595 u otra de pérdida" [error]="!f.cuentaPerdida" /></div>
+          }
+          @if (pb.resultado < 0) {
+            <div class="fin-campo"><span>Cuenta de utilidad ({{ pesos(-pb.resultado) }})</span><app-fin-selector-cuenta [codigo]="f.cuentaUtilidad" (codigoChange)="cambiarBaja({ cuentaUtilidad: $event })" placeholder="4245… utilidad en venta" [error]="!f.cuentaUtilidad" /></div>
+          }
+          <div class="fin-campo"><span>{{ pb.venta > 0 ? 'Comprador' : 'Tercero del asiento' }}</span>
+            <app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="cambiarBaja({ terceroId: $event })" placeholder="NIT o nombre" [error]="pb.pideTercero && !f.terceroId && !pb.proveedor" />
+            @if (!f.terceroId) {
+              <small class="fin-ayuda">@if (pb.proveedor) { Vacío = proveedor del activo ({{ pb.proveedor.nombre }}) } @else if (pb.pideTercero) { La cuenta elegida exige tercero y el activo no tiene proveedor } @else { Opcional }</small>
+            }
+          </div>
+        </div>
+        <div class="af-previa__asiento">
+          <span class="af-previa__t">Asiento de la baja (comprobante CC) · valor en libros {{ pesos(pb.libros) }}</span>
+          <table class="fin-tabla">
+            <thead><tr><th>Cuenta</th><th>Concepto</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+            <tbody>
+              @for (l of pb.lineas; track $index) {
+                <tr><td class="fin-mono">{{ l.cuenta }}</td><td>{{ l.texto }}</td><td class="fin-cifra">{{ cifra(l.debito, true) }}</td><td class="fin-cifra">{{ cifra(l.credito, true) }}</td></tr>
+              }
+            </tbody>
+            <tfoot><tr><td colspan="2">Sumas</td><td class="fin-cifra">{{ cifra(pb.debitos) }}</td><td class="fin-cifra">{{ cifra(pb.creditos) }}</td></tr></tfoot>
+          </table>
+        </div>
+        <p class="fin-ayuda">Exige que el activo esté depreciado hasta el mes anterior a la fecha de baja y el sub-período de activos abierto.</p>
+      </div>
+      <div class="af-dlg__pie">
+        @if (pb.faltan.length) { <span class="fin-ayuda af-flex">Falta: {{ pb.faltan.join(', ') }}</span> } @else { <span class="af-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formBaja.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--peligro" (click)="guardarBaja()" [disabled]="!!pb.faltan.length || guardando()"><mat-icon>remove_circle</mat-icon> Dar de baja</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: prueba de deterioro (NIC 36) ══════════════════════ -->
+  @if (formPrueba(); as f) {
+    @let pp = previaPrueba();
+    @let hh = hoja();
+    <div class="af-dvelo" (click)="formPrueba.set(null)"></div>
+    <section class="af-dlg" role="dialog" aria-modal="true" aria-labelledby="af-det-tit" (keydown.escape)="formPrueba.set(null)">
+      <div class="af-dlg__cab"><h2 id="af-det-tit"><mat-icon>heart_broken</mat-icon> Prueba de deterioro · {{ hh?.codigo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formPrueba.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="af-dlg__cuerpo">
+        <p class="fin-ayuda">{{ hh?.nombre }} · valor en libros NIIF hoy <b>{{ pesos(hh?.valor_libros_niif ?? 0) }}</b>@if (hh?.deterioro_acum) { · deterioro acumulado {{ pesos(hh?.deterioro_acum ?? 0) }} }.
+          Dé uno o los dos valores: el recuperable es el mayor.</p>
+        <div class="af-rejilla af-rejilla--3">
+          <label class="fin-campo"><span>Fecha de la prueba</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarPrueba({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Valor razonable − costos de disposición</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.vrn" (input)="cambiarPrueba({ vrn: $any($event.target).value })" placeholder="avalúo o cotización" /></label>
+          <label class="fin-campo"><span>Valor en uso</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.vu" (input)="cambiarPrueba({ vu: $any($event.target).value })" placeholder="flujos descontados" /></label>
+          <label class="fin-campo af-c-todo"><span>Evidencia (obligatoria)</span><textarea class="fin-textarea" rows="2" [value]="f.evidencia" (input)="cambiarPrueba({ evidencia: $any($event.target).value })"
+            placeholder="Avalúo de …, flujos del contrato descontados al …%, cotización de reposición…"></textarea></label>
+          <label class="af-det-archivo af-c-todo"><input type="file" accept="image/*,application/pdf" (change)="elegirArchivoPrueba($event)" /><mat-icon>attach_file</mat-icon> {{ f.archivo?.name ?? 'Adjuntar el soporte (avalúo, cálculo; opcional)' }}</label>
+        </div>
+        @if (calculandoPrueba() && !pp) { <div class="fin-esqueleto" style="height:90px"></div> }
+        @if (errorPrueba()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorPrueba() }}</span></div> }
+        @if (pp) {
+          <div class="af-det-previa" [class.af-atenuado]="calculandoPrueba()">
+            <div class="af-det-ec">
+              <div><small>Valor en libros</small><b class="fin-cifra">{{ pesos(pp.libros_antes) }}</b><span>costo {{ compacto(pp.costo) }} − dep. {{ compacto(pp.dep_acum_niif) }}@if (pp.deterioro_acum) { − det. {{ compacto(pp.deterioro_acum) }} }</span></div>
+              <div><small>Importe recuperable</small><b class="fin-cifra">{{ pesos(pp.recuperable) }}</b><span>el mayor entre {{ pp.valor_razonable_neto === null ? '—' : compacto(pp.valor_razonable_neto) }} y {{ pp.valor_en_uso === null ? '—' : compacto(pp.valor_en_uso) }}</span></div>
+              <div [class]="'af-det-res af-det-res--' + pp.tipo.toLowerCase()"><small>{{ textoTipoDeterioro(pp.tipo) }}</small><b class="fin-cifra">{{ pp.valor ? pesos(pp.valor) : 'sin asiento' }}</b>
+                <span>libros después {{ pesos(pp.libros_despues) }}@if (pp.tope_reversion !== null) { · tope {{ compacto(pp.tope_reversion) }} }</span></div>
+            </div>
+            <p class="af-det-exp"><mat-icon>info</mat-icon> {{ pp.explicacion }}</p>
+            @if (pp.valor) {
+              <table class="fin-tabla">
+                <thead><tr><th>Cuenta</th><th>Concepto</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  @if (pp.tipo === 'PERDIDA') {
+                    <tr><td class="fin-mono">{{ pp.cuenta_resultado ?? '¿gasto?' }}</td><td>Gasto por deterioro (con el CC del activo)</td><td class="fin-cifra">{{ cifra(pp.valor) }}</td><td></td></tr>
+                    <tr><td class="fin-mono">{{ pp.cuenta_deterioro ?? '¿acumulado?' }}</td><td>Deterioro acumulado</td><td></td><td class="fin-cifra">{{ cifra(pp.valor) }}</td></tr>
+                  } @else {
+                    <tr><td class="fin-mono">{{ pp.cuenta_deterioro ?? '¿acumulado?' }}</td><td>Deterioro acumulado</td><td class="fin-cifra">{{ cifra(pp.valor) }}</td><td></td></tr>
+                    <tr><td class="fin-mono">{{ pp.cuenta_resultado ?? '¿recuperación?' }}</td><td>Recuperación del deterioro</td><td></td><td class="fin-cifra">{{ cifra(pp.valor) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+              @if (!pp.cuenta_deterioro || !pp.cuenta_resultado) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Faltan cuentas de deterioro en la clase {{ nombreClase(hh?.clase) }}: complételas en «Clases y política».</span></div> }
+            }
+          </div>
+        }
+      </div>
+      <div class="af-dlg__pie">
+        @if (faltantesPrueba().length) { <span class="fin-ayuda af-flex">Falta: {{ faltantesPrueba().join(', ') }}</span> } @else { <span class="af-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formPrueba.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarPrueba()" [disabled]="!pp || !!faltantesPrueba().length || calculandoPrueba() || guardando()">
+          <mat-icon>save</mat-icon> {{ pp?.tipo === 'PERDIDA' ? 'Registrar la pérdida' : pp?.tipo === 'REVERSION' ? 'Registrar la reversión' : 'Registrar la prueba' }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: clase / política ═══════════════════════════════════ -->
+  @if (formClase(); as f) {
+    <div class="af-dvelo" (click)="formClase.set(null)"></div>
+    <section class="af-dlg" role="dialog" aria-modal="true" aria-labelledby="af-clase-tit" (keydown.escape)="formClase.set(null)">
+      <div class="af-dlg__cab"><h2 id="af-clase-tit"><mat-icon>rule</mat-icon> {{ f.nuevo ? 'Nueva clase de activo' : 'Política de ' + f.codigo + ' para esta empresa' }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formClase.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="af-dlg__cuerpo">
+        @if (f.fuenteAnterior) { <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>Hoy aplica la política del grupo ({{ f.fuenteAnterior }}). Al guardar se crea la <b>política propia de esta empresa</b>; la del grupo no cambia.</span></div> }
+        <div class="af-rejilla">
+          <label class="fin-campo"><span>Código</span><input class="fin-input fin-mono" type="text" [value]="f.codigo" [disabled]="!f.nuevo" (input)="cambiarClase({ codigo: $any($event.target).value.toUpperCase() })" /></label>
+          <label class="fin-campo af-c2"><span>Nombre</span><input class="fin-input" type="text" [value]="f.nombre" (input)="cambiarClase({ nombre: $any($event.target).value })" /></label>
+          <div class="fin-campo"><span>Cuenta del activo</span><app-fin-selector-cuenta [codigo]="f.cuentaActivo" (codigoChange)="cambiarClase({ cuentaActivo: $event })" placeholder="15…" [error]="!f.cuentaActivo" /></div>
+          <div class="fin-campo"><span>Depreciación acumulada</span><app-fin-selector-cuenta [codigo]="f.cuentaDep" (codigoChange)="cambiarClase({ cuentaDep: $event })" placeholder="1592…" [error]="f.metodo === 'LINEA_RECTA' && !f.cuentaDep" /></div>
+          <div class="fin-campo"><span>Gasto de depreciación</span><app-fin-selector-cuenta [codigo]="f.cuentaGasto" (codigoChange)="cambiarClase({ cuentaGasto: $event })" placeholder="5160…" [error]="f.metodo === 'LINEA_RECTA' && !f.cuentaGasto" /></div>
+          <label class="fin-campo"><span>Método</span>
+            <select class="fin-select" [value]="f.metodo" (change)="cambiarClase({ metodo: $any($event.target).value })">
+              <option value="LINEA_RECTA" [selected]="f.metodo === 'LINEA_RECTA'">Línea recta</option><option value="NO_DEPRECIA" [selected]="f.metodo === 'NO_DEPRECIA'">No se deprecia (terrenos…)</option></select></label>
+          <label class="fin-campo"><span>Vida útil NIIF (meses)</span><input class="fin-input fin-input--num" type="text" inputmode="numeric" [value]="f.vida" [disabled]="f.metodo === 'NO_DEPRECIA'" (input)="cambiarClase({ vida: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Residual (%)</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.residual" (input)="cambiarClase({ residual: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Clase fiscal</span>
+            <input class="fin-input fin-mono" type="text" list="af-clases-fiscales" [value]="f.claseFiscal" (input)="cambiarClase({ claseFiscal: $any($event.target).value.toUpperCase() })" />
+            <datalist id="af-clases-fiscales">@for (c of clasesFiscales(); track c) { <option [value]="c"></option> }</datalist></label>
+          <label class="fin-check af-crit"><input type="checkbox" [checked]="f.critico" (change)="cambiarClase({ critico: $any($event.target).checked })" /> Activo crítico (seguimiento especial)</label>
+        </div>
+        <fieldset class="af-grupo"><legend>Deterioro de valor (NIC 36)</legend>
+          <div class="af-rejilla af-rejilla--3">
+            <div class="fin-campo"><span>Deterioro acumulado</span><app-fin-selector-cuenta [codigo]="f.cuentaDeterioro" (codigoChange)="cambiarClase({ cuentaDeterioro: $event })" placeholder="1599…" /></div>
+            <div class="fin-campo"><span>Gasto por deterioro</span><app-fin-selector-cuenta [codigo]="f.cuentaGastoDet" (codigoChange)="cambiarClase({ cuentaGastoDet: $event })" placeholder="5199…" /></div>
+            <div class="fin-campo"><span>Recuperación (reversión)</span><app-fin-selector-cuenta [codigo]="f.cuentaRecupDet" (codigoChange)="cambiarClase({ cuentaRecupDet: $event })" placeholder="4250…" /></div>
+          </div>
+          <small class="fin-ayuda">Opcionales: sin ellas, la prueba que dé pérdida o reversión pide las cuentas. Una prueba sin cambio no genera asiento.</small>
+        </fieldset>
+        <p class="fin-ayuda">Las cuentas deben existir y ser de movimiento. La tasa fiscal sale de <button type="button" class="fin-enlace fin-mono" (click)="verParametro(paramTasas)">{{ paramTasas }}</button> según la clase fiscal.</p>
+      </div>
+      <div class="af-dlg__pie">
+        @if (faltantesClase().length) { <span class="fin-ayuda af-flex">Falta: {{ faltantesClase().join(', ') }}</span> } @else { <span class="af-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formClase.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarClase()" [disabled]="!!faltantesClase().length || guardando()"><mat-icon>save</mat-icon> Guardar política</button>
+      </div>
+    </section>
+  }
+</div>

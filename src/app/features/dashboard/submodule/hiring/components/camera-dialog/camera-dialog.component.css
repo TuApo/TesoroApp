@@ -232,22 +232,108 @@ video.mirror {
   z-index: 3;
 }
 
+/*
+ * Óvalo de la FOTO DE CARNÉ (4-nov), igual que el formulario de Tu-Apo-Web: es
+ * la CABEZA, que en el carné ocupa el 58 % del alto. Con la cámara apaisada el
+ * 3x4 más alto mide el alto del vídeo (cabeza ≤ 58 % del alto); en vertical,
+ * 4/3 del ancho (cabeza ≤ 77 % del ancho). Con margen: 50cqh / 64cqw.
+ * Debajo, la silueta de los hombros.
+ */
+.rostro-guia { container-type: size; }
 .rostro-ovalo {
-  width: min(52%, 260px);
-  aspect-ratio: 3 / 4;
-  border: 3px dashed rgba(255, 255, 255, .75);
+  position: relative;
+  height: min(50cqh, 64cqw);
+  aspect-ratio: 0.78;
+  margin-top: -6cqh;
+  border: 3px solid rgba(140, 213, 10, .85);
   border-radius: 50%;
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .18);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .5);
   transition: border-color .2s ease, box-shadow .2s ease;
   /* La cuenta atrás va DENTRO del óvalo: es donde está mirando la persona. */
   display: grid;
   place-items: center;
 }
 
+.rostro-ovalo::after {
+  content: '';
+  position: absolute;
+  left: -62%;
+  right: -62%;
+  top: 94%;
+  height: 70%;
+  border: 3px solid rgba(140, 213, 10, .85);
+  border-bottom: none;
+  border-radius: 50% 50% 0 0 / 70% 70% 0 0;
+  pointer-events: none;
+}
+
+.rostro-instruccion {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  width: max-content;
+  max-width: 88%;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* ── Revisión: los tres pasos del formulario (recorte, fondo, IA) ── */
+.pasos-carne {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+}
+.pasos-carne li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+.pasos-carne .marca {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #64748b;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pasos-carne li[data-estado='ok'] { color: #fff; }
+.pasos-carne li[data-estado='ok'] .marca { background: #16a34a; border-color: #16a34a; }
+.pasos-carne li[data-estado='ok'] .marca::after { content: '✓'; }
+.pasos-carne li[data-estado='mal'] { color: #fca5a5; }
+.pasos-carne li[data-estado='mal'] .marca { background: #dc2626; border-color: #dc2626; }
+.pasos-carne li[data-estado='mal'] .marca::after { content: '✕'; }
+.pasos-carne li[data-estado='activo'] { color: #fff; font-weight: 600; }
+.pasos-carne li[data-estado='activo'] .marca {
+  border-color: #8CD50A;
+  border-right-color: transparent;
+  animation: pasos-girar .9s linear infinite;
+}
+@keyframes pasos-girar { to { transform: rotate(360deg); } }
+
+.preview-image.foto-3x4.foto-ok { box-shadow: 0 0 0 4px #16a34a; }
+.preview-image.foto-3x4.foto-mal { box-shadow: 0 0 0 4px #dc2626; }
+
 .rostro-ok .rostro-ovalo {
   border-style: solid;
   border-color: #8CD50A;
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .10), 0 0 22px rgba(140, 213, 10, .55);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45), 0 0 22px rgba(140, 213, 10, .55);
 }
 
 .rostro-msg {
@@ -348,8 +434,234 @@ video.mirror {
   height: 16px;
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   FOTO TIPO DOCUMENTO
+   La foto procesada es 3:4 y se muestra ENTERA: con `cover`, como el vídeo,
+   se comía la cabeza y los hombros, que es justo lo que hay que revisar. En
+   revisión la barra de controles pasa debajo de la foto (no encima) y la foto
+   baja lo que mide el encabezado.
+   ══════════════════════════════════════════════════════════════════════════ */
+.viewport.en-revision {
+  padding-top: 76px;
+}
+
+.viewport.en-revision .camera-area,
+.viewport.en-revision .upload-area {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.viewport.en-revision .controls-overlay {
+  position: static;
+  background: #0b0b0b;
+  padding: 12px 16px 16px;
+  gap: 10px;
+}
+
+.foto-revision {
+  margin: 0;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.foto-revision.foto-3x4 {
+  padding: 8px 12px;
+}
+
+.preview-image.foto-3x4 {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .55);
+}
+
+/* Antes / Fondo blanco: arriba y al centro, sobre la foto. */
+.antes-despues {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, .78);
+  backdrop-filter: blur(2px);
+}
+
+.antes-despues button {
+  /* La regla global de 48 px para botones táctiles haría esta píldora enorme. */
+  min-height: 34px !important;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, .8);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.antes-despues button.activo {
+  background: #fff;
+  color: #0f172a;
+}
+
+.antes-despues button:focus-visible {
+  outline: 2px solid #8CD50A;
+  outline-offset: 2px;
+}
+
+/* Recortando / poniendo el fondo blanco. */
+.procesando {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, .72);
+  color: #fff;
+  font-size: .95rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 0 24px;
+}
+
+/* ── Veredicto de la IA ─────────────────────────────────────────────────── */
+.ia-estado {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: .88rem;
+  line-height: 1.35;
+  text-align: left;
+  color: #fff;
+}
+
+.ia-estado mat-icon {
+  flex: none;
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+}
+
+.ia-estado mat-spinner {
+  flex: none;
+}
+
+.ia-verificando {
+  align-items: center;
+  background: rgba(30, 41, 59, .9);
+}
+
+.ia-apta {
+  background: rgba(52, 105, 10, .9);
+}
+
+.ia-no-apta {
+  background: rgba(153, 27, 27, .92);
+}
+
+.ia-no-apta ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.ia-no-apta li + li {
+  margin-top: 2px;
+}
+
+.ia-sin {
+  background: rgba(146, 64, 14, .92);
+}
+
+/* Avisos de luz y nitidez medidos en el equipo. */
+.avisos-locales {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.avisos-titulo {
+  flex-basis: 100%;
+  text-align: center;
+  color: #b71c1c;
+  font-size: 13px;
+}
+
+.aviso-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, .16);
+  color: #fde68a;
+  font-size: .76rem;
+  font-weight: 600;
+}
+
+.aviso-chip mat-icon {
+  font-size: 15px;
+  width: 15px;
+  height: 15px;
+}
+
+/* Un adjunto sin cara, o una foto que no se pudo preparar. */
+.foto-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 520px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(153, 27, 27, .92);
+  color: #fff;
+  font-size: .88rem;
+  line-height: 1.35;
+}
+
+.foto-error mat-icon {
+  flex: none;
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+}
+
+.upload-ayuda {
+  max-width: 260px;
+  text-align: center;
+  font-size: .78rem;
+  opacity: .8;
+}
+
+/* Celular: tres botones no caben en fila con el espacio de escritorio. */
+@media (max-width: 600px) {
+  .viewport.en-revision .controls-row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+}
+
 /* Nada de esto se mueve para quien pidió que no se muevan las cosas. */
 @media (prefers-reduced-motion: reduce) {
+  .pasos-carne li[data-estado='activo'] .marca { animation: none; }
   .rostro-cuenta {
     animation: none;
   }

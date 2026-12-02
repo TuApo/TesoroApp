@@ -1,0 +1,58 @@
+<section class="fin-card es-seccion" aria-label="Indicadores regulatorios">
+  <h2><mat-icon>monitor_heart</mat-icon> Indicadores regulatorios de {{ anio() }} <span class="es-hueco"></span>
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Actualizar</button></h2>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:12px 14px"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (cargando() && !datos()) { <div class="fin-esqueleto" style="height:120px;margin:14px"></div> }
+
+  @if (datos(); as d) {
+    <p class="es-nota" style="padding-top:10px">{{ d['nota'] }}</p>
+    @if (hayPendientes()) {
+      <div class="fin-aviso fin-aviso--warn" style="margin:0 14px 10px"><mat-icon>draw</mat-icon><span>Hay umbrales pendientes de firma: mientras no los firmen dos personas, esos indicadores quedan NO_EVALUABLE. No significa que estén bien.</span></div>
+    }
+
+    @if (negocio(); as n) {
+      <h3 class="es-subtitulo">Negocio en marcha <span [class]="'fin-chip ' + chip(n['estado'])">{{ n['estado'] }}</span>
+        @if (n['clasificacion']) { <span class="fin-mute">Clasificación {{ n['clasificacion'] }}</span> }</h3>
+      @if (n['motivo']) { <p class="es-nota">{{ motivo(n['motivo']) }}</p> }
+      @if (n['norma']) { <p class="es-nota">Norma: {{ n['norma'] }}</p> }
+      @if (indicadores().length) {
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Indicador</th><th>Estado</th><th>Motivo</th><th>Valor</th></tr></thead>
+          <tbody>@for (i of indicadores(); track i['codigo']) {
+            <tr><td>{{ nombre(i['codigo']) }}<div class="es-mono fin-mute">{{ i['codigo'] }}</div></td><td><span [class]="'fin-chip ' + chip(i['estado'])">{{ i['estado'] }}</span></td>
+              <td>{{ motivo(i['motivo']) }}@if (i['cuenta']) { <div class="es-mono fin-mute">Cuenta {{ i['cuenta'] }}</div> }</td>
+              <td>@if (i['valor'] !== undefined && i['valor'] !== null) { {{ pesos(i['valor']) }} }
+                @for (v of valores(i); track v.anio) { <div>{{ v.anio }}: {{ i['codigo'] === 'RAZON_CORRIENTE' ? v.valor : pesos(v.valor) }}</div> }</td></tr>
+          }</tbody>
+        </table></div>
+      }
+    }
+
+    @if (razones(); as r) {
+      <h3 class="es-subtitulo">Razones financieras <span [class]="'fin-chip ' + chip(r['estado'])">{{ r['estado'] }}</span></h3>
+      @if (filasRazones().length) {
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Razón</th><th class="fin-cifra">Numerador</th><th class="fin-cifra">Denominador</th><th class="fin-cifra">Valor</th><th>Estado</th></tr></thead>
+          <tbody>@for (f of filasRazones(); track f['codigo']) {
+            <tr><td class="es-mono">{{ f['codigo'] }}</td><td class="fin-cifra">{{ pesos(f['numerador']) }}</td><td class="fin-cifra">{{ pesos(f['denominador']) }}</td><td class="fin-cifra">{{ f['valor'] ?? '—' }}</td><td><span [class]="'fin-chip ' + chip(f['estado'])">{{ f['estado'] }}</span></td></tr>
+          }</tbody>
+        </table></div>
+      }
+    }
+
+    @if (est(); as e) {
+      <h3 class="es-subtitulo">Empresa de servicios temporales</h3>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Control</th><th>Estado</th><th>Motivo</th><th>Detalle</th></tr></thead>
+        <tbody>
+          <tr><td>Capital de constitución</td><td><span [class]="'fin-chip ' + chip(e['capital_constitucion']['estado'])">{{ e['capital_constitucion']['estado'] }}</span></td><td>{{ motivo(e['capital_constitucion']['motivo']) }}</td>
+            <td>@if (e['capital_constitucion']['fecha_constitucion']) { Constituida {{ fecha(e['capital_constitucion']['fecha_constitucion']) }} · capital {{ pesos(e['capital_constitucion']['capital']) }} }
+              @if (e['capital_constitucion']['capital_requerido']) { · requerido {{ pesos(e['capital_constitucion']['capital_requerido']) }} }</td></tr>
+          <tr><td>Póliza</td><td><span [class]="'fin-chip ' + chip(e['poliza']['estado'])">{{ e['poliza']['estado'] }}</span></td><td>{{ motivo(e['poliza']['motivo']) }}</td><td class="es-mono">{{ e['poliza']['clave'] }}</td></tr>
+          <tr><td>Eventos de iliquidez</td><td><span [class]="'fin-chip ' + chip(e['eventos_iliquidez']['estado'])">{{ e['eventos_iliquidez']['estado'] }}</span></td><td>{{ motivo(e['eventos_iliquidez']['motivo']) }}</td><td class="es-mono">{{ e['eventos_iliquidez']['clave'] }}</td></tr>
+        </tbody>
+      </table></div>
+    }
+  }
+</section>

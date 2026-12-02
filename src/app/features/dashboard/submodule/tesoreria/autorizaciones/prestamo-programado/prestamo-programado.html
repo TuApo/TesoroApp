@@ -1,0 +1,53 @@
+<div class="tsr-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Bono préstamo programado</h1>
+      <p>
+        El préstamo se solicita con monto y cuotas, queda en estudio, se aprueba o se niega y se paga por nómina
+        en la quincena elegida. Los máximos y las reglas los decide el sistema.
+      </p>
+    </div>
+    <a class="tsr-boton autz-validar" [routerLink]="rutaValidar">
+      <mat-icon>qr_code_scanner</mat-icon> Validar comprobante
+    </a>
+  </header>
+
+  <!-- Con un envío en vuelo (o sin resolver) en una pestaña, las demás quedan apagadas. -->
+  @let enCurso = enVuelo();
+  <div class="autz-pestanas" role="tablist" aria-label="Préstamo programado" (keydown)="alTeclear($event)">
+    @for (p of pestanas; track p.id) {
+      <button type="button" role="tab" class="autz-pestana"
+              [id]="'pp-pestana-' + p.id"
+              [class.activa]="pestana() === p.id"
+              [attr.aria-selected]="pestana() === p.id"
+              [attr.aria-controls]="'pp-panel-' + p.id"
+              [attr.tabindex]="pestana() === p.id ? 0 : -1"
+              [disabled]="enCurso && pestana() !== p.id"
+              (click)="elegir(p.id)">
+        <mat-icon>{{ p.icono }}</mat-icon> {{ p.texto }}
+      </button>
+    }
+  </div>
+  @if (enCurso) {
+    <p class="pp-aviso-pestanas" role="status">
+      Hay un envío en curso o sin resolver: espera su resultado (o resuelve la duda) para cambiar de pestaña.
+    </p>
+  }
+
+  <div id="pp-panel-solicitar" role="tabpanel" aria-labelledby="pp-pestana-solicitar" [hidden]="pestana() !== 'solicitar'">
+    <app-tes-programado-solicitar />
+  </div>
+
+  @if (pestana() === 'estudio') {
+    <div id="pp-panel-estudio" role="tabpanel" aria-labelledby="pp-pestana-estudio">
+      <app-tes-programado-estudio />
+    </div>
+  }
+
+  @if (pestana() === 'base') {
+    <div id="pp-panel-base" role="tabpanel" aria-labelledby="pp-pestana-base">
+      <app-tes-programado-base-quincena />
+    </div>
+  }
+</div>

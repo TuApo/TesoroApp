@@ -1,0 +1,50 @@
+<section class="sel" aria-labelledby="asp-selector-titulo">
+  <h2 class="sel__titulo" id="asp-selector-titulo">Buscar aspirante</h2>
+  <p class="sel__ayuda">Escriba el número de documento o el nombre (mínimo {{ minimo }} caracteres).</p>
+
+  <form class="sel__form" role="search" (submit)="buscarYa($event)">
+    <label class="sel__label" for="asp-selector-q">Documento o nombre</label>
+    <div class="sel__caja">
+      <mat-icon aria-hidden="true">search</mat-icon>
+      <input id="asp-selector-q" type="search" [value]="texto()" (input)="alEscribir($event)"
+        placeholder="Ej: 1012345678 o JUAN PÉREZ" autocomplete="off" aria-describedby="asp-selector-estado" />
+      @if (buscando()) {
+        <mat-spinner diameter="18" />
+      }
+    </div>
+  </form>
+
+  <div id="asp-selector-estado" class="sel__estado" aria-live="polite">
+    @if (error()) {
+      <p class="sel__msg sel__msg--error">{{ error() }}</p>
+    } @else if (buscado() && !buscando() && !resultados().length) {
+      <p class="sel__msg">No se encontraron aspirantes con «{{ texto().trim() }}».</p>
+    } @else if (resultados().length) {
+      <p class="sel__msg">{{ total() }} {{ total() === 1 ? 'resultado' : 'resultados' }}</p>
+    }
+  </div>
+
+  @if (resultados().length) {
+    <ul class="sel__lista">
+      @for (f of resultados(); track f.candidato_id) {
+        <li>
+          <button type="button" class="sel__item" (click)="elegir(f)">
+            <mat-icon aria-hidden="true" class="sel__item-icono">person</mat-icon>
+            <span class="sel__item-texto">
+              <span class="sel__item-nombre">{{ f.nombre || 'Sin nombre registrado' }}</span>
+              <span class="sel__item-meta">
+                {{ documento(f) }}@if (f.oficina) { · {{ f.oficina }} }
+              </span>
+            </span>
+            <mat-icon aria-hidden="true" class="sel__item-ir">chevron_right</mat-icon>
+          </button>
+        </li>
+      }
+    </ul>
+    @if (hayMas()) {
+      <button mat-stroked-button type="button" class="sel__mas" (click)="verMas()" [disabled]="buscando()">
+        Ver más resultados
+      </button>
+    }
+  }
+</section>

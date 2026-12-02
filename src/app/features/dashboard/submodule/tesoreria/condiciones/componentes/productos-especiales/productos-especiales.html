@@ -1,0 +1,249 @@
+<section class="tsr-tarjeta pe" aria-labelledby="pe-titulo">
+  <app-tes-modo-prueba />
+  <header class="pe-cabecera">
+    <div>
+      <h2 id="pe-titulo"><mat-icon>pedal_bike</mat-icon> Productos especiales</h2>
+      @if (dinamicas()) {
+        <p class="pe-explica">
+          Bicicletas, televisores, lavadoras… y también productos pequeños (cosméticos, brochas, espejos). Lo que se exige
+          depende de una sola pregunta: <strong>¿el precio redondeado pasa el tope?</strong> Abajo están las dos respuestas.
+        </p>
+      } @else {
+        <p class="pe-explica">
+          Bicicletas, televisores, lavadoras… El mercado va siempre a <strong>2 cuotas</strong>. Si en el bono la cajera elige
+          uno de estos productos, puede ir hasta <strong>{{ regla()?.cuotas_maximas ?? 12 }} cuotas</strong> y, si la persona lleva
+          <strong>{{ regla()?.dias_minimos ?? 61 }} días o más</strong>, el cupo de ese bono queda <strong>exacto en el precio del
+          producto</strong>, redondeado a {{ pesos(regla()?.multiplo_cupo ?? 10000) }} hacia arriba (nunca más de
+          <strong>{{ pesos(regla()?.tope) }}</strong>). No se suma al cupo de mercado, y mientras no termine de pagarlo no
+          puede sacar otro producto especial.
+        </p>
+      }
+    </div>
+    <button type="button" class="tsr-boton pequeno" (click)="cargar()" [disabled]="cargando() || ocupado()">
+      <mat-icon>refresh</mat-icon> Actualizar
+    </button>
+  </header>
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+  }
+  @if (aviso(); as a) {
+    <p class="pe-ok" role="status"><mat-icon>task_alt</mat-icon> {{ a }}</p>
+  }
+
+  @if (listado() && !disponible()) {
+    <div class="tsr-alerta aviso" role="note">
+      <mat-icon>schedule</mat-icon>
+      <div>
+        <span class="titulo">El listado de productos especiales se activa con la próxima actualización del servidor</span>
+        <span class="detalle">Mientras tanto el bono de mercado funciona como siempre (2 cuotas; más de 2 con observación).</span>
+      </div>
+    </div>
+  }
+
+  @if (!listado() && cargando()) { <div class="pe-esqueleto" aria-hidden="true"><span></span><span></span><span></span></div> }
+
+  @if (disponible()) {
+    <!-- ── Las condiciones (R4-T4: resumen en dos bloques; se editan en la ventana) ── -->
+    <section class="pe-condiciones" aria-labelledby="pe-cond-titulo">
+      <div class="pe-condiciones-cabecera">
+        <h3 id="pe-cond-titulo"><mat-icon aria-hidden="true">rule</mat-icon> Condiciones</h3>
+        @if (puedeEditar()) {
+          <button type="button" class="tsr-boton principal pequeno" id="pe-editar-condiciones" (click)="abrirEdicion()" [disabled]="ocupado()">
+            <mat-icon>tune</mat-icon> Editar condiciones
+          </button>
+        }
+      </div>
+
+      @if (dinamicas()) {
+        @let r = resumen();
+        <p class="pe-referencia">{{ r.referencia }}</p>
+        <div class="pe-bloques">
+          <article class="pe-bloque pe-bloque--supera" aria-labelledby="pe-supera-titulo">
+            <h4 id="pe-supera-titulo"><mat-icon aria-hidden="true">trending_up</mat-icon> Productos que superan el tope</h4>
+            <p class="pe-bloque-entrada">{{ r.superaEntrada }}</p>
+            <ul>@for (t of r.supera; track $index) { <li>{{ t }}</li> }</ul>
+          </article>
+          <article class="pe-bloque pe-bloque--dentro" aria-labelledby="pe-dentro-titulo">
+            <h4 id="pe-dentro-titulo"><mat-icon aria-hidden="true">shopping_basket</mat-icon> Productos dentro del tope</h4>
+            <p class="pe-bloque-entrada">{{ r.dentroEntrada }}</p>
+            <ul>@for (t of r.dentro; track $index) { <li>{{ t }}</li> }</ul>
+          </article>
+        </div>
+        <p class="pe-redondeo"><mat-icon aria-hidden="true">calculate</mat-icon> {{ r.redondeo }}</p>
+      } @else {
+        @let v = vigentes();
+        <ul class="pe-vigentes" aria-label="Condiciones vigentes">
+          <li><span>Cuotas máximas</span><strong>{{ v.cuotas_maximas }} cuotas</strong></li>
+          <li><span>Tope especial</span><strong>{{ pesos(v.tope) }}</strong></li>
+          <li><span>Días mínimos trabajados</span><strong>{{ v.dias_minimos }} días</strong></li>
+          <li><span>Deuda en cero</span><strong>{{ regla()?.deuda_cero ? 'Sí' : 'No' }}</strong></li>
+        </ul>
+      }
+
+      <div class="pe-simular-barra">
+        <button type="button" class="tsr-boton pequeno" id="pe-ver-simulacion" (click)="verSimulacion.set(!verSimulacion())"
+                [attr.aria-expanded]="verSimulacion()" aria-controls="pe-simulacion">
+          <mat-icon>{{ verSimulacion() ? 'expand_less' : 'science' }}</mat-icon>
+          {{ verSimulacion() ? 'Ocultar el ejemplo' : 'Probar con un ejemplo' }}
+        </button>
+      </div>
+      @if (verSimulacion()) {
+        <app-tes-pe-simulacion id="pe-simulacion" [productos]="listado()?.productos ?? []" [parametros]="regla()" />
+      }
+    </section>
+
+    <!-- ── Acciones ── -->
+    <div class="pe-barra">
+      <div class="pe-buscar">
+        <label for="pe-buscar" class="sr-only">Buscar producto</label>
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input id="pe-buscar" type="search" placeholder="Buscar por nombre o categoría" [value]="filtro()" (input)="filtro.set($any($event.target).value)" />
+      </div>
+      <label class="pe-check">
+        <input type="checkbox" [checked]="verInactivos()" (change)="verInactivos.set($any($event.target).checked)" />
+        Ver inactivos ({{ cuentas().inactivos }})
+      </label>
+      <div class="pe-botones">
+        <button type="button" class="tsr-boton pequeno" (click)="descargarPlantilla()"><mat-icon>download</mat-icon> Plantilla Excel</button>
+        @if (puedeEditar()) {
+          <label class="tsr-boton pequeno" [class.deshabilitado]="ocupado()">
+            <mat-icon>upload_file</mat-icon> Cargar Excel
+            <input type="file" accept=".xlsx,.xls" class="sr-only" (change)="elegirExcel($event)" [disabled]="ocupado()" />
+          </label>
+          <button type="button" class="tsr-boton principal pequeno" (click)="nuevo()" [disabled]="ocupado()"><mat-icon>add</mat-icon> Agregar producto</button>
+        }
+      </div>
+    </div>
+
+    <!-- ── Previsualización del Excel ── -->
+    @if (importacion(); as imp) {
+      <section class="pe-importacion" aria-labelledby="pe-imp-titulo">
+        <h3 id="pe-imp-titulo"><mat-icon>fact_check</mat-icon> Revisa antes de cargar</h3>
+        <div class="pe-chips">
+          <span class="pe-chip nuevo">{{ imp.nuevos }} nuevos</span>
+          <span class="pe-chip cambia">{{ imp.cambian }} se actualizan</span>
+          <span class="pe-chip igual">{{ imp.iguales }} sin cambios</span>
+          @if (imp.repetidos) { <span class="pe-chip repetido">{{ imp.repetidos }} repetidos (se ignoran)</span> }
+        </div>
+        <div class="pe-tabla-envoltura">
+          <table class="pe-tabla">
+            <thead><tr><th>Fila</th><th>Producto</th><th>Categoría</th><th>Valor</th><th>Qué pasa</th></tr></thead>
+            <tbody>
+              @for (f of imp.detalle; track f.fila) {
+                <tr [class]="'estado-' + f.estado.toLowerCase()">
+                  <td>{{ f.fila }}</td><td>{{ f.nombre }}</td><td>{{ f.categoria || '—' }}</td><td>{{ pesos(f.valor_referencia) }}</td>
+                  <td>{{ textoEstado(f.estado) }}{{ f.mensaje ? ' · ' + f.mensaje : '' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="pe-nota">Lo que no venga en el archivo no se borra ni se desactiva.</p>
+        <div class="pe-botones">
+          <button type="button" class="tsr-boton" (click)="descartarImportacion()" [disabled]="ocupado()"><mat-icon>close</mat-icon> Descartar</button>
+          <button type="button" class="tsr-boton principal" (click)="aplicarImportacion()" [disabled]="ocupado() || (!imp.nuevos && !imp.cambian)">
+            <mat-icon>done_all</mat-icon> Cargar {{ imp.nuevos + imp.cambian }} productos
+          </button>
+        </div>
+      </section>
+    }
+
+    <!-- ── Alta / edición ── -->
+    @if (borrador(); as b) {
+      <form class="pe-formulario" (submit)="$event.preventDefault(); guardarBorrador()" aria-labelledby="pe-form-titulo">
+        <h3 id="pe-form-titulo">{{ b.id === null ? 'Nuevo producto especial' : 'Editar producto' }}</h3>
+        <div class="pe-form-campos">
+          <div class="tsr-campo doble">
+            <label for="pe-nombre">Nombre <span class="obligatorio">*</span></label>
+            <input id="pe-nombre" type="text" maxlength="120" placeholder="Ej.: Bicicleta todoterreno rin 29" [value]="b.nombre" (input)="escribir('nombre', $any($event.target).value)" />
+          </div>
+          <div class="tsr-campo">
+            <label for="pe-categoria">Categoría</label>
+            <input id="pe-categoria" type="text" maxlength="60" placeholder="Bicicletas, Televisores…" [value]="b.categoria" (input)="escribir('categoria', $any($event.target).value)" />
+          </div>
+          <div class="tsr-campo">
+            <label for="pe-valor">Precio (valor neto)</label>
+            <input id="pe-valor" type="text" inputmode="numeric" placeholder="850.000" [value]="b.valor" (input)="escribir('valor', $any($event.target).value)" />
+            @if (cupoDelBorrador(); as c) { <span class="ayuda">En el bono, el cupo de este producto será {{ pesos(c) }}.</span> }
+          </div>
+          <div class="tsr-campo doble">
+            <label for="pe-descripcion">Descripción</label>
+            <input id="pe-descripcion" type="text" maxlength="300" placeholder="Opcional" [value]="b.descripcion" (input)="escribir('descripcion', $any($event.target).value)" />
+          </div>
+        </div>
+        @if (errorBorrador(); as e) { <p class="error-campo" role="alert">{{ e }}</p> }
+        <div class="pe-botones">
+          <button type="button" class="tsr-boton" (click)="cancelarBorrador()" [disabled]="ocupado()">Cancelar</button>
+          <button type="submit" class="tsr-boton principal" [disabled]="ocupado()"><mat-icon>save</mat-icon> Guardar</button>
+        </div>
+      </form>
+    }
+
+    <!-- ── El listado, por categoría ── -->
+    @if (productos().length) {
+      @for (g of grupos(); track g.categoria) {
+        <section class="pe-grupo" [attr.aria-label]="g.categoria">
+          <h3 class="pe-grupo-titulo">{{ g.categoria }} <span>{{ g.productos.length }}</span></h3>
+          <ul class="pe-grilla">
+            @for (p of g.productos; track p.id) {
+              <li class="pe-producto" [class.inactivo]="!p.activo">
+                <div class="pe-foto">
+                  @if (imagenes.url(p); as url) {
+                    <img [src]="url" [alt]="p.nombre" loading="lazy" />
+                  } @else {
+                    <mat-icon aria-hidden="true">{{ p.tiene_imagen ? 'hourglass_empty' : 'image' }}</mat-icon>
+                  }
+                  @if (!p.activo) { <span class="pe-sello">Inactivo</span> }
+                </div>
+                <div class="pe-datos">
+                  <strong class="pe-nombre">{{ p.nombre }}</strong>
+                  <span class="pe-valor">{{ pesos(p.valor_referencia) }}</span>
+                  @if (cupoEnBono(p); as c) {
+                    <span class="pe-cupo">{{ dinamicas() ? 'Valor en el bono' : 'Cupo en el bono' }}: <strong>{{ pesos(c) }}</strong></span>
+                    @if (dinamicas() && c > vigentes().tope_general) {
+                      <span class="pe-marca-tope">Más que el tope general</span>
+                    }
+                  } @else {
+                    <span class="pe-cupo pe-cupo--sin">Sin precio: el cupo sale del tope de su tramo</span>
+                  }
+                </div>
+                @if (puedeEditar()) {
+                  <div class="pe-acciones">
+                    <button type="button" class="tsr-boton pequeno" (click)="editar(p)" [disabled]="ocupado()" [attr.aria-label]="'Editar ' + p.nombre">
+                      <mat-icon>edit</mat-icon> Editar
+                    </button>
+                    <label class="tsr-boton pequeno" [class.deshabilitado]="ocupado()" [attr.aria-label]="'Foto de ' + p.nombre">
+                      <mat-icon>photo_camera</mat-icon> Foto
+                      <input type="file" accept="image/*" class="sr-only" (change)="subirFoto(p, $event)" [disabled]="ocupado()" />
+                    </label>
+                    @if (p.tiene_imagen) {
+                      <button type="button" class="tsr-boton pequeno solo-icono" (click)="quitarFoto(p)" [disabled]="ocupado()"
+                              title="Quitar la foto" [attr.aria-label]="'Quitar la foto de ' + p.nombre"><mat-icon>hide_image</mat-icon></button>
+                    }
+                    <button type="button" class="tsr-boton pequeno solo-icono" (click)="cambiarActivo(p)" [disabled]="ocupado()"
+                            [title]="p.activo ? 'Dejar de ofrecerlo en el bono' : 'Volver a ofrecerlo en el bono'"
+                            [attr.aria-label]="(p.activo ? 'Desactivar ' : 'Activar ') + p.nombre">
+                      <mat-icon>{{ p.activo ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+                    </button>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    } @else if (!cargando()) {
+      <div class="pe-vacio">
+        <mat-icon aria-hidden="true">inventory_2</mat-icon>
+        @if (filtro()) {
+          <p>Ningún producto coincide con «{{ filtro() }}».</p>
+        } @else {
+          <p><strong>Todavía no hay productos especiales.</strong></p>
+          <p>Descarga la plantilla, pega el listado (nombre, categoría, valor) y súbelo con «Cargar Excel»; o agrégalos uno a uno.
+            Luego ponle a cada uno su foto para que en el mostrador se vea qué es.</p>
+        }
+      </div>
+    }
+  }
+</section>

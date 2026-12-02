@@ -1,0 +1,167 @@
+<div class="tsr-pagina">
+
+  <app-comer-navegacion
+    titulo="Oficinas"
+    descripcion="Las oficinas que reciben mercados de la comercializadora. A su personal (por la sede de cada usuario) le llega el aviso a la campana cuando le envías mercados. El mínimo de cada oficina se pone en el Tablero."
+    [esComercializadora]="true">
+    @if (!sinPermiso()) {
+      <div acciones class="tsr-acciones">
+        <button type="button" class="tsr-boton principal" (click)="nueva()" [disabled]="guardando()">
+          <mat-icon>add_business</mat-icon> Nueva oficina
+        </button>
+      </div>
+    }
+  </app-comer-navegacion>
+
+  @if (sinPermiso()) {
+    <div class="tsr-tarjeta com-sin-permiso" role="alert">
+      <mat-icon class="icono">lock</mat-icon>
+      <h2>Tu usuario no puede ver las oficinas</h2>
+      <p>Esta pantalla es de la comercializadora y de tesorería. Si te corresponde, pide el permiso y vuelve a entrar.</p>
+      <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+    </div>
+  } @else {
+
+    @if (guardada(); as mensaje) {
+      <div class="tsr-alerta ok" role="status">
+        <mat-icon>check_circle</mat-icon>
+        <div><span class="titulo">{{ mensaje }}</span></div>
+      </div>
+    }
+
+    @if (sinCorreo() > 0 && !editando()) {
+      <div class="tsr-alerta aviso" role="status">
+        <mat-icon>alternate_email</mat-icon>
+        <div>
+          <span class="titulo">
+            {{ sinCorreo() === 1 ? 'Hay 1 oficina activa sin correo de encargado' : 'Hay ' + sinCorreo() + ' oficinas activas sin correo de encargado' }}
+          </span>
+          <span class="detalle">Sus envíos se registran igual, pero nadie recibe el aviso. Edita la oficina y escribe el correo.</span>
+        </div>
+      </div>
+    }
+
+    @if (editando(); as e) {
+      <section #formulario class="tsr-tarjeta" aria-label="Datos de la oficina">
+        <h2><mat-icon>{{ esNueva() ? 'add_business' : 'edit' }}</mat-icon> {{ esNueva() ? 'Nueva oficina' : 'Editar oficina' }}</h2>
+
+        @if (rechazo(); as r) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div>
+              <!-- Sin respuesta clara (sin red, 5xx) no se afirma que no se guardó: pudo guardarse. -->
+              <span class="titulo">{{ esResultadoIncierto(r) ? 'No se sabe si se guardó la oficina' : 'No se guardó la oficina' }}</span>
+              <span class="detalle">{{ r.mensaje }}</span>
+            </div>
+          </div>
+        }
+
+        <form (submit)="guardar($event)" novalidate autocomplete="off">
+          <div class="tsr-fila">
+            <div class="tsr-campo" [class.con-error]="intentado() && !!errorNombre()">
+              <label for="of-nombre">Nombre de la oficina <span class="obligatorio">*</span></label>
+              <input #campoNombre id="of-nombre" type="text" maxlength="60" [value]="nombre()"
+                     (input)="nombre.set(campoNombre.value)" />
+              @if (intentado() && errorNombre(); as en) { <span class="error-campo">{{ en }}</span> }
+            </div>
+
+            @if (esNueva()) {
+              <div class="tsr-campo" [class.con-error]="!!errorDestino()">
+                <label for="of-destino">Sede en inventario</label>
+                <input #campoDestino id="of-destino" type="text" maxlength="20" [value]="destino()"
+                       [placeholder]="destinoResultante() || 'Se usa el nombre en mayúsculas'"
+                       (input)="destino.set(campoDestino.value)" />
+                @if (errorDestino(); as ed) {
+                  <span class="error-campo">{{ ed }}</span>
+                } @else {
+                  <span class="ayuda">
+                    Déjalo vacío para usar el nombre. Escríbelo solo si la oficina ya tiene mercancía registrada
+                    con otro nombre de sede (por ejemplo FACA_PRIMERA). Después no se puede cambiar.
+                  </span>
+                }
+              </div>
+            } @else {
+              <div class="tsr-campo">
+                <label for="of-destino-fijo">Sede en inventario</label>
+                <input id="of-destino-fijo" type="text" [value]="destino()" disabled />
+                <span class="ayuda">No se cambia: los lotes de esta oficina están guardados con ese nombre.</span>
+              </div>
+            }
+          </div>
+
+          <div class="tsr-fila">
+            <div class="tsr-campo" [class.con-error]="!!errorEncargado()">
+              <label for="of-encargado">Encargado</label>
+              <input #campoEncargado id="of-encargado" type="text" maxlength="160" [value]="encargado()"
+                     placeholder="Nombre de quien recibe" (input)="encargado.set(campoEncargado.value)" />
+              @if (errorEncargado(); as ee) { <span class="error-campo">{{ ee }}</span> }
+            </div>
+            <div class="tsr-campo" [class.con-error]="!!errorCorreo()">
+              <label for="of-correo">Correo del encargado</label>
+              <input #campoCorreo id="of-correo" type="email" maxlength="160" [value]="correo()"
+                     placeholder="nombre@dominio.com" (input)="correo.set(campoCorreo.value)" />
+              @if (errorCorreo(); as ec) {
+                <span class="error-campo">{{ ec }}</span>
+              } @else {
+                <span class="ayuda">A esta dirección llega el aviso de cada envío.</span>
+              }
+            </div>
+          </div>
+
+          <label class="com-casilla">
+            <input #campoActiva type="checkbox" [checked]="activa()" (change)="activa.set(campoActiva.checked)" />
+            <span>Activa (recibe envíos nuevos)</span>
+          </label>
+
+          <div class="com-pie-formulario">
+            <span class="nota">Queda registrado quién hizo el cambio.</span>
+            <button type="button" class="tsr-boton" (click)="cerrar()" [disabled]="guardando()">Cancelar</button>
+            <button type="submit" class="tsr-boton principal" [disabled]="guardando() || (intentado() && !valido())"
+                    [attr.aria-busy]="guardando()">
+              <mat-icon>save</mat-icon> {{ guardando() ? 'Guardando…' : (esNueva() ? 'Crear oficina' : 'Guardar cambios') }}
+            </button>
+          </div>
+        </form>
+      </section>
+    }
+
+    <section class="tsr-tarjeta">
+      @if (error(); as err) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ err.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">No se pudieron cargar las oficinas</span>
+            <span class="detalle">{{ err.mensaje }}</span>
+            <div class="acciones">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <app-tabla-estandar
+        id="comercializadora-oficinas"
+        titulo="Oficinas"
+        modulo="Comercializadora"
+        busqueda="Buscar por oficina, encargado o correo"
+        vacio="Todavía no hay oficinas registradas."
+        [datos]="oficinas()"
+        [columnas]="columnas"
+        [filaId]="idFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargando()">
+
+        <ng-template tablaAcciones let-fila>
+          <button type="button" class="tsr-boton pequeno com-boton-fila" [disabled]="guardando()"
+                  [attr.aria-label]="'Editar la oficina ' + fila.nombre" (click)="editar(fila)">
+            <mat-icon>edit</mat-icon> Editar
+          </button>
+        </ng-template>
+      </app-tabla-estandar>
+    </section>
+
+    <!-- C-A2 (ronda 3): correo cuando una oficina baja del mínimo -->
+    <app-comer-avisos-correo />
+  }
+</div>

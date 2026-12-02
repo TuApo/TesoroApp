@@ -1,0 +1,59 @@
+@if (visible()) {
+  <section class="gc" [attr.aria-labelledby]="idTitulo()">
+    <header class="gc__cab">
+      <div class="gc__cab-fila">
+        <h3 class="gc__titulo" [id]="idTitulo()">{{ subseccion().titulo }}</h3>
+        @if (faltan() > 0) {
+          <span class="gc__falta">{{ textoFaltan(faltan()) }}</span>
+        }
+      </div>
+      @if (subseccion().descripcion) {
+        <p class="gc__desc">{{ subseccion().descripcion }}</p>
+      }
+    </header>
+
+    @if (subseccion().repetible; as rep) {
+      @for (grupo of itemsControles(); track grupo; let i = $index) {
+        <div class="gc__item" role="group" [attr.aria-label]="etiquetaItem() + ' ' + (i + 1)">
+          <div class="gc__item-cab">
+            <h4 class="gc__item-titulo">{{ etiquetaItem() }} {{ i + 1 }}</h4>
+            @if (faltanEnItem(i); as n) {
+              <span class="gc__falta">{{ textoFaltan(n) }}</span>
+            }
+            @if (rep.adjuntoItem && formulario().indiceOriginal(subseccion().clave, i) !== null) {
+              <app-aspirante-estado-adjunto etiqueta="Soporte" [estado]="adjuntoItem(i)" />
+            }
+            @if (puedeQuitar()) {
+              <button mat-button type="button" class="gc__quitar" (click)="quitar(i)"
+                [attr.aria-label]="'Quitar ' + etiquetaItem().toLowerCase() + ' ' + (i + 1)">
+                <mat-icon aria-hidden="true">delete_outline</mat-icon>
+                Quitar
+              </button>
+            }
+          </div>
+          <div class="gc__rejilla">
+            @for (campo of campos(); track campo.clave) {
+              <app-aspirante-campo-ficha [formulario]="formulario()" [campo]="campo" [indice]="i" />
+            }
+          </div>
+        </div>
+      } @empty {
+        <p class="gc__vacio">No hay registros.</p>
+      }
+      @if (puedeAgregar()) {
+        <button mat-stroked-button type="button" class="gc__agregar" (click)="agregar()">
+          <mat-icon aria-hidden="true">add</mat-icon>
+          Agregar {{ etiquetaItem().toLowerCase() }}
+        </button>
+      }
+    } @else {
+      <div class="gc__rejilla">
+        @for (campo of campos(); track campo.clave) {
+          <app-aspirante-campo-ficha [formulario]="formulario()" [campo]="campo" />
+        }
+      </div>
+    }
+
+    <ng-content />
+  </section>
+}

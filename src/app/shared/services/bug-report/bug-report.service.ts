@@ -1,10 +1,11 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '@/environments/environment';
 import { ConsoleLoggerService } from '../console-logger/console-logger.service';
 import html2canvas from 'html2canvas';
 import { getLocalStorageItem } from '../../../core/utils/safe-storage';
+import { NavegacionService } from '../../../core/services/navegacion.service';
 
 export interface BugReportPayload {
   titulo: string;
@@ -22,12 +23,61 @@ export interface BugReportPayload {
   sede: string;
   version_app: string;
   fecha_reporte: string;
+  /** JSON con la ruta y el módulo del menú: ms-tools enruta el ticket con él y ms-ai lo usa de contexto. */
+  contexto_app: string;
   datos_adicionales: Record<string, any>;
+}
+
+const COLOR_MODERNO = /\b(?:color|oklch|oklab|lab|lch)\(/i;
+const COLORES_MODERNOS = /\b(?:color|oklch|oklab|lab|lch)\([^()]*\)/gi;
+/** «linear-gradient(in oklab, …)»: html2canvas tampoco entiende el espacio de interpolación. */
+const ESPACIO_INTERPOLACION = /\bin\s+(?:oklab|oklch|lab|lch|srgb(?:-linear)?|display-p3|hsl|hwb|xyz(?:-d50|-d65)?)\b\s*,?/gi;
+
+/**
+ * Envuelve `window.getComputedStyle` (lo que lee html2canvas, también para ::before/::after) para
+ * que todo color moderno salga como rgba(). Devuelve la función que deja todo como estaba.
+ */
+function estilosCompatiblesConHtml2canvas(): () => void {
+  const original = window.getComputedStyle;
+  const lienzo = document.createElement('canvas');
+  lienzo.width = lienzo.height = 1;
+  const ctx = lienzo.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return () => undefined;
+  const cache = new Map<string, string>();
+  const aRgba = (c: string): string => {
+    let v = cache.get(c);
+    if (v === undefined) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = '#000';
+      ctx.fillStyle = c;            // el canvas sí entiende CSS Color 4
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      v = `rgba(${r}, ${g}, ${b}, ${+(a / 255).toFixed(3)})`;
+      cache.set(c, v);
+    }
+    return v;
+  };
+  const limpiar = (v: unknown): unknown =>
+    typeof v === 'string' && COLOR_MODERNO.test(v)
+      ? v.replace(COLORES_MODERNOS, aRgba).replace(ESPACIO_INTERPOLACION, '')
+      : v;
+  window.getComputedStyle = function (el: Element, pseudo?: string | null): CSSStyleDeclaration {
+    const estilo = original.call(window, el, pseudo);
+    return new Proxy(estilo, {
+      get(t, p) {
+        if (p === 'getPropertyValue') return (nombre: string) => limpiar(t.getPropertyValue(nombre));
+        const v = Reflect.get(t, p, t);
+        return typeof v === 'function' ? v.bind(t) : limpiar(v);
+      },
+    });
+  } as typeof window.getComputedStyle;
+  return () => { window.getComputedStyle = original; };
 }
 
 @Injectable({ providedIn: 'root' })
 export class BugReportService {
   private apiUrl = environment.apiUrl;
+  private readonly navegacion = inject(NavegacionService);
 
   constructor(
     private http: HttpClient,
@@ -35,6 +85,11 @@ export class BugReportService {
   ) {}
 
   async captureScreenshot(): Promise<string | null> {
+    // html2canvas 1.4 no entiende los colores de CSS Color 4 (color(), oklab(), oklch()…) que
+    // Chrome devuelve para color-mix() y los degradados del tema: lanzaba «unsupported color
+    // function» y TODOS los tickets llegaban sin captura (dic-2026). Mientras captura, lee los
+    // estilos ya convertidos a rgba().
+    const restaurar = estilosCompatiblesConHtml2canvas();
     try {
       const canvas = await html2canvas(document.body, {
         scale: 0.7,
@@ -45,6 +100,8 @@ export class BugReportService {
       return canvas.toDataURL('image/jpeg', 0.6);
     } catch {
       return null;
+    } finally {
+      restaurar();
     }
   }
 
@@ -88,6 +145,24 @@ export class BugReportService {
     return this.consoleLogger.getLogsAsText();
   }
 
+  /**
+   * Dónde estaba la persona: la ruta y el módulo raíz del menú (el mismo que pinta la barra
+   * superior, p. ej. «Selección y Contratación» › «Proceso de Contratación»). Con el módulo,
+   * ms-tools manda el ticket a quien responde por él.
+   */
+  getContextoApp(): string {
+    const hash = window.location.hash.replace(/^#/, '');
+    const ruta = (hash || window.location.pathname).split('?')[0];
+    const pantalla = this.navegacion.titulo();
+    const modulo = this.navegacion.modulo() ?? pantalla;
+    return JSON.stringify({
+      generado_por: 'TesoroApp/BugReportService',
+      ruta_actual: ruta,
+      modulo_raiz: modulo,
+      modulo_activo: { nombre: pantalla, ruta, jerarquia: modulo === pantalla ? pantalla : `${modulo} > ${pantalla}` },
+    });
+  }
+
   async buildReportPayload(): Promise<Partial<BugReportPayload>> {
     const screenshot = await this.captureScreenshot();
     const userData = this.getUserData();
@@ -101,6 +176,7 @@ export class BugReportService {
       ...userData,
       version_app: this.getAppVersion(),
       fecha_reporte: new Date().toISOString(),
+      contexto_app: this.getContextoApp(),
     };
   }
 
@@ -115,6 +191,7 @@ export class BugReportService {
       ...userData,
       version_app: this.getAppVersion(),
       fecha_reporte: new Date().toISOString(),
+      contexto_app: this.getContextoApp(),
     };
   }
 

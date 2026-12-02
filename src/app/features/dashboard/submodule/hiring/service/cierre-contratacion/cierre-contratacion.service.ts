@@ -29,10 +29,21 @@ export interface PersonaCierre {
   examen: DocCierre;
   identidad: DocCierre;
   arl: DocCierre;
+  /** Antecedentes de los robots (24-nov-2026): policivos, procuraduría, contraloría, OFAC, EPS, SISBÉN, AFP. */
+  antecedentes?: AntecedentesCierre | null;
   /** Firmas del contrato; null = no se revisaron (días no exigibles, auditoría). */
   firmas?: FirmasCierre | null;
   faltantes: string[];
   completa: boolean;
+}
+
+export interface AntecedentesCierre {
+  ok: boolean;
+  requeridos: number;
+  /** Nombres de los antecedentes sin PDF («OFAC», «AFP»…), en el orden de la pantalla. */
+  faltan: string[];
+  /** Nombre → id del documento de los que sí están. */
+  documentos: Record<string, number>;
 }
 
 export interface FirmasCierre {
@@ -63,6 +74,8 @@ export interface ConteoFaltantes {
   examen: number;
   identidad: number;
   arl: number;
+  /** Personas con algún antecedente de los robots sin PDF. */
+  antecedentes?: number;
   /** Personas con firmas pendientes o sin verificar (solo en la pantalla de cierre). */
   firmas?: number;
 }
@@ -79,12 +92,15 @@ export interface RequisitosCierre {
   personas: PersonaCierre[];
   cierre: CierreRegistrado | null;
   es_admin: boolean;
+  /** ADMIN o GERENCIA: pueden cerrar con faltantes (24-nov-2026). Respuestas viejas no lo traen. */
+  puede_forzar?: boolean;
 }
 
 export interface ConfigCierre {
   exigir_desde: string;
   hoy: string;
   es_admin: boolean;
+  puede_forzar?: boolean;
   min_justificacion: number;
   max_evidencias: number;
   max_dias: number;

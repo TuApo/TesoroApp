@@ -1,0 +1,157 @@
+<div class="ex__panel">
+  @if (caso(); as c) {
+    <div class="ex__caja ex__fila" role="status">
+      <mat-icon aria-hidden="true">work_history</mat-icon>
+      <div class="ex__item-texto">
+        <b>{{ c.nombre }}</b>
+        <small>@if (c.solicitante) { Lo pide {{ c.solicitante }} · } {{ c.personas }} persona(s) · de {{ c.creadoPorNombre || 'sin nombre' }}@if (!c.puedeEditar) { · solo lectura: se guarda como uno nuevo }</small>
+      </div>
+      <button mat-icon-button type="button" (click)="cerrarCaso()" aria-label="Cerrar el caso"><mat-icon>close</mat-icon></button>
+    </div>
+  }
+
+  <div class="ex__caja">
+    <h2>¿A quiénes?</h2>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ex__ancho"><mat-label>Cédulas</mat-label>
+      <textarea matInput class="ex__pegar" [ngModel]="texto()" (ngModelChange)="texto.set($event); eleccion.set(null)" name="cedulas"
+                placeholder="Una columna de Excel, una lista del correo, separadas por comas…"></textarea></mat-form-field>
+    <div class="ex__fila">
+      <span class="ex__nota" aria-live="polite">{{ conteo().validas }} cédula(s) de máximo {{ maxCedulas }}@if (conteo().repetidas) { · {{ conteo().repetidas }} repetida(s) }</span>
+      <input type="file" hidden accept=".xlsx,.xls,.csv" (change)="subirArchivo($event)" #archivo />
+        <button mat-stroked-button type="button" (click)="archivo.click()"><mat-icon>upload_file</mat-icon>Excel o CSV</button>
+      <button mat-stroked-button type="button" (click)="elegirPorEmpresa()" [attr.aria-expanded]="porEmpresa()"><mat-icon>apartment</mat-icon>Por empresa usuaria</button>
+    </div>
+    @if (porEmpresa()) {
+      <div class="ex__fila">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Empresa usuaria</mat-label>
+          <input matInput list="exp-empresas" [ngModel]="empresa()" (ngModelChange)="empresa.set($event)" name="empresa" />
+          <datalist id="exp-empresas">@for (e of empresas(); track e.nombre) { <option [value]="e.nombre">{{ e.personas }} con contrato activo</option> }</datalist>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Oficina (opcional)</mat-label>
+          <input matInput [ngModel]="oficina()" (ngModelChange)="oficina.set($event)" name="oficina" /></mat-form-field>
+        <button mat-stroked-button type="button" (click)="traerDeEmpresa()" [disabled]="!empresa().trim()">Traer personas</button>
+      </div>
+    }
+    @if (eleccion(); as el) { <p class="ex__nota">{{ el }}</p> }
+
+    <div class="ex__fila">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipos documentales (vacío = todos)</mat-label>
+        <mat-select multiple [ngModel]="tiposPedidos()" (ngModelChange)="tiposPedidos.set($event)" name="tipos">
+          @for (t of tiposCatalogo(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+        </mat-select></mat-form-field>
+      @if (plantillas().length) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Usar plantilla</mat-label>
+          <mat-select (selectionChange)="usarPlantilla($event.value)">
+            @for (p of plantillas(); track p.id) { <mat-option [value]="p.id">{{ p.nombre }} ({{ p.tipos.length }})</mat-option> }
+          </mat-select></mat-form-field>
+      }
+      @if (permisos().gestionar && tiposPedidos().length) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Guardar estos tipos como</mat-label>
+          <input matInput maxlength="120" [ngModel]="nombrePlantilla()" (ngModelChange)="nombrePlantilla.set($event)" name="nombrePlantilla" /></mat-form-field>
+        <button mat-stroked-button type="button" (click)="guardarPlantilla()" [disabled]="nombrePlantilla().trim().length < 2">Guardar plantilla</button>
+      }
+    </div>
+
+    <div class="ex__fila">
+      <button mat-flat-button type="button" (click)="buscar()" [disabled]="buscando() || !conteo().validas"><mat-icon>manage_search</mat-icon>Buscar</button>
+      @if (texto() || resultado()) { <button mat-button type="button" (click)="limpiar()">Limpiar</button> }
+      <button mat-stroked-button type="button" (click)="formCaso.set(!formCaso())" [disabled]="!conteo().validas" [attr.aria-expanded]="formCaso()"><mat-icon>bookmark_add</mat-icon>{{ caso()?.puedeEditar ? 'Guardar caso' : 'Guardar como caso' }}</button>
+    </div>
+    @if (formCaso()) {
+      <div class="ex__fila">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre del caso</mat-label>
+          <input matInput maxlength="200" [ngModel]="casoNombre()" (ngModelChange)="casoNombre.set($event)" name="casoNombre" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Lo pide</mat-label>
+          <input matInput maxlength="300" [ngModel]="casoSolicitante()" (ngModelChange)="casoSolicitante.set($event)" name="casoSolicitante" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Para cuándo</mat-label>
+          <input matInput type="date" [ngModel]="casoPara()" (ngModelChange)="casoPara.set($event)" name="casoPara" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ex__ancho"><mat-label>Descripción</mat-label>
+          <input matInput maxlength="4000" [ngModel]="casoDescripcion()" (ngModelChange)="casoDescripcion.set($event)" name="casoDescripcion" /></mat-form-field>
+        <button mat-flat-button type="button" (click)="guardarCaso()" [disabled]="guardando() || casoNombre().trim().length < 2">Guardar</button>
+      </div>
+    }
+    @if (error(); as e) { <p class="ex__error" role="alert">{{ e }}</p> }
+    @if (resultado(); as r) {
+      @if (r.invalidas.length) { <p class="ex__aviso">No parecen cédulas: {{ r.invalidas.join(', ') }}</p> }
+      @if (r.noEncontradas.length) { <p class="ex__aviso">Sin rastro en contratación ni documentos: {{ r.noEncontradas.join(', ') }}</p> }
+    }
+  </div>
+
+  @if (conteos(); as k) {
+    <div class="ex__tarjetas">
+      <button type="button" class="ex__tarjeta" [class.ex__tarjeta--activa]="filtro() === 'TODAS'" (click)="filtro.set('TODAS')"><span>Personas</span><b>{{ k.personas }}</b></button>
+      <button type="button" class="ex__tarjeta" [class.ex__tarjeta--activa]="filtro() === 'CON'" (click)="filtro.set('CON')"><span>Con documentos</span><b>{{ k.con }}</b></button>
+      <button type="button" class="ex__tarjeta" [class.ex__tarjeta--activa]="filtro() === 'INCOMPLETAS'" (click)="filtro.set('INCOMPLETAS')"><span>Les falta algo</span><b>{{ k.incompletas }}</b></button>
+      <button type="button" class="ex__tarjeta" [class.ex__tarjeta--activa]="filtro() === 'SIN'" (click)="filtro.set('SIN')"><span>Sin documentos</span><b>{{ k.sin }}</b></button>
+      <div class="ex__tarjeta"><span>Documentos</span><b>{{ k.documentos | number }}</b></div>
+    </div>
+
+    <app-tabla-estandar id="area-expedientes-masiva" titulo="Expedientes" modulo="Gestión Documental" entidad="personas"
+      [datos]="filas()" [columnas]="columnas()" [filaId]="idFila" [seleccion]="seleccion" claveMasiva="cedula"
+      textoDetalle="Documentos" (filaClick)="detalle.set($event)" vacio="Nadie cumple este filtro." />
+
+    @if (detalle(); as p) {
+      <div class="ex__caja">
+        <div class="ex__fila">
+          <h2 class="ex__item-texto">{{ p.nombre || 'Sin nombre' }} · {{ p.cedula }}</h2>
+          <button mat-icon-button type="button" (click)="detalle.set(null)" aria-label="Cerrar los documentos"><mat-icon>close</mat-icon></button>
+        </div>
+        @for (c of celdas(p); track c.tipo) {
+          <div>
+            <b>{{ c.tipo }} ({{ c.n }})</b>
+            <ul class="ex__lista">
+              @for (d of c.docs; track d.id) {
+                <li class="ex__item">
+                  @if (permisos().exportar) { <mat-checkbox [checked]="aMano().has(d.id)" (change)="alternarDoc(d.id, $event.checked)" [attr.aria-label]="'Incluir en el paquete: ' + (d.titulo || d.archivo)" /> }
+                  <span class="ex__item-texto">{{ d.titulo || d.archivo || 'Documento' }}<small>{{ fechaCorta(d.fecha) }} · {{ tamano(d.tamano) }}</small></span>
+                  <button mat-button type="button" (click)="abrirDoc(d)"><mat-icon>open_in_new</mat-icon>Abrir</button>
+                </li>
+              }
+            </ul>
+            @if (c.n > c.docs.length) { <p class="ex__nota">Se muestran los {{ c.docs.length }} más recientes.</p> }
+          </div>
+        } @empty { <p class="ex__nota">Esta persona no tiene documentos de los tipos consultados.</p> }
+      </div>
+    }
+
+    @if (permisos().exportar) {
+      <div class="ex__caja">
+        <h2>Armar el paquete</h2>
+        <div class="ex__fila">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre</mat-label>
+            <input matInput maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" name="nombreZip" placeholder="Ej.: Auditoría cliente X" /></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cómo se organiza</mat-label>
+            <mat-select [ngModel]="organizacionId()" (ngModelChange)="organizacionId.set($event)" name="organizacion">
+              @for (o of organizaciones(); track o.id) { <mat-option [value]="o.id">{{ o.nombre }}</mat-option> }
+            </mat-select></mat-form-field>
+        </div>
+        @if (organizacion()?.descripcion; as d) { <p class="ex__nota">{{ d }}</p> }
+        <p class="ex__nota">
+          {{ cuantasPersonas() }} persona(s) · ~{{ estimado() | number }} archivo(s)
+          @if (aMano().size) { · {{ aMano().size }} elegidos a mano <button mat-button type="button" (click)="quitarAMano()">Quitar</button> }
+        </p>
+        <div class="ex__fila">
+          <button mat-flat-button type="button" (click)="armar()" [disabled]="armando() || !cuantasPersonas() || nombre().trim().length < 2"><mat-icon>folder_zip</mat-icon>Armar paquete</button>
+        </div>
+        <p class="ex__nota">Entran las personas marcadas o, sin marcas, las que se ven. Trae los archivos, un reporte de qué tiene y qué le falta a cada persona, un manifiesto y las indicaciones.
+          Se arma en segundo plano, queda en la bitácora, se guarda 24 horas y solo tú lo descargas.</p>
+      </div>
+    }
+  }
+
+  @if (exportaciones().length) {
+    <div class="ex__caja">
+      <h2>Mis paquetes</h2>
+      <ul class="ex__lista">
+        @for (e of exportaciones(); track e.id) {
+          <li class="ex__item">
+            <span class="ex__item-texto"><b>{{ e.nombre }}</b><small>{{ e.creadaEn | date: 'd MMM, h:mm a' }} · {{ textoExportacion(e) }}@if (e.organizacion) { · {{ e.organizacion }} }</small></span>
+            @if (e.puedeDescargar) { <button mat-flat-button type="button" (click)="descargar(e)"><mat-icon>download</mat-icon>Descargar</button> }
+            @if (e.puedeDetener || e.puedeDescargar) { <button mat-button type="button" (click)="detener(e)">{{ e.puedeDetener ? 'Detener' : 'Retirar' }}</button> }
+            @if (e.puedeDetener) { <mat-progress-bar class="ex__barra" mode="determinate" [value]="porcentaje(e)" /> }
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</div>

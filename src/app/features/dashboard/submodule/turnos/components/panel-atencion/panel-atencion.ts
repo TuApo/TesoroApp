@@ -12,6 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { Observable } from 'rxjs';
 
 import { ContextoTurnosService, leerVista } from '../../service/contexto-turnos.service';
+import { TurnosApiBase } from '@/app/core/turnos-api-base/turnos-api-base.service';
 import { Apoyo, Caso, Clasificacion, Croquis, Franja, LecturaFormulario, MisAreas, PersonaContratacion, Punto, Servicio, Tiquete, Turno, TurnosService } from '../../service/turnos.service';
 import { CierreTurno } from '../cierre-turno/cierre-turno';
 import { CroquisSvg } from '../croquis-svg/croquis-svg';
@@ -49,6 +50,7 @@ export class PanelAtencion implements OnInit {
 
   readonly ctx = inject(ContextoTurnosService);
   private api = inject(TurnosService);
+  readonly apiBase = inject(TurnosApiBase);
   private vista = inject(VistaCasoService);
   private router = inject(Router);
   private permisos = inject(PermissionsService);

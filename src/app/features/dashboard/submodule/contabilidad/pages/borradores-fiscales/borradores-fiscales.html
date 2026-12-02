@@ -1,0 +1,98 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">request_quote</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Borradores 110, 2516, SIMPLE, ICA y ReteICA</h1>
+      <p>Papeles de trabajo desde el libro, conciliados casilla por casilla: lo declarado = libro + ajustes fiscales + redondeo. Si la definición oficial (renglones, tarifas)
+        está pendiente, el borrador es solo una vista previa marcada y no se guarda versión.</p>
+    </div>
+  </header>
+
+  <div class="es-barra">
+    <label>Formulario <select class="fin-select" [value]="tipo()" (change)="cambiarTipo($any($event.target).value)">@for (t of tipos; track t.codigo) { <option [value]="t.codigo" [selected]="t.codigo === tipo()">{{ t.nombre }}</option> }</select></label>
+    @if (tipo() === 'ICA' || tipo() === 'RETEICA') {
+      <label>Municipio <select class="fin-select" [value]="municipio()" (change)="municipio.set($any($event.target).value)">@for (m of municipios; track m[0]) { <option [value]="m[0]" [selected]="m[0] === municipio()">{{ m[1] }} ({{ m[0] }})</option> }</select></label>
+    }
+    <label>Año <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+    @if (periodos().length > 1) {
+      <label>Período <select class="fin-select" [value]="periodo()" (change)="periodo.set(+$any($event.target).value)">@for (p of periodos(); track p) { <option [value]="p" [selected]="p === periodo()">{{ p }}</option> }</select></label>
+    }
+    <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+  </div>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (previa(); as p) {
+    @if (p['bloquea_generar']) { <div class="fin-aviso fin-aviso--warn"><mat-icon>visibility</mat-icon><span>VISTA PREVIA SIN VALIDEZ: {{ p['bloquea_generar'] }}.</span></div> }
+    <div class="es-kpis">
+      <div class="fin-card es-kpi"><span>Período</span><strong>{{ p['etiqueta'] }}</strong><small>{{ p['desde'] }} a {{ p['hasta'] }}</small></div>
+      <div class="fin-card es-kpi"><span>Base</span><strong>{{ pesos(p['total_base']) }}</strong></div>
+      <div class="fin-card es-kpi"><span>A pagar</span><strong>{{ pesos(p['total_a_pagar']) }}</strong></div>
+      @if (distribucion(); as d) {
+        <div class="fin-card es-kpi"><span>Libro vs municipios</span><strong>{{ d['cuadra'] ? 'Cuadra' : 'No cuadra' }}</strong>
+          <small>municipio {{ pesos(d['municipio']) }} · otros {{ pesos(d['otros_municipios']) }} · sin municipio {{ pesos(d['sin_municipio']) }}</small></div>
+      }
+    </div>
+
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>fact_check</mat-icon> Conciliación casilla por casilla</h2>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Casilla</th><th class="fin-cifra">Libro</th><th class="fin-cifra">Ajustes fiscales</th><th class="fin-cifra">Redondeo</th><th class="fin-cifra">Declarado</th></tr></thead>
+        <tbody>@for (c of casillas(); track c['casilla']) {
+          <tr><td>{{ c['casilla'] }}</td><td class="fin-cifra">{{ cifra(c['libro']) }}</td><td class="fin-cifra">{{ cifra(c['ajustes'], true) }}</td>
+            <td class="fin-cifra">{{ cifra(c['redondeo'] ?? 0, true) }}</td><td class="fin-cifra"><strong>{{ cifra(c['declarado']) }}</strong></td></tr>
+        }</tbody>
+      </table></div>
+    </section>
+
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>table_rows</mat-icon> Hoja de trabajo</h2>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr>@for (c of columnas(); track c) { <th>{{ nombreColumna(c) }}</th> }<th></th></tr></thead>
+        <tbody>@for (f of hoja(); track $index) {
+          <tr>@for (c of columnas(); track c) { <td [class.fin-cifra]="esNumero(f[c])">{{ valor(f, c) }}</td> }
+            <td>@if (f['grupo'] || f['cuenta']) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" [disabled]="!vigente()" [matTooltip]="vigente() ? '' : 'Guarde una versión para ver las líneas del libro'" (click)="verLineas(f['cuenta'] ?? f['grupo'])">Líneas</button> }</td></tr>
+        }</tbody>
+      </table></div>
+    </section>
+
+    @if (lineas(); as ls) {
+      <section class="fin-card es-seccion">
+        <h2>Libro detrás de «{{ grupoLineas() }}» <span class="es-hueco"></span><button type="button" class="fin-btn fin-btn--icono" (click)="lineas.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></h2>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Fecha</th><th>Comprobante</th><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+          <tbody>@for (l of ls; track $index) {
+            <tr><td>{{ fecha(l['fecha']) }}</td><td>{{ l['numero'] }}</td><td>{{ l['account_codigo'] }}</td><td>{{ l['tercero'] }}</td><td class="fin-cifra">{{ cifra(l['debito'], true) }}</td><td class="fin-cifra">{{ cifra(l['credito'], true) }}</td></tr>
+          } @empty { <tr><td colspan="6"><div class="fin-vacio">Sin líneas.</div></td></tr> }</tbody>
+        </table></div>
+      </section>
+    }
+
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>report</mat-icon> Hallazgos</h2>
+      <ul class="es-hallazgos">
+        @for (h of p['hallazgos']; track $index) { <li><mat-icon>{{ h['bloquea'] ? 'block' : 'info' }}</mat-icon> {{ h['mensaje'] }}</li> }
+        @empty { <li><mat-icon>check_circle</mat-icon> Sin hallazgos.</li> }
+      </ul>
+    </section>
+  } @else if (cargando()) { <div class="fin-card es-seccion"><div class="fin-esqueleto"></div></div> }
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>history</mat-icon> Versiones de {{ formulario() }} · {{ anio() }} <span class="es-hueco"></span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="generar()" [disabled]="!previa() || !!previa()?.['bloquea_generar']"><mat-icon>save</mat-icon> Guardar versión</button></h2>
+    <div class="fin-tabla-envoltura"><table class="fin-tabla">
+      <thead><tr><th>Período</th><th>Versión</th><th>Estado</th><th class="fin-cifra">A pagar</th><th>Preparó</th><th>Revisó</th><th>Aprobó</th><th>Formulario</th><th></th></tr></thead>
+      <tbody>@for (v of versiones(); track v['id']) {
+        <tr><td>{{ v['periodo'] }}</td><td>v{{ v['version'] }}</td><td>{{ v['estado'] }}</td><td class="fin-cifra">{{ cifra(v['total_a_pagar']) }}</td>
+          <td>{{ v['creado_por'] }}</td><td>{{ v['revisado_por'] ?? '—' }}</td><td>{{ v['aprobado_por'] ?? '—' }}</td><td>{{ v['numero_formulario'] ?? '—' }}</td>
+          <td>
+            @if (v['estado'] === 'BORRADOR') { <button type="button" class="fin-btn fin-btn--sm" (click)="revisar(v)">Revisar</button> }
+            @if (v['estado'] === 'REVISADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobar(v)">Aprobar</button> }
+            @if (v['estado'] === 'APROBADO') { <button type="button" class="fin-btn fin-btn--sm" (click)="presentar(v)">Registrar presentación</button> }
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="csv(v)">CSV</button>
+            @if (v['estado'] !== 'ANULADO' && v['estado'] !== 'REEMPLAZADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="anular(v)">Anular</button> }
+          </td></tr>
+      } @empty { <tr><td colspan="9"><div class="fin-vacio">{{ vacioVersiones() }}</div></td></tr> }</tbody>
+    </table></div>
+  </section>
+</div>

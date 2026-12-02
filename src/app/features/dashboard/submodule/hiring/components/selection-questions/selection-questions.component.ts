@@ -17,12 +17,16 @@ import { RegistroProcesoContratacion } from '../../service/registro-proceso-cont
 import type { AntecedentesPayload } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { RobotsService } from '../../service/robots/robots.service';
 import { ArchivosBackendService } from '../../service/archivos/archivos-backend.service';
-import type { ResultadosAntecedentes } from '../../service/robots/robots.service';
-import { procesoDeAntecedentes } from '../../pages/recruitment-pipeline/contrato.rules';
+import { MiniaturaPdfComponent } from '../miniatura-pdf/miniatura-pdf.component';
+import type { EstadoColaAntecedentes, ResultadosAntecedentes } from '../../service/robots/robots.service';
+import {
+  cursoDeDocumentos, esPosteriorALaFirma, filtroOtroContrato, msDeFecha, procesoDeAntecedentes, SelloFirma,
+} from '../../pages/recruitment-pipeline/contrato.rules';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
 import { avanceDeForm } from '../../shared/progreso.util';
-import { AutoGuardado } from '../../shared/auto-guardado';
+import { AutoGuardado, GuardadoIncompleto } from '../../shared/auto-guardado';
 import { AutoGuardadoEstadoComponent } from '../auto-guardado-estado/auto-guardado-estado.component';
+import { SaludAdres, detalleExcepcion, observacionExcepcionAdres, saludAdresDe } from '../../shared/salud-adres.util';
 
 /* ===================== Tipos ===================== */
 type UploadedFileInfo = {
@@ -85,6 +89,18 @@ interface ColaItem {
 
 type ColaRaw = Partial<Record<ColaKey, ColaItem>>;
 
+/**
+ * Vigencia de la última consulta FINALIZADA de una fuente (punto 5 del informe a
+ * Selección). La fecha es la del sello del robot (`fecha_estado_*`, UTC), no la del
+ * PDF; la vigencia en días es configurable por fuente en ms-automation.
+ */
+interface VigenciaFuente {
+  consultadoLabel: string | null;
+  hastaLabel: string | null;
+  /** verde / amarillo (vence en ≤ 3 días) / rojo. */
+  estado: 'vigente' | 'por-vencer' | 'vencido';
+}
+
 /* ============== Constantes (catálogos/UI) ============== */
 const DEFAULT_UPLOADED_FILES: Record<DocKey, UploadedFileInfo> = {
   eps: { fileName: 'Adjuntar documento' },
@@ -121,11 +137,14 @@ const MAP_NOMBRE_TO_KEY: Record<string, FormPatchKeys> = {
   SEMANAS_COTIZADAS: 'semanasCotizadas',
 };
 
+/** Semanas cotizadas: entero desde 0, sin signo ni decimales. */
+const SEMANAS_VALIDAS = /^\d+$/;
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-selection-questions',
   standalone: true,
-  imports: [SharedModule, MatTabsModule, MatDatepickerModule, MatNativeDateModule, AutoGuardadoEstadoComponent],
+  imports: [SharedModule, MatTabsModule, MatDatepickerModule, MatNativeDateModule, AutoGuardadoEstadoComponent, MiniaturaPdfComponent],
   templateUrl: './selection-questions.component.html',
   styleUrls: ['./selection-questions.component.css'],
 } )
@@ -134,6 +153,13 @@ export class SelectionQuestionsComponent implements OnDestroy {
   candidatoSeleccionado = input<any | null>(null);
   /** Avisa al pipeline que se guardaron antecedentes, para que recargue el candidato. */
   guardado = output<void>();
+  /**
+   * "Actualizar antecedentes": el pipeline re-abre las 8 fuentes con la MISMA
+   * función que su acceso rápido "Forzar antecedentes" (forzarAntecedentesRapido).
+   */
+  actualizarAntecedentes = output<void>();
+  /** Mientras el pipeline está forzando: apaga el botón y muestra el reloj. */
+  actualizandoAntecedentes = input<boolean>(false);
   /**
    * Override "Modificar de todas formas" (pipeline con contrato activo): al guardar,
    * marca la edición como pura sobre el proceso EXISTENTE y sella la auditoría
@@ -147,6 +173,31 @@ export class SelectionQuestionsComponent implements OnDestroy {
   /** Proceso que se está mostrando/guardando (ver procesoDeAntecedentes). */
   private procesoId: number | string | null = null;
 
+  /**
+   * Contrato firmado (pedido 2026-11-28: «los documentos con los que se firma son los finales inamovibles»).
+   * Con el contrato de este proceso firmado, la pestaña muestra los antecedentes consultados hasta la firma
+   * (`filtroOtroContrato` ya esconde los posteriores), no reconsulta sola, el robot no escribe en las tarjetas
+   * y los veredictos solo los cambian Jefe de Área, Gerencia o Administración (ms-hr responde 403 al resto).
+   */
+  sellado: { en: string; label: string; puedeModificar: boolean } | null = null;
+  /** Consultas de antecedentes cargadas después de la firma: quedan en el expediente, no en este contrato. */
+  posterioresALaFirma = 0;
+  /** Lo guardado del proceso, para devolver las tarjetas si alguien sin permiso cambia una con el contrato firmado. */
+  private antecedentesGuardados: any = null;
+
+  /** ¿Se puede tocar lo de Antecedentes? Siempre, salvo contrato firmado sin rol de jefe. */
+  get editableAntecedentes(): boolean {
+    return !this.sellado || this.sellado.puedeModificar;
+  }
+
+  private calcularSellado(candidato: any): void {
+    const en = cursoDeDocumentos(candidato)?.selladoEn ?? null;
+    const sello = (candidato?.sello_firma ?? null) as SelloFirma | null;
+    this.sellado = en
+      ? { en, label: this.formatFecha(en) ?? en, puedeModificar: sello?.puede_modificar === true }
+      : null;
+  }
+
   /* -------- Form -------- */
   antecedentes: FormGroup;
 
@@ -158,10 +209,14 @@ export class SelectionQuestionsComponent implements OnDestroy {
 
   /* -------- Catálogos -------- */
   readonly estados = ['CUMPLE', 'NO CUMPLE', 'SIN BUSCAR'] as const;
+  // CAJACOPI ya no existe: pasó a llamarse PROTEGER (mismo NIT). Lo guardado
+  // como CAJACOPI se muestra como PROTEGER (ver `aliasCatalogo`). Debe coincidir
+  // con lo que propone el robot (AntecedentesNormalizer.EPS_TOKENS en ms-automation).
   readonly epsList = [
-    'ALIANSALUD', 'ASMET SALUD', 'CAJACOPI', 'CAPITAL SALUD', 'CAPRESOCA', 'COMFAMILIARHUILA',
-    'COMFAORIENTE', 'COMPENSAR', 'COOSALUD', 'DUSAKAWI', 'ECOOPSOS', 'FAMISANAR',
-    'FAMILIAR DE COLOMBIA', 'MUTUAL SER', 'NUEVA EPS', 'PIJAOS SALUD', 'SALUD TOTAL',
+    'AIC', 'ALIANSALUD', 'ANAS WAYUU', 'ASMET SALUD', 'CAPITAL SALUD', 'CAPRESOCA',
+    'COMFAMILIARHUILA', 'COMFAORIENTE', 'COMFENALCO VALLE', 'COMPENSAR', 'COOSALUD',
+    'DUSAKAWI', 'ECOOPSOS', 'EMSSANAR', 'FAMISANAR', 'FAMILIAR DE COLOMBIA', 'MALLAMAS',
+    'MUTUAL SER', 'NUEVA EPS', 'PIJAOS SALUD', 'PROTEGER', 'SALUD MIA', 'SALUD TOTAL',
     'SANITAS', 'SAVIA SALUD', 'SOS', 'SURA', 'No Tiene', 'Sin Buscar',
   ] as const;
   // 'No Tiene' y 'Sin Buscar' faltaban: sin ellas no había forma de registrar
@@ -195,7 +250,13 @@ export class SelectionQuestionsComponent implements OnDestroy {
     { key: 'afp', label: 'AFP', type: 'list', optionSource: 'afpList', placeholder: 'AFP', required: true },
     { key: 'medidasCorrectivas', label: 'Medidas Correctivas', type: 'list', optionSource: 'medidasCorrectivas' },
 
-    { key: 'pensionSemanas', label: 'Semanas cotizadas', type: 'number', control: 'semanasCotizadas' },
+    // Novedad de Apoyo (2026-11-10): la pregunta es obligatoria porque alimenta la
+    // ficha técnica ({{NÚMERO DE SEMANAS COTIZADAS}}). 0 es una respuesta válida
+    // (nunca ha cotizado); lo que no puede quedar es en blanco.
+    {
+      key: 'pensionSemanas', label: 'Cantidad de semanas cotizadas', type: 'number', control: 'semanasCotizadas',
+      placeholder: '0 si nunca ha cotizado', required: true,
+    },
   ];
 
   /* -------- Documentos -------- */
@@ -270,10 +331,11 @@ export class SelectionQuestionsComponent implements OnDestroy {
     private cdr: ChangeDetectorRef,
     private ventanas: ElectronWindowService
   ) {
-    // Reactive Forms. Los 7 con `required` no dejan guardar sin una selección
+    // Reactive Forms. Los 8 con `required` no dejan guardar sin una respuesta
     // ('Sin Buscar' / 'SIN BUSCAR' cuentan como selección: lo que no puede
-    // quedar es el campo en blanco). Rama Judicial, Medidas Correctivas y
-    // Semanas cotizadas siguen opcionales.
+    // quedar es el campo en blanco). Semanas cotizadas: entero desde 0 (el
+    // patrón también rechaza negativos y decimales que lleguen pegados).
+    // Rama Judicial y Medidas Correctivas siguen opcionales.
     this.antecedentes = this.fb.group({
       eps: ['', Validators.required],
       afp: ['', Validators.required],
@@ -284,16 +346,22 @@ export class SelectionQuestionsComponent implements OnDestroy {
       sisben: ['', Validators.required],
       ofac: ['', Validators.required],
       medidasCorrectivas: [''],
-      semanasCotizadas: [null],
+      semanasCotizadas: [null, [Validators.required, Validators.pattern(SEMANAS_VALIDAS)]],
     });
 
     this.autoAntecedentes.vigilar(this.antecedentes, this.destroyRef);
 
-    // Avance de Antecedentes para el rail del pipeline: los 7 obligatorios
+    // Avance de Antecedentes para el rail del pipeline: los 8 obligatorios
     // (los opcionales no cuentan, porque no son lo que falta por llenar).
     merge(this.antecedentes.valueChanges, this.antecedentes.statusChanges)
       .pipe(startWith(null), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.publicarAvance());
+
+    // Una consulta forzada (desde aquí o desde el pipeline) de ESTA persona:
+    // vigilar la cola para traer el PDF y el dato nuevos cuando el robot pase.
+    this.robots.forzadoCambio$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((ced) => { if (ced === this.cedula) this.vigilarForzadas(this._ctx); });
 
     // Reacciona al candidato seleccionado
     effect(() => {
@@ -322,7 +390,11 @@ export class SelectionQuestionsComponent implements OnDestroy {
         // La "procedencia robot" es de la persona anterior: si la consulta del
         // nuevo falla o demora, sus tarjetas mostrarían los valores del otro.
         this.resultadosRobot = {};
+        this.saludAdres = null;
+        this.excepcionPdfAdres = false;
         this.camposDesdeRobot.clear();
+        this.vigencias = {};
+        this.avisoReconsulta = null;
         // Lo pendiente era de la anterior; lo que se pinte ahora no es edición.
         this.autoAntecedentes.cancelar();
         this.antecedentes.markAsPristine();
@@ -335,6 +407,9 @@ export class SelectionQuestionsComponent implements OnDestroy {
       // adjuntos que aún no se han subido: resetearlos acá los borraba en
       // silencio justo cuando la subida había fallado y tocaba reintentar.
       this.resetUploadedFilesAsNew(!cambioPersona);
+      this.calcularSellado(candidato);
+      this.antecedentesGuardados = proc?.antecedentes ?? null;
+      if (cambioPersona) this.posterioresALaFirma = 0;
       this.patchSeleccion(proc?.antecedentes ?? null, !cambioPersona);
       // patchSeleccion acaba de pisar el form con lo GUARDADO, que no trae lo que
       // llenó el robot. En una recarga de la misma persona la consulta ya está
@@ -351,6 +426,11 @@ export class SelectionQuestionsComponent implements OnDestroy {
         this.loadDataDocumentos(ctx)
           .then(() => this.maybeScheduleDocPolling(ctx, 0))
           .catch((err) => console.error('[selection] Error cargando documentos:', err));
+        // Forzadas que siguen esperando robot (p. ej. pedidas desde el pipeline
+        // antes de abrir esta pestaña): retomar la vigilancia.
+        this.vigilarForzadas(ctx);
+        // Vigencia por fuente + reconsulta automática de las obligatorias vencidas.
+        if (cambioPersona) void this.cargarVigencias(ctx);
 
         // Prellenado con lo que ya consultó el robot. Va después del patch de
         // antecedentes guardados para que estos tengan prioridad. Solo cuando
@@ -367,6 +447,128 @@ export class SelectionQuestionsComponent implements OnDestroy {
     });
   }
 
+  /* ===================== Vigencia de cada antecedente (punto 5) ===================== */
+
+  /** Por fuente del robot: cuándo se consultó y hasta cuándo vale. */
+  vigencias: Partial<Record<ColaKey, VigenciaFuente>> = {};
+  /** Aviso discreto de la reconsulta automática de fuentes vencidas. */
+  avisoReconsulta: string | null = null;
+  /** Cédulas a las que ya se les pidió la reconsulta automática en esta sesión. */
+  private readonly reconsultaPedida = new Set<string>();
+  private static readonly DIA_MS = 24 * 60 * 60 * 1000;
+  private static readonly AVISO_POR_VENCER_DIAS = 3;
+
+  /** Vigencia de la fuente de esta tarjeta, o null si no hay consulta finalizada. */
+  vigenciaDe(fld: FieldDef): VigenciaFuente | null {
+    const fuente = this.colaKeyMap[fld.key];
+    return (fuente && this.vigencias[fuente]) || null;
+  }
+
+  /** Vencido por vigencia del robot; sin ese dato, por la fecha del PDF (15 días, como antes). */
+  consultaVencida(fld: FieldDef): boolean {
+    // Contrato firmado: lo que vale es lo consultado para firmarlo; no «vence» ni se pide de nuevo.
+    if (this.sellado) return false;
+    const v = this.vigenciaDe(fld);
+    if (v) return v.estado === 'vencido';
+    return !!this.uploadedFiles[fld.key]?.file && this.isOlderThan(fld.key, 15);
+  }
+
+  private fechaCorta(iso?: string | null): string | null {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    try {
+      return d.toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Bogota' });
+    } catch {
+      return d.toLocaleDateString();
+    }
+  }
+
+  private calcularVigencias(cola: EstadoColaAntecedentes | null): Partial<Record<ColaKey, VigenciaFuente>> {
+    const out: Partial<Record<ColaKey, VigenciaFuente>> = {};
+    if (!cola) return out;
+    const ahora = Date.now();
+    const fuentes: ColaKey[] = ['adress', 'policivo', 'ofac', 'contraloria', 'sisben',
+      'procuraduria', 'fondo_pension', 'medidas_correctivas'];
+    for (const f of fuentes) {
+      if (String((cola as any)[`estado_${f}`] ?? '').toUpperCase() !== 'FINALIZADO') continue;
+      const hastaIso = cola.vigente_hasta?.[f] ?? null;
+      const hasta = hastaIso ? Date.parse(hastaIso) : NaN;
+      let estado: VigenciaFuente['estado'] = 'vigente';
+      if (!Number.isNaN(hasta)) {
+        if (hasta <= ahora) estado = 'vencido';
+        else if (hasta - ahora <= SelectionQuestionsComponent.AVISO_POR_VENCER_DIAS * SelectionQuestionsComponent.DIA_MS) estado = 'por-vencer';
+      }
+      out[f] = {
+        consultadoLabel: this.fechaCorta((cola as any)[`fecha_estado_${f}`] ?? null),
+        hastaLabel: this.fechaCorta(hastaIso),
+        estado,
+      };
+    }
+    return out;
+  }
+
+  /**
+   * Trae la vigencia por fuente y, si alguna OBLIGATORIA venció, le pide al robot
+   * solo esas (una vez por cédula y sesión). El backend no toca lo que está en cola
+   * ni lo parqueado. Es silencioso: si falla, la ficha sigue como antes.
+   */
+  private async cargarVigencias(ctx: number, reconsultar = true): Promise<void> {
+    const ced = (this.cedula || '').trim();
+    if (!ced) return;
+    // Contrato firmado: la vigencia del robot habla de la ÚLTIMA consulta, que puede ser posterior a la firma.
+    // La tarjeta muestra la fecha del PDF de la firma («Actualizado: …») y no se reconsulta sola.
+    if (this.sellado) {
+      this.vigencias = {};
+      this.cdr.markForCheck();
+      return;
+    }
+    let cola: EstadoColaAntecedentes | null = null;
+    try {
+      cola = await firstValueFrom(this.robots.getEstadoColaAntecedentes(ced));
+    } catch (err) {
+      console.warn('[antecedentes] no se pudo leer la vigencia', err);
+      return;
+    }
+    if (ctx !== this._ctx) return;
+    this.vigencias = this.calcularVigencias(cola);
+    this.cdr.markForCheck();
+
+    if (!reconsultar || !cola || this.reconsultaPedida.has(ced)) return;
+    const obligatorias = [...new Set(this.fields
+      .filter((fld) => fld.required)
+      .map((fld) => this.colaKeyMap[fld.key])
+      .filter((f): f is ColaKey => !!f))];
+    const vencidas = (cola.fuentes_vencidas ?? []).filter((f) => obligatorias.includes(f as ColaKey));
+    if (!vencidas.length) return;
+
+    this.reconsultaPedida.add(ced);
+    try {
+      const r = await firstValueFrom(this.robots.reconsultarVencidas(ced, this.tipoDocumento, vencidas));
+      if (ctx !== this._ctx) return;
+      const reabiertas = (r?.fuentes_reabiertas ?? []) as ColaKey[];
+      if (!reabiertas.length) return;
+      const vig = { ...this.vigencias };
+      for (const f of reabiertas) {
+        delete vig[f];
+        this.colaRaw = {
+          ...(this.colaRaw ?? {}),
+          [f]: { ...(this.colaRaw?.[f] ?? { faltan_antes: null }), estado: 'SIN_CONSULTAR' },
+        };
+      }
+      this.vigencias = vig;
+      const nombres = this.fields
+        .filter((fld) => fld.required && reabiertas.includes(this.colaKeyMap[fld.key] as ColaKey))
+        .map((fld) => fld.label);
+      this.avisoReconsulta = `Consulta vencida: se volvió a pedir al robot ${nombres.join(', ')}.`;
+      // La vigilancia de forzadas trae el PDF y el dato nuevos cuando el robot pase.
+      this.robots.registrarForzado(ced, reabiertas);
+      this.cdr.markForCheck();
+    } catch (err) {
+      console.warn('[antecedentes] reconsulta automática de vencidas falló', err);
+    }
+  }
+
   /** Último titular (tipo|número) cuyos resultados de robot ya se aplicaron. */
   private cedulaRobotConsultada: string | null = null;
 
@@ -379,6 +581,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.cancelDocPolling();
+    if (this.forzadasTimer) clearTimeout(this.forzadasTimer);
   }
 
   /* ===================== Auto-refresco de documentos ===================== */
@@ -451,32 +654,63 @@ export class SelectionQuestionsComponent implements OnDestroy {
   trackByIndex(index: number): number { return index; }
 
   /**
-   * Estado GENERAL de un antecedente, para pintar la tarjeta.
+   * Semáforo de la tarjeta: el BORDE dice de un vistazo cómo va el antecedente.
    *
-   * Resume en una palabra las tres señales que hoy hay que leer por separado
-   * (el valor del campo, si llegó el documento y en qué va la cola del robot),
-   * para poder darle un color a la tarjeta y que se vea de un vistazo cuál
-   * falta y cuál está lista.
+   *   'listo'       verde    — hay resultado Y está el PDF
+   *   'falta'       amarillo — falta el resultado o falta el PDF (incluye el
+   *                            robot todavía en cola / consultando)
+   *   'advertencia' rojo     — hay algo que mirar: NO CUMPLE, el robot se
+   *                            rindió, documento vencido, el robot devolvió algo
+   *                            que no encaja, ADRES sin registro, error de carga
    *
-   *   'listo'     verde  — hay valor y documento
-   *   'progreso'  ámbar  — el robot está trabajando o está en cola
-   *   'alerta'    rojo   — dice NO CUMPLE
-   *   'falta'     gris   — sin valor y sin documento
-   *   'bloqueado' pizarra— el robot lo intentó y no pudo: toca a mano
+   * Lo rojo gana a lo amarillo: un NO CUMPLE sin PDF sigue siendo, ante todo,
+   * un NO CUMPLE. El motivo sale en la tarjeta (`motivosTarjeta`).
    */
-  estadoTarjeta(fld: FieldDef): 'listo' | 'progreso' | 'alerta' | 'falta' | 'bloqueado' {
+  estadoTarjeta(fld: FieldDef): 'listo' | 'falta' | 'advertencia' {
+    if (this.advertenciasTarjeta(fld).length) return 'advertencia';
+    return this.faltantesTarjeta(fld).length ? 'falta' : 'listo';
+  }
+
+  /** Lo que falta para que la tarjeta quede en verde. */
+  faltantesTarjeta(fld: FieldDef): string[] {
+    const out: string[] = [];
     const valor = String(this.antecedentes.get(this.controlName(fld))?.value ?? '').trim();
-    if (valor.toUpperCase() === 'NO CUMPLE') return 'alerta';
-
     const cola = this.queueDetailFor(fld);
-    const tieneDoc = !!this.uploadedFiles[fld.key]?.file;
+    if (cola?.enProgreso) out.push('Robot consultando');
+    else if (cola && !cola.finalizado && !cola.bloqueado && cola.faltan !== null) out.push('En cola del robot');
+    if (!valor || valor.toUpperCase() === 'SIN BUSCAR') out.push('Falta el resultado');
+    if (!this.uploadedFiles[fld.key]?.file && !this.uploadedFiles[fld.key]?.loading) out.push('Falta el PDF');
+    return out;
+  }
 
-    if (valor && (tieneDoc || cola?.finalizado)) return 'listo';
-    // Antes de 'progreso': un BLOQUEADO cumple `cola && !cola.finalizado` y se
-    // pintaba ambar, o sea "el robot esta trabajando". No lo esta.
-    if (cola?.bloqueado) return 'bloqueado';
-    if (cola?.enProgreso || (cola && !cola.finalizado)) return 'progreso';
-    return valor ? 'listo' : 'falta';
+  /** Lo que pinta la tarjeta de rojo. */
+  advertenciasTarjeta(fld: FieldDef): string[] {
+    const out: string[] = [];
+    const valor = String(this.antecedentes.get(this.controlName(fld))?.value ?? '').trim();
+    if (valor.toUpperCase() === 'NO CUMPLE') out.push('No cumple');
+    if (fld.key === 'medidasCorrectivas' && Number(valor) > 0) out.push(`${valor} medida(s) correctiva(s)`);
+    // Un valor viejo como -500 se carga tal cual (no se borra), pero se avisa: el
+    // mat-error solo sale cuando alguien toca el campo.
+    if (fld.type === 'number' && this.antecedentes.get(this.controlName(fld))?.hasError('pattern')) {
+      out.push('Cantidad no válida: solo números enteros desde 0');
+    }
+    if (this.queueDetailFor(fld)?.bloqueado) out.push('El robot no pudo: verificar a mano');
+    if (this.uploadedFiles[fld.key]?.error) out.push('Error al cargar el documento');
+    if (this.consultaVencida(fld)) out.push('Consulta vencida');
+    // El robot trajo algo que no cuadra con lo guardado. Si no lo supo leer
+    // (sin `valor`) y alguien ya eligió a mano, eso ya es la revisión.
+    if (this.crudoRobot(fld) && !this.vieneDelRobot(fld) && (this.robotValor(fld) != null || !valor)) {
+      out.push('Revisar lo que trajo el robot');
+    }
+    if (fld.key === 'eps' && this.excepcionAdres()) out.push('Régimen de excepción o especial (ADRES)');
+    else if (fld.key === 'eps' && this.saludAdres?.sinRegistro) out.push('ADRES sin registro');
+    return out;
+  }
+
+  /** Motivos que se muestran en la tarjeta (advertencias primero). */
+  motivosTarjeta(fld: FieldDef): string[] {
+    const adv = this.advertenciasTarjeta(fld);
+    return adv.length ? adv : this.faltantesTarjeta(fld);
   }
 
   /** Nombre del archivo, o el aviso de que falta. */
@@ -574,7 +808,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
    */
   private alinearConCatalogo(valor: unknown, opciones: readonly (string | number)[]): unknown {
     if (valor === null || valor === undefined || valor === '') return valor;
-    const clave = claveComparable(valor);
+    const clave = aliasCatalogo(claveComparable(valor));
     if (!clave) return valor;
     const match = opciones.find(o => claveComparable(o) === clave);
     return match !== undefined ? match : valor;
@@ -616,7 +850,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
     this.publicarAvance();
   }
 
-  /** Avance de Antecedentes para el rail: los 7 obligatorios. */
+  /** Avance de Antecedentes para el rail: los 8 obligatorios. */
   private publicarAvance(): void {
     // `publicar` LEE la señal de avances. Llamado desde el effect del candidato,
     // sin `untracked` ese effect quedaba suscrito a los avances: elegir un valor
@@ -629,6 +863,34 @@ export class SelectionQuestionsComponent implements OnDestroy {
 
   /** Resultados del robot para el candidato actual (para mostrar procedencia). */
   resultadosRobot: ResultadosAntecedentes['campos'] = {};
+
+  /**
+   * Pedido #6: salud según ADRES para la tarjeta EPS — chip "Régimen especial/excepción"
+   * o el aviso suave "ADRES sin registro". Sale de la misma respuesta del robot.
+   */
+  saludAdres: SaludAdres | null = null;
+  /**
+   * El PDF de ADRES de la tarjeta EPS dice, en Observaciones, "Regimen de
+   * Excepcion o Especial". Se lee en el navegador (la miniatura ya tiene el PDF):
+   * el backend debería mandarlo en `regimen_excepcion`, pero busca el PDF con un
+   * código de tipo que ms-documents no reconoce y nunca lo encuentra.
+   */
+  excepcionPdfAdres = false;
+
+  /** ¿Régimen de excepción, por el robot o por la observación del PDF? */
+  excepcionAdres(): boolean {
+    return !!this.saludAdres?.excepcion || this.excepcionPdfAdres;
+  }
+
+  /** La miniatura de la tarjeta EPS terminó de leer su PDF. */
+  alLeerPdf(fld: FieldDef, texto: string): void {
+    if (fld.key !== 'eps') return;
+    const dice = observacionExcepcionAdres(texto);
+    if (dice === this.excepcionPdfAdres) return;
+    this.excepcionPdfAdres = dice;
+    this.cdr.markForCheck();
+  }
+  readonly detalleExcepcion = detalleExcepcion;
 
   /** Campos que quedaron diligenciados por el robot en esta carga. */
   camposDesdeRobot = new Set<string>();
@@ -664,6 +926,9 @@ export class SelectionQuestionsComponent implements OnDestroy {
    */
   private async prellenarDesdeRobot(ctx: number): Promise<void> {
     if (!this.cedula) return;
+    // Contrato firmado: lo del robot es su última consulta, quizá posterior a la firma. Ni se muestra ni se
+    // aplica a las tarjetas del contrato.
+    if (this.sellado) return;
 
     try {
       const res = await firstValueFrom(
@@ -673,6 +938,8 @@ export class SelectionQuestionsComponent implements OnDestroy {
       if (ctx !== this._ctx) return;
 
       this.resultadosRobot = res?.campos ?? {};
+      // Sin fila del robot puede venir igual el régimen de excepción leído del PDF.
+      this.saludAdres = saludAdresDe(res);
       if (!res?.encontrado) {
         this.camposDesdeRobot.clear();
         // El robot AÚN no tiene resultados: no sellar, para que el próximo
@@ -704,8 +971,11 @@ export class SelectionQuestionsComponent implements OnDestroy {
    * lo acaba de llenar o si ya dice lo mismo que el robot (guardado tal cual).
    * Si alguien guardó otra cosa, deja de decir "autocompletado".
    */
-  private aplicarResultadosRobot(): void {
+  private aplicarResultadosRobot(sobrescribir: ReadonlySet<string> = new Set()): void {
     this.camposDesdeRobot.clear();
+    // Contrato firmado: el robot ya no escribe en las tarjetas (ni tras un «Actualizar» de un jefe); los
+    // veredictos del contrato solo cambian a mano.
+    if (this.sellado) return;
 
     // Índice control -> campo, para saber contra qué catálogo alinear.
     const porControl = new Map(this.fields.map(f => [f.control ?? f.key, f]));
@@ -725,7 +995,12 @@ export class SelectionQuestionsComponent implements OnDestroy {
         : (fld ? this.getOptions(fld) : []);
       const alineado = this.alinearConCatalogo(valor, opciones) as string | number;
 
-      if (this.estaVacio(control)) {
+      // `sobrescribir`: controles cuya fuente se FORZÓ y el robot ya respondió.
+      // Ahí el dato de hoy reemplaza al anterior aunque la tarjeta tuviera valor:
+      // para eso se pidió volver a consultar.
+      const reemplazar = sobrescribir.has(control)
+        && claveComparable(this.antecedentes.get(control)?.value) !== claveComparable(alineado);
+      if (this.estaVacio(control) || reemplazar) {
         patch[control] = alineado;
         this.camposDesdeRobot.add(control);
       } else if (claveComparable(this.antecedentes.get(control)?.value) === claveComparable(alineado)) {
@@ -750,6 +1025,14 @@ export class SelectionQuestionsComponent implements OnDestroy {
     const entry = Object.entries(this.robotKeyToControl).find(([, c]) => c === control);
     if (!entry) return null;
     return (this.resultadosRobot as any)[entry[0]]?.crudo ?? null;
+  }
+
+  /** Valor normalizado que devolvió el robot (null si no lo supo leer). */
+  private robotValor(fld: FieldDef): unknown {
+    const control = fld.control ?? fld.key;
+    const entry = Object.entries(this.robotKeyToControl).find(([, c]) => c === control);
+    const v = entry ? (this.resultadosRobot as any)[entry[0]]?.valor : null;
+    return v === undefined || v === '' ? null : v;
   }
 
   /** ¿Este campo lo llenó el robot en esta carga? */
@@ -786,9 +1069,17 @@ export class SelectionQuestionsComponent implements OnDestroy {
       // contratación vía caché por cédula. El polling (resetFirst=false) fuerza
       // ir al servidor: su razón de ser es ver documentos NUEVOS del robot.
       const docs: any[] = await firstValueFrom(
-        this.docsSrv.getDocumentosDeCandidato(this.cedula, { force: !resetFirst })
+        this.docsSrv.getDocumentosDeCandidato(this.cedula, { force: !resetFirst, tipoDoc: this.tipoDocumento })
       );
       if (ctx !== this._ctx || !Array.isArray(docs)) return tocados;
+      // Los antecedentes del contrato anterior no valen para el proceso en curso: se vuelven
+      // a consultar con la fecha más reciente.
+      // Con el contrato firmado, además, solo valen los consultados hasta la firma.
+      const curso = cursoDeDocumentos(this.candidatoSeleccionado());
+      const esDeOtroContrato = filtroOtroContrato(curso, docs);
+      this.posterioresALaFirma = curso?.selladoEn
+        ? docs.filter((d) => esPosteriorALaFirma(d, curso)).length
+        : 0;
 
       // Un fetch que sí respondió limpia el rastro de un fallo anterior: lo
       // que no venga en la respuesta es "sin documento", no "error". Sin esto
@@ -812,11 +1103,26 @@ export class SelectionQuestionsComponent implements OnDestroy {
       // tick después y el PDF adjunto se perdía igual.
       if (resetFirst) this.resetUploadedFilesAsNew(true);
 
-      for (const d of docs) {
+      // Del archivo más nuevo al más viejo (`uploaded_at` = versión vigente; desempate por id). El listado viene
+      // por id y un documento viejo puede tener la versión más reciente (reconsultas guardadas por el sync legacy).
+      const fechaArchivo = (x: any): number => {
+        const f = msDeFecha(x?.uploaded_at ?? x?.created_at);
+        return Number.isFinite(f) ? f : -Infinity;
+      };
+      const ordenados = [...docs].sort((a: any, b: any) =>
+        (fechaArchivo(b) - fechaArchivo(a)) || (Number(b?.id) || 0) - (Number(a?.id) || 0));
+
+      for (const d of ordenados) {
         if (ctx !== this._ctx) break;
         // Find which key corresponds to this doc type
         const typeKey = (Object.keys(this.typeMap) as DocKey[]).find(k => this.typeMap[k] === d.type);
         if (!typeKey) continue;
+        if (esDeOtroContrato(d)) continue;
+        // El backend lista del MÁS NUEVO al más viejo y no versiona: cada consulta
+        // del robot deja otro documento del mismo tipo. Gana el primero; sin esto
+        // cada vuelta pisaba al anterior y la tarjeta terminaba mostrando el PDF
+        // MÁS VIEJO (una re-consulta de hoy seguía enseñando el de abril).
+        if (tocados.has(typeKey)) continue;
 
         // No pisar un PDF que el usuario ya adjuntó y todavía no ha guardado:
         // el refresco por polling llegaría a borrarle el archivo pendiente.
@@ -953,6 +1259,14 @@ export class SelectionQuestionsComponent implements OnDestroy {
   }
 
   subirArchivo(event: any | Blob, key: DocKey, fileName?: string): void {
+    if (this.sellado) {
+      // Lo que se suba ahora quedaría con fecha posterior a la firma: no sería del contrato firmado.
+      if (event?.target) event.target.value = '';
+      void Swal.fire('Contrato firmado',
+        `Los antecedentes de este contrato quedaron sellados con la firma del ${this.sellado.label}. `
+        + 'No se cambian los documentos con los que se firmó.', 'info');
+      return;
+    }
     let file: File | null = null;
 
     if (event instanceof Blob && !(event as any).target) {
@@ -1025,7 +1339,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
    * `pensionSemanas` se suben a mano, así que ahí no hay nada que forzar.
    */
   puedeForzarFuente(key: DocKey): boolean {
-    return !!this.colaKeyMap[key];
+    return !!this.colaKeyMap[key] && this.editableAntecedentes;
   }
 
   /**
@@ -1144,6 +1458,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
         // `reabierto:false` no es un fallo: la fila ya estaba abierta y el robot
         // la va a tomar igual. Se cuenta como pedida.
         (r ? pedidas : fallidas).push(etiquetas.join(' y '));
+        if (r) this.robots.registrarForzado(doc, [fuente]);
       } catch (err) {
         console.error('[antecedentes] no se pudo pedir', fuente, err);
         fallidas.push(etiquetas.join(' y '));
@@ -1159,8 +1474,8 @@ export class SelectionQuestionsComponent implements OnDestroy {
         // No se promete un resultado: hoy varias fuentes vuelven BLOQUEADO en
         // segundos porque no hay robot que las consulte. Decir "en unos minutos
         // estará puesto" dejaba al operador esperando algo que no iba a llegar.
-        + '<p style="margin:0;">Recarga la ficha para ver en qué quedó cada una. '
-        + 'Si aparece <b>BLOQUEADO · verificar a mano</b>, el robot no pudo: '
+        + '<p style="margin:0;">Cuando el robot responda, el PDF y el dato de cada una '
+        + 'se actualizan solos en esta ficha. Si aparece <b>BLOQUEADO · verificar a mano</b>, el robot no pudo: '
         + 'toca consultarla manualmente.</p>',
       confirmButtonColor: '#111827',
     });
@@ -1200,6 +1515,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
         tipo_doc: this.tipoDocumento,
         fuente,
       }));
+      this.robots.registrarForzado(doc, [fuente]);
       await Swal.fire({
         icon: resp?.reabierto ? 'success' : 'info',
         title: resp?.reabierto ? 'Re-consulta pedida' : 'Sin cambios',
@@ -1217,6 +1533,107 @@ export class SelectionQuestionsComponent implements OnDestroy {
     } finally {
       this.forzandoFuente = null;
       this.cdr.markForCheck();
+    }
+  }
+
+  /* ===================== Vigilancia de consultas forzadas ===================== */
+
+  private forzadasTimer: any = null;
+  /** Cada 10 s durante 20 min: ADRES tarda ~1 min por consulta y hay cola de otras personas. */
+  private static readonly FORZADAS_INTERVALO_MS = 10_000;
+  private static readonly FORZADAS_MAX_INTENTOS = 120;
+
+  /** Controles del formulario que llena cada fuente del robot. */
+  private static readonly CONTROLES_POR_FUENTE: Partial<Record<ColaKey, string[]>> = {
+    adress: ['eps'],
+    policivo: ['policivos'],
+    ofac: ['ofac'],
+    contraloria: ['contraloria'],
+    sisben: ['sisben'],
+    procuraduria: ['procuraduria'],
+    fondo_pension: ['afp'],
+    medidas_correctivas: ['medidasCorrectivas'],
+  };
+
+  /** Agenda la próxima revisión mientras queden fuentes forzadas sin respuesta. */
+  private vigilarForzadas(ctx: number, intento = 0): void {
+    if (this.forzadasTimer) {
+      clearTimeout(this.forzadasTimer);
+      this.forzadasTimer = null;
+    }
+    if (ctx !== this._ctx || !this.cedula) return;
+    if (!this.robots.fuentesForzadas(this.cedula).length) return;
+    if (intento >= SelectionQuestionsComponent.FORZADAS_MAX_INTENTOS) return;
+    this.forzadasTimer = setTimeout(
+      () => void this.revisarForzadas(ctx, intento),
+      SelectionQuestionsComponent.FORZADAS_INTERVALO_MS,
+    );
+  }
+
+  /**
+   * Mira la cola y, por cada fuente forzada que el robot ya resolvió, trae el
+   * PDF nuevo y el dato de hoy. BLOQUEADO también cierra la espera (el robot no
+   * pudo): se pinta tal cual y no se toca lo que había.
+   */
+  private async revisarForzadas(ctx: number, intento: number): Promise<void> {
+    this.forzadasTimer = null;
+    const ced = this.cedula;
+    if (ctx !== this._ctx || !ced) return;
+
+    let cola: EstadoColaAntecedentes | null = null;
+    try {
+      cola = await firstValueFrom(this.robots.getEstadoColaAntecedentes(ced));
+    } catch (err) {
+      console.warn('[antecedentes] sondeo de forzadas falló', err);
+    }
+    if (ctx !== this._ctx) return;
+
+    if (cola) {
+      const resueltas: string[] = [];
+      const finalizadas: ColaKey[] = [];
+      for (const f of this.robots.fuentesForzadas(ced) as ColaKey[]) {
+        const est = String((cola as Record<string, any>)[`estado_${f}`] ?? '').toUpperCase();
+        if (!est || est === 'SIN_CONSULTAR' || est === 'EN_PROGRESO') continue;
+        resueltas.push(f);
+        if (est === 'FINALIZADO') finalizadas.push(f);
+        this.colaRaw = {
+          ...(this.colaRaw ?? {}),
+          [f]: { ...(this.colaRaw?.[f] ?? { faltan_antes: null }), estado: est },
+        };
+      }
+      if (resueltas.length) {
+        this.robots.atenderForzado(ced, resueltas);
+        if (finalizadas.length) {
+          await this.refrescarTrasConsulta(ctx, finalizadas);
+          void this.cargarVigencias(ctx, false);
+        }
+        this.cdr.markForCheck();
+      }
+    }
+    this.vigilarForzadas(ctx, intento + 1);
+  }
+
+  /** PDF más reciente + resultados del robot, pisando las tarjetas de esas fuentes. */
+  private async refrescarTrasConsulta(ctx: number, fuentes: ColaKey[]): Promise<void> {
+    if (!this.cedula) return;
+    // El PDF se sube ANTES del sello FINALIZADO: ya está en el expediente.
+    this.docsSrv.invalidarDocumentos(this.cedula);
+    await this.loadDataDocumentos(ctx, false);
+    if (ctx !== this._ctx) return;
+    try {
+      const res = await firstValueFrom(
+        this.robots.getResultadosAntecedentes(this.cedula, this.tipoDocumento)
+      );
+      if (ctx !== this._ctx || !res?.encontrado) return;
+      this.resultadosRobot = res.campos ?? {};
+      this.saludAdres = saludAdresDe(res);
+      this.cedulaRobotConsultada = this.claveRobot();
+      const controles = new Set(
+        fuentes.flatMap((f) => SelectionQuestionsComponent.CONTROLES_POR_FUENTE[f] ?? [])
+      );
+      this.aplicarResultadosRobot(controles);
+    } catch (err) {
+      console.warn('[antecedentes] no se pudieron traer los resultados nuevos', err);
     }
   }
 
@@ -1281,7 +1698,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
         const { isConfirmed } = await Swal.fire({
           icon: 'warning',
           title: 'Faltan antecedentes',
-          html: `<p>No se puede guardar sin una opción en:</p>`
+          html: `<p>No se puede guardar sin responder:</p>`
             + `<ul style="text-align:left;">${listaVacios}</ul>`
             + `<p style="margin-top:.75rem;">Se le puede pedir al robot que intente estos:</p>`
             + `<ul style="text-align:left; margin-bottom:.75rem;">${listaRobot}</ul>`
@@ -1300,7 +1717,7 @@ export class SelectionQuestionsComponent implements OnDestroy {
       await Swal.fire({
         icon: 'warning',
         title: 'Campos incompletos',
-        html: `<p>Para guardar debes elegir una opción en:</p>`
+        html: `<p>Para guardar debes responder:</p>`
           + `<ul style="text-align:left; margin-bottom:0;">${listaVacios}</ul>`,
         confirmButtonColor: '#111827',
       });
@@ -1418,7 +1835,22 @@ export class SelectionQuestionsComponent implements OnDestroy {
     if (!numero) return;
 
     const v: Record<string, unknown> = this.antecedentes.value ?? {};
-    const editadas = Object.keys(v).filter(k => this.antecedentes.get(k)?.dirty);
+    // Semanas cotizadas es obligatoria: borrada o con un valor no válido NO se
+    // escribe (mandarla vacía borraría la guardada). Queda sucia y el indicador
+    // dice qué falta; las demás tarjetas sí se guardan.
+    const semanasPendiente = !!this.antecedentes.get('semanasCotizadas')?.dirty
+      && !!this.antecedentes.get('semanasCotizadas')?.invalid;
+    const editadas = Object.keys(v).filter(k => this.antecedentes.get(k)?.dirty)
+      .filter(k => !(k === 'semanasCotizadas' && semanasPendiente));
+    if (editadas.length && !this.editableAntecedentes) {
+      // Contrato firmado sin rol de jefe: ms-hr respondería 403 (SelloFirmaAntecedentesAdvice). Se devuelve lo
+      // guardado para que la tarjeta no quede diciendo algo que no es lo del contrato.
+      this.patchSeleccion(this.antecedentesGuardados, false);
+      this.antecedentes.markAsPristine();
+      this.cdr.markForCheck();
+      throw new GuardadoIncompleto(
+        `Contrato firmado el ${this.sellado?.label ?? ''}: solo Jefe de Área, Gerencia o Administración cambian sus antecedentes`);
+    }
     if (editadas.length) {
       const up = (x: unknown): string | null => {
         const t = (x ?? '').toString().trim().toUpperCase();
@@ -1460,6 +1892,13 @@ export class SelectionQuestionsComponent implements OnDestroy {
       if (!res.todosOk) {
         throw new Error('No se pudo subir: ' + res.fallidos.map(f => f.key).join(', '));
       }
+    }
+
+    if (semanasPendiente) {
+      throw new GuardadoIncompleto(
+        this.antecedentes.get('semanasCotizadas')?.hasError('pattern')
+          ? 'Semanas cotizadas: solo números enteros desde 0'
+          : 'Escriba la cantidad de semanas cotizadas (0 si nunca ha cotizado)');
     }
 
     if (editadas.length || pendientes.length) this.guardado.emit();
@@ -1575,6 +2014,15 @@ function claveComparable(v: unknown): string {
     .toUpperCase()
     .replace(/\s+/g, ' ')
     .trim();
+}
+/**
+ * Nombres que ya no son opción del catálogo pero siguen guardados en procesos
+ * viejos. CAJACOPI EPS pasó a llamarse PROTEGER EPS (mismo NIT 901543211-6);
+ * también hay "PROTEGER EPS", "PROTEGER E.P.S" y "PROGER E.P.S" escritos a mano.
+ * Recibe y devuelve claves de `claveComparable`.
+ */
+function aliasCatalogo(clave: string): string {
+  return /^(CAJACOPI|PROTEGER|PROGER)\b/.test(clave) ? 'PROTEGER' : clave;
 }
 function isEmpty(v: unknown): boolean { return v === '' || v == null; }
 function toNumOrEmpty(v: unknown): number | '' {

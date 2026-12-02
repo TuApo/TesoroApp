@@ -1,3 +1,5 @@
+import { tokenParaUsar } from '@/app/core/security/renovacion-token';
+
 /**
  * Cliente SSE sobre `fetch`.
  *
@@ -16,10 +18,33 @@ export interface ConexionSse {
 }
 
 export interface OpcionesSse {
-  /** Token con esquema (`Bearer …`) o null para la superficie pública. */
+  /**
+   * Token con esquema (`Bearer …`) o null para la superficie pública. Con token, en cada
+   * reconexión se usa el vigente (renovado si hace falta), no este.
+   */
   token: string | null;
   onEvento: (nombre: string, datos: unknown) => void;
   onEstado?: (estado: 'conectando' | 'conectado' | 'reconectando' | 'cerrado') => void;
+}
+
+/**
+ * Ruteo opcional hacia el Nodo de Oficina (lo registra `TurnosApiBase`). La URL se resuelve en cada
+ * reconexión, y si `cabeceras` devuelve algo, el canal va al nodo: lleva el token del equipo en vez
+ * del JWT, porque el nodo no lo valida y renovarlo sin internet tardaría hasta el tope.
+ */
+export interface RuteoSse {
+  url(url: string): string;
+  cabeceras(url: string): Record<string, string> | null;
+}
+
+let ruteo: RuteoSse | null = null;
+const reabrirConexiones = new Set<() => void>();
+
+export function registrarRuteoSse(r: RuteoSse | null): void { ruteo = r; }
+
+/** Cierra los canales abiertos para que reconecten ya contra la base vigente. */
+export function reiniciarConexionesSse(): void {
+  for (const reabrir of [...reabrirConexiones]) reabrir();
 }
 
 export function conectarSse(url: string, opciones: OpcionesSse): ConexionSse {
@@ -62,9 +87,16 @@ export function conectarSse(url: string, opciones: OpcionesSse): ConexionSse {
     controlador = new AbortController();
     avisar(intento === 0 ? 'conectando' : 'reconectando');
     try {
-      const cabeceras: Record<string, string> = { Accept: 'text/event-stream' };
-      if (opciones.token) cabeceras['Authorization'] = opciones.token;
-      const respuesta = await fetch(url, { headers: cabeceras, signal: controlador.signal, cache: 'no-store' });
+      const destino = ruteo?.url(url) ?? url;
+      const delNodo = ruteo?.cabeceras(destino) ?? null;
+      const cabeceras: Record<string, string> = { Accept: 'text/event-stream', ...(delNodo ?? {}) };
+      if (opciones.token && !delNodo) {
+        // El token se pide de nuevo en cada (re)conexión: el canal vive más que el access token
+        // (minutos) y reconectar con el del arranque daría 401 para siempre.
+        const vigente = await tokenParaUsar();
+        cabeceras['Authorization'] = vigente ? `Bearer ${vigente}` : opciones.token;
+      }
+      const respuesta = await fetch(destino, { headers: cabeceras, signal: controlador.signal, cache: 'no-store' });
       if (!respuesta.ok || !respuesta.body) throw new Error(`SSE ${respuesta.status}`);
       intento = 0;
       avisar('conectado');
@@ -90,11 +122,22 @@ export function conectarSse(url: string, opciones: OpcionesSse): ConexionSse {
     }
   };
 
+  // Abortar el fetch en curso cae en el catch de abrir(), que programa la reconexión. Si estaba
+  // esperando reintento, se adelanta para no quedarse hasta 30 s en la base vieja.
+  const reabrir = () => {
+    if (cerrado) return;
+    intento = 0;
+    if (temporizador) { clearTimeout(temporizador); temporizador = null; }
+    try { controlador?.abort(); } catch { /* ya cerrado */ }
+  };
+  reabrirConexiones.add(reabrir);
+
   abrir();
 
   return {
     cerrar() {
       cerrado = true;
+      reabrirConexiones.delete(reabrir);
       if (temporizador) clearTimeout(temporizador);
       try { controlador?.abort(); } catch { /* ya cerrado */ }
       avisar('cerrado');

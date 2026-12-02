@@ -10,7 +10,7 @@
  */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { of } from 'rxjs';
+import { of, NEVER } from 'rxjs';
 
 import { SelectionQuestionsComponent } from './selection-questions.component';
 import { GestionDocumentalService } from '../../service/gestion-documental/gestion-documental.service';
@@ -38,8 +38,11 @@ describe('SelectionQuestions — uso torpe', () => {
       of({ message: 'updated', proceso_id: 1, procesoSeleccion: {} as any }));
 
     const robots = jasmine.createSpyObj('RobotsService',
-      ['getResultadosAntecedentes', 'forzarConsultaFuente']);
+      ['getResultadosAntecedentes', 'forzarConsultaFuente', 'getEstadoColaAntecedentes',
+        'registrarForzado', 'fuentesForzadas', 'atenderForzado'],
+      { forzadoCambio$: NEVER });
     robots.getResultadosAntecedentes.and.returnValue(of({ encontrado: false, campos: {} }));
+    robots.fuentesForzadas.and.returnValue([]);
 
     await TestBed.configureTestingModule({
       imports: [SelectionQuestionsComponent, NoopAnimationsModule],
@@ -59,7 +62,8 @@ describe('SelectionQuestions — uso torpe', () => {
   });
 
   /**
-   * Deja los 7 antecedentes obligatorios con una opcion valida.
+   * Deja los 8 antecedentes obligatorios con una opcion valida (semanas
+   * cotizadas en 0, que tambien es una respuesta).
    *
    * Sin esto `imprimirVerificacionesAplicacion()` sale por el camino de
    * "Campos incompletos" y nunca llega al backend, que es justo lo que hacia
@@ -74,6 +78,7 @@ describe('SelectionQuestions — uso torpe', () => {
       procuraduria: 'CUMPLE',
       contraloria: 'CUMPLE',
       ofac: 'CUMPLE',
+      semanasCotizadas: 0,
     });
   }
 
@@ -237,9 +242,9 @@ describe('SelectionQuestions — uso torpe', () => {
   describe('guarda sin llenar nada', () => {
 
     // Antes los antecedentes eran opcionales y esto guardaba en blanco. Hoy hay
-    // 7 con Validators.required: guardar vacio dejaba fichas sin EPS ni AFP que
-    // luego habia que perseguir a mano.
-    it('con todo vacío NO guarda: los 7 antecedentes son obligatorios', fakeAsync(() => {
+    // 8 con Validators.required: guardar vacio dejaba fichas sin EPS ni AFP que
+    // luego habia que perseguir a mano. Semanas cotizadas se sumo el 2026-11-10.
+    it('con todo vacío NO guarda: los 8 antecedentes son obligatorios', fakeAsync(() => {
       abrir(cand());
       comp.imprimirVerificacionesAplicacion();
       tick();
@@ -249,12 +254,23 @@ describe('SelectionQuestions — uso torpe', () => {
       expect(comp.antecedentes.invalid).toBeTrue();
     }));
 
-    it('con los obligatorios llenos sí guarda', fakeAsync(() => {
+    it('con los obligatorios llenos sí guarda (semanas cotizadas en 0 vale)', fakeAsync(() => {
       abrir(cand());
       llenarObligatorios();
       comp.imprimirVerificacionesAplicacion();
       tick();
       expect(rpc.upsertSeleccionByDocumento).toHaveBeenCalled();
+      expect((rpc.upsertSeleccionByDocumento.calls.mostRecent().args[1] as any).semanasCotizadas).toBe(0);
+    }));
+
+    it('todo lleno menos semanas cotizadas NO guarda', fakeAsync(() => {
+      abrir(cand());
+      llenarObligatorios();
+      comp.antecedentes.patchValue({ semanasCotizadas: '' });
+      comp.imprimirVerificacionesAplicacion();
+      tick();
+      expect(rpc.upsertSeleccionByDocumento).not.toHaveBeenCalled();
+      expect(comp.antecedentes.get('semanasCotizadas')!.hasError('required')).toBeTrue();
     }));
 
     it('sin candidato NO llama al backend', fakeAsync(() => {

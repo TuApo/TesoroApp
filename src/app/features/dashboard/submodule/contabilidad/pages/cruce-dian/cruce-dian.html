@@ -1,0 +1,218 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">compare</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Comparación contra lo que ve la DIAN</h1>
+      <p>La DIAN ya cruza la facturación electrónica y la nómina contra lo que usted declara. Aquí se hace antes: cada diferencia queda en una partida con su causa,
+        y la suma de las partidas es exactamente la diferencia entre la DIAN y el libro.</p>
+    </div>
+  </header>
+
+  <nav class="es-pestanas" aria-label="Vistas">
+    <button type="button" [class.activa]="pestana() === 'eje'" [attr.aria-current]="pestana() === 'eje' ? 'page' : null" (click)="irA('eje')">Documentos y libro</button>
+    <button type="button" [class.activa]="pestana() === 'exogena'" [attr.aria-current]="pestana() === 'exogena' ? 'page' : null" (click)="irA('exogena')">Exógena por tercero</button>
+    <button type="button" [class.activa]="pestana() === 'declaracion'" [attr.aria-current]="pestana() === 'declaracion' ? 'page' : null" (click)="irA('declaracion')">Declaraciones</button>
+    <button type="button" [class.activa]="pestana() === 'listados'" [attr.aria-current]="pestana() === 'listados' ? 'page' : null" (click)="irA('listados')">Listados de la DIAN</button>
+  </nav>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @switch (pestana()) {
+    @case ('eje') {
+      <div class="es-barra">
+        <label>Documentos
+          <select class="fin-select" [value]="clase()" (change)="clase.set($any($event.target).value)">
+            <option value="RECIBIDA">Compras (FE recibida y documento soporte)</option>
+            <option value="EMITIDA">Ventas (FE emitida y notas)</option>
+            <option value="NOMINA">Nómina</option>
+          </select>
+        </label>
+        <label>Desde <input class="fin-input" type="date" [value]="desde()" (change)="desde.set($any($event.target).value)"></label>
+        <label>Hasta <input class="fin-input" type="date" [value]="hasta()" (change)="hasta.set($any($event.target).value)"></label>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="cruzar()" [disabled]="cargando()"><mat-icon>sync_alt</mat-icon> Cruzar</button>
+      </div>
+      @if (eje(); as r) {
+        <div class="fin-aviso" [class.fin-aviso--ok]="r['oficial']" [class.fin-aviso--warn]="!r['oficial']">
+          <mat-icon>{{ r['oficial'] ? 'verified' : 'info' }}</mat-icon>
+          <span>{{ r['oficial'] ? 'Fuente: listado importado del portal de la DIAN o del proveedor tecnológico.' :'Fuente: documentos de Contabilidad (lo que Contabilidad cree que la DIAN tiene). Importe el listado del portal para cruzar contra la fuente oficial.' }}
+            {{ r['documentos'] }} documento(s) · {{ r['comprobantes'] }} comprobante(s) · {{ r['cuadra'] ? 'el cruce cuadra' : 'EL CRUCE NO CUADRA: avise a soporte' }}</span>
+        </div>
+        @for (a of r['avisos']; track a) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ a }}</span></div> }
+        <section class="fin-card es-seccion">
+          <h2>Totales</h2>
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Medida</th><th class="fin-cifra">DIAN</th><th class="fin-cifra">Libro</th><th class="fin-cifra">Diferencia</th><th class="fin-cifra">Explicada</th><th class="fin-cifra">Por resolver</th></tr></thead>
+            <tbody>
+              @for (m of r['medidas']; track m['medida']) {
+                <tr><td>{{ m['medida'] }}</td><td class="fin-cifra">{{ cifra(m['dian']) }}</td><td class="fin-cifra">{{ cifra(m['libro']) }}</td>
+                  <td class="fin-cifra">{{ cifra(m['diferencia']) }}</td><td class="fin-cifra">{{ cifra(m['explicada']) }}</td><td class="fin-cifra"><strong>{{ cifra(m['por_resolver']) }}</strong></td></tr>
+              }
+            </tbody>
+          </table></div>
+        </section>
+        <section class="fin-card es-seccion">
+          <h2>Por causa</h2>
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Causa</th><th>Qué hacer</th><th class="fin-cifra">Partidas</th>@for (n of medidasNombres(); track n) { <th class="fin-cifra">{{ n }}</th> }</tr></thead>
+            <tbody>
+              @for (c of r['por_causa']; track c['causa']) {
+                <tr><td><span [class]="chip(causa(c['causa']).tono)">{{ causa(c['causa']).texto }}</span></td><td>{{ c['descripcion'] }}</td><td class="fin-cifra">{{ c['partidas'] }}</td>
+                  @for (n of medidasNombres(); track n) { <td class="fin-cifra">{{ cifra(c['diferencia'][n]) }}</td> }</tr>
+              } @empty { <tr><td colspan="5"><div class="fin-vacio">Sin diferencias.</div></td></tr> }
+            </tbody>
+          </table></div>
+        </section>
+        <section class="fin-card es-seccion">
+          <h2>Partidas <span class="es-hueco"></span>
+            <label class="fin-check"><input type="checkbox" [checked]="soloPorResolver()" (change)="soloPorResolver.set($any($event.target).checked)"> Solo por resolver</label>
+          </h2>
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Causa</th><th>Tercero</th><th>Documento(s)</th><th>Comprobante(s)</th>@for (n of medidasNombres(); track n) { <th class="fin-cifra">Dif. {{ n }}</th> }</tr></thead>
+            <tbody>
+              @for (p of partidas(); track $index) {
+                <tr>
+                  <td><span [class]="chip(causa(p['causa']).tono)">{{ causa(p['causa']).texto }}</span></td>
+                  <td>{{ p['nombre'] ?? '—' }}<div class="fin-mute">{{ p['nit'] }}</div></td>
+                  <td>@for (d of p['documentos'] ?? []; track d['clave']) { <div>{{ d['tipo'] }} {{ d['numero'] }} <span class="fin-mute">{{ fecha(d['fecha']) }}</span></div> }
+                    @if (p['comprobantes_agrupados']) { <span class="fin-mute">{{ p['comprobantes_agrupados'] }} comprobante(s) agrupados</span> }</td>
+                  <td>@for (c of p['comprobantes'] ?? []; track c['entry_id']) { <div>{{ c['numero'] }} <span class="fin-mute">{{ fecha(c['fecha']) }}</span></div> }</td>
+                  @for (n of medidasNombres(); track n) { <td class="fin-cifra">{{ cifra(p['diferencia'][n]) }}</td> }
+                </tr>
+              } @empty { <tr><td colspan="6"><div class="fin-vacio">Nada por resolver.</div></td></tr> }
+            </tbody>
+          </table></div>
+          @if (r['partidas_total'] > (r['partidas']?.length ?? 0)) { <p class="es-nota">Se muestran {{ r['partidas'].length }} de {{ r['partidas_total'] }} partidas (las de mayor valor).</p> }
+        </section>
+      }
+    }
+    @case ('exogena') {
+      <div class="es-barra">
+        <label>Formato <input class="fin-input" [value]="formato()" (change)="formato.set($any($event.target).value)" maxlength="10"></label>
+        <label>Año gravable
+          <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select>
+        </label>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="cruzarExogena()" [disabled]="cargando()"><mat-icon>sync_alt</mat-icon> Cruzar</button>
+      </div>
+      @if (exo(); as x) {
+        @if (x['estado'] !== 'CALCULADO') {
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>pending</mat-icon><span>{{ x['mensaje'] }}</span></div>
+        } @else {
+          <div class="es-kpis">
+            <div class="fin-card es-kpi"><span>DIAN</span><strong>{{ pesos(x['total_dian']) }}</strong><small>{{ x['oficial'] ? 'listado importado' : 'documentos de Contabilidad' }}</small></div>
+            <div class="fin-card es-kpi"><span>Exógena</span><strong>{{ pesos(x['total_exogena']) }}</strong></div>
+            <div class="fin-card es-kpi"><span>Libro</span><strong>{{ pesos(x['total_libro']) }}</strong></div>
+            <div class="fin-card es-kpi"><span>Por resolver</span><strong>{{ pesos(x['por_resolver']) }}</strong><small>{{ x['terceros_con_diferencia'] }} tercero(s)</small></div>
+          </div>
+          @if (x['terceros_con_diferencia'] > (x['filas']?.length ?? 0)) { <p class="es-nota">Se muestran {{ x['filas'].length }} de {{ x['terceros_con_diferencia'] }} terceros.</p> }
+          <section class="fin-card es-seccion">
+            <h2>Terceros con diferencia</h2>
+            <div class="fin-tabla-envoltura"><table class="fin-tabla">
+              <thead><tr><th>Tercero</th><th class="fin-cifra">DIAN</th><th class="fin-cifra">Exógena</th><th class="fin-cifra">Diferencia</th><th>Explicación</th><th class="fin-cifra">Por resolver</th></tr></thead>
+              <tbody>
+                @for (f of x['filas']; track f['nit']) {
+                  <tr><td>{{ f['nombre'] ?? '(sin tercero)' }}<div class="fin-mute">{{ f['nit'] }}</div></td><td class="fin-cifra">{{ cifra(f['dian']) }}</td>
+                    <td class="fin-cifra">{{ cifra(f['exogena']) }}</td><td class="fin-cifra">{{ cifra(f['diferencia']) }}</td>
+                    <td>@for (e of entradas(f['explicacion']); track e[0]) { <div><span [class]="chip(causa(e[0]).tono)">{{ causa(e[0]).texto }}</span> {{ cifra(e[1]) }}</div> }</td>
+                    <td class="fin-cifra"><strong>{{ cifra(f['por_resolver']) }}</strong></td></tr>
+                }
+              </tbody>
+            </table></div>
+          </section>
+        }
+      }
+    }
+    @case ('declaracion') {
+      <div class="es-barra">
+        <label>Formulario
+          <select class="fin-select" [value]="formulario()" (change)="cambiarFormulario($any($event.target).value)"><option value="300">300 · IVA</option><option value="110">110 · Renta</option></select>
+        </label>
+        <label>Año <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+        @if (formulario() === '300') { <label>Período <input class="fin-input" type="number" min="1" max="6" [value]="periodo()" (change)="periodo.set(+$any($event.target).value)"></label> }
+        <button type="button" class="fin-btn fin-btn--primario" (click)="cruzarDeclaracion()" [disabled]="cargando()"><mat-icon>sync_alt</mat-icon> Cruzar</button>
+      </div>
+      @if (decl(); as d) {
+        @if (d['estado'] !== 'CALCULADO') { <div class="fin-aviso fin-aviso--warn"><mat-icon>pending</mat-icon><span>{{ d['mensaje'] }}</span></div> }
+        @else {
+          <div class="fin-aviso" [class.fin-aviso--ok]="!sinListado(d)" [class.fin-aviso--warn]="sinListado(d)">
+            <mat-icon>{{ sinListado(d) ? 'info' : 'verified' }}</mat-icon>
+            <span>{{ sinListado(d) ? 'La columna DIAN sale de los documentos de Contabilidad en al menos una sección (lo que Contabilidad cree que la DIAN tiene). Importe el listado del portal para cruzar contra la fuente oficial.' : 'Fuente: listado importado del portal de la DIAN o del proveedor tecnológico.' }}
+              {{ d['cuadra'] ? 'El cruce cuadra.' : 'EL CRUCE NO CUADRA: avise a soporte.' }}</span>
+          </div>
+          @for (a of avisosEjes(d); track a) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ a }}</span></div> }
+          <p class="es-nota">Versión {{ d['version'] ?? 'previa (sin guardar)' }} {{ d['estado_declaracion'] ? '· ' + d['estado_declaracion'] : '' }} · {{ fecha(d['desde']) }} a {{ fecha(d['hasta']) }}</p>
+          <section class="fin-card es-seccion">
+            <div class="fin-tabla-envoltura"><table class="fin-tabla">
+              <thead><tr><th>Sección</th><th class="fin-cifra">Declarado</th><th class="fin-cifra">DIAN</th><th class="fin-cifra">Diferencia</th><th>Explicación</th><th class="fin-cifra">Por resolver</th></tr></thead>
+              <tbody>
+                @for (f of d['filas']; track f['seccion']) {
+                  <tr><td>{{ f['seccion'] }} <span class="fin-mute">({{ f['clase'] }} · {{ f['medida'] }} · {{ f['fuente'] === 'LISTADO_DIAN' ? 'listado DIAN' : 'documentos Contabilidad' }})</span></td><td class="fin-cifra">{{ cifra(f['declarado']) }}</td>
+                    <td class="fin-cifra">{{ cifra(f['dian']) }}</td><td class="fin-cifra">{{ cifra(f['diferencia']) }}</td>
+                    <td>@for (e of entradas(f['explicacion']); track e[0]) { <div><span [class]="chip(causa(e[0]).tono)">{{ causa(e[0]).texto }}</span> {{ cifra(e[1]) }}</div> }</td>
+                    <td class="fin-cifra"><strong>{{ cifra(f['por_resolver']) }}</strong></td></tr>
+                }
+              </tbody>
+            </table></div>
+          </section>
+        }
+      }
+    }
+    @case ('listados') {
+      <section class="fin-card es-seccion">
+        <h2><mat-icon>upload_file</mat-icon> Importar el listado de la DIAN</h2>
+        <p class="es-nota">Descargue del portal de la DIAN (o del proveedor tecnológico) el listado de documentos del rango y diga qué columna es cada dato. Contabilidad no supone
+          la estructura del archivo del portal. Lo importado no se edita: un listado nuevo del mismo rango reemplaza al anterior.</p>
+        <div class="es-formulario">
+          <label>Clase <select class="fin-select" [value]="nuevoClase()" (change)="nuevoClase.set($any($event.target).value)">
+            <option value="RECIBIDA">Compras</option><option value="EMITIDA">Ventas</option><option value="NOMINA">Nómina</option></select></label>
+          <label>Desde <input class="fin-input" type="date" [value]="nuevoDesde()" (change)="nuevoDesde.set($any($event.target).value)"></label>
+          <label>Hasta <input class="fin-input" type="date" [value]="nuevoHasta()" (change)="nuevoHasta.set($any($event.target).value)"></label>
+          <label>Origen <select class="fin-select" [value]="nuevoOrigen()" (change)="nuevoOrigen.set($any($event.target).value)">
+            <option value="LISTADO_PORTAL">Portal de la DIAN</option><option value="PROVEEDOR">Proveedor tecnológico</option><option value="OTRO">Otro</option></select></label>
+          <label>Separador decimal <select class="fin-select" [value]="decimal()" (change)="decimal.set($any($event.target).value)">
+            <option value="">Deducir</option><option value=",">Coma</option><option value=".">Punto</option></select></label>
+          <label>Archivo CSV <input type="file" accept=".csv,.txt" (change)="elegirArchivo($event)"></label>
+        </div>
+        @if (encabezados().length) {
+          <div class="es-formulario">
+            @for (c of campos; track c.codigo) {
+              <label>{{ c.nombre }}{{ c.obligatorio ? ' *' : '' }}
+                <select class="fin-select" (change)="ponerColumna(c.codigo, $any($event.target).value)">
+                  <option value="">—</option>
+                  @for (h of encabezados(); track h) { <option [value]="h" [selected]="mapeo()[c.codigo] === h">{{ h }}</option> }
+                </select>
+              </label>
+            }
+          </div>
+          @if (demasiadosTipos()) {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Esa columna tiene {{ demasiadosTipos() }} valores distintos: no parece la del tipo de documento. Elija otra.</span></div>
+          }
+          @if (valoresTipo().length) {
+            <div class="es-formulario">
+              @for (v of valoresTipo(); track v) {
+                <label>«{{ v }}» es
+                  <select class="fin-select" (change)="ponerTipo(v, $any($event.target).value)">
+                    <option value="">—</option>@for (t of tipos; track t) { <option [value]="t">{{ t }}</option> }
+                  </select>
+                </label>
+              }
+            </div>
+          }
+          <div class="es-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="importar()" [disabled]="cargando()"><mat-icon>publish</mat-icon> Importar</button></div>
+        }
+      </section>
+      <section class="fin-card es-seccion">
+        <h2>Listados importados</h2>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Clase</th><th>Origen</th><th>Rango</th><th>Archivo</th><th class="fin-cifra">Documentos</th><th class="fin-cifra">Total</th><th>Estado</th><th>Importó</th><th></th></tr></thead>
+          <tbody>
+            @for (l of lotes(); track l['id']) {
+              <tr><td>{{ l['clase'] }}</td><td>{{ l['origen'] }}</td><td>{{ fecha(l['desde']) }} a {{ fecha(l['hasta']) }}</td><td>{{ l['archivo'] }}<div class="es-mono fin-mute">{{ l['sha256'] }}</div></td>
+                <td class="fin-cifra">{{ l['filas'] }}</td><td class="fin-cifra">{{ cifra(l['total']) }}</td><td>{{ l['estado'] }}</td><td>{{ l['creado_por'] }}</td>
+                <td>@if (l['estado'] === 'VIGENTE') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="retirar(l)">Retirar</button> }</td></tr>
+            } @empty { <tr><td colspan="9"><div class="fin-vacio">Aún no hay listados importados.</div></td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+  }
+</div>

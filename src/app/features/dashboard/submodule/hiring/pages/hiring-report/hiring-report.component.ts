@@ -1,6 +1,6 @@
 import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, NgZone, ApplicationRef, DestroyRef, inject, signal, computed } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, FormControl, ReactiveFormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, Subject, Subscription } from 'rxjs';
 import { debounceTime, takeUntil } from 'rxjs/operators';
 import * as XLSX from 'xlsx';
@@ -26,7 +26,9 @@ import {
 
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { SedeScopeService } from '@/app/shared/services/sede-scope/sede-scope.service';
+import { sedeOfrecidaEnSeleccion } from '@/app/shared/utils/sedes-seleccion';
 import { isOfflineQueued } from '@/app/core/utils/offline-response';
+import { PermissionsService } from '@/app/core/services/permissions.service';
 import { environment } from '@/environments/environment';
 import { HiringService } from '../../service/hiring.service';
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
@@ -34,11 +36,11 @@ import { GestionDocumentalService } from '../../service/gestion-documental/gesti
 import { TrasladosService } from '../../../eps-transfers/service/traslados.service';
 import { CruceValidationHelper, CruceRow } from './cruce-validation.helper';
 import { ReportesService } from '../../service/reportes/reportes.service';
-
 import {
   CierreContratacionService, DiaCierre, PersonaCierre, RequisitosCierre, fechaCorta, fechaHora, isoLocal,
 } from '../../service/cierre-contratacion/cierre-contratacion.service';
 import { CierrePaqueteService } from '../../service/cierre-contratacion/cierre-paquete.service';
+
 // Tipos definidos localmente o importados
 type UploadControl = 'cedulasEscaneadas' | 'cruceDiario' | 'arl' | 'induccionSSO' | 'traslados';
 
@@ -81,6 +83,7 @@ interface DocConfig {
     MatCheckboxModule,
     MatNativeDateModule,
     MatDialogModule,
+    RouterLink,
     ...TABLA_ESTANDAR,
 ],
   templateUrl: './hiring-report.component.html',
@@ -158,7 +161,6 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   /** Promesa de `loadSedes()`: la precarga automática necesita las sedes listas. */
   private sedesReady: Promise<void> = Promise.resolve();
 
-  ngOnInit(): void {
   // ---------------------------------------------------------------------------
   // CIERRE DIARIO (pedido 2026-11-18): cada contratado del día debe tener en PDF
   // examen médico, documento de identidad y ARL; solo un ADMIN fuerza el cierre
@@ -186,6 +188,20 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   readonly evidencias = signal<File[]>([]);
   private cargaRequisitos?: Subscription;
 
+  /** Tono e icono del resumen del cierre (24-nov-2026: el detalle está en «Cierre de contratación»). */
+  readonly tonoCierre = computed(() => {
+    const r = this.requisitos();
+    if (this.errorRequisitos()) return 'mal';
+    if (!r) return 'info';
+    if (r.cierre) return r.cierre.forzado ? 'violeta' : 'ok';
+    if (!r.exigible || r.total === 0) return 'info';
+    return r.con_faltantes > 0 ? 'mal' : 'ok';
+  });
+  readonly iconoCierre = computed(() => ({ mal: 'pending_actions', ok: 'task_alt', violeta: 'gpp_maybe', info: 'info' } as const)[this.tonoCierre()]);
+
+  /** «Ir al cierre» solo para quien puede abrir el módulo Cierre de contratación (V182). */
+  readonly puedeAbrirCierre = inject(PermissionsService).canReadExactRoute('/dashboard/hiring/cierre-contratacion');
+
   readonly personasIncompletas = computed(() => (this.requisitos()?.personas ?? []).filter(p => !p.completa));
 
   /** Por qué no se puede enviar el cierre ahora mismo, o null si se puede. */
@@ -205,7 +221,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
           ? null
           : `Escribe por qué no se pudo completar la documentación (mínimo ${this.minJustificacion()} caracteres).`;
       }
-      return `${r.con_faltantes} persona(s) contratada(s) sin todo lo que pide el cierre (documentos firmados, examen médico, documento de identidad y ARL).`;
+      return `${r.con_faltantes} persona(s) contratada(s) sin todo lo que pide el cierre (documentos firmados, antecedentes, examen médico, documento de identidad y ARL).`;
     }
     return null;
   });
@@ -268,7 +284,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     this.cargaRequisitos = this.cierreSvc.requisitos(fecha, sede).subscribe({
       next: (r) => {
         this.requisitos.set(r);
-        this.esAdmin.set(!!r.es_admin);
+        this.esAdmin.set(!!(r.puede_forzar ?? r.es_admin));
         this.cargandoRequisitos.set(false);
       },
       error: (e) => {
@@ -290,7 +306,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     try {
       const r = await firstValueFrom(this.cierreSvc.requisitos(fecha, sede));
       this.requisitos.set(r);
-      this.esAdmin.set(!!r.es_admin);
+      this.esAdmin.set(!!(r.puede_forzar ?? r.es_admin));
       return r;
     } catch (e: any) {
       this.requisitos.set(null);
@@ -305,7 +321,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   private cargarPendientes(): void {
     this.cierreSvc.config().subscribe({
       next: (cfg) => {
-        this.esAdmin.set(!!cfg.es_admin);
+        this.esAdmin.set(!!(cfg.puede_forzar ?? cfg.es_admin));
         this.minJustificacion.set(cfg.min_justificacion || 20);
         this.maxEvidencias.set(cfg.max_evidencias || 5);
         const hoy = new Date();
@@ -537,11 +553,11 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     }
   }
 
+  ngOnInit(): void {
     this.initForm();
     this.loadUser();
     this.sedesReady = this.loadSedes();
 
-    // Llegada desde el botón "Cerrar contratación" del pipeline: se precarga
     // Cierre diario: al cambiar sede o día se vuelven a pedir los requisitos.
     this.reporteForm.valueChanges.pipe(debounceTime(250), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       const antes = this.formCierre();
@@ -551,6 +567,7 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     });
     this.cargarPendientes();
 
+    // Llegada desde el botón "Cerrar contratación" del pipeline: se precarga
     // el cierre del día automáticamente (base de contratados de HOY).
     if (this.route.snapshot.queryParamMap.get('auto') === 'hoy') {
       void this.precargarCierreDeHoy();
@@ -595,8 +612,14 @@ export class HiringReportComponent implements OnInit, OnDestroy {
       const respDia: any = await firstValueFrom(
         this.registroProcesoService.contratadosDelDia(fecha, sedeNombre || undefined)
       );
-      const personas: { cedula: string; nombre: string }[] = (respDia?.contratados ?? [])
-        .map((c: any) => ({ cedula: String(c?.cedula ?? '').trim(), nombre: String(c?.nombre ?? '').trim() }))
+      // `tipo_doc`: si ms-hr lo manda, la cédula escaneada se pide por la pareja (tipo, número)
+      // (ADR-010); si no, por el número solo, como antes.
+      const personas: { cedula: string; nombre: string; tipo_doc: string | null }[] = (respDia?.contratados ?? [])
+        .map((c: any) => ({
+          cedula: String(c?.cedula ?? '').trim(),
+          nombre: String(c?.nombre ?? '').trim(),
+          tipo_doc: String(c?.tipo_doc ?? '').trim() || null,
+        }))
         .filter((p: any) => /^\d+$/.test(p.cedula));
 
       if (!personas.length) {
@@ -637,10 +660,11 @@ export class HiringReportComponent implements OnInit, OnDestroy {
       // Lotes de 5 en paralelo: cada persona son 2 consultas + 2 descargas y en
       // secuencial el cierre de una oficina grande se hacía eterno.
       const CONCURRENCIA = 5;
-      const procesarPersona = async (p: { cedula: string; nombre: string }): Promise<void> => {
+      const procesarPersona = async (p: { cedula: string; nombre: string; tipo_doc: string | null }): Promise<void> => {
         // Cédula escaneada (DocumentType CEDULA = id 29 en gestion_documental).
         try {
-          const docs: any[] = await firstValueFrom(this.gestionDocumentalService.getDocumentosDeCandidato(p.cedula));
+          const docs: any[] = await firstValueFrom(
+            this.gestionDocumentalService.getDocumentosDeCandidato(p.cedula, { tipoDoc: p.tipo_doc }));
           const docCedula = (docs || []).find(d => tipoDe(d) === 29);
           const url = docCedula?.file_url || docCedula?.file || docCedula?.current_file?.url || '';
           const pdf = url ? await this.descargarArchivo(url) : null;
@@ -818,8 +842,10 @@ export class HiringReportComponent implements OnInit, OnDestroy {
     try {
       const data: any = await firstValueFrom(this.utilityService.traerSucursales());
       if (Array.isArray(data)) {
+        // Solo sedes que Selección ofrece (V129 `opera_seleccion`): ANDES y MONTE_VERDE
+        // siguen activas para otros módulos, pero ya no se cierra reporte con ellas.
         const activas = data
-          .filter(s => s.activa)
+          .filter(s => sedeOfrecidaEnSeleccion(s))
           .sort((a, b) => a.nombre.localeCompare(b.nombre));
         // Multi-sede (V62): el reporte solo puede cerrarse sobre una oficina del
         // alcance del usuario. ADMIN/GERENCIA no se recortan; el resto ve las suyas.
@@ -1132,12 +1158,12 @@ export class HiringReportComponent implements OnInit, OnDestroy {
   async onSubmit() {
     if (this.reporteForm.invalid) return;
 
-    const checks = this.reporteForm.getRawValue();
-
-    // El Cruce Diario solo es obligatorio cuando SÍ hubo contratación.
     // Cierre diario: sin los documentos de todos los contratados del día no se cierra.
     if (!(await this.verificarCierre())) return;
 
+    const checks = this.reporteForm.getRawValue();
+
+    // El Cruce Diario solo es obligatorio cuando SÍ hubo contratación.
     // Si el usuario declara que no hubo contratación, el reporte queda como "sin movimientos".
     if (checks.contratosHoy === 'si' && !this.files.cruceDiario?.length) {
       Swal.fire({
@@ -1165,12 +1191,12 @@ export class HiringReportComponent implements OnInit, OnDestroy {
       }
     }
 
-    Swal.fire({ title: 'Enviando...', didOpen: () => Swal.showLoading() });
-
-    try {
     const evidenciasCierre = await this.subirEvidenciasCierre();
     if (evidenciasCierre === null) return;
 
+    Swal.fire({ title: 'Enviando...', didOpen: () => Swal.showLoading() });
+
+    try {
       const { payload, files } = this.buildReporteRequest();
 
       // Guard defensivo final: si el usuario marcó que SÍ hubo contratación,
@@ -1211,10 +1237,10 @@ export class HiringReportComponent implements OnInit, OnDestroy {
         if (checks.contratosHoy === 'si' && this.datoscruced.length) {
           resumen = await this.guardarCruceEnBase();
         }
+        resumen += await this.registrarCierre(Number(resp?.id) || null, evidenciasCierre);
 
         Swal.fire({
           icon: 'success',
-        resumen += await this.registrarCierre(Number(resp?.id) || null, evidenciasCierre);
           title: 'Enviado',
           html: 'Reporte enviado correctamente.' + resumen,
         }).then(() => {

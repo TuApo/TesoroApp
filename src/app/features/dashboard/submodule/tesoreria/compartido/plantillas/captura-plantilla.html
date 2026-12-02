@@ -1,0 +1,165 @@
+<section class="cp" [class.cp--bloqueada]="deshabilitada()" [attr.aria-label]="'Tabla de ' + definicion().titulo">
+
+  <!-- Barra: de dónde salen las filas y qué hacer con ellas. -->
+  <div class="cp-barra">
+    <div class="cp-grupo">
+      @if (conPlantilla()) {
+        <button type="button" class="tsr-boton" (click)="descargarPlantilla()" [disabled]="generando()">
+          <mat-icon>download</mat-icon> Plantilla en Excel
+        </button>
+      }
+      @if (conAbrirExcel()) {
+        <label class="tsr-boton" [class.cp-deshabilitado]="deshabilitada() || leyendoArchivo()">
+          <mat-icon>{{ leyendoArchivo() ? 'hourglass_top' : 'upload_file' }}</mat-icon>
+          {{ leyendoArchivo() ? 'Leyendo…' : 'Abrir un Excel aquí' }}
+          <input type="file" accept=".xlsx,.xls" hidden (change)="abrirExcel($event)"
+                 [disabled]="deshabilitada() || leyendoArchivo()">
+        </label>
+      }
+      <button type="button" class="tsr-boton" (click)="pegando.set(!pegando())" [attr.aria-expanded]="pegando()"
+              [disabled]="deshabilitada()">
+        <mat-icon>content_paste</mat-icon> Pegar desde Excel
+      </button>
+    </div>
+    <div class="cp-grupo">
+      <button type="button" class="tsr-boton pequeno" (click)="agregar(1)" [disabled]="deshabilitada() || lleno()">
+        <mat-icon>add</mat-icon> Fila
+      </button>
+      <button type="button" class="tsr-boton pequeno" (click)="agregar(10)" [disabled]="deshabilitada() || lleno()">
+        <mat-icon>playlist_add</mat-icon> 10 filas
+      </button>
+      <button type="button" class="tsr-boton pequeno" (click)="compactar()" [disabled]="deshabilitada()"
+              title="Quitar las filas que no tienen nada escrito">
+        <mat-icon>compress</mat-icon> Quitar vacías
+      </button>
+      <button type="button" class="tsr-boton pequeno" (click)="descargarDigitado()"
+              [disabled]="generando() || !analisis().conDatos" title="Lo que hay en la tabla, en el formato de la plantilla">
+        <mat-icon>file_download</mat-icon> Excel con lo digitado
+      </button>
+      <button type="button" class="tsr-boton pequeno peligro" (click)="vaciar()" [disabled]="deshabilitada() || !analisis().conDatos">
+        <mat-icon>delete_sweep</mat-icon> Vaciar
+      </button>
+    </div>
+  </div>
+
+  @if (pegando()) {
+    <div class="cp-pegar">
+      <label class="cp-pegar-caja">
+        <span class="cp-pegar-titulo"><mat-icon>content_paste</mat-icon> Pega aquí (Ctrl+V) las filas copiadas de Excel</span>
+        <textarea rows="3" placeholder="Selecciona las celdas en Excel (con o sin la fila de títulos), cópialas y pégalas aquí."
+                  (paste)="alPegarEnCuadro($event)" aria-describedby="cp-pegar-ayuda"></textarea>
+      </label>
+      <p class="cp-pegar-ayuda" id="cp-pegar-ayuda">
+        Lo pegado REEMPLAZA la tabla. Si copias la fila de títulos, las columnas se ordenan solas; si no, deben venir en este
+        orden: {{ ordenColumnas() }}.
+      </p>
+    </div>
+  }
+
+  @if (aviso(); as a) {
+    <p class="tsr-alerta cp-aviso" [class.info]="a.tono === 'info'" [class.aviso]="a.tono === 'alerta'"
+       [class.critica]="a.tono === 'peligro'" role="status">
+      <mat-icon>{{ a.tono === 'info' ? 'info' : a.tono === 'alerta' ? 'warning' : 'error' }}</mat-icon>
+      <span>{{ a.texto }}</span>
+      <button type="button" class="cp-cerrar" (click)="aviso.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+    </p>
+  }
+
+  <!-- Resumen en vivo y filtros. -->
+  <div class="cp-resumen" role="status" aria-live="polite">
+    <span class="cp-cuenta"><strong>{{ conMiles(analisis().conDatos) }}</strong> {{ analisis().conDatos === 1 ? 'fila' : 'filas' }} con datos</span>
+    <span class="cp-sello ok"><mat-icon>check_circle</mat-icon> {{ conMiles(analisis().listas) }} listas</span>
+    <button type="button" class="cp-sello error" [attr.aria-pressed]="filtro() === 'error'" (click)="cambiarFiltro('error')"
+            [disabled]="!analisis().conError" title="Ver solo las filas con error">
+      <mat-icon>error</mat-icon> {{ conMiles(analisis().conError) }} con error
+    </button>
+    <button type="button" class="cp-sello aviso" [attr.aria-pressed]="filtro() === 'aviso'" (click)="cambiarFiltro('aviso')"
+            [disabled]="!analisis().conAviso" title="Ver solo las filas con aviso">
+      <mat-icon>warning</mat-icon> {{ conMiles(analisis().conAviso) }} con aviso
+    </button>
+    @if (analisis().repetidas) {
+      <span class="cp-sello neutro"><mat-icon>content_copy</mat-icon> {{ conMiles(analisis().repetidas) }} repetidas</span>
+    }
+    @if (filtro() !== 'todas') {
+      <button type="button" class="tes-enlace" (click)="filtro.set('todas')">Ver todas</button>
+    }
+    <span class="cp-leyenda">
+      @if (obligatorias().length) { <span class="cp-obligatoria">*</span> obligatoria · }
+      máx. {{ conMiles(definicion().maxFilas) }} filas
+    </span>
+  </div>
+
+  <!-- La tabla: cabecera fija y filas con scroll virtual dentro de un mismo desplazamiento horizontal. -->
+  <div class="cp-marco" role="grid" [attr.aria-rowcount]="filas().length + 1" [attr.aria-colcount]="columnas().length + 2"
+       [attr.aria-label]="definicion().titulo">
+    <div class="cp-interior" [style.min-width.px]="anchoMinimo()">
+      <div class="cp-fila cp-encabezado" role="row" [style.grid-template-columns]="plantillaColumnas()">
+        <span class="cp-num" role="columnheader">#</span>
+        @for (c of columnas(); track c.clave) {
+          <span role="columnheader" class="cp-titulo" [class.informativa]="c.informativa" [title]="c.ayuda + ' Ejemplo: ' + c.ejemplo">
+            {{ c.etiqueta ?? c.titulo }}
+            @if (c.obligatoria) { <span class="cp-obligatoria" aria-label="obligatoria">*</span> }
+            @if (c.informativa) { <span class="cp-etiqueta-info">informativa</span> }
+          </span>
+        }
+        <span role="columnheader"><span class="cp-oculto">Quitar</span></span>
+      </div>
+
+      @if (vista().length) {
+        <cdk-virtual-scroll-viewport class="cp-vista" [itemSize]="alto" [minBufferPx]="alto * 8" [maxBufferPx]="alto * 16"
+                                     [style.height.px]="altoVista()">
+          <div *cdkVirtualFor="let item of vista(); trackBy: porIndice; let p = index" class="cp-fila" role="row"
+               [attr.aria-rowindex]="item.indice + 2" [style.grid-template-columns]="plantillaColumnas()"
+               [class.cp-fila--error]="item.revision.nivel === 'error'" [class.cp-fila--aviso]="item.revision.nivel === 'aviso'">
+            <span class="cp-num" role="rowheader" [title]="item.revision.fila?.mensaje ?? ''">
+              @if (item.revision.fila; as h) {
+                <mat-icon class="cp-icono-fila" [class.error]="h.nivel === 'error'">{{ h.nivel === 'error' ? 'error' : 'content_copy' }}</mat-icon>
+              }
+              {{ item.indice + 1 }}
+            </span>
+            @for (c of columnas(); track c.clave; let j = $index) {
+              @let h = hallazgo(item, j);
+              <span class="cp-celda" role="gridcell">
+                <input type="text" class="cp-entrada" autocomplete="off" spellcheck="false"
+                       [class.con-error]="h?.nivel === 'error'" [class.con-aviso]="h?.nivel === 'aviso'"
+                       [attr.inputmode]="c.tipo === 'dinero' || c.tipo === 'entero' ? 'numeric' : c.tipo === 'correo' ? 'email' : null"
+                       [attr.data-celda]="item.indice + '-' + j" [value]="item.fila[c.clave]"
+                       [placeholder]="item.indice === 0 ? textoGuia(c) : ''" [disabled]="deshabilitada()"
+                       [attr.aria-label]="(c.etiqueta ?? c.titulo) + ', fila ' + (item.indice + 1)"
+                       [attr.aria-invalid]="h?.nivel === 'error' ? 'true' : null"
+                       [attr.aria-describedby]="h ? idMensaje(item, j) : null" [title]="h?.mensaje ?? ''"
+                       (input)="escribir(item.indice, c, $event)" (paste)="alPegar($event, item.indice, j)"
+                       (keydown)="teclear($event, p, j)">
+                @if (h) {
+                  <span class="cp-marca" [class.error]="h.nivel === 'error'" [id]="idMensaje(item, j)" role="note">{{ h.mensaje }}</span>
+                }
+              </span>
+            }
+            <button type="button" class="cp-quitar" (click)="quitar(item.indice)" [disabled]="deshabilitada()"
+                    [attr.aria-label]="'Quitar la fila ' + (item.indice + 1)" title="Quitar fila">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        </cdk-virtual-scroll-viewport>
+      } @else {
+        <p class="cp-sin-filas">No hay filas con {{ filtro() === 'error' ? 'errores' : 'avisos' }}.
+          <button type="button" class="tes-enlace" (click)="filtro.set('todas')">Ver todas</button></p>
+      }
+    </div>
+  </div>
+
+  @if (primerosErrores().length) {
+    <div class="cp-errores">
+      <span class="cp-errores-titulo"><mat-icon>error</mat-icon> Por corregir:</span>
+      <ul>
+        @for (e of primerosErrores(); track e.indice) {
+          <li><button type="button" class="tes-enlace" (click)="irA(e.indice, 0)">Fila {{ e.indice + 1 }}</button>
+            · {{ e.columna }}: {{ e.mensaje }}</li>
+        }
+      </ul>
+      @if (analisis().conError > primerosErrores().length) {
+        <button type="button" class="tes-enlace" (click)="cambiarFiltro('error')">Ver las {{ conMiles(analisis().conError) }} filas con error</button>
+      }
+    </div>
+  }
+</section>

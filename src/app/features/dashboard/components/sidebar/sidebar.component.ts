@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {  Component, Inject, OnDestroy, PLATFORM_ID , ChangeDetectionStrategy, ChangeDetectorRef, inject } from '@angular/core';
 import { SharedModule } from '../../../../shared/shared.module';
 import { isPlatformBrowser } from '@angular/common';
@@ -14,6 +15,7 @@ import { ProfilePhotoService } from '../../../../shared/services/profile-photo/p
 import { getLocalStorageItem } from '../../../../core/utils/safe-storage';
 import { SmartMenuComponent } from '../smart-menu/smart-menu.component';
 import { NotificationBellComponent } from '../notification-bell/notification-bell.component';
+import { AtajoSilencioComponent } from '../../../../core/sonido/atajo-silencio.component';
 import { LoadingOrbComponent } from '../../../../core/components/loading-orb/loading-orb.component';
 import { NavegacionService } from '../../../../core/services/navegacion.service';
 import { ThemeService } from '../../../../core/services/theme.service';
@@ -26,7 +28,8 @@ import { SesionService } from '../../../../core/services/sesion.service';
     SharedModule,
     SmartMenuComponent,
     LoadingOrbComponent,
-    NotificationBellComponent
+    NotificationBellComponent,
+    AtajoSilencioComponent
   ],
   templateUrl: './sidebar.component.html',
   styleUrl: './sidebar.component.css'
@@ -240,6 +243,12 @@ export class SidebarComponent implements OnDestroy {
   irAIdentificar(): void {
     this.router.navigate(['/dashboard/carnet/identificar']);
   }
+
+  /**
+   * Dentro de la app instalada desde Google Play no se ofrece descargar el APK ni el .exe:
+   * Play prohíbe que una app se actualice o se reinstale por fuera de la tienda.
+   */
+  readonly enAppNativa = (() => { try { return Capacitor.isNativePlatform(); } catch { return false; } })();
 
   /** Instaladores (.exe / APK) e instrucciones para iPhone, sin salir de la pantalla. */
   abrirDescargas(): void {

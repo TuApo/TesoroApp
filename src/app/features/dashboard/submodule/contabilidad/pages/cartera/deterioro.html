@@ -1,0 +1,249 @@
+<!-- Deterioro NIIF 9 (enfoque simplificado) · pestaña de Cartera -->
+<section class="fin-card dt-barra" aria-label="Corte del deterioro">
+  <label class="fin-campo dt-corte">
+    <span>Fecha de corte</span>
+    <input class="fin-input" type="date" [value]="corte()" (change)="ponerCorte($any($event.target).value)" aria-label="Fecha de corte del deterioro" />
+  </label>
+  <button type="button" class="fin-btn fin-btn--sm" (click)="corteMesAnterior()">Fin del mes anterior</button>
+  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+  <span class="dt-hueco"></span>
+  <p class="fin-ayuda dt-nota">Pérdida esperada de las cuentas por cobrar con la matriz de la empresa (NIIF 9, enfoque simplificado), frente al deterioro ya registrado.</p>
+</section>
+
+@if (cargando() && !previa() && !error()) {
+  <div class="dt-kpis">
+    @for (i of [1, 2, 3, 4]; track i) { <div class="fin-card dt-esq"><div class="fin-esqueleto" style="width:50%"></div><div class="fin-esqueleto dt-esq--grande"></div></div> }
+  </div>
+}
+
+@if (pendiente()) {
+  <!-- Política pendiente: qué es, por qué no hay valores por defecto y cómo se define -->
+  <section class="fin-card dt-pendiente">
+    <div class="dt-pendiente__cab">
+      <mat-icon>policy</mat-icon>
+      <div>
+        <h2>La empresa aún no definió su matriz de deterioro</h2>
+        <p>{{ error()?.mensaje }}</p>
+      </div>
+    </div>
+    <div class="dt-pendiente__cuerpo">
+      <div class="dt-pendiente__texto">
+        <p>Con la NIIF 9 (enfoque simplificado para cuentas por cobrar comerciales) la pérdida esperada se calcula con una <strong>matriz de provisiones</strong>:
+          un porcentaje por rango de edad de la cartera, que <strong>cada empresa estima con su propia experiencia de recaudo</strong> (y ajusta con información prospectiva).</p>
+        <p>Por eso Contabilidad <strong>no trae valores por defecto</strong>: un % supuesto daría un deterioro sin soporte. Quien conoce el recaudo (contador o revisor) debe:</p>
+        <ol>
+          <li>Definir el % de pérdida esperada de cada rango (corriente, 1–30, 31–60, 61–90, 91–180, 181–360 y más de 360 días).</li>
+          <li>Si algún cliente amerita un % propio (acuerdo de pago, cobro jurídico…), agregarlo en <span class="fin-mono">terceros</span> con su motivo.</li>
+          <li>Indicar las cuentas: deterioro (la correctora de la cartera), gasto y recuperación.</li>
+          <li>Guardar la versión del parámetro y hacerla aprobar. Al quedar vigente, aquí aparece el cálculo del corte.</li>
+        </ol>
+        <div class="dt-botones">
+          <button type="button" class="fin-btn fin-btn--primario" (click)="irParametros()"><mat-icon>tune</mat-icon> Definir la matriz en Parámetros</button>
+          <button type="button" class="fin-btn" (click)="verParametro()"><mat-icon>visibility</mat-icon> Ver el parámetro</button>
+        </div>
+      </div>
+      <div class="dt-estructura">
+        <div class="dt-estructura__cab">
+          <strong>Estructura del parámetro <span class="fin-mono">{{ claveMatriz }}</span></strong>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="copiarEstructura()"><mat-icon>content_copy</mat-icon> Copiar</button>
+        </div>
+        <pre class="dt-pre">{{ estructura }}</pre>
+        <p class="fin-ayuda">Los % van de 0 a 100 sobre el saldo del documento. Un tercero en <span class="fin-mono">terceros</span> usa su % en todos sus documentos, sin importar la edad.</p>
+      </div>
+    </div>
+  </section>
+} @else if (error(); as e) {
+  <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="dt-hueco">{{ e.mensaje }}</span>
+    <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+}
+
+@if (previa(); as p) {
+  <div [class.dt-atenuado]="cargando()" class="dt-contenido">
+    <!-- KPI -->
+    <section class="dt-kpis" aria-label="Deterioro al corte">
+      <div class="fin-card fin-kpi dt-kpi">
+        <span class="fin-kpi__nombre">Cartera <mat-icon>account_balance_wallet</mat-icon></span>
+        <span class="fin-kpi__valor">{{ pesos(p.cartera) }}</span>
+        <span class="fin-kpi__pie">cuentas por cobrar al {{ fecha(p.corte) }} · {{ p.terceros.length }} tercero(s)</span>
+      </div>
+      <div class="fin-card fin-kpi dt-kpi">
+        <span class="fin-kpi__nombre">Pérdida esperada <mat-icon>shield</mat-icon></span>
+        <span class="fin-kpi__valor">{{ pesos(p.esperada) }}</span>
+        <span class="fin-kpi__pie">cobertura {{ pct(p.porcentaje_cobertura) }} de la cartera</span>
+      </div>
+      <div class="fin-card fin-kpi dt-kpi">
+        <span class="fin-kpi__nombre">Deterioro registrado <mat-icon>inventory</mat-icon></span>
+        <span class="fin-kpi__valor">{{ pesos(p.existente) }}</span>
+        <span class="fin-kpi__pie">saldo de <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuentas.deterioro)">{{ p.cuentas.deterioro }}</button> al corte</span>
+      </div>
+      <div class="fin-card fin-kpi dt-kpi" [class.dt-kpi--sube]="p.ajuste > 0.004" [class.dt-kpi--baja]="p.ajuste < -0.004">
+        <span class="fin-kpi__nombre">Ajuste del corte <mat-icon>{{ p.ajuste > 0.004 ? 'trending_up' : p.ajuste < -0.004 ? 'trending_down' : 'check_circle' }}</mat-icon></span>
+        <span class="fin-kpi__valor">{{ pesos(p.ajuste < 0 ? -p.ajuste : p.ajuste) }}</span>
+        <span class="fin-kpi__pie">{{ p.ajuste > 0.004 ? 'gasto por deterioro' : p.ajuste < -0.004 ? 'recuperación de deterioro' : 'lo registrado ya coincide' }}</span>
+      </div>
+    </section>
+
+    @for (h of p.hallazgos; track h.codigo) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ h.mensaje }}</span></div>
+    }
+
+    <div class="dt-dos">
+      <!-- Matriz aplicada -->
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>grid_on</mat-icon> Matriz aplicada</h2>
+          <button type="button" class="fin-enlace dt-enlace" (click)="verParametro()">Ver el parámetro</button>
+        </div>
+        <div class="fin-tabla-envoltura">
+          <table class="fin-tabla">
+            <thead><tr><th>Rango</th><th class="fin-cifra">%</th><th class="fin-cifra">Cartera</th><th class="fin-cifra">Pérdida esperada</th></tr></thead>
+            <tbody>
+              @for (r of filasMatriz(); track r.clave) {
+                <tr [class.dt-vacio]="!r.cartera">
+                  <td>{{ r.nombre }}</td>
+                  <td class="fin-cifra">{{ pct(r.pct) }}</td>
+                  <td class="fin-cifra">{{ cifra(r.cartera, true) || '—' }}</td>
+                  <td class="fin-cifra"><strong>{{ cifra(r.esperada, true) || '—' }}</strong></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td class="fin-cifra">{{ pct(p.porcentaje_cobertura) }}</td><td class="fin-cifra">{{ cifra(p.cartera) }}</td><td class="fin-cifra">{{ cifra(p.esperada) }}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        @if (individuales()) { <p class="fin-ayuda dt-pie-card">{{ individuales() }} tercero(s) con % individual: su pérdida sale de su propio %, no del rango.</p> }
+      </section>
+
+      <!-- Contabilizar -->
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>edit_note</mat-icon> Ajuste a contabilizar</h2></div>
+        <div class="fin-card__cuerpo">
+          @let a = asiento();
+          <dl class="dt-asiento">
+            <div>
+              <dt>Débito <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuentas.gasto)">{{ p.cuentas.gasto }}</button> gasto ·
+                crédito <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuentas.deterioro)">{{ p.cuentas.deterioro }}</button> deterioro</dt>
+              <dd class="fin-cifra" [class.dt-sube]="a.gasto > 0">{{ pesos(a.gasto) }} <small>{{ a.nGasto }} tercero(s)</small></dd>
+            </div>
+            <div>
+              <dt>Débito <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuentas.deterioro)">{{ p.cuentas.deterioro }}</button> deterioro ·
+                crédito @if (sinRecuperacion()) { <span class="dt-falta">sin cuenta</span> } @else { <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuentas.recuperacion)">{{ p.cuentas.recuperacion }}</button> } recuperación</dt>
+              <dd class="fin-cifra" [class.dt-baja]="a.recuperacion > 0">{{ pesos(a.recuperacion) }} <small>{{ a.nRecuperacion }} tercero(s)</small></dd>
+            </div>
+          </dl>
+          <div class="dt-acciones">
+            <span class="dt-envoltura" [matTooltip]="(a.gasto === 0 && a.recuperacion === 0) ? 'El deterioro registrado ya coincide con la pérdida esperada' : ''">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="contabilizar()" [disabled]="!!ocupado() || (a.gasto === 0 && a.recuperacion === 0)">
+                <mat-icon>{{ ocupado() === 'contabilizar' ? 'hourglass_top' : 'post_add' }}</mat-icon> Contabilizar ajuste</button>
+            </span>
+          </div>
+          <p class="fin-ayuda">Un comprobante AJ al {{ fecha(p.corte) }} con una línea por tercero. Exige el sub-período de cartera abierto.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Por tercero -->
+    <section class="fin-card">
+      <div class="fin-card__cab dt-filtros">
+        <h2><mat-icon>groups</mat-icon> Por tercero</h2>
+        <div class="dt-filtros__ctl">
+          <input class="fin-input" type="search" [value]="texto()" (input)="texto.set($any($event.target).value)" placeholder="Buscar tercero o documento…" aria-label="Buscar tercero o documento" />
+          <label class="fin-check"><input type="checkbox" [checked]="soloAjuste()" (change)="soloAjuste.set($any($event.target).checked)" /> Solo con ajuste</label>
+        </div>
+      </div>
+      <div class="fin-tabla-envoltura dt-envoltura-tabla">
+        <table class="fin-tabla dt-tabla">
+          <thead>
+            <tr><th>Tercero</th><th class="fin-cifra">Cartera</th><th class="fin-cifra">Esperada</th><th class="fin-cifra">Registrado</th><th class="fin-cifra">Ajuste</th></tr>
+          </thead>
+          <tbody>
+            @for (t of tercerosVisibles(); track t.tercero_id ?? '') {
+              <tr class="dt-fila" [class.fin-fila--sel]="abierto(t)" (click)="alternar(t)" tabindex="0" (keydown.enter)="alternar(t)" [attr.aria-expanded]="abierto(t)">
+                <td>
+                  <span class="dt-tercero">
+                    <mat-icon class="dt-chevron">{{ abierto(t) ? 'expand_less' : 'expand_more' }}</mat-icon>
+                    @if (t.tercero_id) {
+                      <button type="button" class="fin-enlace" (click)="$event.stopPropagation(); tercero(t.tercero_id)">{{ t.nombre }}</button>
+                    } @else { <span>{{ t.nombre }}</span> }
+                    @if (t.individual) { <span class="fin-chip fin-chip--violeta" matTooltip="Tiene un % propio en la matriz">Individual</span> }
+                    <small class="fin-mute">{{ t.documentos.length }} doc.</small>
+                  </span>
+                </td>
+                <td class="fin-cifra">{{ cifra(t.cartera) }}</td>
+                <td class="fin-cifra">{{ cifra(t.esperada) }}</td>
+                <td class="fin-cifra">{{ cifra(t.existente) }}</td>
+                <td class="fin-cifra"><span [class]="claseAjuste(t.ajuste)">{{ cifra(t.ajuste) }}</span></td>
+              </tr>
+              @if (abierto(t)) {
+                <tr class="dt-docs">
+                  <td colspan="5">
+                    @if (t.documentos.length) {
+                      <table class="dt-subtabla">
+                        <thead><tr><th>Documento</th><th>Rango</th><th class="fin-cifra">Días de mora</th><th class="fin-cifra">Saldo</th><th class="fin-cifra">%</th><th class="fin-cifra">Esperada</th></tr></thead>
+                        <tbody>
+                          @for (d of t.documentos; track d.documento) {
+                            <tr>
+                              <td class="fin-mono">{{ d.documento }}</td>
+                              <td>{{ nombreRango(d.rango) }}</td>
+                              <td class="fin-cifra">{{ d.dias_mora > 0 ? d.dias_mora : '—' }}</td>
+                              <td class="fin-cifra">{{ cifra(d.saldo) }}</td>
+                              <td class="fin-cifra">{{ pct(d.pct) }}</td>
+                              <td class="fin-cifra">{{ cifra(d.esperada) }}</td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    } @else {
+                      <p class="fin-ayuda">Sin cartera al corte: el deterioro registrado se recupera.</p>
+                    }
+                  </td>
+                </tr>
+              }
+            } @empty {
+              <tr><td colspan="5" class="fin-mute dt-sin">Ningún tercero con esos filtros.</td></tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr><td>Total</td><td class="fin-cifra">{{ cifra(p.cartera) }}</td><td class="fin-cifra">{{ cifra(p.esperada) }}</td><td class="fin-cifra">{{ cifra(p.existente) }}</td>
+              <td class="fin-cifra"><span [class]="claseAjuste(p.ajuste)">{{ cifra(p.ajuste) }}</span></td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  </div>
+}
+
+<!-- Historial de cortes -->
+@if (!pendiente() || corridas().length) {
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>history</mat-icon> Cortes contabilizados</h2></div>
+    @if (corridas().length) {
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla dt-historial">
+          <thead><tr><th>Corte</th><th>Estado</th><th class="fin-cifra">Cartera</th><th class="fin-cifra">Esperada</th><th class="fin-cifra">Registrado antes</th><th class="fin-cifra">Ajuste</th><th>Comprobante</th><th></th></tr></thead>
+          <tbody>
+            @for (c of corridas(); track c.id) {
+              <tr [class.dt-reversada]="c.estado === 'REVERSADA'">
+                <td>{{ fecha(c.corte) }}<small class="fin-mute dt-quien">{{ c.creado_por }} · {{ fechaHora(c.creado_en) }}</small></td>
+                <td><span [class]="c.estado === 'CONTABILIZADA' ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.estado === 'CONTABILIZADA' ? 'Contabilizada' : 'Reversada' }}</span></td>
+                <td class="fin-cifra">{{ cifra(c.cartera) }}</td>
+                <td class="fin-cifra">{{ cifra(c.esperada) }}</td>
+                <td class="fin-cifra">{{ cifra(c.existente) }}</td>
+                <td class="fin-cifra"><span [class]="claseAjuste(c.ajuste)">{{ cifra(c.ajuste) }}</span></td>
+                <td>@if (c.entry_id) { <button type="button" class="fin-enlace" (click)="comprobante(c.entry_id)">Ver</button> } @else { — }</td>
+                <td>
+                  @if (ultimaContabilizada()?.id === c.id) {
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversar(c)" [disabled]="!!ocupado()"><mat-icon>undo</mat-icon> Reversar</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="fin-ayuda dt-pie-card">Aún no se ha contabilizado ningún corte.</p>
+    }
+  </section>
+}

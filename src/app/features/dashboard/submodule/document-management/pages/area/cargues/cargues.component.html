@@ -1,0 +1,41 @@
+<section class="cg">
+  <header>
+    <h1>Cargues</h1>
+    <p>Todo lo que entra a Gestión Documental, del más nuevo al más viejo.</p>
+  </header>
+
+  <form class="cg__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Desde</mat-label>
+      <input matInput type="date" name="desde" [(ngModel)]="filtros.desde" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Hasta</mat-label>
+      <input matInput type="date" name="hasta" [(ngModel)]="filtros.hasta" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+      <input matInput name="cedula" [(ngModel)]="filtros.cedula" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Archivo</mat-label>
+      <input matInput name="archivo" [(ngModel)]="filtros.archivo" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Origen</mat-label>
+      <mat-select name="origen" [(ngModel)]="filtros.origen">
+        <mat-option [value]="undefined">Todos</mat-option>
+        @for (o of origenes; track o.valor) { <mat-option [value]="o.valor">{{ o.texto }}</mat-option> }
+      </mat-select></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+  </form>
+
+  @if (resumen(); as r) {
+    <dl class="cg__resumen">
+      <div><dt>Cargues</dt><dd>{{ r.total.toLocaleString('es-CO') }}</dd></div>
+      @for (e of entradas(r); track e[0]) { <div><dt>{{ textoOrigen(e[0]) }}</dt><dd>{{ e[1].toLocaleString('es-CO') }}</dd></div> }
+      <div><dt>Sin leer</dt><dd>{{ r.sinOcr.toLocaleString('es-CO') }}</dd></div>
+    </dl>
+  }
+
+  @if (error(); as e) { <p class="cg__error" role="alert">{{ e }}</p> }
+
+  <app-tabla-estandar id="area-cargues" titulo="Cargues" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()"
+    vacio="No hay cargues con estos filtros." />
+
+  @if (siguiente() !== null) {
+    <button mat-stroked-button class="cg__mas" [disabled]="cargando()" (click)="verMas()">Ver más antiguos</button>
+  }
+</section>

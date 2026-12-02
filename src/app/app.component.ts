@@ -1,6 +1,12 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, signal, computed, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { SyncAvisoComponent } from './core/sync/sync-aviso.component';
+import { SyncService } from './core/sync/sync.service';
 import { ThemeService } from './core/services/theme.service';
+import { TemporadaService } from './core/services/temporada.service';
+import { DesplazamientoRutasService } from './core/services/desplazamiento-rutas.service';
+import { SonidoObservadoresService } from './core/sonido/sonido-observadores.service';
+import { AdornosTemporadaComponent } from './shared/components/adornos-temporada/adornos-temporada.component';
 
 
 declare global {
@@ -80,7 +86,7 @@ type UpdaterState = 'idle' | 'checking' | 'available' | 'downloading' | 'ready';
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-root',
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, AdornosTemporadaComponent, SyncAvisoComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })
@@ -90,6 +96,17 @@ export class AppComponent implements OnInit, OnDestroy {
   // Se inyecta aquí para que el tema quede aplicado (y escuchando el modo del
   // sistema, si esa es la preferencia) desde el arranque, en cualquier ruta.
   private readonly theme = inject(ThemeService);
+
+  // Temporada (Halloween, Navidad…): pone <html data-temporada> según la fecha para que la
+  // paleta y los adornos de src/theme/temporadas apliquen en toda la plataforma.
+  private readonly temporada = inject(TemporadaService);
+  // Motor de sincronización: arranca con la app, sin esperar a que se abra ninguna pantalla.
+  private readonly sync = inject(SyncService);
+  // Al cambiar de pantalla la nueva empieza arriba (y «atrás» vuelve al punto donde estaba).
+  private readonly desplazamiento = inject(DesplazamientoRutasService);
+  // Motor de sonido y sus observadores. Después de la temporada: el paquete sale de ella.
+  private readonly sonido = inject(SonidoObservadoresService);
+  constructor() { this.temporada.iniciar(); this.desplazamiento.iniciar(); this.sonido.iniciar(); }
 
   // ─── Updater overlay state ───────────────────────────────────────────────
   // Mostrar el overlay desde el segundo cero bloquea login y navegación hasta
@@ -119,6 +136,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private safetyTimer: ReturnType<typeof setTimeout> | null = null;
 
   async ngOnInit() {
+    void this.sync.iniciar();
     if (typeof window === 'undefined' || !window.electron) {
       // Build web/SSR: nada que hacer.
       return;
@@ -134,6 +152,10 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Un televisor o un kiosco no se tapa con este aviso: esas ventanas no reciben los eventos del
+    // actualizador, y el aviso quedaría encima de la sala hasta el tope de seguridad.
+    const modo = (await (window.electron as unknown as { nodo?: { estado(): Promise<{ modo_ventana: string }> } }).nodo?.estado().catch(() => null))?.modo_ventana;
+    if (modo && modo !== 'normal') return;
     this.state.set('checking');
     this.setupUpdateListeners();
 

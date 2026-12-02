@@ -1,0 +1,78 @@
+/*
+ * Escáner de documento: link propio, primero el celular de quien entrevista. Colores del
+ * formulario de vacantes. Una columna en el celular; centrada y con tarjetas en pantallas grandes.
+ */
+:host {
+  --verde: #8dd603;
+  --verde-oscuro: #0f5e15;
+  --verde-suave: #eef8dc;
+  --gris: #5c6b63;
+  --linea: #dce3dd;
+  --fondo: #f4f7f3;
+  --texto: #142018;
+  display: block;
+  min-height: 100vh; min-height: 100dvh;
+  background: var(--fondo); color: var(--texto);
+}
+.pagina { min-height: inherit; display: flex; flex-direction: column; }
+
+/* ── Barra ─────────────────────────────────────────────── */
+.barra {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  background: #fff; border-bottom: 1px solid var(--linea);
+}
+.barra-logo { width: 32px; height: auto; flex: none; display: block; }
+.barra-marca { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.barra-marca b { font-size: 16px; }
+.barra-marca span { font-size: 12px; color: var(--gris); }
+.barra-link {
+  margin-left: auto; flex: none; font-size: 13px; font-weight: 600; color: var(--verde-oscuro);
+  text-decoration: none; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--linea); white-space: nowrap;
+}
+.barra-link:hover { background: var(--verde-suave); }
+
+/* ── Contenido ─────────────────────────────────────────── */
+.esc {
+  width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box;
+  padding: 16px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; gap: 14px;
+}
+
+.hero {
+  display: flex; gap: 14px; align-items: center;
+  background: #fff; border: 1px solid var(--linea); border-radius: 18px; padding: 16px;
+}
+.hero-icono {
+  flex: none; width: 60px; height: 60px; border-radius: 16px;
+  display: grid; place-items: center; background: var(--verde-suave); color: var(--verde-oscuro);
+}
+.hero-icono svg { display: block; width: 40px; height: 40px; }
+.hero-texto { min-width: 0; }
+.hero h1 { margin: 0; font-size: clamp(20px, 5.4vw, 26px); line-height: 1.15; }
+.hero p { margin: 6px 0 0; color: var(--gris); font-size: 14px; line-height: 1.45; }
+
+/* ── Pestañas Cédula / Foto de perfil ───────────────────── */
+.pestanas {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  background: #e6ece4; border-radius: 999px;
+}
+.pestanas button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-weight: 700; font-size: 15px; color: var(--gris); min-height: 44px;
+  background: transparent; border: 0; border-radius: 999px; cursor: pointer; padding: 8px 10px;
+}
+.pestanas button[aria-selected="true"] { background: #fff; color: var(--verde-oscuro); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+.pestanas button:focus-visible { outline: 3px solid var(--verde-oscuro); outline-offset: 2px; }
+.pestanas mat-icon { font-size: 20px; width: 20px; height: 20px; }
+.pestana-cuerpo { display: flex; flex-direction: column; gap: 14px; }
+
+/* ── Pantallas anchas (tableta / computador) ───────────── */
+@media (min-width: 640px) {
+  .esc { padding-top: 28px; gap: 16px; }
+  .hero { padding: 20px; }
+  .hero-icono { width: 72px; height: 72px; border-radius: 18px; }
+  .hero-icono svg { width: 46px; height: 46px; }
+}
+@media (max-width: 340px) { .barra-marca span { display: none; } }

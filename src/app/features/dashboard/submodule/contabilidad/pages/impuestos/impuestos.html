@@ -1,0 +1,194 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>calculate</mat-icon> Impuestos y cumplimiento</div>
+      <h1>Simulador tributario</h1>
+      <p>Calcula retenciones e impuestos de una operación con los parámetros vigentes en su fecha y explica de dónde sale cada cifra. No registra nada: sirve para revisar antes de causar.</p>
+    </div>
+  </header>
+
+  <div class="imp-atajos" role="group" aria-label="Ejemplos">
+    <span class="imp-atajos__t"><mat-icon>bolt</mat-icon> Ejemplos</span>
+    @for (a of atajos; track a.etiqueta) {
+      <button type="button" class="imp-atajo" (click)="usarAtajo(a)" [class.imp-atajo--comparar]="!!a.fechaB">
+        @if (a.fechaB) { <mat-icon>compare</mat-icon> } {{ a.etiqueta }}
+      </button>
+    }
+  </div>
+
+  <div class="imp-cuerpo">
+    <!-- ── Operación ──────────────────────────────────────────────────── -->
+    <section class="fin-card imp-form" aria-label="Datos de la operación">
+      <div class="fin-card__cab"><h2><mat-icon>receipt</mat-icon> Operación</h2></div>
+      <div class="fin-card__cuerpo imp-form__cuerpo">
+        <label class="fin-campo"><span>Tipo de operación</span>
+          <select class="fin-select" [value]="tipo()" (change)="cambiarTipo($any($event.target).value)">
+            @for (o of operaciones(); track o.codigo) { <option [value]="o.codigo" [selected]="o.codigo === tipo()">{{ o.nombre }}</option> }
+          </select>
+        </label>
+
+        <label class="fin-campo"><span>Base (antes de impuestos)</span>
+          <div class="imp-pesos">
+            <span aria-hidden="true">$</span>
+            <input class="fin-input fin-input--num" inputmode="decimal" autocomplete="off" placeholder="600.000" [value]="baseTexto()"
+                   (input)="baseTexto.set($any($event.target).value)" [class.fin-input--error]="!!baseTexto() && base() === null" aria-label="Base en pesos" />
+          </div>
+          @if (baseTexto() && base() === null) { <small class="imp-error">Escriba un valor en pesos (ej.: 1.234.567,89)</small> }
+          @else if (base() !== null) { <small class="fin-ayuda">{{ pesos(base()) }}</small> }
+        </label>
+
+        <div class="imp-fechas">
+          <label class="fin-campo"><span>{{ comparar() ? 'Fecha A' : 'Fecha de la operación' }}</span>
+            <input type="date" class="fin-input" [value]="fecha()" (change)="fecha.set($any($event.target).value)" /></label>
+          @if (comparar()) {
+            <label class="fin-campo"><span>Fecha B</span>
+              <input type="date" class="fin-input" [value]="fechaB()" (change)="fechaB.set($any($event.target).value)" /></label>
+          }
+        </div>
+        <label class="fin-check"><input type="checkbox" [checked]="comparar()" (change)="alternarComparar($any($event.target).checked)" />
+          Comparar fechas (misma operación en dos fechas, lado a lado)</label>
+
+        <div class="fin-campo">
+          <span>Tercero</span>
+          <div class="imp-segmento" role="radiogroup" aria-label="Tercero o supuestos">
+            <button type="button" role="radio" [attr.aria-checked]="modo() === 'supuesto'" [class.activo]="modo() === 'supuesto'" (click)="cambiarModo('supuesto')">Sin tercero</button>
+            <button type="button" role="radio" [attr.aria-checked]="modo() === 'tercero'" [class.activo]="modo() === 'tercero'" (click)="cambiarModo('tercero')">Del directorio</button>
+          </div>
+        </div>
+        @if (modo() === 'tercero') {
+          <app-fin-selector-tercero [terceroId]="terceroId()" (terceroIdChange)="terceroId.set($event)" (elegido)="elegirTercero($event)" placeholder="NIT o nombre del tercero" />
+          @if (tercero(); as t) {
+            <div class="imp-perfil">
+              <span [class]="t.declarante ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ t.declarante ? 'Declarante' : 'No declarante' }}</span>
+              @if (t.autorretenedor) { <span class="fin-chip fin-chip--info">Autorretenedor</span> }
+              @if (t.gran_contribuyente) { <span class="fin-chip fin-chip--violeta">Gran contribuyente</span> }
+              @if (t.responsable_iva) { <span class="fin-chip">Responsable de IVA</span> }
+              <span class="fin-chip">{{ t.tipo_persona === 'JURIDICA' ? 'Jurídica' : 'Natural' }}</span>
+            </div>
+          } @else { <small class="fin-ayuda">El perfil tributario del tercero (declarante, autorretenedor…) decide la tarifa y si aplica.</small> }
+        } @else {
+          <div class="imp-supuestos">
+            <label class="fin-check"><input type="checkbox" [checked]="declarante()" (change)="declarante.set($any($event.target).checked)" /> Declarante de renta</label>
+            <label class="fin-check"><input type="checkbox" [checked]="autorretenedor()" (change)="autorretenedor.set($any($event.target).checked)" /> Autorretenedor</label>
+          </div>
+        }
+
+        <div class="fin-campo">
+          <span>Conceptos a evaluar</span>
+          <div class="imp-conceptos">
+            @for (c of aplicables(); track c.codigo) {
+              <button type="button" class="imp-concepto" [class.activo]="!excluidos().includes(c.codigo)" [attr.aria-pressed]="!excluidos().includes(c.codigo)"
+                      (click)="alternarConcepto(c.codigo)" [matTooltip]="'Parámetros: ' + c.prefijo_parametro + '.*' + (c.cuenta ? ' · cuenta ' + c.cuenta : '')">
+                <mat-icon>{{ excluidos().includes(c.codigo) ? 'add' : 'check' }}</mat-icon>{{ c.nombre }}
+              </button>
+            } @empty {
+              <small class="fin-ayuda">{{ conceptos().length ? 'Ningún concepto aplica a este tipo de operación.' : 'Cargando conceptos…' }}</small>
+            }
+          </div>
+        </div>
+      </div>
+      <div class="fin-card__pie">
+        <span class="fin-ayuda imp-form__atajo"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+        @if (resA()) { <button type="button" class="fin-btn fin-btn--fantasma" (click)="limpiar()">Limpiar</button> }
+        <button type="button" class="fin-btn fin-btn--primario" (click)="simular()" [disabled]="!valido() || cargando()">
+          <mat-icon>{{ cargando() ? 'hourglass_top' : (comparar() ? 'compare' : 'play_arrow') }}</mat-icon> {{ comparar() ? 'Comparar' : 'Simular' }}
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Resultado ──────────────────────────────────────────────────── -->
+    <section class="imp-resultado" aria-live="polite">
+      @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+      @if (cargando() && !resA()) {
+        <div class="fin-card fin-card__cuerpo imp-esqueleto"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 75%"></div></div>
+      } @else if (!resA()) {
+        <div class="fin-card">
+          <div class="fin-vacio">
+            <mat-icon>calculate</mat-icon>
+            <h3>Describa la operación y simule</h3>
+            <span>O pruebe un ejemplo: la compra de $600.000 el 15 de junio no tiene retención (base mínima de 27 UVT por la suspensión del Decreto 572) y el 15 de julio sí (10 UVT, 2,5 %).</span>
+          </div>
+        </div>
+      }
+
+      @if (resA(); as a) {
+        @if (comparacion(); as filas) {
+          @let b = resB()!;
+          <!-- Comparación de fechas -->
+          <article class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>compare</mat-icon> {{ nombreOperacion(tipo()) }} por {{ pesos(base()) }}: {{ fechaCorta(fechaA()) }} vs {{ fechaCorta(fechaBUsada()) }}</h2>
+            </div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla imp-comp">
+                <thead><tr><th>Concepto</th><th class="fin-cifra">{{ fechaCorta(fechaA()) }}</th><th class="fin-cifra">{{ fechaCorta(fechaBUsada()) }}</th><th>Cambio</th></tr></thead>
+                <tbody>
+                  @for (f of filas; track f.concepto) {
+                    <tr [class.imp-comp--cambia]="f.cambia">
+                      <td><strong>{{ f.nombre }}</strong><div class="fin-mono fin-mute imp-sub">{{ f.concepto }}</div></td>
+                      <td class="fin-cifra" [attr.data-estado]="f.a ? estadoLinea(f.a) : null">{{ resumenLinea(f.a) }}</td>
+                      <td class="fin-cifra" [attr.data-estado]="f.b ? estadoLinea(f.b) : null">{{ resumenLinea(f.b) }}</td>
+                      <td>@if (f.cambia) { <span class="fin-chip fin-chip--info"><mat-icon>swap_horiz</mat-icon> Cambia por la vigencia</span> } @else { <span class="fin-mute">Igual</span> }</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr><td>Total retenciones</td><td class="fin-cifra">{{ pesos(a.total_retenciones) }}</td><td class="fin-cifra">{{ pesos(b.total_retenciones) }}</td>
+                    <td class="fin-cifra" [class.fin-pos]="diferenciaTotal() > 0" [class.fin-neg]="diferenciaTotal() < 0">{{ diferenciaTotal() === 0 ? 'Sin diferencia' : pesos(diferenciaTotal(), { signo: true }) }}</td></tr>
+                </tfoot>
+              </table>
+            </div>
+          </article>
+          <div class="imp-columnas">
+            <div class="imp-columna">
+              <h3 class="imp-columna__t">{{ fechaCorta(fechaA()) }} <span>{{ pesos(a.total_retenciones) }}</span></h3>
+              @for (l of a.lineas; track l.concepto) {
+                <app-fin-imp-linea [linea]="l" [compacto]="true" [tieneCondicion]="tieneCondicion(l.concepto)"
+                                   (parametro)="verParametro($event)" (cuenta)="verCuenta($event)" (probar)="probarCondicion($event)" />
+              }
+            </div>
+            <div class="imp-columna">
+              <h3 class="imp-columna__t">{{ fechaCorta(fechaBUsada()) }} <span>{{ pesos(b.total_retenciones) }}</span></h3>
+              @for (l of b.lineas; track l.concepto) {
+                <app-fin-imp-linea [linea]="l" [compacto]="true" [tieneCondicion]="tieneCondicion(l.concepto)"
+                                   (parametro)="verParametro($event)" (cuenta)="verCuenta($event)" (probar)="probarCondicion($event)" />
+              }
+            </div>
+          </div>
+        } @else {
+          <!-- Resultado de una fecha -->
+          <article class="fin-card imp-total">
+            <div class="imp-total__txt">
+              <span class="imp-total__etq">Total retenciones</span>
+              <strong class="fin-cifra">{{ pesos(a.total_retenciones) }}</strong>
+              <span class="fin-ayuda">{{ nombreOperacion(tipo()) }} por {{ pesos(base()) }} el {{ fechaCorta(fechaA()) }}
+                · {{ modo() === 'tercero' ? (tercero()?.nombre ?? 'tercero') : (declarante() ? 'declarante' : 'no declarante') + (autorretenedor() ? ', autorretenedor' : '') }}</span>
+            </div>
+            <div class="imp-total__resumen">
+              @for (l of a.lineas; track l.concepto) {
+                <span class="imp-total__chip" [attr.data-estado]="estadoLinea(l)">{{ l.nombre }}: <strong>{{ resumenLinea(l) }}</strong></span>
+              }
+            </div>
+          </article>
+          @for (l of a.lineas; track l.concepto) {
+            <app-fin-imp-linea [linea]="l" [tieneCondicion]="tieneCondicion(l.concepto)"
+                               (parametro)="verParametro($event)" (cuenta)="verCuenta($event)" (probar)="probarCondicion($event)" />
+          } @empty {
+            <div class="fin-card"><div class="fin-vacio"><mat-icon>info</mat-icon><span>Ningún concepto se evaluó para esta operación.</span></div></div>
+          }
+        }
+
+        @if (advertencias().length) {
+          <div class="fin-aviso fin-aviso--warn">
+            <mat-icon>warning</mat-icon>
+            <div><strong>Advertencias</strong>
+              <ul class="imp-advertencias">@for (w of advertencias(); track $index) { <li>{{ w }}</li> }</ul>
+              <span>Valide los parámetros pendientes en <strong>Parámetros → Bandeja</strong>: nunca se calcula con un valor supuesto.</span>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  </div>
+</div>

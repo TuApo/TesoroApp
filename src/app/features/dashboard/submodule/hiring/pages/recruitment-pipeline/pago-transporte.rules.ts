@@ -23,8 +23,10 @@ import { centroDeCostosDe } from '../../shared/contrato-campos';
  *   siempre a todo candidato que no sea Daviplata.
  */
 export const CAMPOS_PAGO_TRANSPORTE: ReadonlyArray<{ campo: string; etiqueta: string }> = [
-  { campo: 'forma_de_pago', etiqueta: 'Forma de pago' },
-  { campo: 'numero_para_pagos', etiqueta: 'Número para pagos' },
+  // Desde el 29-oct-2026 estos dos se responden en la Remisión (Preguntas al usuario),
+  // no en "Pago y Transporte": la etiqueta lo dice para que se busquen donde están.
+  { campo: 'forma_de_pago', etiqueta: 'Forma de pago (Selección → Remisión)' },
+  { campo: 'numero_para_pagos', etiqueta: 'Número para pagos (Selección → Remisión)' },
   // NO entran `porcentaje_arl` ni `cesantias`, aunque el contrato los siga guardando:
   // el 2026-09-08 salieron de la ficha de contratación y ya no hay casilla donde
   // responderlos. Un requisito que no se puede satisfacer no es un requisito, es un
@@ -39,7 +41,8 @@ export const CAMPOS_PAGO_TRANSPORTE: ReadonlyArray<{ campo: string; etiqueta: st
   { campo: 'categoria', etiqueta: 'Categoría' },
   { campo: 'operacion', etiqueta: 'Operación' },
   { campo: 'fecha_ingreso', etiqueta: 'Fecha de ingreso' },
-  { campo: 'fecha_contrato', etiqueta: 'Fecha de contrato' },
+  // fecha_contrato salió el 2026-11-25: se llena sola al firmar el contrato, que se genera ANTES de
+  // firmarse; exigirla aquí bloquearía la documentación para siempre.
 ];
 
 export const FALTA_GUARDAR = 'Guardar el sub-tab "Pago y Transporte" de Contratación.';

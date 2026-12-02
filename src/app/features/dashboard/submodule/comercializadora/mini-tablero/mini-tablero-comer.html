@@ -1,0 +1,12 @@
+<!-- El mini tablero compartido de tesorería, en modo propio: aquí solo se le pasan las cifras de la mercancía. -->
+<app-tes-mini-tablero [titulo]="alcance()" [indicadores]="indicadores()" [ocupado]="cargando()"
+                      [filtros]="['fechas']" (filtrosCambio)="alFiltrar($event)" />
+
+@if (fallo() === 'visible' && !cifras()) {
+  <!-- Una línea: el resumen es un extra y no debe competir con la pantalla que lo contiene. -->
+  <p class="mtc-aviso" role="status">
+    <mat-icon>cloud_off</mat-icon>
+    <span>El resumen de la comercializadora no está disponible.</span>
+    <button type="button" class="mtc-reintentar" (click)="recargar()">Reintentar</button>
+  </p>
+}

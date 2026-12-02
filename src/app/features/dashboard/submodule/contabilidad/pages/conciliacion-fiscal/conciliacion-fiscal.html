@@ -1,0 +1,155 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">balance</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Doble base y conciliación fiscal</h1>
+      <p>Base fiscal = base contable del libro + ajustes fiscales aprobados por otra persona. En situación financiera los ajustes se acumulan de año en año;
+        en resultados cuentan solo los del año. Las diferencias temporarias dan el impuesto diferido.</p>
+    </div>
+    <div class="fin-encabezado__acciones es-barra">
+      <label>Año <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+      <label>Formato <select class="fin-select" [value]="formato()" (change)="formato.set($any($event.target).value)"><option value="2516">2516</option><option value="2517">2517</option></select></label>
+      <button type="button" class="fin-btn" (click)="descargar()" [disabled]="!datos()"><mat-icon>download</mat-icon> {{ controles()['estructura_pendiente'] ? 'Vista previa por tercero (CSV)' : 'CSV por tercero' }}</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="irBorrador(formato())"><mat-icon>approval</mat-icon> Versión y aprobación</button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (datos(); as d) {
+    @if (controles()['estructura_pendiente']) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>visibility</mat-icon><span>VISTA PREVIA SIN VALIDEZ: la estructura oficial del formato {{ formato() }} está pendiente de validación. Los valores sirven para revisar, no para diligenciar el formato.</span></div>
+    }
+    <div class="es-kpis">
+      @for (g of grupos; track g[0]) {
+        <div class="fin-card es-kpi"><span>{{ g[1] }}</span><strong>{{ pesos(resumen()[g[0]]?.['fiscal']) }}</strong>
+          <small>Contable {{ pesos(resumen()[g[0]]?.['contable']) }} · ajustes {{ pesos(resumen()[g[0]]?.['diferencia']) }}</small></div>
+      }
+    </div>
+
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>rule</mat-icon> Controles y hallazgos</h2>
+      <ul class="es-hallazgos">
+        <li><mat-icon>{{ controles()['libro_cuadra'] ? 'check_circle' : 'error' }}</mat-icon> El libro {{ controles()['libro_cuadra'] ? 'cuadra' : 'no cuadra' }} (débitos = créditos).</li>
+        <li><mat-icon>{{ controles()['cuadra_con_reportes'] ? 'check_circle' : 'error' }}</mat-icon> Activos y pasivos {{ controles()['cuadra_con_reportes'] ? 'coinciden' : 'NO coinciden' }} con el estado de situación financiera.</li>
+        <li><mat-icon>{{ controles()['temporarias_cuadran'] ? 'check_circle' : 'error' }}</mat-icon> Diferencias temporarias {{ controles()['temporarias_cuadran'] ? 'con sus dos lados' : 'descuadradas' }}.</li>
+        @if (controles()['obligacion']) { <li><mat-icon>gavel</mat-icon> Con ingresos brutos fiscales de {{ pesos(controles()['ingresos_brutos_fiscales']) }}, el formato se
+          {{ controles()['obligacion'] === 'PRESENTAR' ? 'presenta' : 'diligencia y se conserva' }} (umbral {{ pesos(controles()['umbral_pesos']) }}).</li> }
+        @for (h of d['hallazgos']; track $index) {
+          <li><mat-icon>{{ h['bloquea'] ? 'block' : 'info' }}</mat-icon> {{ h['mensaje'] }}</li>
+        }
+      </ul>
+    </section>
+
+    @if (diferido(); as idf) {
+      <section class="fin-card es-seccion">
+        <h2><mat-icon>schedule</mat-icon> Impuesto diferido <span class="es-hueco"></span>
+          <span class="fin-chip fin-chip--ok">Activo {{ pesos(idf['activo']) }}</span><span class="fin-chip fin-chip--warn">Pasivo {{ pesos(idf['pasivo']) }}</span>
+          <span class="fin-mute">tarifa {{ idf['tarifa_pct'] ?? '—' }} %</span></h2>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Cuenta</th><th class="fin-cifra">Contable</th><th class="fin-cifra">Fiscal</th><th class="fin-cifra">Diferencia</th><th>Naturaleza</th><th class="fin-cifra">Impuesto</th></tr></thead>
+          <tbody>
+            @for (x of idf['filas']; track $index) {
+              <tr><td>{{ x['cuenta'] }} {{ x['nombre'] }}</td><td class="fin-cifra">{{ cifra(x['contable']) }}</td><td class="fin-cifra">{{ cifra(x['fiscal']) }}</td>
+                <td class="fin-cifra">{{ cifra(x['diferencia']) }}</td><td>{{ x['naturaleza'] === 'IMPONIBLE' ? 'Imponible' : 'Deducible' }}</td><td class="fin-cifra">{{ cifra(x['impuesto']) }}</td></tr>
+            } @empty { <tr><td colspan="6"><div class="fin-vacio">Sin diferencias temporarias en situación financiera.</div></td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @if (d['renglones']) {
+      <section class="fin-card es-seccion">
+        <h2><mat-icon>format_list_numbered</mat-icon> Renglones homologados</h2>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Renglón</th><th>Hoja</th><th>Cuentas</th><th class="fin-cifra">Contable</th><th class="fin-cifra">Fiscal</th></tr></thead>
+          <tbody>@for (r of d['renglones']; track r['renglon']) {
+            <tr><td>{{ r['renglon'] }}</td><td>{{ r['hoja'] }}</td><td class="es-mono">{{ r['cuentas'].join(', ') }}</td><td class="fin-cifra">{{ cifra(r['contable']) }}</td><td class="fin-cifra">{{ cifra(r['fiscal']) }}</td></tr>
+          }</tbody>
+        </table></div>
+      </section>
+    }
+
+    <section class="fin-card es-seccion">
+      <h2><mat-icon>table_rows</mat-icon> Hoja contable y fiscal <span class="es-hueco"></span>
+        <label class="fin-check"><input type="checkbox" [checked]="porTercero()" (change)="porTercero.set($any($event.target).checked)"> Por tercero</label>
+        <input class="fin-input" placeholder="Buscar cuenta o tercero" [value]="filtro()" (input)="filtro.set($any($event.target).value)" aria-label="Buscar">
+      </h2>
+      <div class="fin-tabla-envoltura" style="max-height:480px"><table class="fin-tabla">
+        <thead><tr><th>Cuenta</th>@if (porTercero()) { <th>Tercero</th> }<th class="fin-cifra">Contable</th><th class="fin-cifra">Reconocimiento</th><th class="fin-cifra">Medición</th>
+          <th class="fin-cifra">Clasificación</th><th class="fin-cifra">Otros</th><th class="fin-cifra">Fiscal</th><th class="fin-cifra">Temporaria</th></tr></thead>
+        <tbody>
+          @for (f of filas(); track $index) {
+            <tr><td>{{ f['cuenta'] }} <span class="fin-mute">{{ f['nombre'] }}</span></td>
+              @if (porTercero()) { <td>{{ f['tercero'] ?? '—' }} <span class="fin-mute">{{ f['tercero_documento'] }}</span></td> }
+              <td class="fin-cifra">{{ cifra(f['contable']) }}</td><td class="fin-cifra">{{ cifra(f['ajuste_reconocimiento'], true) }}</td><td class="fin-cifra">{{ cifra(f['ajuste_medicion'], true) }}</td>
+              <td class="fin-cifra">{{ cifra(f['ajuste_clasificacion'], true) }}</td><td class="fin-cifra">{{ cifra(f['ajuste_otro'], true) }}</td><td class="fin-cifra"><strong>{{ cifra(f['fiscal']) }}</strong></td>
+              <td class="fin-cifra">{{ cifra(f['diferencia_temporaria'], true) }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    </section>
+  } @else if (cargando()) { <div class="fin-card es-seccion"><div class="fin-esqueleto"></div></div> }
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>edit_note</mat-icon> Ajustes fiscales de {{ anio() }} <span class="es-hueco"></span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="nuevo.set(!nuevo())"><mat-icon>add</mat-icon> Nuevo ajuste</button></h2>
+    @if (nuevo()) {
+      <div class="es-formulario">
+        <label>Tipo <select class="fin-select" [value]="tipo()" (change)="tipo.set($any($event.target).value)"><option value="TEMPORARIA">Diferencia temporaria</option><option value="PERMANENTE">Diferencia permanente</option></select></label>
+        <label>Causa <select class="fin-select" [value]="causa()" (change)="causa.set($any($event.target).value)">
+          <option value="RECONOCIMIENTO">Reconocimiento</option><option value="MEDICION">Medición</option><option value="CLASIFICACION">Clasificación</option><option value="OTRO">Otro</option></select></label>
+        <label style="grid-column: span 2">Concepto <input class="fin-input" [value]="concepto()" (input)="concepto.set($any($event.target).value)" maxlength="300"></label>
+        <label>Norma <input class="fin-input" [value]="norma()" (input)="norma.set($any($event.target).value)" maxlength="300"></label>
+        <label>Soporte <input class="fin-input" [value]="soporte()" (input)="soporte.set($any($event.target).value)" maxlength="120"></label>
+      </div>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Cuenta</th><th>Tercero (opcional)</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th><th>Nota</th><th></th></tr></thead>
+        <tbody>
+          @for (l of lineas(); track $index; let i = $index) {
+            <tr><td><input class="fin-input" [value]="l.cuenta" (input)="editarLinea(i, 'cuenta', $any($event.target).value)" aria-label="Cuenta"></td>
+              <td><input class="fin-input" list="es-terceros" [value]="l.terceroTexto" (input)="buscarTercero(i, $any($event.target).value)" placeholder="Nombre o documento" aria-label="Tercero"></td>
+              <td><input class="fin-input fin-input--num" type="number" min="0" [value]="l.debito ?? ''" (input)="editarLinea(i, 'debito', $any($event.target).value)" aria-label="Débito"></td>
+              <td><input class="fin-input fin-input--num" type="number" min="0" [value]="l.credito ?? ''" (input)="editarLinea(i, 'credito', $any($event.target).value)" aria-label="Crédito"></td>
+              <td><input class="fin-input" [value]="l.nota" (input)="editarLinea(i, 'nota', $any($event.target).value)" aria-label="Nota"></td>
+              <td><button type="button" class="fin-btn fin-btn--icono" (click)="quitarLinea(i)" aria-label="Quitar"><mat-icon>close</mat-icon></button></td></tr>
+          }
+        </tbody>
+        <tfoot><tr><td colspan="2">Débitos − créditos</td><td colspan="2" class="fin-cifra">{{ cifra(sumaLineas()) }}</td><td colspan="2">{{ tipo() === 'TEMPORARIA' && sumaLineas() !== 0 ? 'Una temporaria debe sumar cero' : '' }}</td></tr></tfoot>
+      </table></div>
+      <datalist id="es-terceros">@for (t of sugerencias(); track t.id) { <option [value]="etiquetaTercero(t)"></option> }</datalist>
+      <div class="es-acciones">
+        <button type="button" class="fin-btn" (click)="agregarLinea()"><mat-icon>add</mat-icon> Línea</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarAjuste()" [disabled]="!concepto().trim() || !!faltaEnLineas()"><mat-icon>save</mat-icon> Guardar en borrador</button>
+        @if (faltaEnLineas(); as falta) { <span class="fin-mute">{{ falta }}</span> }
+      </div>
+    }
+    <div class="fin-tabla-envoltura"><table class="fin-tabla">
+      <thead><tr><th>N.º</th><th>Tipo</th><th>Concepto</th><th class="fin-cifra">Líneas</th><th>Estado</th><th>Preparó</th><th>Aprobó</th><th></th></tr></thead>
+      <tbody>
+        @for (a of ajustes(); track a['id']) {
+          <tr><td>{{ a['numero'] }}</td><td>{{ a['tipo'] }} · {{ a['causa'] }}</td><td>{{ a['concepto'] }}@if (a['norma']) { <div class="fin-mute">{{ a['norma'] }}</div> }</td>
+            <td class="fin-cifra">{{ a['lineas'] }}</td><td>{{ a['estado'] }}</td><td>{{ a['creado_por'] }}</td><td>{{ a['aprobado_por'] ?? '—' }}</td>
+            <td><button type="button" class="fin-btn fin-btn--sm" (click)="ver(a)">Ver</button>
+              @if (a['estado'] !== 'ANULADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="anular(a)">Anular</button> }</td></tr>
+        } @empty { <tr><td colspan="8"><div class="fin-vacio">{{ vacioAjustes() }}</div></td></tr> }
+      </tbody>
+    </table></div>
+    @if (detalle(); as a) {
+      <div class="es-seccion">
+        <h3 class="es-subtitulo">Ajuste {{ a['numero'] }} · {{ a['tipo'] }} · {{ a['causa'] }} · {{ a['estado'] }} <span class="es-hueco"></span>
+          <button type="button" class="fin-btn fin-btn--icono" (click)="detalle.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></h3>
+        <p class="es-nota">{{ a['concepto'] }}{{ a['norma'] ? ' · Norma: ' + a['norma'] : '' }}{{ a['soporte_ref'] ? ' · Soporte: ' + a['soporte_ref'] : '' }}</p>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th><th>Nota</th></tr></thead>
+          <tbody>@for (l of a['detalle']; track $index) {
+            <tr><td>{{ l['cuenta'] }} <span class="fin-mute">{{ l['cuenta_nombre'] }}</span></td><td>{{ l['tercero'] ?? '—' }} <span class="fin-mute">{{ l['tercero_documento'] }}</span></td>
+              <td class="fin-cifra">{{ cifra(l['debito'], true) }}</td><td class="fin-cifra">{{ cifra(l['credito'], true) }}</td><td>{{ l['nota'] }}</td></tr>
+          }</tbody>
+          <tfoot><tr><td colspan="2">Totales</td><td class="fin-cifra">{{ cifra(sumaDetalle('debito')) }}</td><td class="fin-cifra">{{ cifra(sumaDetalle('credito')) }}</td><td></td></tr></tfoot>
+        </table></div>
+        @if (a['estado'] === 'BORRADOR') { <div class="es-acciones"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobar(a)"><mat-icon>verified</mat-icon> Aprobar</button></div> }
+      </div>
+    }
+  </section>
+</div>

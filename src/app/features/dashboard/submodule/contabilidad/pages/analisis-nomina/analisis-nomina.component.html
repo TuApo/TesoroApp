@@ -1,32 +1,40 @@
-<div class="analisis-container">
-  <!-- Header -->
-  <div class="analisis-header">
-    <div class="header-left">
-      <mat-icon class="header-icon">analytics</mat-icon>
-      <div>
-        <h1>Análisis de Nómina</h1>
-        <p>Explorar todas las hojas del consolidado cargado</p>
-      </div>
+<div class="fin-pagina analisis-container">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>query_stats</mat-icon> Nómina (archivos)</div>
+      <h1>Análisis de nómina</h1>
+      <p>Explore cada hoja del consolidado cargado: busque por cédula, nombre o empresa y descargue la hoja a Excel.</p>
     </div>
-    <button mat-icon-button matTooltip="Recargar" (click)="cargarHojas()" style="color:white">
-      <mat-icon>refresh</mat-icon>
-    </button>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarHojas()" [disabled]="loadingHojas()"
+              matTooltip="Actualizar" aria-label="Actualizar las hojas"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/carga"><mat-icon>upload_file</mat-icon> Cargar quincenas</a>
+    </div>
   </div>
 
   @if (loadingHojas()) {
-    <div class="loading">
-      <mat-spinner diameter="40"></mat-spinner>
-      <p>Cargando hojas...</p>
+    <section class="fin-card an-esq" aria-busy="true" aria-label="Cargando las hojas">
+      @for (i of [1, 2, 3, 4]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 2 ? 100 : 70"></div> }
+    </section>
+  } @else if (error()) {
+    <div class="fin-aviso fin-aviso--warn" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <span class="an-flex">{{ error() }} Los demás módulos de Contabilidad siguen funcionando; intente de nuevo en unos minutos.</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarHojas()">Reintentar</button>
     </div>
   } @else if (!hasData()) {
-    <mat-card class="empty-card">
-      <mat-icon>inbox</mat-icon>
-      <h3>No hay datos cargados</h3>
-      <p>Importa el consolidado desde el backend para visualizar las tablas.</p>
-    </mat-card>
+    <section class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>inbox</mat-icon>
+        <h3>Aún no hay hojas para analizar</h3>
+        <p>Cargue el consolidado de quincenas y guárdelo en el servidor para verlo aquí.</p>
+        <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/carga"><mat-icon>upload_file</mat-icon> Cargar quincenas</a>
+      </div>
+    </section>
   } @else {
     <!-- Tabs de hojas -->
-    <mat-card class="tabs-container">
+    <section class="fin-card tabs-container">
       <mat-tab-group
         [selectedIndex]="activeTabIndex()"
         (selectedIndexChange)="onTabChange($event)"
@@ -40,7 +48,7 @@
               <div class="tab-label">
                 <mat-icon>{{ getIcon(tab.hoja.nombre_hoja) }}</mat-icon>
                 <span class="tab-name">{{ tab.hoja.nombre_hoja }}</span>
-                <span class="tab-badge">{{ tab.hoja.total_filas | number }}</span>
+                <span class="tab-badge">{{ tab.hoja.total_filas | number:'1.0-0':'es-CO' }}</span>
               </div>
             </ng-template>
 
@@ -81,6 +89,6 @@
           </mat-tab>
         }
       </mat-tab-group>
-    </mat-card>
+    </section>
   }
 </div>

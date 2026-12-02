@@ -1,0 +1,108 @@
+<div class="autz-resultado" role="status">
+  <p class="rotulo"><mat-icon>check_circle</mat-icon> {{ titulo() }}: autorizado</p>
+  <p class="codigo">{{ creada().codigo_autorizacion }}</p>
+  <p class="detalle">
+    <strong>{{ pesos(creada().monto) }}</strong> en
+    <strong>{{ creada().cuotas }} {{ creada().cuotas === 1 ? 'cuota' : 'cuotas' }}</strong>
+    @if (panel()?.persona?.nombre) { para {{ panel()?.persona?.nombre }} }
+    @if (creada().autorizado_por) { · autorizó {{ creada().autorizado_por }} }
+  </p>
+  <p class="detalle">
+    @if (creada().vence_en) { Vence el {{ fechaCorta(creada().vence_en) }} si no se recoge. }
+    @if (creada().cupo_restante !== null && creada().cupo_restante !== undefined) {
+      Cupo que le queda: <strong>{{ pesos(creada().cupo_restante) }}</strong>.
+    }
+  </p>
+  @if (creada().observacion) {
+    <p class="detalle">Observación: {{ creada().observacion }}</p>
+  }
+</div>
+
+<!-- T-A3 (reunión 24-nov) y R4-T5 (27-nov): los productos especiales que se llevó, con su foto, para que nadie los confunda. -->
+@if (productosMostrados().length) {
+  <div class="autz-productos-elegidos" [attr.aria-label]="unSoloProducto() ? 'Producto especial autorizado' : 'Productos especiales autorizados'">
+    @for (pe of productosMostrados(); track pe.id) {
+      <div class="autz-producto-elegido">
+        <span class="autz-producto-foto">
+          @if (imagenes.url(pe); as url) { <img [src]="url" [alt]="pe.nombre" /> } @else { <mat-icon aria-hidden="true">inventory_2</mat-icon> }
+        </span>
+        <span class="autz-producto-texto">
+          @if ($first) { <span class="autz-producto-rotulo">{{ unSoloProducto() ? 'Producto especial' : 'Productos especiales' }}</span> }
+          <strong>{{ pe.nombre }}@if (!unSoloProducto()) { ×{{ pe.cantidad }} }</strong>
+          <span>
+            {{ pe.categoria || 'Sin categoría' }}
+            @if (unSoloProducto()) {
+              @if (pe.unitario) { · precio {{ pesos(pe.unitario) }} }
+            } @else if (pe.subtotal !== null) {
+              · {{ pesos(pe.unitario) }} c/u = {{ pesos(pe.subtotal) }}
+            }
+          </span>
+        </span>
+      </div>
+    }
+  </div>
+}
+
+@if (creada().repetida) {
+  <div class="tsr-alerta info">
+    <mat-icon>info</mat-icon>
+    <div><span class="detalle">Este mismo envío ya estaba registrado: no se creó otra autorización, es la misma.</span></div>
+  </div>
+}
+
+@if (creada().con_excepcion_de_rol) {
+  <div class="tsr-alerta aviso">
+    <mat-icon>admin_panel_settings</mat-icon>
+    <div><span class="detalle">Quedó marcada como excepción de rol, con tu nombre.</span></div>
+  </div>
+}
+
+@for (a of creada().advertencias ?? []; track a) {
+  <div class="tsr-alerta aviso">
+    <mat-icon>warning</mat-icon>
+    <div><span class="detalle">{{ a }}</span></div>
+  </div>
+}
+
+@if (aviso(); as a) {
+  <div class="tsr-alerta" [class.aviso]="a.tipo === 'aviso'" [class.critica]="a.tipo === 'critica'" role="alert">
+    <mat-icon>{{ a.tipo === 'aviso' ? 'info' : 'error_outline' }}</mat-icon>
+    <div><span class="detalle">{{ a.texto }}</span></div>
+  </div>
+}
+
+<!-- T10 (modo prueba): la persona puede firmar en pantalla antes de imprimir; es opcional. -->
+<details class="autz-firma-prueba" (toggle)="firmaAbierta.set($any($event.target).open)">
+  <summary><mat-icon>draw</mat-icon> Firmar en pantalla o adjuntar la libranza firmada <span class="autz-firma-etiqueta">modo prueba</span></summary>
+  @if (firmaAbierta()) {
+    @for (id of [creada().id]; track id) {
+      <app-tes-firmas-libranza [transaccionId]="id" momento="AUTORIZAR" [abrirFirma]="true" (guardada)="conFirma.set(true)" />
+    }
+  }
+</details>
+@if (conFirma()) {
+  <p class="autz-firma-nota"><mat-icon inline>check_circle</mat-icon> La libranza que imprimas ahora lleva la firma en pantalla.</p>
+}
+
+<label class="autz-opcion">
+  <input type="checkbox" [checked]="conCopia()" (change)="conCopia.set($any($event.target).checked)" />
+  Original y copia en la misma hoja (media carta cada una)
+</label>
+
+<div class="autz-pie-formulario">
+  <button type="button" class="tsr-boton" (click)="siguiente.emit()">
+    <mat-icon>person_search</mat-icon> Atender a otra persona
+  </button>
+  <!-- T-A2 (reunión 24-nov, modo prueba): ver la libranza antes de imprimirla o descargarla. -->
+  <button type="button" class="tsr-boton" [disabled]="generando()" (click)="libranza('vista')"
+          title="Ver la libranza antes de imprimirla (modo prueba)">
+    <mat-icon>visibility</mat-icon> Vista previa
+  </button>
+  <button type="button" class="tsr-boton" [disabled]="generando()" (click)="libranza('descargar')">
+    <mat-icon>download</mat-icon> Descargar libranza
+  </button>
+  <button #botonImprimir type="button" class="tsr-boton principal grande" [disabled]="generando()"
+          (click)="libranza('imprimir')">
+    <mat-icon>print</mat-icon> {{ generando() ? 'Generando…' : 'Imprimir libranza' }}
+  </button>
+</div>

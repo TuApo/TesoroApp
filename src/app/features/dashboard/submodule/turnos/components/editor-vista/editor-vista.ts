@@ -5,6 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 
 import { Bloque, EstiloBloque, FondoVista, Media, Playlist, TipoBloque, TurnosService, Vista } from '../../service/turnos.service';
 import { DatosVista, ICONO_BLOQUE, NOMBRE_BLOQUE, VistaRender, bloqueNuevo } from '../vista-render/vista-render';
+import { AVISO_TV_VIEJO, requiereInternet, seVeEnTvViejo } from '../../service/nodo-ui.util';
 
 type Asa = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 type Modo = 'mover' | Asa;
@@ -39,7 +40,16 @@ export class EditorVista {
   readonly ICONO = ICONO_BLOQUE;
   readonly ASAS: Asa[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
+  readonly AVISO_TV_VIEJO = AVISO_TV_VIEJO;
+  readonly seVeEnTvViejo = seVeEnTvViejo;
+
   readonly bloque = computed<Bloque | null>(() => this.vista().bloques.find(b => b.id === this.seleccion()) ?? null);
+  /** Piezas YouTube/Vimeo de la lista elegida en el bloque de publicidad: sin internet se saltan. */
+  readonly piezasConInternet = computed<string[]>(() => {
+    const id = this.bloque()?.props?.['playlist_id'];
+    const lista = id ? this.playlists().find(p => p.id === id) : null;
+    return (lista?.items ?? []).filter(i => requiereInternet(i.media.tipo)).map(i => i.media.titulo);
+  });
   readonly relacion = computed(() => this.vista().orientacion === 'VERTICAL' ? '9 / 16' : '16 / 9');
   readonly fondo = computed<FondoVista>(() => this.vista().fondo ?? { tipo: 'COLOR', color: '#0B1020' });
 

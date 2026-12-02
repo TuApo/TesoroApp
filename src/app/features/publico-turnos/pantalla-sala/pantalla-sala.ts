@@ -1,15 +1,30 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { MatIconModule } from '@angular/material/icon';
 
-import { Aviso, DisenoResuelto, Media, Turno, TurnosService, VistaPantalla } from '../../dashboard/submodule/turnos/service/turnos.service';
+import { Aviso, DisenoResuelto, EmparejamientoReproductor, LatidoReproductor, Media, TipoReproductor, Turno, TurnosService, VistaPantalla } from '../../dashboard/submodule/turnos/service/turnos.service';
 import { AudioAtenuador } from '../../dashboard/submodule/turnos/service/audio-atenuador';
 import { ReproductorGuion } from '../../dashboard/submodule/turnos/components/reproductor-guion/reproductor-guion';
 import { DatosVista, EmisionPieza } from '../../dashboard/submodule/turnos/components/vista-render/vista-render';
 import { conectarSse, ConexionSse } from '../../dashboard/submodule/turnos/service/sse.util';
-import { CroquisSvg, leerPisos } from '../../dashboard/submodule/turnos/components/croquis-svg/croquis-svg';
-import { idYoutube } from '../../dashboard/submodule/turnos/service/media.util';
+import { leerPisos, resolverDestino } from '../../dashboard/submodule/turnos/components/croquis-svg/croquis-svg';
+import { PlanoOficina } from '../../dashboard/submodule/turnos/components/plano-oficina/plano-oficina';
+import { idYoutube, requiereInternet } from '../../dashboard/submodule/turnos/service/media.util';
+import { GeneradorQr } from '../../dashboard/submodule/turnos/service/qr-local';
+import { ModoNodo, puenteNodo, TurnosApiBase } from '@/app/core/turnos-api-base/turnos-api-base.service';
+import { codigoAsignado, guardarCodigoAsignado, guardarFoto, leerFoto, precargarMedia, reproductorId } from '@/app/core/turnos-api-base/cache-reproductor';
+import { environment } from '@/environments/environment';
+
+const LATIDO_MS = 20_000;
+const EMPAREJAR_MS = 3_000;
+const IDENTIFICAR_MS = 10_000;
+/** Sin canal este tiempo, la cola ya no es de fiar: se muestra vacía con aviso (§6.4). */
+const SIN_RED_MS = 30_000;
+const FALLOS_404_PARA_EMPAREJAR = 3;
+const TOPE_VOZ_MS = 12_000;
+
+interface ComandoRecibido { id?: string; tipo?: string; args?: { nombre?: string } | null; }
 
 /**
  * El televisor de la sala de espera.
@@ -19,20 +34,54 @@ import { idYoutube } from '../../dashboard/submodule/turnos/service/media.util';
  * resalta el área en el mini-mapa. Mientras tanto circula la publicidad: imágenes,
  * videos propios, YouTube, avisos y fichas de cursos con QR.
  *
- * <p>Reporta cada pieza emitida y un latido por minuto: es lo que permite saber desde
- * administración que un televisor lleva tres días apagado.
+ * <p>Reporta cada pieza emitida y un latido cada 20 s con lo que está reproduciendo: es lo que
+ * permite ver en el Monitor qué pantalla funciona. Sin código en la ruta, pide emparejamiento. Sin
+ * red, sigue con su última copia de diseño, avisos y media (ver cache-reproductor).
  */
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-pantalla-sala',
-  imports: [CommonModule, MatIconModule, CroquisSvg, ReproductorGuion],
+  imports: [CommonModule, MatIconModule, ReproductorGuion, PlanoOficina],
   templateUrl: './pantalla-sala.html',
   styleUrl: './pantalla-sala.css',
 })
 export class PantallaSala implements OnInit {
-  readonly codigo = input.required<string>();
+  /** El código de la ruta. Sin él vale el asignado al emparejar este equipo. */
+  readonly codigoRuta = input<string | undefined>(undefined, { alias: 'codigo' });
+  readonly codigoEmparejado = signal(codigoAsignado());
+  readonly codigo = computed(() => this.codigoRuta() || this.codigoEmparejado() || '');
 
   private api = inject(TurnosService);
+  private apiBase = inject(TurnosApiBase);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private reproductor = viewChild(ReproductorGuion);
+
+  readonly emparejamiento = signal<EmparejamientoReproductor | null>(null);
+  /** Nombre que se muestra en grande con el comando «Identificar». */
+  readonly identificando = signal<string | null>(null);
+  readonly silenciado = signal(false);
+  readonly sinRed = signal(false);
+  private piezaDiseno = signal<Media | null>(null);
+  private mediaFaltante = signal(0);
+  private ultimoError = signal<string | null>(null);
+  private comandosPorAcusar: string[] = [];
+  private fallos404 = 0;
+  private temporizadorSinRed: ReturnType<typeof setTimeout> | null = null;
+  private temporizadorIdentificar: ReturnType<typeof setTimeout> | null = null;
+  private qrs = new GeneradorQr({ width: 360, margin: 2 });
+  private arrancado = false;
+  /** Las URL externas no se pueden ver sin internet: se saltan y quedan reportadas (§6.6). */
+  readonly conInternet = computed(() => {
+    this.ahora();
+    return this.apiBase.internetDisponible() && !(this.sinRed() && !this.apiBase.usandoNodo());
+  });
+  private readonly reproducible = (p: Media): boolean => this.conInternet() || !requiereInternet(p);
+  readonly piezasVisibles = computed(() => this.piezas().filter(this.reproducible));
+  private readonly playlistsVisibles = computed(() => {
+    const salida: Record<string, Media[]> = {};
+    for (const [id, l] of Object.entries(this.diseno()?.playlists ?? {})) salida[id] = l.filter(this.reproducible);
+    return salida;
+  });
   private sanitizer = inject(DomSanitizer);
   private destroyRef = inject(DestroyRef);
 
@@ -69,15 +118,18 @@ export class PantallaSala implements OnInit {
     llamado: this.llamado(),
     en_curso: this.enCurso(),
     en_espera: this.enEspera(),
-    piezas: this.piezas(),
-    playlists: this.diseno()?.playlists ?? {},
+    piezas: this.piezasVisibles(),
+    playlists: this.playlistsVisibles(),
     croquis: this.vista()?.croquis ?? null,
     url_turno: this.diseno()?.url_turno ?? null,
     avisos: this.avisos(),
   }));
   readonly avisoBloqueLegado = computed(() => this.avisos().find(a => a.modo === 'BLOQUE') ?? null);
 
-  readonly pieza = computed<Media | null>(() => this.piezas()[this.indice()] ?? null);
+  readonly pieza = computed<Media | null>(() => {
+    const l = this.piezasVisibles();
+    return l.length ? l[this.indice() % l.length] : null;
+  });
   readonly urlPieza = computed<string | null>(() => { const p = this.pieza(); return p ? this.api.urlMedia(p) : null; });
   readonly urlEmbebida = computed<SafeResourceUrl | null>(() => {
     const p = this.pieza();
@@ -96,7 +148,7 @@ export class PantallaSala implements OnInit {
   readonly qrCurso = computed<string | null>(() => {
     const p = this.pieza();
     if (!p || p.tipo !== 'CURSO' || !p.curso_url) return null;
-    return `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=8&data=${encodeURIComponent(p.curso_url)}`;
+    return this.qrs.de(p.curso_url);
   });
   readonly areaResaltada = computed(() => this.llamado()?.area_id ?? this.enCurso()[0]?.area_id ?? null);
   /** El mini-mapa muestra el piso del área que se está cantando (o el primero). */
@@ -107,10 +159,24 @@ export class PantallaSala implements OnInit {
     const pisos = leerPisos(c);
     return area?.piso && pisos.some(p => p.id === area.piso) ? area.piso : pisos[0]?.id ?? null;
   });
-  readonly mostrarMedia = computed(() => { const v = this.vista(); return !!v && v.layout !== 'SOLO_TURNOS' && this.piezas().length > 0; });
+  /**
+   * Llamado con plano: si la pantalla muestra el plano y se sabe a dónde va la persona, el
+   * llamado ocupa la pantalla con el plano iluminado en ese puesto (los 12 s que dura).
+   */
+  readonly llamadoConPlano = computed(() => {
+    const v = this.vista(), t = this.llamado();
+    return !!(v?.mostrar_croquis && v.croquis && t && !t.remoto && resolverDestino(v.croquis, t));
+  });
+  /** Renglón bajo el puesto: área y referencia, sin repetir el área si el puesto ya la nombra ("Caja · 2"). */
+  lineaArea(t: Turno): string | null {
+    const area = t.punto_tipo !== 'MOVIL' && t.area_nombre && !(t.punto_nombre ?? '').includes(t.area_nombre) ? t.area_nombre : null;
+    return [area, t.area_referencia].filter(Boolean).join(' · ') || null;
+  }
+  readonly mostrarMedia = computed(() => { const v = this.vista(); return !!v && v.layout !== 'SOLO_TURNOS' && this.piezasVisibles().length > 0; });
   readonly mostrarTurnos = computed(() => { const v = this.vista(); return !!v && v.layout !== 'SOLO_MEDIA'; });
 
   private conexion: ConexionSse | null = null;
+  private temporizadorCarga: ReturnType<typeof setTimeout> | null = null;
   private temporizadorPieza: ReturnType<typeof setTimeout> | null = null;
   private inicioPieza = Date.now();
   private temporizadorLlamado: ReturnType<typeof setTimeout> | null = null;
@@ -125,34 +191,218 @@ export class PantallaSala implements OnInit {
   }
 
   ngOnInit(): void {
+    this.apiBase.rolReproductor.set(true);
+    this.destroyRef.onDestroy(() => this.apiBase.rolReproductor.set(false));
+    const reloj = setInterval(() => { this.ahora.set(new Date()); if (this.silenciado()) this.aplicarSilencio(); }, 1000);
+    this.destroyRef.onDestroy(() => {
+      clearInterval(reloj);
+      if (this.temporizadorSinRed) clearTimeout(this.temporizadorSinRed);
+      if (this.temporizadorIdentificar) clearTimeout(this.temporizadorIdentificar);
+    });
+    if (this.codigo()) this.arrancar();
+    else this.pedirEmparejamiento();
+  }
+
+  /** El televisor sin identidad muestra su código hasta que un admin lo asigna a una pantalla. */
+  private pedirEmparejamiento(): void {
+    const preguntar = () => {
+      this.api.publicoEmparejar({ reproductor_id: reproductorId(), tipo: this.tipoReproductor(), version: environment.appVersion, resolucion: this.resolucion() }).subscribe({
+        next: r => {
+          this.emparejamiento.set(r);
+          if (r.estado !== 'ASIGNADO' || !r.codigo_pantalla) return;
+          clearInterval(sondeo);
+          guardarCodigoAsignado(r.codigo_pantalla);
+          this.codigoEmparejado.set(r.codigo_pantalla);
+          this.arrancar();
+        },
+        error: () => {},
+      });
+    };
+    const sondeo = setInterval(preguntar, EMPAREJAR_MS);
+    this.destroyRef.onDestroy(() => clearInterval(sondeo));
+    preguntar();
+  }
+
+  private arrancar(): void {
+    if (this.arrancado) return;
+    this.arrancado = true;
+    this.probarAudio();
     this.cargar();
-    const reloj = setInterval(() => this.ahora.set(new Date()), 1000);
-    const latido = setInterval(() => this.api.publicoLatido(this.codigo()).subscribe({ error: () => {} }), 60_000);
+    const latido = setInterval(() => this.latir(), LATIDO_MS);
     const refresco = setInterval(() => this.api.publicoPiezas(this.codigo()).subscribe({ next: p => this.piezas.set(p), error: () => {} }), 5 * 60_000);
     // Por si se perdió el aviso SSE de un diseño nuevo: se comprueba la firma cada dos minutos.
     const refrescoDiseno = setInterval(() => this.refrescarDiseno(), 2 * 60_000);
     const perifoneo = setInterval(() => { this.revisarPerifoneo(); this.revisarAvisos(); }, 20_000);
     this.destroyRef.onDestroy(() => { clearInterval(perifoneo); this.audioPerifoneo?.pause(); this.camaPerifoneo?.pause(); this.audioAviso?.pause(); this.pararMusicaFondo(); });
-    this.destroyRef.onDestroy(() => { clearInterval(reloj); clearInterval(latido); clearInterval(refresco); clearInterval(refrescoDiseno); this.conexion?.cerrar(); if (this.temporizadorPieza) clearTimeout(this.temporizadorPieza); });
+    this.destroyRef.onDestroy(() => { clearInterval(latido); clearInterval(refresco); clearInterval(refrescoDiseno); this.conexion?.cerrar(); if (this.temporizadorPieza) clearTimeout(this.temporizadorPieza); });
   }
 
   private cargar(): void {
     this.api.publicoVistaPantalla(this.codigo()).subscribe({
       next: v => {
-        this.vista.set(v);
-        this.enCurso.set(v.en_curso);
-        this.enEspera.set(v.en_espera);
-        this.piezas.set(v.piezas);
-        this.aplicarDiseno(v.diseno ?? null);
-        this.avisos.set(v.avisos ?? []);
-        this.error.set(null);
-        this.conectar(v);
-        this.arrancarMusicaFondo();
+        this.aplicarVista(v);
+        this.latir();
       },
-      error: e => this.error.set(e?.status === 404 ? 'Pantalla no encontrada o desactivada. Revise el enlace.' : 'No se pudo conectar. Reintentando…'),
+      error: e => {
+        if (e?.status === 404) { this.pantallaNoEncontrada(); return; }
+        // Red caída al arrancar: se pinta la última copia y el canal se queda intentando.
+        const foto = this.vista() ? null : leerFoto(this.codigo());
+        if (foto) {
+          this.mostrarSinRed();
+          this.aplicarDesdeFoto(foto);
+          return;
+        }
+        this.error.set('No se pudo conectar. Reintentando…');
+      },
     });
-    // Sin vista aún (red caída al arrancar): se reintenta hasta que responda.
-    setTimeout(() => { if (!this.vista()) this.cargar(); }, 15_000);
+    // Sin vista aún (red caída al arrancar y sin copia): se reintenta hasta que responda.
+    this.temporizadorCarga = setTimeout(() => { if (!this.vista() && this.codigo()) this.cargar(); }, 15_000);
+  }
+
+  private aplicarVista(v: VistaPantalla): void {
+    this.fallos404 = 0;
+    this.vista.set(v);
+    this.enCurso.set(v.en_curso);
+    this.enEspera.set(v.en_espera);
+    this.piezas.set(v.piezas);
+    this.aplicarDiseno(v.diseno ?? null);
+    this.avisos.set(v.avisos ?? []);
+    this.error.set(null);
+    this.conectar(v);
+    this.arrancarMusicaFondo();
+    guardarFoto(this.codigo(), v);
+    this.precargar(v);
+  }
+
+  private aplicarDesdeFoto(foto: VistaPantalla): void {
+    this.vista.set(foto);
+    this.enCurso.set([]);
+    this.enEspera.set([]);
+    this.piezas.set(foto.piezas ?? []);
+    this.aplicarDiseno(foto.diseno ?? null);
+    this.avisos.set(foto.avisos ?? []);
+    this.error.set(null);
+    this.conectar(foto);
+    this.arrancarMusicaFondo();
+    this.precargar(foto);
+  }
+
+  /** 404 tres veces: la pantalla se borró o se desasignó. Si era por emparejamiento, se empareja de nuevo. */
+  private pantallaNoEncontrada(): void {
+    this.fallos404++;
+    if (this.codigoRuta() || this.fallos404 < FALLOS_404_PARA_EMPAREJAR) {
+      this.error.set('Pantalla no encontrada o desactivada. Revise el enlace.');
+      return;
+    }
+    // Recargar deja todos los temporizadores limpios y entra por la vista de emparejamiento.
+    guardarCodigoAsignado(null);
+    this.recargar();
+  }
+
+  private precargar(v: VistaPantalla): void {
+    const piezas = [...(v.piezas ?? []), ...Object.values(v.diseno?.playlists ?? {}).flat()];
+    const rutas: string[] = [];
+    for (const p of piezas) {
+      if (p.url && !requiereInternet(p)) rutas.push(p.url);
+      if (p.cama_media_id) rutas.push(`/api/v1/public/turnos/media/${p.cama_media_id}/archivo`);
+    }
+    void precargarMedia(rutas, r => `${this.apiBase.urlActiva()}${r}`, (r, blob) => this.apiBase.registrarMediaLocal(r, blob))
+      .then(res => this.mediaFaltante.set(res.faltan));
+  }
+
+  // ── Latido: qué está haciendo este televisor ──────────────────────────
+
+  private latir(): void {
+    const codigo = this.codigo();
+    if (!codigo) return;
+    const acuses = [...this.comandosPorAcusar];
+    this.api.publicoLatido(codigo, this.estadoActual(acuses)).subscribe({
+      next: () => { this.comandosPorAcusar = this.comandosPorAcusar.filter(id => !acuses.includes(id)); },
+      error: () => {},
+    });
+  }
+
+  private estadoActual(comandosOk: string[]): LatidoReproductor {
+    const d = this.diseno();
+    const r = this.conDiseno() ? this.reproductor() : null;
+    const pieza = r ? this.piezaDiseno() : this.pieza();
+    const noDisponibles = this.conInternet() ? 0 : this.piezas().filter(p => requiereInternet(p)).length;
+    return {
+      reproductor_id: reproductorId(), tipo: this.tipoReproductor(), version: environment.appVersion, resolucion: this.resolucion(),
+      vista_id: r?.vistaActualId() ?? null, guion_id: d?.guion?.id ?? null, paso: r ? r.paso() : null,
+      pieza_id: pieza?.id ?? null, pieza_nombre: pieza?.titulo ?? null,
+      volumen: this.silenciado() ? 0 : 100, audio_desbloqueado: this.audioDesbloqueado(),
+      modo: this.apiBase.usandoNodo() ? 'NODO' : 'NUBE', firma_diseno: d?.firma ?? null,
+      media_faltante: this.mediaFaltante(),
+      ultimo_error: this.ultimoError() ?? (noDisponibles ? `${noDisponibles} pieza(s) no disponibles sin internet` : null),
+      comandos_ok: comandosOk,
+    };
+  }
+
+  private tipoReproductor(): TipoReproductor { return puenteNodo() ? 'PC_HDMI' : 'NAVEGADOR'; }
+  private resolucion(): string { return `${window.screen?.width ?? 0}x${window.screen?.height ?? 0}`; }
+
+  /** El bloque de publicidad del diseño avisa qué pieza está en pantalla. */
+  piezaDesdeDiseno(p: Media | null): void { this.piezaDiseno.set(p); }
+
+  // ── Comandos desde el Monitor ─────────────────────────────────────────
+
+  private ejecutarComando(c: ComandoRecibido): void {
+    switch (c?.tipo) {
+      case 'identificar': this.identificar(c.args?.nombre ?? this.vista()?.nombre ?? ''); break;
+      case 'recargar': this.acusar(c); this.latir(); setTimeout(() => this.recargar(), 500); return;
+      case 'silenciar': this.silenciado.set(true); this.aplicarSilencio(); break;
+      case 'activar_audio': this.silenciado.set(false); this.quitarSilencio(); this.desbloquearAudio(); break;
+      case 'aplicar_diseno': this.refrescarDiseno(); break;
+      default: return;
+    }
+    this.acusar(c);
+    this.latir();
+  }
+
+  private recargar(): void {
+    const puente = puenteNodo();
+    if (puente) void puente.recargar();
+    else window.location.reload();
+  }
+
+  private acusar(c: ComandoRecibido): void { if (c.id) this.comandosPorAcusar.push(c.id); }
+
+  private identificar(nombre: string): void {
+    if (this.temporizadorIdentificar) clearTimeout(this.temporizadorIdentificar);
+    this.identificando.set(nombre);
+    this.temporizadorIdentificar = setTimeout(() => this.identificando.set(null), IDENTIFICAR_MS);
+  }
+
+  /** Los videos de los bloques no pasan por aquí: se silencian en el DOM, y cada segundo los que aparezcan. */
+  private aplicarSilencio(): void {
+    this.host.nativeElement.querySelectorAll('video, audio').forEach(e => { (e as HTMLMediaElement).muted = true; });
+    if (this.musicaFondo) this.musicaFondo.muted = true;
+    if (this.audioPerifoneo) this.audioPerifoneo.muted = true;
+    if (this.camaPerifoneo) this.camaPerifoneo.muted = true;
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  }
+
+  private quitarSilencio(): void {
+    this.host.nativeElement.querySelectorAll('video, audio').forEach(e => { (e as HTMLMediaElement).muted = false; });
+    if (this.musicaFondo) this.musicaFondo.muted = false;
+    if (this.audioPerifoneo) this.audioPerifoneo.muted = false;
+    if (this.camaPerifoneo) this.camaPerifoneo.muted = false;
+  }
+
+  /** Un equipo sin bloqueo de autoplay (Modo pantalla) no necesita el toque: se comprueba al arrancar. */
+  private probarAudio(): void {
+    try {
+      const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      if (ctx.state === 'running') this.audioDesbloqueado.set(true);
+      void ctx.close();
+    } catch { /* sin audio */ }
+  }
+
+  private mostrarSinRed(): void {
+    this.sinRed.set(true);
+    this.enCurso.set([]);
+    this.enEspera.set([]);
   }
 
   private conectar(v: VistaPantalla): void {
@@ -161,8 +411,17 @@ export class PantallaSala implements OnInit {
       token: null,
       onEstado: e => {
         this.canal.set(e);
-        // Al reconectar se pide la cola completa: algo pudo pasar mientras no había canal.
-        if (e === 'conectado') this.api.publicoVistaPantalla(this.codigo()).subscribe({ next: nv => { this.vista.set(nv); this.enCurso.set(nv.en_curso); this.enEspera.set(nv.en_espera); }, error: () => {} });
+        if (e === 'reconectando' && !this.temporizadorSinRed && !this.sinRed()) {
+          this.temporizadorSinRed = setTimeout(() => { this.temporizadorSinRed = null; this.mostrarSinRed(); }, SIN_RED_MS);
+        }
+        // Al reconectar se pide todo: algo pudo pasar mientras no había canal.
+        if (e === 'conectado') {
+          if (this.temporizadorSinRed) { clearTimeout(this.temporizadorSinRed); this.temporizadorSinRed = null; }
+          this.api.publicoVistaPantalla(this.codigo()).subscribe({
+            next: nv => { this.sinRed.set(false); this.aplicarVista(nv); },
+            error: () => {},
+          });
+        }
       },
       onEvento: (nombre, datos) => this.evento(nombre, datos as Turno, v),
     });
@@ -185,6 +444,8 @@ export class PantallaSala implements OnInit {
   }
 
   private evento(nombre: string, t: Turno, v: VistaPantalla): void {
+    if (nombre === 'comando') { this.ejecutarComando(t as unknown as ComandoRecibido); return; }
+    if (nombre === 'modo-cambiado') { const m = (t as unknown as { modo?: ModoNodo }).modo; if (m) this.apiBase.aplicarModo(m); return; }
     if (nombre === 'diseno-cambiado') { this.refrescarDiseno(); return; }
     if (nombre === 'avisos-cambiados') { this.refrescarAvisos(); return; }
     if (nombre === 'aviso') { this.recibirAviso(t as unknown as Aviso); return; }
@@ -221,6 +482,7 @@ export class PantallaSala implements OnInit {
     if (this.temporizadorLlamado) clearTimeout(this.temporizadorLlamado);
     this.temporizadorLlamado = setTimeout(() => this.llamado.set(null), 12_000);
     const v = this.vista();
+    if (this.silenciado()) return;
     if (v?.sonido) this.campanilla();
     if (v?.voz) { this.colaVoz.push(t); this.hablar(); }
   }
@@ -236,7 +498,9 @@ export class PantallaSala implements OnInit {
         g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.2, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
         o.start(t0); o.stop(t0 + 0.55);
       });
-      this.audioDesbloqueado.set(true);
+      // Antes se daba por desbloqueado solo con sonar: el Monitor nunca podría avisar SIN_AUDIO.
+      const activado = (navigator as unknown as { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive;
+      if (ctx.state === 'running' || activado) this.audioDesbloqueado.set(true);
     } catch { /* sin audio */ }
   }
 
@@ -346,7 +610,11 @@ export class PantallaSala implements OnInit {
     u.lang = 'es-CO'; u.rate = 0.92;
     const voz = speechSynthesis.getVoices().find(x => x.lang.startsWith('es-CO')) ?? speechSynthesis.getVoices().find(x => x.lang.startsWith('es'));
     if (voz) u.voice = voz;
-    u.onend = u.onerror = fin;
+    // Sin voces instaladas el navegador puede no avisar nunca: la cola de voz no se queda colgada.
+    let terminada = false;
+    const cerrar = () => { if (terminada) return; terminada = true; clearTimeout(tope); fin(); };
+    const tope = setTimeout(cerrar, TOPE_VOZ_MS);
+    u.onend = u.onerror = cerrar;
     speechSynthesis.speak(u);
   }
 
@@ -429,7 +697,7 @@ export class PantallaSala implements OnInit {
   }
 
   videoTermino(): void { this.siguientePieza(); }
-  videoFallo(): void { this.siguientePieza(); }
+  videoFallo(): void { this.ultimoError.set(`No se pudo reproducir: ${this.pieza()?.titulo ?? 'pieza'}`); this.siguientePieza(); }
 
   private siguientePieza(): void {
     const p = this.pieza();
@@ -437,7 +705,7 @@ export class PantallaSala implements OnInit {
       const seg = Math.round((Date.now() - this.inicioPieza) / 1000);
       this.api.publicoEmision(this.codigo(), p.id, seg).subscribe({ error: () => {} });
     }
-    const n = this.piezas().length;
+    const n = this.piezasVisibles().length;
     if (!n) return;
     this.indice.update(i => (i + 1) % n);
     if (this.indice() === 0 && n === 1) this.programarSiguiente(this.pieza());

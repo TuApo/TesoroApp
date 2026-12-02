@@ -1,0 +1,99 @@
+<section class="tsr-tarjeta sim" aria-labelledby="sim-titulo" [attr.aria-busy]="consultando()">
+  <header class="sim-cabecera">
+    <h2 id="sim-titulo">Pruébalo con un trabajador</h2>
+    <span class="sim-vivo"><span class="sim-punto" aria-hidden="true"></span> en vivo · {{ etiquetaTipo() }}</span>
+  </header>
+
+  <div class="sim-campos">
+    <div class="sim-campo">
+      <label for="sim-ingreso">Fecha de ingreso</label>
+      <app-tes-campo-fecha idCampo="sim-ingreso" [valor]="fechaIngreso()" (cambio)="ponerFecha($event)" />
+      @if (resultado()?.dias_trabajados !== null && resultado()?.dias_trabajados !== undefined) {
+        <span class="sim-nota">Lleva {{ conMiles(resultado()!.dias_trabajados) || '0' }} {{ resultado()!.dias_trabajados === 1 ? 'día' : 'días' }} en la empresa</span>
+      }
+    </div>
+    <div class="sim-campo">
+      <label for="sim-debe">Ya debe</label>
+      <span class="sim-dinero"><span aria-hidden="true">$</span>
+        <input #debe id="sim-debe" type="text" inputmode="numeric" autocomplete="off" [value]="conMiles(yaDebe())"
+               (focus)="entrarMonto(debe)" (blur)="salirMonto(debe, 'yaDebe')" (keydown.enter)="debe.blur()" />
+      </span>
+    </div>
+    <div class="sim-campo">
+      <label for="sim-rol">Lo atiende</label>
+      <select #rolSel id="sim-rol" (change)="ponerRol(rolSel.value)">
+        @for (r of roles(); track r.clave) {
+          <option [value]="r.clave" [selected]="r.clave === rol()">{{ r.etiqueta }}</option>
+        } @empty {
+          <option value="">Rol sin bono</option>
+        }
+      </select>
+    </div>
+    <div class="sim-campo">
+      <label for="sim-pide">Pide</label>
+      <span class="sim-dinero"><span aria-hidden="true">$</span>
+        <input #pideIn id="sim-pide" type="text" inputmode="numeric" autocomplete="off" [value]="conMiles(pide())"
+               (focus)="entrarMonto(pideIn)" (blur)="salirMonto(pideIn, 'pide')" (keydown.enter)="pideIn.blur()" />
+      </span>
+    </div>
+  </div>
+
+  @if (error(); as e) {
+    <p class="sim-error" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <span>{{ textoDeError(e) }}</span>
+      <button type="button" class="tes-enlace" (click)="reintentar()">Reintentar</button>
+    </p>
+  }
+
+  @if (resultado(); as r) {
+    <div class="sim-veredictos" [class.sim-refrescando]="consultando()" aria-live="polite">
+      <div class="sim-v" [attr.data-puede]="r.hoy.puede">
+        <span class="sim-v-titulo">Hoy</span>
+        <span class="sim-v-dice">{{ r.hoy.puede ? 'Sí puede' : 'No puede' }}</span>
+        <span class="sim-v-nota">{{ r.hoy.puede ? 'le quedan ' + pesos(r.hoy.le_quedan) : (r.hoy.motivo || 'No pasa las condiciones') }}</span>
+      </div>
+      <div class="sim-v" [attr.data-puede]="r.con_cambio.puede" [class.sim-v--cambio]="hayCambio()">
+        <span class="sim-v-titulo">Con tu cambio</span>
+        <span class="sim-v-dice">{{ r.con_cambio.puede ? 'Sí puede' : 'No puede' }}</span>
+        <span class="sim-v-nota">{{ r.con_cambio.puede ? 'le quedan ' + pesos(r.con_cambio.le_quedan) : (r.con_cambio.motivo || 'No pasa las condiciones') }}</span>
+      </div>
+    </div>
+
+    @if (barra(); as b) {
+      <div class="sim-barra-cabeza">
+        <span>Usado {{ pesos(b.usado) }}</span>
+        <span>Tope {{ pesos(b.cupo) }}</span>
+      </div>
+      <div class="sim-barra" role="img"
+           [attr.aria-label]="'Ya debe ' + pesos(b.usado) + ', pide ' + pesos(b.pide) + ', tope ' + pesos(b.cupo) + (b.exceso ? ', se pasa por ' + pesos(b.exceso) : '')">
+        <span class="sim-seg sim-seg--debe" [style.width.%]="b.anchoUsado"></span>
+        <span class="sim-seg sim-seg--pide" [style.width.%]="b.anchoPide"></span>
+        <span class="sim-seg sim-seg--exceso" [style.width.%]="b.anchoExceso"></span>
+      </div>
+      <div class="sim-leyenda">
+        <span><i class="sim-muestra sim-seg--debe"></i> Ya debe</span>
+        <span><i class="sim-muestra sim-seg--pide"></i> Lo que pide</span>
+        @if (b.exceso) { <span class="sim-se-pasa"><i class="sim-muestra sim-seg--exceso"></i> Se pasa por {{ pesos(b.exceso) }}</span> }
+      </div>
+    }
+
+    @if (r.frase) { <p class="sim-frase">{{ r.frase }}</p> }
+
+    @let bloqueos = (hayCambio() ? r.con_cambio.reglas : r.hoy.reglas) ?? [];
+    @if (bloqueos.length) {
+      <ul class="sim-reglas">
+        @for (g of bloqueos; track g.codigo) {
+          <li [class.sim-regla--bloquea]="g.bloquea">
+            <mat-icon>{{ g.bloquea ? 'block' : 'check_circle' }}</mat-icon>
+            <span>{{ g.mensaje || g.nombre }}</span>
+          </li>
+        }
+      </ul>
+    }
+  } @else if (consultando()) {
+    <div class="sim-veredictos" aria-hidden="true"><div class="sim-v sim-hueso"></div><div class="sim-v sim-hueso"></div></div>
+  } @else if (!error()) {
+    <p class="sim-nota">Escribe una fecha de ingreso para probar.</p>
+  }
+</section>

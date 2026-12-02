@@ -9,6 +9,7 @@ import { Alcance, Aviso, AvisoIn, Media, MediaIn, ModoAviso, Playlist, PlaylistI
 import { UtilityServiceService } from '../../../../../../shared/services/utilityService/utility-service.service';
 import { DatosVista, VistaRender } from '../../components/vista-render/vista-render';
 import { idYoutube } from '../../service/media.util';
+import { avisoPiezaSinInternet } from '../../service/nodo-ui.util';
 
 export { idYoutube };
 
@@ -105,6 +106,8 @@ export class Publicidad implements OnInit {
 
   reporteDesde = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
   reporteHasta = new Date().toISOString().slice(0, 10);
+
+  readonly avisoSinInternet = avisoPiezaSinInternet;
 
   readonly TIPOS: { v: TipoMedia; n: string; icono: string }[] = [
     { v: 'IMAGEN', n: 'Imagen', icono: 'image' }, { v: 'VIDEO', n: 'Video propio', icono: 'movie' },

@@ -1,0 +1,188 @@
+<section class="tsr-tarjeta" aria-labelledby="ae-titulo">
+  <h2 id="ae-titulo"><mat-icon>person_off</mat-icon> Marcar personas como inactivas</h2>
+  <p class="tes-parrafo">
+    Sube un Excel con una columna <strong>CEDULA</strong>. Antes de cambiar nada, cada cédula se busca en tesorería y
+    verás a quién corresponde; solo después confirmas y esas personas quedan <strong>inactivas</strong>. Es la misma
+    función de la pantalla anterior de cargas masivas y se conserva mientras el personal activo no salga
+    automáticamente de contratación.
+  </p>
+  <div class="tsr-alerta aviso" role="note">
+    <mat-icon>sync_problem</mat-icon>
+    <div>
+      <span class="titulo">Tenlo presente mientras el programa de escritorio siga en uso</span>
+      <span class="detalle">
+        Una persona cambiada desde la web deja de recibir los cambios que le haga el escritorio (queda mandando lo
+        hecho aquí). Usa esta carga solo para quienes de verdad se retiraron.
+      </span>
+    </div>
+  </div>
+
+  <div class="tes-opciones ae-modo" role="group" aria-label="De dónde salen las cédulas">
+    <button type="button" class="tes-chip" id="ae-modo-excel" [attr.aria-pressed]="modo() === 'excel'" (click)="cambiarModo('excel')"
+            [disabled]="procesando()">
+      <mat-icon>upload_file</mat-icon> Subir un Excel
+    </button>
+    <button type="button" class="tes-chip" id="ae-modo-web" [attr.aria-pressed]="modo() === 'web'" (click)="cambiarModo('web')"
+            [disabled]="procesando()">
+      <mat-icon>edit_note</mat-icon> Tabla en la página
+    </button>
+    <button type="button" class="tsr-boton pequeno ae-plantilla" (click)="descargarPlantilla()">
+      <mat-icon>download</mat-icon> Plantilla en Excel
+    </button>
+  </div>
+
+  @if (modo() === 'excel') {
+    <div class="tes-botonera">
+      <input #campoArchivo id="ae-archivo" type="file" accept=".xlsx,.xls" hidden (change)="elegirArchivo($event)" />
+      <button type="button" class="tsr-boton" (click)="campoArchivo.click()" [disabled]="procesando() || leyendo()">
+        <mat-icon>attach_file</mat-icon> {{ leyendo() ? 'Leyendo…' : nombreArchivo() ? 'Elegir otro Excel' : 'Elegir el Excel' }}
+      </button>
+      @if (nombreArchivo(); as n) {
+        <span class="tes-tenue ae-archivo">{{ n }}@if (columnaUsada(); as c) { · columna «{{ c }}» }</span>
+      }
+    </div>
+  } @else {
+    <app-tes-captura-plantilla [definicion]="plantilla" [filasIniciales]="filasTabla()" [conPlantilla]="false"
+                               [deshabilitada]="procesando() || verificando()" (cambio)="alCambiarTabla($event)" />
+    <div class="tes-botonera ae-usar-tabla">
+      <button type="button" class="tsr-boton principal" id="ae-usar-tabla" (click)="usarTabla()"
+              [disabled]="!cedulasEnTabla() || procesando() || verificando()">
+        <mat-icon>person_search</mat-icon>
+        Buscar {{ cedulasEnTabla() === 1 ? 'a esta persona' : 'a estas ' + conMiles(cedulasEnTabla()) + ' personas' }} en tesorería
+      </button>
+      <span class="tes-tenue">Nada cambia todavía: primero verás a quién corresponde cada cédula.</span>
+    </div>
+  }
+  <p class="tes-nota ae-reglas">
+    <mat-icon>rule</mat-icon>
+    <span>
+      Cada celda debe traer solo la cédula: cifras, o una X seguida de cifras (PPT y extranjeros). Lo que traiga
+      puntos, guiones, letras u otros signos se marca «No se entiende» y no se envía.
+    </span>
+  </p>
+
+  @if (problemaArchivo(); as pa) {
+    <div class="tsr-alerta critica ae-bloque" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <div><span class="titulo">No se pudo usar el archivo</span><span class="detalle">{{ pa }}</span></div>
+    </div>
+  }
+  @if (notaArchivo(); as na) {
+    <p class="tes-nota ae-bloque" role="status"><mat-icon>info</mat-icon><span>{{ na }}</span></p>
+  }
+
+  @if (filas().length) {
+    <div class="ae-bloque">
+      @if (verificando()) {
+        <div class="ae-avance" role="status">
+          <div class="ae-barra" aria-hidden="true"><span [style.width.%]="porcentajeVerificacion()"></span></div>
+          <span>Buscando en tesorería {{ conMiles(verificadas()) || '0' }} de {{ conMiles(porVerificar()) }}…</span>
+          <button type="button" class="tsr-boton pequeno" (click)="detener()"><mat-icon>stop</mat-icon> Detener</button>
+        </div>
+      }
+
+      @if (errorVerificacion(); as ev) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>cloud_off</mat-icon>
+          <div>
+            <span class="titulo">No se pudo terminar de buscar a las personas</span>
+            <span class="detalle">{{ ev }}</span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="verificar()" [disabled]="verificando()">
+                <mat-icon>refresh</mat-icon> Reintentar la búsqueda
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <div class="tsr-cifras tes-totales ae-cuentas">
+        <div class="tsr-cifra" [class.aviso]="porInactivar().length > 0">
+          <span class="valor">{{ conMiles(porInactivar().length) || '0' }}</span><span class="etiqueta">Se inactivarán</span>
+        </div>
+        <div class="tsr-cifra"><span class="valor">{{ conMiles(cuenta().ya_inactiva ?? 0) || '0' }}</span><span class="etiqueta">Ya inactivas</span></div>
+        <div class="tsr-cifra" [class.mala]="conProblema() > 0">
+          <span class="valor">{{ conMiles(conProblema()) || '0' }}</span><span class="etiqueta">Con problema (no se envían)</span>
+        </div>
+        <div class="tsr-cifra"><span class="valor">{{ conMiles(cuenta().repetida ?? 0) || '0' }}</span><span class="etiqueta">Repetidas</span></div>
+        @if (terminado()) {
+          <div class="tsr-cifra buena"><span class="valor">{{ conMiles(cuenta().inactivada ?? 0) || '0' }}</span><span class="etiqueta">Inactivadas</span></div>
+          <div class="tsr-cifra" [class.mala]="(cuenta().fallo ?? 0) > 0"><span class="valor">{{ conMiles(cuenta().fallo ?? 0) || '0' }}</span><span class="etiqueta">No se inactivaron</span></div>
+          @if ((cuenta().sin_procesar ?? 0) > 0) {
+            <div class="tsr-cifra aviso"><span class="valor">{{ conMiles(cuenta().sin_procesar) }}</span><span class="etiqueta">Sin procesar</span></div>
+          }
+        }
+      </div>
+
+      @if (enCola(); as ec) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>cloud_off</mat-icon>
+          <div>
+            <span class="titulo">Se perdió la conexión: la carga se detuvo</span>
+            <span class="detalle">
+              La cédula <strong>{{ ec.documento }}</strong> ({{ ec.nombre || 'sin nombre' }}, fila {{ ec.fila }}) quedó en la cola de
+              envíos pendientes y se inactivará sola cuando vuelva la red. Las demás no se enviaron: cuando vuelva la red,
+              sube de nuevo el archivo (las ya inactivas saldrán como «Ya inactiva»).
+            </span>
+          </div>
+        </div>
+      }
+
+      @if (procesando()) {
+        <div class="ae-avance" role="status">
+          <div class="ae-barra" aria-hidden="true"><span [style.width.%]="porcentaje()"></span></div>
+          <span>Inactivando {{ conMiles(avance()) || '0' }} de {{ conMiles(totalAProcesar()) }}…</span>
+          <button type="button" class="tsr-boton pequeno" (click)="detener()"><mat-icon>stop</mat-icon> Detener</button>
+        </div>
+      } @else if (confirmando()) {
+        <div class="tsr-alerta aviso" role="alertdialog" aria-labelledby="ae-confirmar">
+          <mat-icon>warning</mat-icon>
+          <div>
+            <span class="titulo" id="ae-confirmar">
+              ¿Marcar {{ conMiles(porInactivar().length) }} {{ porInactivar().length === 1 ? 'persona' : 'personas' }} como INACTIVAS?
+            </span>
+            <span class="detalle">
+              Solo las filas «Se inactivará» de la tabla, con el nombre que ves. Las demás no se envían. No se borra nada:
+              la persona queda inactiva y su deuda se conserva.
+            </span>
+            <div class="tes-reintento tes-botonera">
+              <button type="button" class="tsr-boton peligro" id="ae-si" (click)="inactivar()">
+                <mat-icon>person_off</mat-icon> Sí, inactivar
+              </button>
+              <button type="button" class="tsr-boton" (click)="confirmando.set(false)">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      } @else if (!terminado()) {
+        <div class="tes-botonera ae-acciones">
+          <button type="button" class="tsr-boton principal" id="ae-inactivar" (click)="confirmando.set(true)" [disabled]="!puedeConfirmar()">
+            <mat-icon>person_off</mat-icon>
+            Inactivar {{ conMiles(porInactivar().length) || '0' }} {{ porInactivar().length === 1 ? 'persona' : 'personas' }}
+          </button>
+          <button type="button" class="tsr-boton" (click)="soltar()">Cancelar</button>
+          @if (!verificando() && !porInactivar().length) {
+            <span class="tes-tenue">No hay ninguna persona para inactivar en este archivo.</span>
+          }
+        </div>
+      } @else {
+        <button type="button" class="tsr-boton ae-acciones" (click)="soltar()"><mat-icon>add</mat-icon> Subir otro archivo</button>
+      }
+
+      <div class="ae-tabla">
+        <app-tabla-estandar
+          id="tesoreria-actualizar-estados"
+          titulo="Actualizar estados"
+          modulo="Tesorería"
+          busqueda="Buscar por cédula o nombre"
+          vacio="El archivo no trae filas."
+          [datos]="filas()"
+          [columnas]="columnas"
+          [filaId]="idFila"
+          [filaClase]="claseFila"
+          [seleccionable]="false"
+          [pegable]="false"
+          [filasPorPagina]="50" />
+      </div>
+    </div>
+  }
+</section>

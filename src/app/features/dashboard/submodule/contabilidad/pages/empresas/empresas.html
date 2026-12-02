@@ -1,0 +1,331 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>domain</mat-icon> Configuración · empresas del grupo</div>
+      <h1>Empresas</h1>
+      <p>Cada empresa lleva su propia contabilidad, plan de cuentas y parámetros de alcance empresa; los terceros y la normativa son del grupo. Elija con cuál trabajar o dé de alta una nueva con el asistente.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="exportar()" [disabled]="!ctx.empresa() || exportando()"
+              [matTooltip]="'Plan de cuentas, tipos de comprobante, dimensiones y parámetros de ' + (ctx.empresa()?.nombre_corto ?? 'la empresa actual')">
+        <mat-icon>{{ exportando() ? 'hourglass_top' : 'download' }}</mat-icon> Exportar configuración (.fcpkg)
+      </button>
+      @if (esAdmin()) {
+        <button type="button" class="fin-btn" (click)="abrirClon()" [disabled]="!ctx.empresa() || clonAbierto()"
+                [matTooltip]="'Crea una empresa de pruebas con la configuración de ' + (ctx.empresa()?.nombre_corto ?? 'la empresa actual') + ', sin sus movimientos'">
+          <mat-icon>science</mat-icon> Clonar a sandbox
+        </button>
+      }
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirAsistente()" [disabled]="asistente()"><mat-icon>add_business</mat-icon> Nueva empresa</button>
+    </div>
+  </header>
+
+  @if (errorExportar()) {
+    <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorExportar() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono emp-cerrar-aviso" (click)="errorExportar.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button></div>
+  }
+
+  <!-- ══ Clonar la empresa actual a sandbox ══════════════════════════════ -->
+  @if (clonAbierto()) {
+    <section class="fin-card emp-clon" aria-labelledby="emp-clon-titulo">
+      <div class="fin-card__cab">
+        <h2 id="emp-clon-titulo"><mat-icon>science</mat-icon> Clonar {{ ctx.empresa()?.nombre_corto }} a sandbox</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarClon()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo">
+        @if (clonCreado(); as c) {
+          <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon>
+            <span><strong>{{ c.nombre_corto }}</strong> quedó creada como empresa de pruebas, con código <span class="fin-mono">{{ c.codigo }}</span>.</span></div>
+          <div class="emp-clon__acciones">
+            @if (empresaClonada(); as e) { <button type="button" class="fin-btn fin-btn--primario" (click)="trabajarCon(e)"><mat-icon>login</mat-icon> Trabajar con esta</button> }
+            <button type="button" class="fin-btn" (click)="cerrarClon()">Cerrar</button>
+          </div>
+        } @else {
+          <p class="fin-ayuda emp-clon__txt">Se copia la configuración (plan de cuentas, tipos de comprobante, parámetros), no los movimientos. La empresa nueva queda marcada como ambiente de pruebas.</p>
+          @if (errorClon()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorClon() }}</span></div> }
+          <div class="emp-clon__campos">
+            <label class="fin-campo"><span>Código</span>
+              <input class="fin-input fin-mono" maxlength="40" [value]="formClon().codigo" (input)="ponerClon('codigo', $any($event.target).value)" /></label>
+            <label class="fin-campo"><span>Nombre corto</span>
+              <input class="fin-input" maxlength="80" [value]="formClon().nombre_corto" (input)="ponerClon('nombre_corto', $any($event.target).value)" /></label>
+            <label class="fin-campo emp-clon__motivo"><span>Motivo (obligatorio)</span>
+              <textarea class="fin-textarea" maxlength="500" [value]="formClon().motivo" (input)="ponerClon('motivo', $any($event.target).value)"
+                        placeholder="Para qué se necesita esta copia de pruebas"></textarea></label>
+          </div>
+          <div class="emp-clon__acciones">
+            <button type="button" class="fin-btn" (click)="cerrarClon()" [disabled]="clonando()">Cancelar</button>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="clonar()" [disabled]="clonando() || !clonValido()">
+              <mat-icon>{{ clonando() ? 'hourglass_top' : 'science' }}</mat-icon> Clonar
+            </button>
+          </div>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ══ Asistente de empresa nueva ═══════════════════════════════════════ -->
+  @if (asistente()) {
+    <section class="fin-card emp-asistente" aria-labelledby="emp-asistente-titulo">
+      <div class="fin-card__cab">
+        <h2 id="emp-asistente-titulo"><mat-icon>add_business</mat-icon> Asistente de empresa nueva</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarAsistente()" aria-label="Cerrar el asistente"><mat-icon>close</mat-icon></button>
+      </div>
+
+      @if (resultado(); as r) {
+        <!-- Resultado del alta -->
+        <div class="fin-card__cuerpo emp-hecho">
+          <div class="emp-hecho__icono"><mat-icon>task_alt</mat-icon></div>
+          <div class="emp-hecho__txt">
+            <h3>{{ r.empresa.nombre_corto }} quedó creada</h3>
+            <p>{{ r.empresa.razon_social }} · NIT <span class="fin-mono">{{ nit(r.empresa.nit, r.empresa.dv) }}</span> · código <span class="fin-mono">{{ r.empresa.codigo }}</span></p>
+            <ul class="emp-aplicado">
+              <li><mat-icon>check</mat-icon> Registro de la empresa ({{ nombreSector(r.empresa.sector) }}, {{ nombreMarco(r.empresa.marco_niif) }})</li>
+              @if (r.paquete) {
+                @if (cuentasAplicadas(r); as n) {
+                  <li><mat-icon>check</mat-icon> Paquete base <span class="fin-mono">{{ r.empresa.paquete_base }}</span>: {{ n }} cuentas, tipos de comprobante, dimensiones y períodos</li>
+                } @else {
+                  <li><mat-icon>info</mat-icon> Paquete base: {{ r.paquete.estado ?? 'aplicado' }}</li>
+                }
+              } @else {
+                <li><mat-icon>info</mat-icon> Sin paquete base: el plan de cuentas queda vacío</li>
+              }
+              <li><mat-icon>{{ r.empresa.estado_alta === 'OPERATIVA' ? 'check' : 'pending' }}</mat-icon> Estado: {{ r.empresa.estado_alta === 'OPERATIVA' ? 'operativa' : 'en configuración' }}</li>
+              @if (r.empresa.sandbox) { <li><mat-icon>science</mat-icon> Empresa de pruebas: sus datos nunca se mezclan con producción</li> }
+            </ul>
+            <div class="emp-hecho__acciones">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="trabajarCon(r.empresa)"><mat-icon>login</mat-icon> Trabajar con esta</button>
+              <button type="button" class="fin-btn" (click)="cerrarAsistente()">Ver todas las empresas</button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <!-- Pasos -->
+        <ol class="emp-pasos" aria-label="Pasos del asistente">
+          @for (p of pasos; track p; let i = $index) {
+            <li [class.hecho]="i + 1 < paso()" [class.actual]="i + 1 === paso()">
+              <button type="button" (click)="irAPaso(i + 1)" [disabled]="i + 1 >= paso()" [attr.aria-current]="i + 1 === paso() ? 'step' : null">
+                <span class="emp-pasos__n">@if (i + 1 < paso()) { <mat-icon>check</mat-icon> } @else { {{ i + 1 }} }</span>
+                <span class="emp-pasos__t">{{ p }}</span>
+              </button>
+            </li>
+          }
+        </ol>
+
+        <div class="fin-card__cuerpo emp-paso">
+          @switch (paso()) {
+            @case (1) {
+              <div class="emp-rejilla">
+                <label class="fin-campo"><span>NIT *</span>
+                  <input id="emp-nit" class="fin-input fin-mono emp-nit" inputmode="numeric" autocomplete="off" placeholder="900814587"
+                         [class.fin-input--error]="dvNoCoincide() || !!empresaExistente()" [ngModel]="form().nit" (ngModelChange)="cambiarNit($event)" /></label>
+                <div class="emp-dv" aria-live="polite">
+                  @if (consultandoDv()) { <span class="fin-ayuda">Calculando el DV…</span> }
+                  @else if (infoDv(); as i) {
+                    <span class="emp-dv__valor">{{ i.formateado }}</span>
+                    <span class="fin-ayuda">Dígito de verificación: <strong>{{ i.dv }}</strong>
+                      @if (i.existente) { · <span class="fin-chip fin-chip--info">ya es tercero del grupo</span> }</span>
+                  } @else { <span class="fin-ayuda">El DV se calcula al escribir (6 a 15 dígitos).</span> }
+                </div>
+              </div>
+              @if (dvNoCoincide()) {
+                <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>El DV escrito ({{ nitPartes().dvEscrito }}) no corresponde: para este NIT es <strong>{{ infoDv()?.dv }}</strong>.</span></div>
+              }
+              @if (empresaExistente(); as ex) {
+                <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Ya existe la empresa <strong>{{ ex.nombre_corto }}</strong> con este NIT.
+                  <button type="button" class="fin-enlace" (click)="trabajarCon(ex)">Trabajar con ella</button></span></div>
+              }
+              <div class="emp-rejilla emp-rejilla--3">
+                <label class="fin-campo emp-span-2"><span>Razón social *</span>
+                  <input class="fin-input" [ngModel]="form().razon_social" (ngModelChange)="cambiarRazon($event)" placeholder="Como aparece en el RUT" /></label>
+                <label class="fin-campo"><span>Nombre corto *</span>
+                  <input class="fin-input" maxlength="80" [ngModel]="form().nombre_corto" (ngModelChange)="cambiarCorto($event)" placeholder="Para el selector de empresa" /></label>
+                <label class="fin-campo"><span>Código (opcional)</span>
+                  <input class="fin-input fin-mono" maxlength="40" [ngModel]="form().codigo" (ngModelChange)="campo('codigo', $event)" [placeholder]="codigoVista() || 'AUTOMÁTICO'" />
+                  <small class="fin-ayuda">Quedará: <span class="fin-mono">{{ codigoVista() || '—' }}</span></small></label>
+              </div>
+            }
+
+            @case (2) {
+              <div class="fin-campo"><span>Sector</span></div>
+              <div class="emp-opciones emp-opciones--4" role="radiogroup" aria-label="Sector">
+                @for (s of sectores; track s.codigo) {
+                  <button type="button" role="radio" class="emp-opcion" [class.activa]="form().sector === s.codigo" [attr.aria-checked]="form().sector === s.codigo" (click)="elegirSector(s.codigo)">
+                    <mat-icon>{{ s.icono }}</mat-icon><strong>{{ s.nombre }}</strong><span>{{ s.ayuda }}</span>
+                  </button>
+                }
+              </div>
+              <div class="fin-campo"><span>Paquete base (plan de cuentas, tipos de comprobante, dimensiones)</span></div>
+              <div class="emp-opciones" role="radiogroup" aria-label="Paquete base">
+                @for (p of paquetes(); track p.codigo) {
+                  <button type="button" role="radio" class="emp-opcion emp-opcion--paquete" [class.activa]="form().paquete_base === p.codigo" [attr.aria-checked]="form().paquete_base === p.codigo"
+                          (click)="campo('paquete_base', p.codigo)">
+                    <span class="emp-opcion__fila"><strong>{{ p.descripcion }}</strong>@if (p.sector === form().sector) { <span class="fin-chip fin-chip--ok">Sugerido</span> }</span>
+                    <span class="fin-mono">{{ p.codigo }} · v{{ p.version }}</span>
+                    <span class="emp-opcion__cuentas"><mat-icon>account_tree</mat-icon> {{ p.cuentas }} cuentas</span>
+                  </button>
+                } @empty { <p class="fin-ayuda">Cargando paquetes…</p> }
+                <button type="button" role="radio" class="emp-opcion emp-opcion--paquete" [class.activa]="!form().paquete_base" [attr.aria-checked]="!form().paquete_base" (click)="campo('paquete_base', '')">
+                  <span class="emp-opcion__fila"><strong>Sin paquete</strong></span>
+                  <span>El plan de cuentas queda vacío (para importar uno propio luego).</span>
+                </button>
+              </div>
+            }
+
+            @case (3) {
+              <div class="fin-campo"><span>Marco técnico contable (DUR 2420 de 2015)</span></div>
+              <div class="emp-opciones emp-opciones--3" role="radiogroup" aria-label="Marco NIIF">
+                @for (m of marcos; track m.codigo) {
+                  <button type="button" role="radio" class="emp-opcion" [class.activa]="form().marco_niif === m.codigo" [attr.aria-checked]="form().marco_niif === m.codigo" (click)="campo('marco_niif', m.codigo)">
+                    <strong>{{ m.nombre }}</strong><span>{{ m.ayuda }}</span>
+                  </button>
+                }
+              </div>
+              <div class="emp-rejilla emp-rejilla--3">
+                <label class="fin-campo"><span>Municipio (DANE)</span>
+                  <input class="fin-input fin-mono" list="emp-municipios" maxlength="5" [ngModel]="form().municipio_dane" (ngModelChange)="campo('municipio_dane', $event)" />
+                  <datalist id="emp-municipios">@for (m of municipios(); track m.codigo) { <option [value]="m.codigo">{{ m.nombre }}</option> }</datalist>
+                  @if (nombreMunicipio(); as nm) { <small class="fin-ayuda">{{ nm }}</small> }
+                </label>
+                <label class="fin-campo emp-span-2"><span>Dirección</span>
+                  <input class="fin-input" [ngModel]="form().direccion" (ngModelChange)="campo('direccion', $event)" /></label>
+                <label class="fin-campo"><span>Correo</span>
+                  <input class="fin-input" type="email" [ngModel]="form().email" (ngModelChange)="campo('email', $event)" /></label>
+                <label class="fin-campo"><span>Teléfono</span>
+                  <input class="fin-input" type="tel" [ngModel]="form().telefono" (ngModelChange)="campo('telefono', $event)" /></label>
+              </div>
+              <div class="fin-campo">
+                <span>Responsabilidades del RUT</span>
+                <div class="emp-chips">
+                  @for (r of responsabilidadesRut(); track r.codigo) {
+                    <button type="button" class="emp-chip" [class.activo]="form().responsabilidades.includes(r.codigo)" [attr.aria-pressed]="form().responsabilidades.includes(r.codigo)"
+                            (click)="alternarResponsabilidad(r.codigo)"><span class="fin-mono">{{ r.codigo }}</span> {{ r.nombre }}</button>
+                  }
+                </div>
+              </div>
+              <div class="emp-casillas">
+                <label class="fin-check"><input type="checkbox" [ngModel]="form().vigilada_supersociedades" (ngModelChange)="campo('vigilada_supersociedades', $event)" /> Vigilada por Supersociedades</label>
+                <label class="fin-check"><input type="checkbox" [ngModel]="form().vigilada_supervigilancia" (ngModelChange)="campo('vigilada_supervigilancia', $event)" /> Vigilada por Supervigilancia</label>
+                <label class="fin-check"><input type="checkbox" [ngModel]="form().sandbox" (ngModelChange)="campo('sandbox', $event)" /> Empresa de pruebas (datos sintéticos)</label>
+              </div>
+              <div class="fin-campo">
+                <span>Color de identificación</span>
+                <div class="emp-colores" role="radiogroup" aria-label="Color">
+                  @for (c of colores; track c) {
+                    <button type="button" role="radio" class="emp-color" [style.background]="c" [class.activo]="form().color === c" [attr.aria-checked]="form().color === c"
+                            [attr.aria-label]="'Color ' + c" (click)="campo('color', c)">@if (form().color === c) { <mat-icon>check</mat-icon> }</button>
+                  }
+                  <label class="emp-color emp-color--libre" matTooltip="Otro color">
+                    <input type="color" [value]="form().color" (input)="campo('color', $any($event.target).value)" aria-label="Otro color" /><mat-icon>palette</mat-icon>
+                  </label>
+                </div>
+              </div>
+            }
+
+            @case (4) {
+              @let f = form();
+              <div class="emp-resumen">
+                <div class="emp-resumen__tarjeta" [style.--emp-color]="f.color">
+                  <span class="emp-resumen__barra"></span>
+                  <strong>{{ f.nombre_corto }}</strong>
+                  <span>{{ f.razon_social }}</span>
+                  <span class="fin-mono">NIT {{ infoDv()?.formateado ?? f.nit }}</span>
+                  @if (f.sandbox) { <span class="fin-chip fin-chip--violeta">Pruebas</span> }
+                </div>
+                <dl class="emp-resumen__datos">
+                  <div><dt>Código</dt><dd class="fin-mono">{{ codigoVista() }}</dd></div>
+                  <div><dt>Sector</dt><dd>{{ nombreSector(f.sector) }}</dd></div>
+                  <div><dt>Paquete base</dt><dd>@if (paqueteElegido(); as p) { {{ p.descripcion }} · {{ p.cuentas }} cuentas } @else { Sin paquete }</dd></div>
+                  <div><dt>Marco</dt><dd>{{ nombreMarco(f.marco_niif) }}</dd></div>
+                  <div><dt>Municipio</dt><dd>{{ nombreMunicipio() ?? (f.municipio_dane || '—') }}</dd></div>
+                  <div><dt>Contacto</dt><dd>{{ f.email || '—' }} · {{ f.telefono || '—' }}</dd></div>
+                  <div><dt>Responsabilidades</dt><dd>{{ f.responsabilidades.join(', ') || '—' }}</dd></div>
+                  <div><dt>Vigilancia</dt><dd>{{ f.vigilada_supersociedades ? 'Supersociedades' : '' }}{{ f.vigilada_supersociedades && f.vigilada_supervigilancia ? ' · ' : '' }}{{ f.vigilada_supervigilancia ? 'Supervigilancia' : '' }}{{ !f.vigilada_supersociedades && !f.vigilada_supervigilancia ? 'Ninguna' : '' }}</dd></div>
+                </dl>
+              </div>
+              <div class="fin-aviso fin-aviso--info"><mat-icon>admin_panel_settings</mat-icon><span>Crear empresas es solo para administradores de Contabilidad. Se registra en la bitácora y se le aplica el paquete base en la misma operación.</span></div>
+              @if (errorAlta()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorAlta() }}</span></div> }
+            }
+          }
+        </div>
+
+        <div class="fin-card__pie">
+          <button type="button" class="fin-btn fin-btn--fantasma emp-cancelar" (click)="cerrarAsistente()">Cancelar</button>
+          @if (paso() > 1) { <button type="button" class="fin-btn" (click)="anterior()"><mat-icon>arrow_back</mat-icon> Anterior</button> }
+          @if (paso() < 4) {
+            <button type="button" class="fin-btn fin-btn--primario" (click)="siguiente()" [disabled]="!pasoValido()">Siguiente <mat-icon>arrow_forward</mat-icon></button>
+          } @else {
+            <button type="button" class="fin-btn fin-btn--exito" (click)="crear()" [disabled]="creando()"><mat-icon>{{ creando() ? 'hourglass_top' : 'rocket_launch' }}</mat-icon> Crear empresa</button>
+          }
+        </div>
+      }
+    </section>
+  }
+
+  @if (ctx.empresa(); as e) {
+    @let f = fiscal();
+    <section class="fin-card" aria-labelledby="emp-fiscal-titulo">
+      <div class="fin-card__cab">
+        <h2 id="emp-fiscal-titulo"><mat-icon>badge</mat-icon> Datos fiscales de {{ e.nombre_corto }}</h2>
+      </div>
+      <div class="fin-card__cuerpo">
+        <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>Los declaran los documentos electrónicos. Cópielos del RUT y del registro mercantil: Contabilidad no los deduce.</span></div>
+        <div class="emp-fiscal">
+          <label class="fin-campo"><span>Tipo de persona</span>
+            <select class="fin-input" [disabled]="!esAdmin()" [value]="f.tipo_persona" (change)="ponerFiscal('tipo_persona', $any($event.target).value)">
+              <option value="">Sin definir</option>
+              <option value="1">Jurídica y asimiladas</option>
+              <option value="2">Natural y asimiladas</option>
+            </select></label>
+          <label class="fin-campo"><span>Matrícula mercantil</span>
+            <input class="fin-input fin-mono" maxlength="12" [disabled]="!esAdmin()" [value]="f.matricula_mercantil" (input)="ponerFiscal('matricula_mercantil', $any($event.target).value)" /></label>
+          <label class="fin-campo"><span>Código postal</span>
+            <input class="fin-input fin-mono" maxlength="6" inputmode="numeric" [disabled]="!esAdmin()" [value]="f.codigo_postal" (input)="ponerFiscal('codigo_postal', $any($event.target).value)" /></label>
+        </div>
+        @if (errorFiscal(); as m) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ m }}</span></div> }
+        @if (avisoFiscal(); as m) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ m }}</span></div> }
+      </div>
+      <div class="fin-card__pie">
+        <button type="button" class="fin-btn fin-btn--primario" [disabled]="guardandoFiscal() || !esAdmin()" (click)="guardarFiscal()"><mat-icon>save</mat-icon> Guardar</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Empresas visibles ═══════════════════════════════════════════════ -->
+  <div class="emp-grid">
+    @for (e of empresasOrdenadas(); track e.id) {
+      @let actual = e.id === ctx.empresaId();
+      <article class="fin-card emp-tarjeta" [class.emp-tarjeta--actual]="actual" [style.--emp-color]="e.color || 'var(--primary)'">
+        <span class="emp-tarjeta__barra" aria-hidden="true"></span>
+        <div class="emp-tarjeta__cab">
+          <div class="emp-tarjeta__nombre">
+            <strong>{{ e.nombre_corto }}</strong>
+            <span>{{ e.razon_social }}</span>
+          </div>
+          @if (actual) { <span class="fin-chip fin-chip--info"><mat-icon>radio_button_checked</mat-icon> Actual</span> }
+        </div>
+        <div class="emp-tarjeta__nit fin-mono">NIT {{ nit(e.nit, e.dv) }}</div>
+        <div class="emp-tarjeta__chips">
+          <span class="fin-chip">{{ nombreSector(e.sector) }}</span>
+          <span class="fin-chip">{{ nombreMarco(e.marco_niif) }}</span>
+          @if (e.sandbox) { <span class="fin-chip fin-chip--violeta"><mat-icon>science</mat-icon> Pruebas</span> }
+          <span [class]="e.estado_alta === 'OPERATIVA' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ e.estado_alta === 'OPERATIVA' ? 'Operativa' : 'En configuración' }}</span>
+        </div>
+        <dl class="emp-tarjeta__datos">
+          <div><dt>Código</dt><dd class="fin-mono">{{ e.codigo }}</dd></div>
+          <div><dt>Paquete base</dt><dd class="fin-mono">{{ e.paquete_base ?? '—' }}</dd></div>
+          <div><dt>Vigilancia</dt><dd>{{ e.vigilada_supervigilancia ? 'Supervigilancia' : '' }}{{ e.vigilada_supervigilancia && e.vigilada_supersociedades ? ' · ' : '' }}{{ e.vigilada_supersociedades ? 'Supersociedades' : '' }}{{ !e.vigilada_supervigilancia && !e.vigilada_supersociedades ? '—' : '' }}</dd></div>
+          <div><dt>Contacto</dt><dd>{{ e.email ?? '—' }}</dd></div>
+        </dl>
+        <div class="emp-tarjeta__pie">
+          @if (actual) {
+            <button type="button" class="fin-btn fin-btn--sm" (click)="trabajarCon(e)"><mat-icon>space_dashboard</mat-icon> Ir al inicio</button>
+          } @else {
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="trabajarCon(e)"><mat-icon>login</mat-icon> Trabajar con esta</button>
+          }
+        </div>
+      </article>
+    } @empty {
+      <div class="fin-card"><div class="fin-vacio"><mat-icon>domain_disabled</mat-icon><h3>No tiene empresas asignadas</h3><span>Pida acceso a un administrador o cree la primera con el asistente.</span></div></div>
+    }
+  </div>
+</div>

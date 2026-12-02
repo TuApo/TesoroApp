@@ -5,6 +5,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Observable, Subscription } from 'rxjs';
+import { SonidoService } from '../../../../core/sonido/sonido.service';
 import {
   DocumentRef, DynamicField, FieldMode, FieldValue,
   asDocumentRefs, fileExtension, validateFieldValue,
@@ -182,6 +183,7 @@ export class SignatureFieldComponent implements OnChanges, OnDestroy {
   @Output() valueChange = new EventEmitter<FieldValue>();
 
   private readonly http = inject(HttpClient);
+  private readonly sonido = inject(SonidoService);
 
   // Estado de UI (signals: los callbacks async de canvas/HTTP refrescan la vista en OnPush)
   readonly hasStrokes = signal(false);
@@ -305,6 +307,7 @@ export class SignatureFieldComponent implements OnChanges, OnDestroy {
       if (!blob) {
         this.uploading.set(false);
         this.uploadError.set('No se pudo generar la imagen de la firma.');
+        this.sonido.tocar('escaneo-falla');
         return;
       }
       const file = new File([blob], 'firma.png', { type: 'image/png' });
@@ -312,6 +315,7 @@ export class SignatureFieldComponent implements OnChanges, OnDestroy {
       if (clientError) {
         this.uploading.set(false);
         this.uploadError.set(clientError);
+        this.sonido.tocar('escaneo-falla');
         return;
       }
       this.uploadSub?.unsubscribe();
@@ -320,11 +324,13 @@ export class SignatureFieldComponent implements OnChanges, OnDestroy {
           this.uploading.set(false);
           this.value = ref; // UNA referencia: objeto, no array
           this.valueChange.emit(ref);
+          this.sonido.tocar('escaneo-ok');
         },
         error: () => {
           // Fail-closed: sin referencia; el trazo queda en el lienzo para reintentar
           this.uploading.set(false);
           this.uploadError.set('No se pudo subir la firma. Verifica tu conexión e intenta de nuevo.');
+          this.sonido.tocar('escaneo-falla');
         },
       });
     }, 'image/png');

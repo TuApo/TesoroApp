@@ -1,0 +1,323 @@
+<div class="asistente">
+  <header class="cab">
+    <div class="cab__icono" [class.cab__icono--carpeta]="clase() === 'carpeta'">
+      <mat-icon>{{ clase() === 'carpeta' ? 'create_new_folder' : 'note_add' }}</mat-icon>
+    </div>
+    <div class="cab__texto">
+      <h2>
+        @if (editando) { Editar «{{ data.editar!.name }}» }
+        @else if (clase() === 'carpeta') { Nueva carpeta }
+        @else { Nuevo tipo de documento }
+      </h2>
+      <p class="cab__ubicacion"><mat-icon>place</mat-icon><span class="truncar">{{ ubicacionElegida() }}</span></p>
+    </div>
+    <button mat-icon-button type="button" (click)="cancelar()" aria-label="Cerrar" [disabled]="guardando()"><mat-icon>close</mat-icon></button>
+  </header>
+
+  @if (pasos().length > 1) {
+    <nav class="pasos" aria-label="Pasos">
+      @for (p of pasos(); track p; let i = $index) {
+        <button type="button" class="paso" [class.paso--actual]="paso() === p" [class.paso--hecho]="i < indice() && completo(p)"
+                (click)="ir(p)" [attr.aria-current]="paso() === p ? 'step' : null">
+          <span class="paso__n">
+            @if (i < indice() && completo(p)) { <mat-icon>check</mat-icon> } @else { {{ i + 1 }} }
+          </span>
+          <span class="paso__txt"><b>{{ PASOS[p].titulo }}</b><small>{{ PASOS[p].ayuda }}</small></span>
+        </button>
+      }
+    </nav>
+  }
+
+  <mat-dialog-content class="cuerpo">
+    <form [formGroup]="form" (ngSubmit)="siguiente()">
+
+      <!-- 1. Qué es -->
+      @if (paso() === 'que') {
+        @if (!editando) {
+          <fieldset class="bloque">
+            <legend>¿Qué vas a crear?</legend>
+            <div class="clases">
+              <label class="opcion" [class.opcion--activa]="clase() === 'documento'">
+                <input type="radio" formControlName="clase" value="documento" />
+                <mat-icon>description</mat-icon>
+                <span><b>Tipo de documento</b><small>Aquí se guardan archivos (un contrato, una minuta, una factura).</small></span>
+              </label>
+              <label class="opcion" [class.opcion--activa]="clase() === 'carpeta'">
+                <input type="radio" formControlName="clase" value="carpeta" />
+                <mat-icon>folder</mat-icon>
+                <span><b>Carpeta</b><small>Solo agrupa otros tipos; no recibe archivos.</small></span>
+              </label>
+            </div>
+          </fieldset>
+        }
+
+        <div class="rejilla">
+          <mat-form-field appearance="outline" class="col-2">
+            <mat-label>Nombre</mat-label>
+            <input matInput formControlName="name" autocomplete="off"
+                   [placeholder]="clase() === 'carpeta' ? 'Ej: Contratación' : 'Ej: Contrato de trabajo'" />
+            <mat-hint>{{ editando ? 'Cambia el nombre que se ve; el nombre base «' + (data.editar!.nombre_base ?? '') + '» no se toca.' : 'Así lo verá la gente en TuApo.' }}</mat-hint>
+          </mat-form-field>
+          @if (data.editar?.codigo; as codigo) {
+            <mat-form-field appearance="outline">
+              <mat-label>Código</mat-label>
+              <input matInput [value]="codigo" disabled />
+              <mat-hint>Lo comparten otros módulos: no se cambia.</mat-hint>
+            </mat-form-field>
+          }
+
+          <mat-form-field appearance="outline">
+            <mat-label>Dónde va</mat-label>
+            <mat-select formControlName="padreId">
+              @for (u of ubicaciones; track u.id) {
+                <mat-option [value]="u.id">
+                  <span [style.padding-left.px]="u.nivel ? (u.nivel - 1) * 12 : 0">{{ u.nivel ? u.etiqueta.split(' › ').slice(-1)[0] : u.etiqueta }}</span>
+                </mat-option>
+              }
+            </mat-select>
+            <mat-hint>{{ editando ? 'La ubicación no se cambia al editar.' : 'En la raíz o dentro de una carpeta.' }}</mat-hint>
+          </mat-form-field>
+        </div>
+
+        @if (clase() === 'carpeta' && !editando) {
+          <p class="nota"><mat-icon>info</mat-icon><span>Después podrás agregar tipos de documento dentro de esta carpeta.</span></p>
+        }
+      }
+
+      <!-- 2. De dónde llega -->
+      @if (paso() === 'fuente') {
+        <p class="intro">Elige cómo llega a TuApo lo que se guarda con este tipo. Queda como documentación: cualquiera sabrá dónde se registra.</p>
+        <div class="fuentes" role="radiogroup" aria-label="De dónde llega">
+          @for (f of FUENTES; track f.tipo) {
+            <button type="button" class="fuente" role="radio" [attr.aria-checked]="form.controls.fuenteTipo.value === f.tipo"
+                    [class.fuente--activa]="form.controls.fuenteTipo.value === f.tipo" [class]="'f-' + f.tipo" (click)="elegirFuente(f.tipo)">
+              <mat-icon>{{ f.icono }}</mat-icon>
+              <span><b>{{ f.titulo }}</b><small>{{ f.ayuda }}</small></span>
+            </button>
+          }
+        </div>
+
+        @switch (form.controls.fuenteTipo.value) {
+          @case ('MODULO') {
+            <div class="rejilla detalle-fuente">
+              <mat-form-field appearance="outline" class="col-2">
+                <mat-label>¿Qué pantalla o proceso lo guarda?</mat-label>
+                <mat-icon matPrefix>hub</mat-icon>
+                <input matInput formControlName="pantalla" [matAutocomplete]="autoPantallas" (input)="alEscribirPantalla()"
+                       placeholder="Busca en tu menú de TuApo…" />
+                <mat-autocomplete #autoPantallas="matAutocomplete" (optionSelected)="elegirPantalla($event.option.value)">
+                  @for (p of pantallasFiltradas(); track p.ruta) {
+                    <mat-option [value]="p.etiqueta"><span>{{ p.etiqueta }}</span></mat-option>
+                  }
+                </mat-autocomplete>
+                <mat-hint>{{ form.controls.ruta.value ? 'Se enlazará con ' + form.controls.ruta.value : 'Si no está en el menú, escríbelo.' }}</mat-hint>
+              </mat-form-field>
+              <div class="interruptor col-2"><mat-slide-toggle formControlName="automatico" color="primary"><span class="interruptor__txt"><b>Se guarda solo</b><small>El proceso lo guarda sin que nadie lo suba a mano.</small></span></mat-slide-toggle></div>
+            </div>
+          }
+          @case ('FORMULARIO') {
+            <div class="rejilla detalle-fuente">
+              @if (formularioLibre()) {
+                <mat-form-field appearance="outline" class="col-2">
+                  <mat-label>Nombre del formulario</mat-label>
+                  <mat-icon matPrefix>dynamic_form</mat-icon>
+                  <input matInput formControlName="formularioNombre" maxlength="200" />
+                  <mat-hint>No pudimos traer la lista de formularios: escríbelo.</mat-hint>
+                </mat-form-field>
+              } @else {
+                <mat-form-field appearance="outline" class="col-2">
+                  <mat-label>Formulario</mat-label>
+                  <mat-icon matPrefix>dynamic_form</mat-icon>
+                  <mat-select formControlName="formularioId">
+                    <mat-option [value]="TODOS">Todos los formularios</mat-option>
+                    @for (fm of listaFormularios() ?? []; track fm.id) {
+                      <mat-option [value]="'' + fm.id">{{ fm.title }}</mat-option>
+                    }
+                  </mat-select>
+                  @if (listaFormularios() === null) { <mat-hint>Cargando formularios…</mat-hint> }
+                  @else { <mat-hint>Lo que se adjunte en ese formulario se guarda con este tipo.</mat-hint> }
+                </mat-form-field>
+              }
+            </div>
+          }
+          @case ('PERIODICO') {
+            <div class="rejilla detalle-fuente">
+              <mat-form-field appearance="outline">
+                <mat-label>¿Cada cuánto?</mat-label>
+                <mat-select formControlName="frecuencia">
+                  @for (fr of FRECUENCIAS; track fr.valor) { <mat-option [value]="fr.valor">{{ fr.texto }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>¿Qué lo genera? (opcional)</mat-label>
+                <input matInput formControlName="pantalla" [matAutocomplete]="autoPantallas2" (input)="alEscribirPantalla()"
+                       placeholder="Busca en tu menú de TuApo…" />
+                <mat-autocomplete #autoPantallas2="matAutocomplete" (optionSelected)="elegirPantalla($event.option.value)">
+                  @for (p of pantallasFiltradas(); track p.ruta) { <mat-option [value]="p.etiqueta"><span>{{ p.etiqueta }}</span></mat-option> }
+                </mat-autocomplete>
+              </mat-form-field>
+              <div class="interruptor col-2"><mat-slide-toggle formControlName="automatico" color="primary"><span class="interruptor__txt"><b>Lo genera TuApo solo</b><small>Apágalo si alguien lo produce afuera y lo trae cada período.</small></span></mat-slide-toggle></div>
+            </div>
+          }
+          @case ('CARGUE') {
+            <p class="nota"><mat-icon>upload_file</mat-icon><span>Se sube en <b>Gestión Documental › Cargue Documentos</b>.</span></p>
+          }
+          @case ('FORANEO') {
+            <div class="rejilla detalle-fuente">
+              <mat-form-field appearance="outline" class="col-2">
+                <mat-label>¿De qué sistema viene?</mat-label>
+                <mat-icon matPrefix>cloud_sync</mat-icon>
+                <input matInput formControlName="sistema" placeholder="Ej: Avancys, correo de facturación, portal del cliente" />
+              </mat-form-field>
+            </div>
+          }
+        }
+
+        @if (form.controls.fuenteTipo.value) {
+          <mat-form-field appearance="outline" class="w-todo mt">
+            <mat-label>Nota para quien lo consulte (opcional)</mat-label>
+            <textarea matInput formControlName="detalle" rows="2" maxlength="500"
+                      placeholder="Ej: lo adjunta el supervisor al cerrar la visita"></textarea>
+          </mat-form-field>
+        }
+      }
+
+      <!-- 3. Reglas -->
+      @if (paso() === 'reglas') {
+        <p class="nota nota--aviso"><mat-icon>info</mat-icon><span>Vencimiento, condiciones y exigido se guardan como definición; todavía no se aplican al cargar.</span></p>
+        <fieldset class="bloque">
+          <legend>¿Vence?</legend>
+          <div class="rejilla">
+            <mat-form-field appearance="outline" class="col-2">
+              <mat-label>Vencimiento</mat-label>
+              <mat-select formControlName="renewal_mode">
+                <mat-option value="NONE">No vence</mat-option>
+                <mat-option value="FIXED_PERIOD">Vence unos días después de subirlo</mat-option>
+                <mat-option value="ANNUAL">Vence el mismo día cada año</mat-option>
+                <mat-option value="CUSTOM_DATE">Quien lo sube escribe la fecha</mat-option>
+              </mat-select>
+            </mat-form-field>
+            @if (form.controls.renewal_mode.value === 'FIXED_PERIOD') {
+              <mat-form-field appearance="outline">
+                <mat-label>Días de vigencia</mat-label>
+                <input matInput type="number" min="1" formControlName="validity_days" placeholder="365" />
+              </mat-form-field>
+            }
+            @if (form.controls.renewal_mode.value === 'ANNUAL') {
+              <mat-form-field appearance="outline">
+                <mat-label>Día de vencimiento (MM-DD)</mat-label>
+                <input matInput formControlName="annual_expiry_date" placeholder="03-31" maxlength="5" />
+              </mat-form-field>
+            }
+            @if (form.controls.renewal_mode.value !== 'NONE') {
+              <mat-form-field appearance="outline">
+                <mat-label>Avisar con (días de anticipación)</mat-label>
+                <input matInput type="number" min="0" formControlName="alert_before_days" placeholder="30" />
+              </mat-form-field>
+              <div class="avisos col-2">
+                <div class="interruptor"><mat-slide-toggle formControlName="alert_dashboard" color="primary"><span class="interruptor__txt"><b>Aviso en TuApo</b></span></mat-slide-toggle></div>
+                <div class="interruptor"><mat-slide-toggle formControlName="alert_email" color="primary"><span class="interruptor__txt"><b>Aviso por correo</b></span></mat-slide-toggle></div>
+              </div>
+            }
+          </div>
+        </fieldset>
+
+        <div class="rejilla">
+          <div class="interruptor"><mat-slide-toggle formControlName="is_required" color="primary"><span class="interruptor__txt"><b>Exigido al personal</b><small>Definición: la auditoría usa todavía sus propios exigidos.</small></span></mat-slide-toggle></div>
+          <div class="interruptor"><mat-slide-toggle formControlName="leer_texto" color="primary"><span class="interruptor__txt"><b>Leer el texto (OCR)</b><small>{{ data.editar?.codigo ? 'Lo fija la parametrización de este tipo.' : 'Se guarda en el tipo; hoy solo lo respeta la carga por carpeta.' }}</small></span></mat-slide-toggle></div>
+        </div>
+
+        <mat-expansion-panel class="avanzado">
+          <mat-expansion-panel-header>
+            <mat-panel-title><mat-icon>rule</mat-icon> Condiciones al recibirlo (opcional)</mat-panel-title>
+          </mat-expansion-panel-header>
+          <div class="rejilla">
+            <div class="interruptor"><mat-slide-toggle formControlName="requires_photo" color="primary"><span class="interruptor__txt"><b>Debe traer foto</b></span></mat-slide-toggle></div>
+            <div class="interruptor"><mat-slide-toggle formControlName="requires_signature" color="primary"><span class="interruptor__txt"><b>Debe traer firma</b></span></mat-slide-toggle></div>
+            <mat-form-field appearance="outline"><mat-label>Mínimo de páginas</mat-label><input matInput type="number" min="1" formControlName="min_pages" /></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Máximo de páginas</mat-label><input matInput type="number" min="1" formControlName="max_pages" /></mat-form-field>
+            <mat-form-field appearance="outline" class="col-2">
+              <mat-label>Datos que debe tener</mat-label>
+              <mat-chip-grid #gridCampos>
+                @for (c of camposObligatorios(); track c) {
+                  <mat-chip-row (removed)="quitarCampo(c)">{{ c }}<button matChipRemove [attr.aria-label]="'Quitar ' + c"><mat-icon>cancel</mat-icon></button></mat-chip-row>
+                }
+                <input placeholder="cédula, nombre, fecha… (Enter)" [matChipInputFor]="gridCampos" [matChipInputSeparatorKeyCodes]="separadores" (matChipInputTokenEnd)="agregarCampo($event)" />
+              </mat-chip-grid>
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="col-2">
+              <mat-label>Frases que debe contener</mat-label>
+              <mat-chip-grid #gridFrases>
+                @for (c of frases(); track c) {
+                  <mat-chip-row (removed)="quitarFrase(c)">{{ c }}<button matChipRemove [attr.aria-label]="'Quitar ' + c"><mat-icon>cancel</mat-icon></button></mat-chip-row>
+                }
+                <input placeholder="Ej: Ministerio de Defensa (Enter)" [matChipInputFor]="gridFrases" [matChipInputSeparatorKeyCodes]="separadores" (matChipInputTokenEnd)="agregarFrase($event)" />
+              </mat-chip-grid>
+            </mat-form-field>
+            <div class="interruptor col-2"><mat-slide-toggle formControlName="block_on_failure" color="warn"><span class="interruptor__txt"><b>Rechazar si no cumple</b><small>Definición: la carga todavía no rechaza por esto.</small></span></mat-slide-toggle></div>
+          </div>
+        </mat-expansion-panel>
+      }
+
+      <!-- 4. Ejemplo -->
+      @if (paso() === 'referencia') {
+        <p class="intro">Sube uno o varios documentos reales de este tipo. El clasificador de paquetes los usa para reconocerlo, y sirven de modelo para quien lo consulte.</p>
+        @if (!data.puedeReferencias) {
+          <p class="nota nota--aviso"><mat-icon>lock</mat-icon><span>Subir ejemplos es de jefe de área o administración. Puedes guardar el tipo; ellos pueden agregarlos después.</span></p>
+        } @else {
+          @if (data.editar?.referencias) {
+            <p class="nota nota--ok"><mat-icon>check_circle</mat-icon><span>Ya tiene {{ data.editar!.referencias }} {{ data.editar!.referencias === 1 ? 'documento' : 'documentos' }} de referencia. Puedes agregar más.</span></p>
+          } @else if (editando && !archivos().length) {
+            <p class="nota nota--aviso"><mat-icon>image_not_supported</mat-icon><span>No tiene documento de referencia: para reconocerlo solo se cuenta con su nombre y palabras clave. Puedes guardar igual.</span></p>
+          }
+          <label class="soltar" [class.soltar--sobre]="arrastrando()"
+                 (dragover)="$event.preventDefault(); arrastrando.set(true)" (dragleave)="arrastrando.set(false)" (drop)="alSoltar($event)">
+            <input #archivo type="file" multiple [accept]="ACCEPT" (change)="alElegir(archivo)" />
+            <mat-icon>cloud_upload</mat-icon>
+            <b>Arrastra aquí o haz clic para elegir</b>
+            <small>{{ TEXTO_FORMATOS }}</small>
+          </label>
+          @if (rechazados().length) {
+            <ul class="rechazados">@for (r of rechazados(); track r) { <li><mat-icon>error</mat-icon>{{ r }}</li> }</ul>
+          }
+          @if (archivos().length) {
+            <ul class="archivos">
+              @for (f of archivos(); track f.name + f.size) {
+                <li>
+                  <mat-icon>{{ icono(f) }}</mat-icon>
+                  <span class="truncar crece">{{ f.name }}</span>
+                  <small>{{ tamano(f.size) }}</small>
+                  <button mat-icon-button type="button" (click)="quitarArchivo(f)" [attr.aria-label]="'Quitar ' + f.name" [disabled]="guardando()"><mat-icon>close</mat-icon></button>
+                </li>
+              }
+            </ul>
+          }
+        }
+      }
+
+      @if (intentoSiguiente() && faltante(paso()); as falta) {
+        <p class="falta" role="alert"><mat-icon>error_outline</mat-icon>{{ falta }}</p>
+      }
+    </form>
+  </mat-dialog-content>
+
+  @if (subiendo(); as s) {
+    <div class="subida">
+      <span>Subiendo ejemplo {{ s.hecho + 1 }} de {{ s.total }}…</span>
+      <mat-progress-bar mode="determinate" [value]="s.pct"></mat-progress-bar>
+    </div>
+  }
+
+  <footer class="pie">
+    <button mat-button type="button" (click)="indice() > 0 ? atras() : cancelar()" [disabled]="guardando()">
+      {{ indice() > 0 ? 'Atrás' : 'Cancelar' }}
+    </button>
+    <span class="crece"></span>
+    @if (pasos().length > 1) { <span class="pie__paso">Paso {{ indice() + 1 }} de {{ pasos().length }}</span> }
+    <button mat-flat-button color="primary" type="button" (click)="siguiente()" [disabled]="guardando()">
+      @if (guardando()) { Guardando… }
+      @else if (esUltimo()) { <mat-icon>check</mat-icon> {{ editando ? 'Guardar cambios' : clase() === 'carpeta' ? 'Crear carpeta' : 'Crear tipo' }} }
+      @else { Siguiente <mat-icon iconPositionEnd>arrow_forward</mat-icon> }
+    </button>
+  </footer>
+</div>

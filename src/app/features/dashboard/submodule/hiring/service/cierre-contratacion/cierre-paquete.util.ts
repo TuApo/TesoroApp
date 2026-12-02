@@ -3,7 +3,7 @@ import type { DocumentosResueltos } from '../documentos-parametrizados/documento
 /**
  * Reglas puras del paquete del cierre de contratación (pedido 2026-11-23): el ZIP del día con el
  * reporte de contratación y, por persona, un ZIP «CC1234567.zip» con sus documentos de «Documentos
- * para la finca» en el orden del parametrizador. Aparte del servicio para poder probarse sin red.
+ * para la finca» en el orden del parametrizador, sueltos y además unidos en «CC1234567SEVENET.pdf». Aparte del servicio para poder probarse sin red.
  */
 
 /**
@@ -69,6 +69,14 @@ export function nombreZipPersona(tipoDoc: string | null | undefined, cedula: str
   return `${tipoDocCorto(tipoDoc)}${num}.zip`;
 }
 
+/**
+ * «CC1073788848SEVENET.pdf» (pedido 2026-11-24): tipo de documento + número + SEVENET, el PDF único
+ * con todos los documentos de la persona pegados en orden.
+ */
+export function nombrePdfSevenet(tipoDoc: string | null | undefined, cedula: string): string {
+  return nombreZipPersona(tipoDoc, cedula).replace(/\.zip$/, 'SEVENET.pdf');
+}
+
 /** Texto apto para nombre de archivo: sin tildes, sin / \ : * ? " < > |, máximo 80 caracteres. */
 export function limpiarNombre(s: string): string {
   const t = sinTildes(String(s ?? '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -113,6 +121,8 @@ export interface FilaResumen {
   codigo: string;
   incluidos: number;
   faltan: string[];
+  /** Documentos que no entraron al PDF SEVENET (Word, Excel, dañados); sí van sueltos. */
+  noUnidos?: string[];
   error: string | null;
 }
 
@@ -122,10 +132,12 @@ export function csvResumen(filas: readonly FilaResumen[]): string {
     const s = String(v ?? '');
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const cab = ['ZIP', 'Documento', 'Nombre', 'Código de contrato', 'Documentos incluidos', 'No están en el expediente', 'Error'];
+  const cab = ['ZIP', 'Documento', 'Nombre', 'Código de contrato', 'Documentos incluidos', 'No están en el expediente',
+    'No entraron al PDF SEVENET', 'Error'];
   const lineas = [cab.join(';')];
   for (const f of filas) {
-    lineas.push([f.zip, f.cedula, f.nombre, f.codigo, f.incluidos, f.faltan.join(', '), f.error ?? ''].map(celda).join(';'));
+    lineas.push([f.zip, f.cedula, f.nombre, f.codigo, f.incluidos, f.faltan.join(', '), (f.noUnidos ?? []).join(', '),
+      f.error ?? ''].map(celda).join(';'));
   }
   return '﻿' + lineas.join('\r\n') + '\r\n';
 }

@@ -1,0 +1,155 @@
+<h2 mat-dialog-title class="cm-title">
+  <mat-icon>drive_folder_upload</mat-icon>
+  Carga masiva de soportes EPS
+</h2>
+
+@if (leyendo || consultando || subiendo) {
+  @if (avance.total && (consultando || subiendo)) {
+    <mat-progress-bar mode="determinate" [value]="(avance.hechas / avance.total) * 100"></mat-progress-bar>
+    <div class="cm-avance">
+      {{ consultando ? 'Identificando cédulas' : 'Cargando soportes' }} · {{ avance.hechas }} de {{ avance.total }}
+    </div>
+  } @else {
+    <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+  }
+}
+
+<mat-dialog-content class="cm-body">
+
+  <!-- Tipo de soporte: uno para toda la carga, o según el nombre si el zip trae los 3 mezclados. -->
+  <div class="cm-tipo">
+    <span class="cm-etq">Tipo de soporte</span>
+    <mat-button-toggle-group [(ngModel)]="modo" (ngModelChange)="filas = filas.slice()" [disabled]="subiendo"
+                             class="cm-toggle" hideSingleSelectionIndicator>
+      @for (t of tipos; track t.v) {
+        <mat-button-toggle [value]="t.v" [matTooltip]="t.ayuda">
+          <mat-icon>{{ t.icono }}</mat-icon> {{ t.label }}
+        </mat-button-toggle>
+      }
+      <mat-button-toggle value="NOMBRE"
+        matTooltip="El zip trae los 3 tipos mezclados: el tipo sale del nombre del documento o de su carpeta (remision / respuesta / afiliacion)">
+        <mat-icon>rule</mat-icon> Los 3 según el nombre
+      </mat-button-toggle>
+    </mat-button-toggle-group>
+  </div>
+
+  @if (paso === 'elegir') {
+    <div class="cm-zona" [class.cm-zona--sobre]="arrastrando"
+         (dragover)="alArrastrar($event, true)" (dragleave)="alArrastrar($event, false)" (drop)="alSoltar($event)"
+         (click)="inputArchivos.click()" role="button" tabindex="0" (keydown.enter)="inputArchivos.click()">
+      <mat-icon class="cm-zona-icono">folder_zip</mat-icon>
+      <div class="cm-zona-txt">
+        <strong>Arrastra aquí el .zip</strong> (o haz clic para elegirlo). También sirven varios PDF o imágenes sueltos.
+      </div>
+      <div class="cm-zona-ej">
+        Cada documento debe llevar la <strong>cédula</strong> en el nombre:
+        <code>1067599188_respuesta.pdf</code> · o dentro de una carpeta <code>1067599188/respuesta.pdf</code>
+        @if (modo === 'NOMBRE') {
+          <br>Y el tipo en el nombre o en la carpeta: <code>1067599188_remision.pdf</code>,
+          <code>1067599188_respuesta.pdf</code>, <code>1067599188_afiliacion.pdf</code>
+        }
+      </div>
+    </div>
+    <input #inputArchivos type="file" multiple hidden
+           accept=".zip,application/zip,application/x-zip-compressed,application/pdf,image/*,.msg,.eml"
+           (change)="alElegir($event)">
+
+    @if (filas.length) {
+      <div class="cm-resumen">
+        <span class="cm-chip ok"><mat-icon>description</mat-icon> <strong>{{ totalDocumentos }}</strong> documentos</span>
+        <span class="cm-chip neutro"><strong>{{ cedulasDistintas }}</strong> cédulas distintas</span>
+        @if (totalDocumentos - totalConCedula) {
+          <span class="cm-chip bad"><mat-icon>error_outline</mat-icon> {{ totalDocumentos - totalConCedula }} sin cédula en el nombre</span>
+        }
+        @for (z of zips; track z) { <span class="cm-chip neutro"><mat-icon>folder_zip</mat-icon> {{ z }}</span> }
+      </div>
+    }
+  }
+
+  @for (a of avisos; track a) { <div class="cm-aviso"><mat-icon>warning_amber</mat-icon> {{ a }}</div> }
+
+  @if (paso === 'preview') {
+    <div class="cm-config">
+      <mat-form-field appearance="outline" class="cm-nota">
+        <mat-label>Nota para el trámite (opcional)</mat-label>
+        <input matInput [(ngModel)]="nota" maxlength="500" [disabled]="subiendo || terminado">
+      </mat-form-field>
+      <mat-slide-toggle [(ngModel)]="avanzar" color="primary" [disabled]="subiendo || terminado"
+                        matTooltip="Remisión → remitido · Respuesta → con respuesta · Afiliación → afiliado">
+        Mover el estado del trámite
+      </mat-slide-toggle>
+    </div>
+
+    <div class="cm-resumen">
+      @if (!terminado) {
+        <span class="cm-chip info"><mat-icon>upload</mat-icon>
+          <strong>{{ listos.length }}</strong> listos de {{ personasListas }} persona(s)</span>
+        @for (t of tipos; track t.v) {
+          @if (conteoTipo(t.v)) { <span class="cm-chip neutro">{{ conteoTipo(t.v) }} {{ t.corto }}</span> }
+        }
+      } @else {
+        <span class="cm-chip ok"><mat-icon>check</mat-icon> <strong>{{ conteo('cargado') }}</strong> cargados</span>
+        @if (conteo('error')) { <span class="cm-chip bad">{{ conteo('error') }} no se cargaron</span> }
+      }
+      @if (conteo('sin-cedula')) { <span class="cm-chip bad">{{ conteo('sin-cedula') }} sin cédula</span> }
+      @if (conteo('no-encontrada')) { <span class="cm-chip bad">{{ conteo('no-encontrada') }} cédula no encontrada</span> }
+      @if (conteo('sin-tramite')) {
+        <span class="cm-chip warn" matTooltip="El contrato no tiene trámite EPS abierto (se abre con «Confirmar datos» en Envíos a EPS)">
+          {{ conteo('sin-tramite') }} sin trámite EPS</span>
+      }
+      @if (conteo('sin-tipo')) { <span class="cm-chip warn">{{ conteo('sin-tipo') }} sin tipo reconocido</span> }
+      @if (conteo('muy-grande')) { <span class="cm-chip bad">{{ conteo('muy-grande') }} pasan de 10 MB</span> }
+      @if (conteo('no-admitido')) { <span class="cm-chip neutro">{{ conteo('no-admitido') }} tipo de archivo no admitido</span> }
+      @if (listos.length < filas.length) {
+        <button mat-button class="cm-linkbtn" (click)="copiarProblemas()">copiar los que tienen problema</button>
+      }
+    </div>
+
+    <app-tabla-estandar
+      id="afiliaciones-carga-masiva-soportes"
+      titulo="Carga masiva de soportes EPS"
+      modulo="Afiliaciones"
+      vacio="No hay documentos."
+      [datos]="filas"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [seleccionable]="false">
+      <ng-template tablaCelda="archivo" let-f>
+        <span class="cm-archivo" [matTooltip]="f.ruta">{{ nombreBase(f.ruta) }}</span>
+        @if (f.ruta !== nombreBase(f.ruta)) { <span class="cm-sub">{{ f.ruta }}</span> }
+        @if (f.enviadoComo && f.enviadoComo !== nombreBase(f.ruta)) {
+          <span class="cm-sub">se guardó como {{ f.enviadoComo }}</span>
+        }
+      </ng-template>
+      <ng-template tablaCelda="cedula" let-f>
+        <span class="cm-cedula">{{ f.cedula || '—' }}</span>
+      </ng-template>
+    </app-tabla-estandar>
+  }
+
+</mat-dialog-content>
+
+<mat-dialog-actions class="cm-actions">
+  @if (paso === 'elegir') {
+    <button mat-button [disabled]="!filas.length || leyendo" (click)="quitarTodo()">Quitar todo</button>
+    <span class="cm-spacer"></span>
+    <button mat-button (click)="cerrar()">Cancelar</button>
+    <button mat-flat-button color="primary" [disabled]="!totalConCedula || leyendo || consultando" (click)="identificar()">
+      <mat-icon>{{ consultando ? 'hourglass_top' : 'arrow_forward' }}</mat-icon>
+      <span>{{ consultando ? 'Identificando…' : 'Identificar por cédula' }}</span>
+    </button>
+  } @else {
+    <button mat-stroked-button [disabled]="subiendo" (click)="quitarTodo()">
+      <mat-icon>arrow_back</mat-icon> Otra carga
+    </button>
+    <span class="cm-spacer"></span>
+    <button mat-button [disabled]="subiendo" (click)="cerrar()">{{ terminado ? 'Cerrar' : 'Cancelar' }}</button>
+    @if (!terminado) {
+      <button mat-flat-button color="primary" [disabled]="!listos.length || subiendo" (click)="cargar()">
+        <mat-icon>{{ subiendo ? 'hourglass_top' : 'cloud_upload' }}</mat-icon>
+        <span>{{ subiendo ? ('Cargando… ' + avance.hechas + '/' + avance.total) : ('Cargar ' + listos.length + ' soporte(s)') }}</span>
+      </button>
+    }
+  }
+</mat-dialog-actions>

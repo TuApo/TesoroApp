@@ -1,6 +1,7 @@
 /** Modelos del módulo de parametrización de documentos generados (ms-templates). */
 
-export type ModoPlantilla = 'PDF_FORM' | 'OVERLAY' | 'HTML' | 'RICH';
+/** HTML_EXCEL = las plantillas HTML que genera contratación (se suben por paquete, no desde aquí). */
+export type ModoPlantilla = 'PDF_FORM' | 'OVERLAY' | 'HTML' | 'RICH' | 'HTML_EXCEL';
 export type MotorPlantilla = 'LEGACY' | 'TEMPLATES';
 export type EstadoVersion = 'BORRADOR' | 'PUBLICADA' | 'ARCHIVADA';
 

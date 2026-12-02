@@ -1,5 +1,6 @@
-<!-- Bloqueo: candidato EN ESPERA de vacante o NO APLICA (observación del evaluador) -->
-@if (bloqueado()) {
+<!-- Bloqueo: candidato EN ESPERA de vacante o NO APLICA (observación del evaluador).
+     No toca a Cédula & Huella (sub-pestaña 4): es de Selección y se toma siempre. -->
+@if (bloqueado() && subIdx() !== 4) {
   <div class="bloqueo-espera-banner">
     <mat-icon>hourglass_top</mat-icon>
     <div>
@@ -18,7 +19,7 @@
 
 <!-- Sin animación propia: la del cambio de módulo la pone el pipeline. -->
 <mat-tab-group class="tab-group" animationDuration="0ms"
-  [class.bloqueado-espera]="bloqueado()"
+  [class.bloqueado-espera]="bloqueado() && subIdx() !== 4"
   [selectedIndex]="subIdx()" (selectedIndexChange)="subIdx.set($event)">
 
   <!-- TAB 1 ▸ Pago y Transporte -->
@@ -31,7 +32,7 @@
       <div class="tab-content-scrollable" [formGroup]="pagoTransporteForm"
            (focusout)="autoPago.alSalirDeCampo()">
         <h3 class="hq-seccion">Contratación</h3>
-        <p class="hq-seccion-nota">Temporal, empresa usuaria, cargo y salario los decide la vacante y se muestran resueltos.</p>
+        <p class="hq-seccion-nota">Temporal, empresa usuaria, cargo y salario los decide la vacante y se muestran resueltos. La forma de pago, la cuenta y el seguro funerario se responden en Selección › Remisión.</p>
         <div class="grid-managerial">
         <mat-form-field appearance="outline" class="example-full-width"
           [class.campo-completo]="campoCompleto('temporal')">
@@ -59,11 +60,19 @@
         <mat-form-field appearance="outline" class="example-full-width"
           [class.campo-completo]="campoCompleto('fechaIngreso')">
           <mat-label>Fecha de Ingreso</mat-label>
-          <input matInput [matDatepicker]="pickerIngreso" formControlName="fechaIngreso">
+          <!-- (dateChange): al elegir el día o al salir del campo; avisa si deja de
+               coincidir con la ARL (una vez por cambio, no por tecla). -->
+          <input matInput [matDatepicker]="pickerIngreso" formControlName="fechaIngreso"
+                 (dateChange)="alCambiarFechaIngreso()">
           <mat-datepicker-toggle matSuffix [for]="pickerIngreso"></mat-datepicker-toggle>
           <mat-datepicker #pickerIngreso></mat-datepicker>
+          <!-- ARL (V74): la afiliación debe iniciar el día del ingreso. Manda sobre la traza. -->
           <!-- Traza: al cambiarla, la vacante conserva la suya y aquí se ve cuál era. -->
-          @if (fechaIngresoEditada()) {
+          @if (inicioArlDistinto(); as inicioArl) {
+            <mat-hint class="hq-arl-no-coincide">
+              No coincide con la ARL, que inicia el {{ inicioArl }}.
+            </mat-hint>
+          } @else if (fechaIngresoEditada()) {
             <mat-hint class="hq-traza">
               La vacante proponía {{ fechaIngresoVacante | date:'dd/MM/yyyy' }}; el contrato
               guarda esta. La vacante no se modifica.
@@ -72,105 +81,17 @@
             <mat-hint>Se propone desde la vacante. Editarla no cambia la vacante.</mat-hint>
           }
         </mat-form-field>
-        <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('fechaContrato')">
-          <mat-label>Fecha de Contrato</mat-label>
-          <input matInput [matDatepicker]="pickerContrato" formControlName="fechaContrato">
-          <mat-datepicker-toggle matSuffix [for]="pickerContrato"></mat-datepicker-toggle>
-          <mat-datepicker #pickerContrato></mat-datepicker>
+        <!-- 2026-11-25: la Fecha Firma de Contrato ya no se escribe: se llena sola con el día en que el
+             trabajador firma el contrato (correo u oficina). Solo se muestra. -->
+        <mat-form-field appearance="outline" class="example-full-width">
+          <mat-label>Fecha Firma de Contrato</mat-label>
+          <input matInput readonly tabindex="-1"
+            [value]="pagoTransporteForm.get('fechaContrato')?.value || 'Aún no ha firmado el contrato'">
+          <mat-hint>Se llena sola el día en que el trabajador firma el contrato.</mat-hint>
         </mat-form-field>
-        <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('formaPago')">
-          <mat-label>Forma de Pago</mat-label>
-          <mat-select formControlName="formaPago">
-            <mat-option value="Daviplata">Daviplata</mat-option>
-            <mat-option value="Davivienda cta ahorros">Davivienda cta
-            ahorros</mat-option>
-            <mat-option value="Colpatria cta ahorros">Colpatria cta
-            ahorros</mat-option>
-            <mat-option value="Bancolombia">Bancolombia</mat-option>
-            <mat-option value="Otra">Otra</mat-option>
-          </mat-select>
-        </mat-form-field>
-        @if (pagoTransporteForm.controls['formaPago'].value === 'Otra') {
-          <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('otraFormaPago')">
-            <mat-label>Otra Forma de Pago</mat-label>
-            <input matInput formControlName="otraFormaPago">
-          </mat-form-field>
-        }
-        <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('numeroPagos')">
-          <mat-label>
-            {{ pagoTransporteForm.get('formaPago')?.value === 'Daviplata' ? 'Número de cuenta' : 'Número de tarjeta' }}
-          </mat-label>
-          <input matInput formControlName="numeroPagos" (blur)="verificarTarjeta()">
-          @if (pagoTransporteForm.controls['numeroPagos'].hasError('required')) {
-            <mat-error>
-              Obligatorio.
-            </mat-error>
-          }
-          @if (pagoTransporteForm.controls['numeroPagos'].hasError('tarjetaInexistente')) {
-            <mat-error>
-              Tarjeta no encontrada o no coincide con la identificación.
-            </mat-error>
-          }
-          @if (pagoTransporteForm.controls['numeroPagos'].hasError('noCoincide')) {
-            <mat-error>
-              El número de tarjeta no coincide con la identificación seleccionada.
-            </mat-error>
-          }
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('seguroFunerario')">
-          <mat-label>Seguro Funerario</mat-label>
-
-          <mat-select formControlName="seguroFunerario" (selectionChange)="onSeguroFunerarioChange()">
-            <mat-option [value]="true">SI</mat-option>
-            <mat-option [value]="false">NO</mat-option>
-          </mat-select>
-        </mat-form-field>
-
-        <!-- Valor del seguro. Solo con el seguro en "SI".
-             Los seguros los parametriza el CENTRO DE COSTO: casi todos tienen uno
-             (se resuelve solo y se muestra) y unos pocos tienen dos con importes muy
-             distintos, y ahí hay que elegir: es plata que se le descuenta a la
-             persona y el sistema no puede decidirlo por ella. -->
-        @if (mostrarValorSeguro) {
-          @if (seguroRequiereEleccion) {
-            <mat-form-field appearance="outline" class="example-full-width"
-              [class.campo-completo]="campoCompleto('seguroFunerarioId')">
-              <mat-label>Valor del seguro funerario</mat-label>
-              <mat-select formControlName="seguroFunerarioId">
-                @for (s of segurosDelCentro; track s.id) {
-                  <mat-option [value]="s.id">
-                    {{ s.valor | currency:'COP':'symbol-narrow':'1.0-0' }} — {{ s.nombre }}
-                  </mat-option>
-                }
-              </mat-select>
-              <mat-hint>Este centro de costo tiene {{ segurosDelCentro.length }} seguros: elige cuál aplica.</mat-hint>
-              @if (pagoTransporteForm.controls['seguroFunerarioId'].hasError('required')) {
-                <mat-error>Elige cuál de los seguros aplica.</mat-error>
-              }
-            </mat-form-field>
-          } @else if (valorSeguro !== null) {
-            <mat-form-field appearance="outline" class="example-full-width campo-completo">
-              <mat-label>Valor del seguro funerario</mat-label>
-              <input matInput readonly
-                     [value]="(valorSeguro | currency:'COP':'symbol-narrow':'1.0-0') || ''">
-              <mat-hint>
-                {{ seguroSeleccionado?.nombre || 'Valor con el que se guardó' }}
-                @if (seguroSeleccionado?.periodicidad) { · {{ seguroSeleccionado?.periodicidad }} }
-              </mat-hint>
-            </mat-form-field>
-          } @else {
-            <mat-form-field appearance="outline" class="example-full-width">
-              <mat-label>Valor del seguro funerario</mat-label>
-              <input matInput readonly value="">
-              <mat-hint>El centro de costo aún no tiene seguro parametrizado.</mat-hint>
-            </mat-form-field>
-          }
-        }
+        <!-- Forma de pago, cuenta/tarjeta y seguro funerario se preguntan en Selección ›
+             Remisión (Preguntas al usuario) desde el 29-oct-2026: son obligatorias antes
+             de los Exámenes de ingreso. Siguen en el contrato y en los documentos. -->
         <mat-form-field appearance="outline" class="example-full-width"
           [class.campo-completo]="campoCompleto('salario')">
           <mat-label>Salario</mat-label>
@@ -187,57 +108,108 @@
         </div>
 
         <h3 class="hq-seccion">Centro de costos y transporte</h3>
-        <p class="hq-seccion-nota">Se proponen desde el maestro de centros de costo al digitar el C.Costos.</p>
+        <p class="hq-seccion-nota">Ccostos, empresa, ciudad, sucursal y centro del carné se escriben a mano. Al digitar el Ccostos se proponen sub centro, clasificadores y transporte.</p>
         <div class="grid-managerial">
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('Ccostos')">
+          [class.campo-completo]="campoCompleto('Ccostos')"
+          [class.fe-vacio]="campoVacio('Ccostos')">
           <mat-label>Ccostos</mat-label>
           <input matInput formControlName="Ccostos" (blur)="autollenarDesdeCentroCosto()">
-          <mat-hint>Al salir del campo se prellenan empresa, ciudad y sublabor.</mat-hint>
+          <mat-hint>Se escribe a mano. Al salir se prellenan sub centro y sublabor.</mat-hint>
+        </mat-form-field>
+        <!-- 2026-11-11: el maestro de centros de costo ya no llena estos tres (ver
+             CAMPOS_CENTRO_A_MANO); antes no tenían casilla porque solo los ponía él. -->
+        <mat-form-field appearance="outline" class="example-full-width"
+          [class.campo-completo]="campoCompleto('empresaGrupoElite')">
+          <mat-label>Empresa grupo</mat-label>
+          <input matInput formControlName="empresaGrupoElite" (blur)="alSalirDeEmpresaGrupo()">
+          <mat-hint>Razón social para nómina. De ella sale el código de compañía.</mat-hint>
         </mat-form-field>
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('subCentroCostos')">
+          [class.campo-completo]="campoCompleto('carnetCentroCosto')">
+          <mat-label>Centro de costo del carné</mat-label>
+          <input matInput formControlName="carnetCentroCosto">
+          <mat-hint>Lo que sale como finca en el carné y en el aviso de contrato activo.</mat-hint>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="example-full-width"
+          [class.campo-completo]="campoCompleto('ciudadLabor')">
+          <mat-label>Ciudad</mat-label>
+          <input matInput formControlName="ciudadLabor">
+        </mat-form-field>
+        <!-- El Ccostos solo existe en el maestro para la OTRA temporal (2026-11-09): no se cambia
+             la temporal del proceso ni se toman los datos de ese centro. -->
+        @if (avisoCcostos()) {
+          <p class="obra-aviso" data-testid="aviso-ccostos" role="status">
+            <mat-icon>warning</mat-icon>
+            {{ avisoCcostos() }}
+          </p>
+        }
+        <mat-form-field appearance="outline" class="example-full-width"
+          [class.campo-completo]="campoCompleto('subCentroCostos')"
+          [class.fe-vacio]="campoVacio('subCentroCostos')">
           <mat-label>Sub centro de costos</mat-label>
           <input matInput formControlName="subCentroCostos">
         </mat-form-field>
-        <!-- Grupo de pago: NO se elige aquí (petición del usuario, 2026-09-17). Lo trae la
-             VACANTE a la que se remitió a la persona, que es donde se decide, y de ese mismo
-             grupo salen las fechas de pago y el casino que imprime el contrato. Elegir otro
-             aquí solo dejaría el documento diciendo dos cosas, así que el campo es de solo
-             lectura. `readonly` y no `disabled`: el valor tiene que seguir viajando en el
-             guardado automático, y `disabled` lo sacaría del formulario. -->
+        <!-- Grupo de pago: NO se elige aquí (el usuario, 2026-09-17 y 2026-10-29). Lo trae la
+             REQUISICIÓN elegida en la Remisión, que es donde se decide, y de ese mismo grupo
+             salen las fechas de pago y el casino que imprime el contrato. Si no lo trae, se
+             completa editando la vacante. `readonly` y no `disabled`: el valor tiene que
+             seguir viajando en el guardado automático. -->
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('grupo')">
+          [class.campo-completo]="campoCompleto('grupo')"
+          [class.fe-vacio]="campoVacio('grupo')">
           <mat-label>Grupo</mat-label>
-          <input matInput readonly formControlName="grupo"
-                 [placeholder]="grupoVacante ? '' : 'Lo define la requisición'">
-          @if (ayudaGrupo) {
-            <mat-hint>{{ ayudaGrupo }}</mat-hint>
-          }
+          <input matInput readonly formControlName="grupo" data-testid="grupo-requisicion">
+          <mat-hint>{{ ayudaGrupo }}</mat-hint>
         </mat-form-field>
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('categoria')">
+          [class.campo-completo]="campoCompleto('categoria')"
+          [class.fe-vacio]="campoVacio('categoria')">
           <mat-label>Clasificador 2 · Categoría</mat-label>
           <input matInput formControlName="categoria">
         </mat-form-field>
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('operacion')">
+          [class.campo-completo]="campoCompleto('operacion')"
+          [class.fe-vacio]="campoVacio('operacion')">
           <mat-label>Clasificador 3 · Operación</mat-label>
           <input matInput formControlName="operacion">
         </mat-form-field>
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('sublabor')">
+          [class.campo-completo]="campoCompleto('sublabor')"
+          [class.fe-vacio]="campoVacio('sublabor')">
           <mat-label>Clasificador 4 · Sublabor</mat-label>
           <input matInput formControlName="sublabor">
         </mat-form-field>
+        <!-- Auxilio de transporte y ruta (pedido 2026-10-14): los dos SI/NO se cambian aquí;
+             la vacante (auxilio) y el centro de costo (ruta) solo los proponen. Los dos se
+             guardan en el contrato (el auxilio desde 2026-11-09, ms-hr V80_3) y lo guardado
+             manda al volver a abrir y en la ficha técnica. Con SI aparece
+             al lado el valor mensual del auxilio de transporte del año del contrato (SOLO
+             LECTURA, sin formControl: no viaja en el guardado). El valor de la ruta se quitó
+             de la pantalla a pedido del usuario (2026-10-16): no reponerlo. -->
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('auxilio_transporte')">
+          [class.campo-completo]="campoCompleto('auxilio_transporte')"
+          [class.fe-vacio]="campoVacio('auxilio_transporte')">
           <mat-label>Auxilio de Transporte</mat-label>
-          <input matInput formControlName="auxilio_transporte" type="text">
-          <mat-hint>Auxilio legal. Lo dice la vacante; no es el valor de la ruta.</mat-hint>
+          <mat-select formControlName="auxilio_transporte"
+                      (selectionChange)="elegirAuxilio($event.value)">
+            <mat-option value="Sí">SI</mat-option>
+            <mat-option value="No">NO</mat-option>
+          </mat-select>
+          <mat-hint>Lo propone la vacante; se puede cambiar.</mat-hint>
         </mat-form-field>
+        @if (muestraValorAuxilio) {
+          <mat-form-field appearance="outline" class="example-full-width hq-valor-solo-lectura">
+            <mat-label>Valor auxilio de transporte mensual</mat-label>
+            <input matInput readonly tabindex="-1" data-testid="valor-auxilio"
+                   [value]="textoValorAuxilio" aria-readonly="true">
+            <mat-icon matSuffix>lock</mat-icon>
+            <mat-hint>Auxilio legal del año. No se edita.</mat-hint>
+          </mat-form-field>
+        }
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('usaRuta')">
+          [class.campo-completo]="campoCompleto('usaRuta')"
+          [class.fe-vacio]="campoVacio('usaRuta')">
           <mat-label>¿Usa ruta?</mat-label>
           <mat-select formControlName="usaRuta">
             <mat-option [value]="true">SI</mat-option>
@@ -245,32 +217,45 @@
           </mat-select>
           <mat-hint>Se propone desde el centro de costo. Es por persona.</mat-hint>
         </mat-form-field>
-        @if (pagoTransporteForm.get('usaRuta')?.value === true) {
-          <mat-form-field appearance="outline" class="example-full-width"
-            [class.campo-completo]="campoCompleto('valorTransporte')">
-            <mat-label>Valor del transporte</mat-label>
-            <input matInput formControlName="valorTransporte" thousandSeparator>
-            <mat-hint>Valor de la ruta del centro de costo. Ajustable.</mat-hint>
-          </mat-form-field>
-        }
+        <!-- AFC de la ficha técnica (req. 6, 2026-10-22). Sin nada guardado arranca en PROTECCIÓN (2026-11-11). -->
         <mat-form-field appearance="outline" class="example-full-width"
-          [class.campo-completo]="campoCompleto('porcentajeHorasExtras')">
-          <mat-label>Porcentaje horas extras</mat-label>
-          <input matInput formControlName="porcentajeHorasExtras" type="text">
-          <mat-icon matSuffix
-                    matTooltip="Recargo pactado de horas extras. No tiene relación con el porcentaje de ARL.">
-            info_outline
-          </mat-icon>
-          <mat-hint>Recargo pactado (%). Distinto del porcentaje ARL.</mat-hint>
+          [class.campo-completo]="campoCompleto('cesantias')"
+          [class.fe-vacio]="campoVacio('cesantias')">
+          <mat-label>Fondo de cesantías (AFC)</mat-label>
+          <mat-select formControlName="cesantias" data-testid="fondo-cesantias">
+            @for (f of opcionesCesantias(); track f) {
+              <mat-option [value]="f">{{ f }}</mat-option>
+            }
+          </mat-select>
+          <mat-hint>Por defecto PROTECCIÓN; se puede cambiar.</mat-hint>
         </mat-form-field>
         </div>
 
 
-      <!-- Sin botón "Cargar": cada respuesta se guarda sola. Completo, además,
-           marca contratado y pide el código de contrato. -->
+      <!-- Cada respuesta se guarda sola, pero NO contrata: eso lo hace solo el
+           botón "Contratar" (marca contratado y pide el código de contrato). -->
       <app-auto-guardado-estado style="margin-top: 24px;"
         [estado]="autoPago.estado()" [error]="autoPago.error()"
         (reintentar)="autoPago.ahora()" />
+
+      <div class="hq-contratar">
+        @if (yaContratado()) {
+          <span class="hq-contratado">
+            <mat-icon>verified</mat-icon>
+            Contratado{{ codigoContratoActual() ? ' · contrato ' + codigoContratoActual() : '' }}
+          </span>
+        } @else {
+          <p class="hq-contratar-nota">
+            Lo que llenes se guarda solo, pero la persona <b>no queda contratada</b>
+            hasta que pulses "Contratar".
+          </p>
+          <button mat-flat-button color="primary" type="button"
+                  (click)="contratar()" [disabled]="contratando() || bloqueado()">
+            <mat-icon>how_to_reg</mat-icon>
+            {{ contratando() ? 'Contratando…' : 'Contratar' }}
+          </button>
+        }
+      </div>
     </div>
     </ng-template>
   </mat-tab>
@@ -612,8 +597,14 @@
                                   <small>{{ nav.biometria().foto ? 'Capturada' : 'Sin capturar' }}</small>
                                 </span>
                                 @if (nav.biometria().foto; as u) {
-                                  <img class="bio-prev" [src]="u" alt="Foto del candidato"
-                                       referrerpolicy="no-referrer" />
+                                  <!-- Igual que el documento de identidad: la miniatura
+                                       abre la foto en grande con su "Ver". -->
+                                  <button type="button" class="bio-prev bio-prev-doc bio-prev-doc-mini bio-prev-foto"
+                                          title="Ver foto"
+                                          (click)="verFoto()">
+                                    <img [src]="u" alt="Foto del candidato" referrerpolicy="no-referrer" />
+                                    <span class="bio-prev-doc-ver"><mat-icon>visibility</mat-icon> Ver</span>
+                                  </button>
                                 }
                                 <button type="button" class="bio-btn" (click)="nav.pedirFoto()">
                                   <mat-icon>photo_camera</mat-icon>
@@ -624,7 +615,7 @@
                               <div class="bio-card" [class.bio-lista]="!!nav.biometria().firma">
                                 <span class="bio-icono"><mat-icon>draw</mat-icon></span>
                                 <span class="bio-txt">
-                                  <strong>Firma</strong>
+                                  <strong>Firma <span class="bio-opcional">Opcional</span></strong>
                                   <small>{{ nav.biometria().firma ? 'Registrada' : 'Sin registrar' }}</small>
                                 </span>
                                 @if (nav.biometria().firma; as u) {
@@ -648,19 +639,41 @@
                                 </span>
                                 @if (cedulaDocumentoId() !== null) {
                                   <button type="button" class="bio-prev bio-prev-doc"
+                                          [class.bio-prev-doc-mini]="!!cedulaMiniatura()"
+                                          title="Ver documento"
                                           (click)="verDocumentoIdentidad()">
-                                    <mat-icon>visibility</mat-icon>
-                                    <span>Ver documento</span>
+                                    @if (cedulaMiniatura(); as mini) {
+                                      <img [src]="mini" alt="Miniatura del documento de identidad" />
+                                      <span class="bio-prev-doc-ver"><mat-icon>visibility</mat-icon> Ver</span>
+                                    } @else {
+                                      <mat-icon>visibility</mat-icon>
+                                      <span>Ver documento</span>
+                                    }
                                   </button>
                                 }
                                 <input type="file" hidden accept="application/pdf,image/*"
                                        #cedulaInput (change)="subirCedula($event)" />
-                                <button type="button" class="bio-btn"
-                                        [disabled]="subiendoCedula()"
-                                        (click)="cedulaInput.click()">
-                                  <mat-icon>{{ subiendoCedula() ? 'hourglass_empty' : 'upload_file' }}</mat-icon>
-                                  {{ cedulaSubida() ? 'Reemplazar' : 'Subir documento' }}
-                                </button>
+                                <!-- Dos caminos: la cámara (frente + reverso → el servidor
+                                     arma la hoja carta al 150 %) o un archivo ya escaneado,
+                                     que se guarda tal cual. -->
+                                <div class="bio-acciones">
+                                  @if (cedulaConCamara()) {
+                                    <app-cedula-camara
+                                      [cedula]="cedulaDocs() || null"
+                                      [tipoDoc]="tipoDocDocs()"
+                                      [nombreDocumento]="nombreDocumento()"
+                                      [deshabilitado]="subiendoCedula()"
+                                      (ocupado)="subiendoCedula.set($event)"
+                                      (listo)="alTomarCedulaConCamara($event)" />
+                                  }
+                                  <button type="button" class="bio-btn"
+                                          [class.bio-btn-sec]="cedulaConCamara()"
+                                          [disabled]="subiendoCedula()"
+                                          (click)="cedulaInput.click()">
+                                    <mat-icon>{{ subiendoCedula() ? 'hourglass_empty' : 'upload_file' }}</mat-icon>
+                                    {{ cedulaSubida() ? 'Reemplazar' : 'Subir documento' }}
+                                  </button>
+                                </div>
                               </div>
 
                               <!-- Comprobar que el correo y el WhatsApp EXISTEN:
@@ -669,9 +682,10 @@
                                    avance del paso: un contrato con un correo que
                                    no existe es un contrato sin forma de avisarle
                                    nada a la persona. -->
-                              <div class="bio-card" [class.bio-lista]="correoConfirmado()">
+                              <div class="bio-card" [class.bio-lista]="correoConfirmado() && !correoRebote()?.invalida"
+                                   [class.bio-rebote]="correoRebote()?.invalida">
                                 <span class="bio-icono">
-                                  <mat-icon>{{ correoConfirmado() ? 'mark_email_read' : 'mail' }}</mat-icon>
+                                  <mat-icon>{{ correoRebote()?.invalida ? 'unsubscribe' : correoConfirmado() ? 'mark_email_read' : 'mail' }}</mat-icon>
                                 </span>
                                 <span class="bio-txt">
                                   <strong>Correo</strong>
@@ -679,13 +693,29 @@
                                   <small class="bio-estado">
                                     {{ correoConfirmado() ? 'Comprobado' : 'Sin comprobar' }}
                                   </small>
+                                  @if (textoRebote(); as aviso) {
+                                    <small class="bio-aviso-rebote" [class.leve]="!correoRebote()?.invalida"
+                                           [attr.title]="correoRebote()?.ultimo_detalle || null">
+                                      <mat-icon>error</mat-icon>{{ aviso }}
+                                    </small>
+                                  }
                                 </span>
-                                <button type="button" class="bio-btn"
-                                        [disabled]="!correoDe()"
-                                        (click)="nav.pedirComprobarCorreo()">
-                                  <mat-icon>send</mat-icon>
-                                  {{ correoConfirmado() ? 'Volver a enviar' : 'Comprobar correo' }}
-                                </button>
+                                <span class="bio-acciones">
+                                  <button type="button" class="bio-btn"
+                                          [disabled]="!correoDe()"
+                                          (click)="nav.pedirComprobarCorreo()">
+                                    <mat-icon>send</mat-icon>
+                                    {{ correoConfirmado() ? 'Volver a enviar' : 'Comprobar correo' }}
+                                  </button>
+                                  <!-- El correo se edita en la Entrevista, que está cerrada hasta
+                                       comprobarlo: sin esto un correo mal escrito no tenía arreglo. -->
+                                  <button type="button" class="bio-btn bio-btn-sec"
+                                          [disabled]="guardandoCorreo()"
+                                          (click)="editarCorreo()">
+                                    <mat-icon>edit</mat-icon>
+                                    {{ correoDe() ? 'Corregir correo' : 'Agregar correo' }}
+                                  </button>
+                                </span>
                               </div>
 
                               <div class="bio-card" [class.bio-lista]="whatsappConfirmado()">
@@ -693,7 +723,7 @@
                                   <mat-icon>{{ whatsappConfirmado() ? 'verified' : 'chat' }}</mat-icon>
                                 </span>
                                 <span class="bio-txt">
-                                  <strong>WhatsApp</strong>
+                                  <strong>WhatsApp <span class="bio-opcional">Opcional</span></strong>
                                   <small>{{ whatsappDe() || 'Sin número registrado' }}</small>
                                   <small class="bio-estado">
                                     {{ whatsappConfirmado() ? 'Comprobado' : 'Sin comprobar' }}
@@ -758,7 +788,11 @@
                                       <!-- La imagen va por el gateway con token: tarda un
                                            instante en llegar. Sin este hueco la tarjeta
                                            parpadeaba de vacía a llena. -->
-                                      <div class="huella-cargando">Cargando huella…</div>
+                                      @if (huellaGuardadaFallida('apoyo-laboral')) {
+                                        <div class="huella-cargando">No se pudo cargar la imagen. Recarga la página.</div>
+                                      } @else {
+                                        <div class="huella-cargando">Cargando huella…</div>
+                                      }
                                     }
                                     <button type="button" class="huella-quitar" (click)="borrarHuella('apoyo-laboral')"
                                             title="Quitar la huella del expediente"
@@ -770,6 +804,9 @@
                                     <mat-icon style="font-size:16px;width:16px;height:16px;vertical-align:middle">verified</mat-icon>
                                     Huella guardada en el expediente. Captura de nuevo solo si quieres reemplazarla.
                                   </p>
+                                }
+                                @if (fingerprintImageApoyo || tieneHuellaGuardada('apoyo-laboral')) {
+                                  <ng-container *ngTemplateOutlet="cotejoCedulaTpl; context: { $implicit: 'apoyo-laboral', color: 'primary' }"></ng-container>
                                 }
                                 @if (fingerprintImageApoyo) {
                                   <button mat-stroked-button color="primary" class="view-docs-btn"
@@ -827,7 +864,11 @@
                                     @if (huellaGuardadaDe('tu-alianza'); as guardada) {
                                       <img [src]="guardada" alt="Huella guardada en el expediente">
                                     } @else {
-                                      <div class="huella-cargando">Cargando huella…</div>
+                                      @if (huellaGuardadaFallida('tu-alianza')) {
+                                        <div class="huella-cargando">No se pudo cargar la imagen. Recarga la página.</div>
+                                      } @else {
+                                        <div class="huella-cargando">Cargando huella…</div>
+                                      }
                                     }
                                     <button type="button" class="huella-quitar" (click)="borrarHuella('tu-alianza')"
                                             title="Quitar la huella del expediente"
@@ -840,6 +881,9 @@
                                     Huella guardada en el expediente. Captura de nuevo solo si quieres reemplazarla.
                                   </p>
                                 }
+                                @if (fingerprintImageTuAlianza || tieneHuellaGuardada('tu-alianza')) {
+                                  <ng-container *ngTemplateOutlet="cotejoCedulaTpl; context: { $implicit: 'tu-alianza', color: 'accent' }"></ng-container>
+                                }
                                 @if (fingerprintImageTuAlianza) {
                                   <button mat-stroked-button color="accent" class="view-docs-btn"
                                     (click)="generarPreviewsHuella('tu-alianza')">
@@ -849,6 +893,62 @@
                               </mat-card-content>
                               </mat-card>
                             </div>
+                          </ng-template>
+                          <!-- Cotejo huella del lector ↔ huella impresa en la cédula. Solo informa:
+                               un resultado bajo suele ser la fotocopia (o se capturó otro dedo). -->
+                          <ng-template #cotejoCedulaTpl let-slug let-color="color">
+                            <!-- Sin referencia (ni cédula con huella ni huella de una contratación
+                                 anterior) el backend responde mostrar=false: no se pinta nada. -->
+                            @if (!cotejoOculto(slug)) {
+                            <div class="cotejo-cedula" [attr.data-resultado]="cotejoDe(slug)?.resultado ?? 'PENDIENTE'">
+                              @if (estaCotejando(slug)) {
+                                <p class="cotejo-cedula__estado">
+                                  <mat-icon>hourglass_top</mat-icon> Cotejando la huella…
+                                </p>
+                              } @else if (estaCargandoCotejo(slug)) {
+                                <p class="cotejo-cedula__estado">
+                                  <mat-icon>hourglass_empty</mat-icon> Cargando el cotejo…
+                                </p>
+                              } @else if (cotejoDe(slug); as c) {
+                                @if (cotejoDesactualizado(slug)) {
+                                  <p class="cotejo-cedula__aviso"><mat-icon>update</mat-icon> Hay datos nuevos, vuelve a cotejar.</p>
+                                }
+                                <p class="cotejo-cedula__estado">
+                                  <mat-icon>{{ c.coincide ? 'verified_user' : (c.resultado === 'NO_CONFIRMADO' ? 'help' : 'info') }}</mat-icon>
+                                  <span>
+                                    <strong>{{ c.origen_referencia === 'HUELLA_ANTERIOR' ? 'Cotejo con una contratación anterior:' : 'Cotejo con la cédula:' }}</strong> {{ c.mensaje }}
+                                    @if (c.puntaje !== null) {
+                                      <span class="cotejo-cedula__puntaje">Puntaje {{ c.puntaje }} (coincide desde {{ c.umbral }}).</span>
+                                    }
+                                  </span>
+                                </p>
+                                @if (imagenReferencia(c); as ref) {
+                                  <div class="cotejo-cedula__par">
+                                    <figure>
+                                      <img [src]="ref" [alt]="rotuloReferencia(c)">
+                                      <figcaption>{{ rotuloReferencia(c) }}</figcaption>
+                                    </figure>
+                                    @if (huellaParaCotejo(slug); as lector) {
+                                      <figure>
+                                        <img [src]="lector" alt="Huella capturada">
+                                        <figcaption>Capturada</figcaption>
+                                      </figure>
+                                    }
+                                  </div>
+                                }
+                                <button mat-button [color]="color" type="button" (click)="cotejarHuella(slug)">
+                                  <mat-icon>compare</mat-icon> Volver a cotejar
+                                </button>
+                              } @else {
+                                @if (cotejoDesactualizado(slug)) {
+                                  <p class="cotejo-cedula__aviso"><mat-icon>update</mat-icon> Hay datos nuevos, vuelve a cotejar.</p>
+                                }
+                                <button mat-button [color]="color" type="button" (click)="cotejarHuella(slug)">
+                                  <mat-icon>compare</mat-icon> Cotejar huella
+                                </button>
+                              }
+                            </div>
+                            }
                           </ng-template>
                           </mat-tab>
 

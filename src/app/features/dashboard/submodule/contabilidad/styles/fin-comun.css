@@ -1,0 +1,126 @@
+/*
+ * FinCore · estilos comunes de las pantallas de Contabilidad (se incluyen en el styleUrls de cada
+ * página). Solo tokens del tema (--surface, --text, --border…): funciona en claro y oscuro.
+ * Cifras SIEMPRE tabulares y alineadas a la derecha.
+ */
+
+:host { display: block; }
+
+/* ── Página ─────────────────────────────────────────────────────────────── */
+.fin-pagina { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 40px; max-width: 1680px; margin: 0 auto; }
+.fin-encabezado { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.fin-encabezado h1 { margin: 0; font: 800 24px/1.2 var(--font-sans); color: var(--navy-ink, var(--text)); letter-spacing: -.01em; }
+.fin-encabezado p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; max-width: 780px; }
+/* Acciones de la página: siempre a la derecha, también cuando bajan de línea porque la descripción es larga
+   (antes quedaban a la izquierda en unas pantallas y a la derecha en otras). Orden: actualizar · secundarias · principal. */
+.fin-encabezado__acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; }
+.fin-miga { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-bottom: 2px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+
+/* ── Tarjetas ───────────────────────────────────────────────────────────── */
+.fin-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md, 14px); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); min-width: 0; }
+/* Una tabla suelta dentro de la tarjeta desplaza por sí misma y no empuja la página. */
+.fin-card:has(> .fin-tabla), .fin-card__cuerpo:has(> .fin-tabla) { overflow-x: auto; }
+.fin-card__cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+.fin-card__cab h2, .fin-card__cab h3 { margin: 0; font: 700 15px var(--font-sans); color: var(--text); display: flex; align-items: center; gap: 8px; }
+.fin-card__cab h2 mat-icon, .fin-card__cab h3 mat-icon { font-size: 19px; width: 19px; height: 19px; color: var(--muted); }
+.fin-card__cuerpo { padding: 14px 16px; }
+.fin-card__pie { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.fin-grid { display: grid; gap: 16px; }
+.fin-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fin-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fin-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fin-grid--principal { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .fin-grid--3, .fin-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fin-grid--principal { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .fin-grid--2, .fin-grid--3, .fin-grid--4 { grid-template-columns: minmax(0, 1fr); } .fin-pagina { padding: 14px 12px 32px; } .fin-filtros .fin-campo { flex: 1 1 140px; } }
+
+/* ── Botones ────────────────────────────────────────────────────────────── */
+.fin-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: 600 13px var(--font-sans); cursor: pointer;
+  white-space: nowrap; transition: background .15s, border-color .15s, box-shadow .15s; }
+.fin-btn:hover:not(:disabled) { background: var(--surface-3); }
+.fin-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.fin-btn:disabled { opacity: .5; cursor: not-allowed; }
+.fin-btn mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.fin-btn--primario { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fin-btn--primario:hover:not(:disabled) { background: var(--brand-blue-strong, #1E44C8); }
+/* Verde oscuro para que el texto blanco tenga contraste ≥ 4,5:1 (WCAG AA) en claro y en oscuro; --success (#22C55E) daba 2,3:1. */
+.fin-btn--exito { background: #15803d; border-color: #15803d; color: #fff; }
+.fin-btn--exito:hover:not(:disabled) { background: #166534; border-color: #166534; }
+.fin-btn--peligro { color: var(--danger-fg); border-color: var(--danger-border); background: var(--danger-bg); }
+.fin-btn--fantasma { border-color: transparent; background: transparent; }
+.fin-btn--sm { height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.fin-btn--icono { width: 34px; padding: 0; }
+@media (max-width: 600px) { .fin-btn { height: 42px; } }
+
+/* ── Campos ─────────────────────────────────────────────────────────────── */
+.fin-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fin-campo > span, .fin-campo > label { font: 700 11.5px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.fin-input, .fin-select, .fin-textarea { height: 36px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 10px; background: var(--surface);
+  color: var(--text); font: 500 13.5px var(--font-sans); min-width: 0; width: 100%; box-sizing: border-box; }
+.fin-textarea { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; }
+.fin-input:focus, .fin-select:focus, .fin-textarea:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+.fin-input--num { text-align: right; font-variant-numeric: tabular-nums; }
+.fin-input--error { border-color: var(--danger); }
+.fin-ayuda { font-size: 12px; color: var(--muted); }
+.fin-filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.fin-filtros .fin-campo { flex: 0 1 180px; }
+.fin-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
+
+/* ── Chips y estados ────────────────────────────────────────────────────── */
+.fin-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font: 700 11px var(--font-sans);
+  letter-spacing: .02em; border: 1px solid var(--border); background: var(--surface-3); color: var(--text-2); white-space: nowrap; }
+.fin-chip mat-icon { font-size: 14px; width: 14px; height: 14px; }
+.fin-chip--ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+.fin-chip--warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+.fin-chip--danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+.fin-chip--info { background: var(--info-bg); border-color: var(--info-border); color: var(--info-fg); }
+.fin-chip--violeta { background: var(--violet-bg); border-color: var(--violet-border); color: var(--violet-fg); }
+
+/* ── Cifras ─────────────────────────────────────────────────────────────── */
+.fin-cifra { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.fin-neg { color: var(--danger-fg); }
+.fin-pos { color: var(--ok-fg); }
+.fin-mute { color: var(--muted); }
+.fin-mono { font-family: var(--font-mono); font-size: 12.5px; }
+.fin-enlace { color: var(--link); cursor: pointer; background: none; border: 0; padding: 0; font: inherit; text-align: inherit; overflow-wrap: anywhere; min-width: 0; }
+.fin-enlace:hover { text-decoration: underline; }
+/* Cifra con drill-down: se ve como número y se comporta como enlace. */
+.fin-drill { cursor: pointer; border-radius: 6px; padding: 1px 4px; margin: -1px -4px; transition: background .12s; }
+.fin-drill:hover { background: var(--blue-soft, rgba(43, 89, 240, .08)); color: var(--link); }
+
+/* ── Tabla densa propia (reportes jerárquicos) ──────────────────────────── */
+.fin-tabla-envoltura { overflow: auto; border-radius: 0 0 var(--r-md, 14px) var(--r-md, 14px); }
+.fin-tabla { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.fin-tabla th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--muted); font: 700 11.5px var(--font-sans);
+  text-transform: uppercase; letter-spacing: .05em; text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.fin-tabla th.fin-cifra { text-align: right; }
+.fin-tabla td { padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+.fin-tabla tbody tr:hover td { background: var(--surface-3); }
+.fin-tabla tr.fin-fila--grupo td { font-weight: 700; background: var(--surface-2); }
+.fin-tabla tr.fin-fila--sel td { background: var(--blue-soft, rgba(43, 89, 240, .08)); }
+.fin-tabla tfoot td { position: sticky; bottom: 0; background: var(--surface-2); font-weight: 800; border-top: 2px solid var(--border-strong); }
+
+/* ── KPI ────────────────────────────────────────────────────────────────── */
+.fin-kpi { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.fin-kpi:hover { box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.fin-kpi__nombre { font: 700 12px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; }
+.fin-kpi__valor { font: 800 24px/1.1 var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.fin-kpi__pie { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+
+/* ── Vacíos y carga ─────────────────────────────────────────────────────── */
+.fin-vacio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px 16px; color: var(--muted); text-align: center; }
+.fin-vacio > mat-icon { font-size: 40px; width: 40px; height: 40px; opacity: .6; }
+.fin-vacio h3 { margin: 0; color: var(--text); font: 700 16px var(--font-sans); }
+.fin-esqueleto { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-3), var(--surface-4), var(--surface-3)); background-size: 200% 100%;
+  animation: fin-brillo 1.2s infinite; }
+@keyframes fin-brillo { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ── Avisos ─────────────────────────────────────────────────────────────── */
+.fin-aviso { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; }
+.fin-aviso mat-icon { flex: none; font-size: 20px; width: 20px; height: 20px; }
+.fin-aviso--error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+.fin-aviso--warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+.fin-aviso--ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+.fin-aviso--info { background: var(--info-bg); border-color: var(--info-border); color: var(--info-fg); }
+
+kbd, .fin-kbd { font: 600 11px var(--font-mono); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--muted); }

@@ -1,0 +1,123 @@
+<div class="fd-velo" (click)="cerrar.emit()"></div>
+<section class="fd fd--ancho" role="dialog" aria-modal="true" aria-labelledby="dc-titulo">
+  <header class="fd__cab">
+    <h2 id="dc-titulo"><mat-icon>event_busy</mat-icon> Día cívico {{ anio() }}</h2>
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+  </header>
+
+  <div class="fd__cuerpo">
+    <p class="dc-nota">
+      <mat-icon>info</mat-icon>
+      <span>El día cívico no es festivo: el sector privado trabaja, pero la DIAN no lo cuenta para sus plazos.
+        <strong>Proponer no cambia ningún plazo</strong>; lo confirma otra persona con el documento de la DIAN y solo entonces se recalculan.
+        Procedimiento: docs/procedimiento-dia-civico.md</span>
+    </p>
+
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+    }
+    @if (errorAccion()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorAccion() }}</span></div>
+    }
+    @if (aviso()) {
+      <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>task_alt</mat-icon><span>{{ aviso() }}</span></div>
+    }
+
+    @if (cargando() && !vista()) {
+      <div class="fin-esqueleto" style="width: 60%"></div>
+    } @else if (vista(); as v) {
+      <section class="dc-seccion">
+        <h3>Confirmado</h3>
+        <ul class="dc-lista">
+          @for (c of v.confirmados; track c.fecha) {
+            <li><div class="dc-item"><strong>{{ fechaDia(c.fecha) }} · {{ fechaCorta(c.fecha) }}</strong> <span class="fin-chip fin-chip--warn">No hábil ante la DIAN</span><small>{{ c.nombre }} · {{ c.fuente }}</small></div>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirRetiro(c.fecha)" [attr.aria-label]="'Proponer el retiro del día cívico ' + fechaCorta(c.fecha)"><mat-icon>event_available</mat-icon> Retirar</button></li>
+          } @empty {
+            <li class="fin-ayuda">Ningún día cívico confirmado en {{ anio() }}.</li>
+          }
+        </ul>
+      </section>
+
+      @if (v.candidato; as c) {
+        <section class="dc-seccion">
+          <h3>Candidato</h3>
+          <ul class="dc-lista">
+            <li>
+              <div class="dc-item"><strong>{{ fechaDia(c.fecha) }} · {{ fechaCorta(c.fecha) }}</strong> <span class="fin-chip fin-chip--info">Cívico por confirmar</span><small>{{ c.nota }}</small></div>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="usarCandidato(c.fecha)"><mat-icon>edit_calendar</mat-icon> Usar esta fecha</button>
+            </li>
+          </ul>
+        </section>
+      }
+
+      <section class="dc-seccion">
+        <h3>Propuestas abiertas <span class="fin-chip">{{ v.propuestas.length }}</span></h3>
+        <ul class="dc-lista">
+          @for (p of v.propuestas; track p.id) {
+            <li>
+              <div class="dc-item">
+                <strong>{{ fechaDia(p.fecha) }} · {{ fechaCorta(p.fecha) }}</strong>
+                <span class="fin-chip" [class.fin-chip--danger]="p.accion === 'BAJA'">{{ p.accion === 'BAJA' ? 'Retiro' : 'Alta' }}</span>
+                <small>{{ p.nombre }} · {{ p.fuente }}</small>
+                <small><a class="fin-enlace" [href]="p.url" target="_blank" rel="noopener noreferrer">{{ p.url }}</a></small>
+                <small class="fin-mono">sha256 {{ p.sha256 }}</small>
+                <small>Propuso {{ p.propuesto_por }}, {{ fechaHora(p.propuesto_en) }}</small>
+              </div>
+              <div class="dc-acciones">
+                <span class="dc-envoltura" [matTooltip]="esMia(p) ? 'Quien propone no confirma: debe hacerlo otra persona' : ''">
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="confirmar(p)" [disabled]="esMia(p) || ocupada() === p.id"><mat-icon>task_alt</mat-icon> Confirmar</button>
+                </span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirRechazo(p)" [disabled]="ocupada() === p.id"><mat-icon>block</mat-icon> Rechazar</button>
+              </div>
+              @if (rechazando() === p.id) {
+                <div class="dc-rechazo">
+                  <label class="fin-campo"><span>Motivo del rechazo</span>
+                    <textarea class="fin-textarea" rows="2" maxlength="500" [value]="motivo()" (input)="motivo.set($any($event.target).value)"></textarea>
+                  </label>
+                  <div class="dc-acciones">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="rechazando.set(null)">Cancelar</button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="rechazar(p)" [disabled]="!motivo().trim() || ocupada() === p.id">Rechazar propuesta</button>
+                  </div>
+                </div>
+              }
+            </li>
+          } @empty {
+            <li class="fin-ayuda">No hay propuestas abiertas.</li>
+          }
+        </ul>
+      </section>
+
+      <fieldset class="dc-form">
+        <legend><mat-icon>{{ accion() === 'BAJA' ? 'remove' : 'add' }}</mat-icon> {{ accion() === 'BAJA' ? 'Proponer el retiro' : 'Proponer' }}</legend>
+        @if (accion() === 'BAJA') {
+          <p class="dc-form__ancho fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Propone retirar el día del {{ fechaCorta(fecha()) }}. Anote el documento de la DIAN que lo sustenta; otra persona lo confirma y solo entonces se recalculan los plazos.
+            <button type="button" class="fin-enlace" (click)="cancelarRetiro()">Cancelar el retiro</button></span></p>
+        }
+        <label class="fin-campo">
+          <span>Fecha</span>
+          <input type="date" class="fin-input" [disabled]="accion() === 'BAJA'" [min]="anio() + '-01-01'" [max]="anio() + '-12-31'" [value]="fecha()" (change)="fecha.set($any($event.target).value)" />
+        </label>
+        <label class="fin-campo">
+          <span>Fuente (documento de la DIAN)</span>
+          <input class="fin-input" [value]="fuente()" (input)="fuente.set($any($event.target).value)" placeholder="Ej.: Comunicado DIAN…" />
+        </label>
+        <label class="fin-campo dc-form__ancho">
+          <span>URL (https de dian.gov.co)</span>
+          <input class="fin-input" inputmode="url" [class.fin-input--error]="url().trim() && !urlValida()" [value]="url()" (input)="url.set($any($event.target).value)" placeholder="https://www.dian.gov.co/…" />
+          @if (url().trim() && !urlValida()) { <small class="dc-error">Debe ser un enlace https de dian.gov.co</small> }
+        </label>
+        <label class="fin-campo dc-form__ancho">
+          <span>sha256 del documento</span>
+          <input class="fin-input fin-mono" spellcheck="false" [class.fin-input--error]="sha256().trim() && !shaValido()" [value]="sha256()" (input)="sha256.set($any($event.target).value)" />
+          @if (sha256().trim() && !shaValido()) { <small class="dc-error">Son 64 caracteres hexadecimales</small> }
+        </label>
+        <div class="dc-acciones dc-form__ancho">
+          <button type="button" class="fin-btn fin-btn--primario" (click)="proponer()" [disabled]="!puedeProponer()">
+            <mat-icon>send</mat-icon> {{ ocupada() === 'proponer' ? 'Enviando…' : accion() === 'BAJA' ? 'Proponer retiro' : 'Proponer' }}
+          </button>
+        </div>
+      </fieldset>
+    }
+  </div>
+  <footer class="fd__pie"><button type="button" class="fin-btn" (click)="cerrar.emit()">Cerrar</button></footer>
+</section>

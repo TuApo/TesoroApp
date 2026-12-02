@@ -1,0 +1,115 @@
+<h2 mat-dialog-title class="cpe-titulo"><mat-icon aria-hidden="true">tune</mat-icon> Condiciones de los productos especiales</h2>
+
+<mat-dialog-content class="cpe-contenido">
+  <app-tes-modo-prueba [compacto]="true" />
+
+  @if (!servidorNuevo) {
+    <p class="tes-nota" id="cpe-servidor-viejo">
+      <mat-icon>schedule</mat-icon>
+      <span>Las condiciones nuevas de la reunión del 27-nov (tope general, comparar con el tope de la persona, antigüedad en
+        meses, varios productos por bono…) se activan con la próxima actualización del servidor. Por ahora se cambian estas tres.</span>
+    </p>
+  }
+
+  <form id="cpe-formulario" (submit)="guardar($event)" novalidate autocomplete="off">
+    @for (g of grupos(); track g.id) {
+      <fieldset class="cpe-grupo" [attr.data-grupo]="g.id" [disabled]="guardando()">
+        <legend><mat-icon aria-hidden="true">{{ g.icono }}</mat-icon> {{ g.titulo }}</legend>
+        <div class="cpe-campos">
+          @for (c of g.campos; track c.clave) {
+            @if (comoNumero(c); as n) {
+              <div class="tsr-campo cpe-campo" [class.con-error]="!!errorDe(n.clave)" [class.cpe-cambio]="cambio(n.clave)">
+                <label [for]="'cpe-' + n.clave">{{ n.etiqueta }}</label>
+                <div class="cpe-con-unidad">
+                  @if (n.dinero) { <span class="cpe-unidad" aria-hidden="true">$</span> }
+                  <input [id]="'cpe-' + n.clave" type="text" inputmode="numeric" [value]="texto(n.clave)"
+                         [attr.aria-describedby]="'cpe-' + n.clave + '-ayuda'" [attr.aria-invalid]="!!errorDe(n.clave)"
+                         (input)="escribir(n.clave, $any($event.target).value)" />
+                  @if (n.unidad) { <span class="cpe-unidad">{{ n.unidad }}</span> }
+                </div>
+                <span class="ayuda" [id]="'cpe-' + n.clave + '-ayuda'">{{ ayuda(c) }}</span>
+                @if (errorDe(n.clave); as e) { <span class="tes-error-campo" role="alert">{{ e }}</span> }
+              </div>
+            } @else if (comoSiNo(c); as s) {
+              <div class="cpe-campo cpe-si-no" [class.cpe-cambio]="cambio(s.clave)">
+                <button type="button" class="cpe-interruptor" role="switch" [id]="'cpe-' + s.clave"
+                        [attr.aria-checked]="siNo(s.clave)" [attr.aria-describedby]="'cpe-' + s.clave + '-ayuda'"
+                        (click)="alternar(s.clave)">
+                  <span class="cpe-pista" aria-hidden="true"><span class="cpe-perilla"></span></span>
+                  <span class="cpe-interruptor-texto">
+                    <span class="cpe-interruptor-etiqueta">{{ s.etiqueta }}</span>
+                    <span class="cpe-interruptor-valor">{{ siNo(s.clave) ? 'Sí' : 'No' }}</span>
+                  </span>
+                </button>
+                <span class="ayuda" [id]="'cpe-' + s.clave + '-ayuda'">{{ ayuda(c) }}</span>
+              </div>
+            } @else {
+              <div class="cpe-campo cpe-comparar" [class.cpe-cambio]="cambio('comparar_con')">
+                <span class="cpe-rotulo" id="cpe-comparar-rotulo">{{ c.etiqueta }}</span>
+                <div class="tes-opciones cpe-opciones" role="group" aria-labelledby="cpe-comparar-rotulo">
+                  <button type="button" class="tes-chip" id="cpe-comparar-persona"
+                          [attr.aria-pressed]="borrador().comparar_con === 'PERSONA'" (click)="elegirComparar('PERSONA')">
+                    <mat-icon>person</mat-icon> El tope de la persona
+                  </button>
+                  <button type="button" class="tes-chip" id="cpe-comparar-general"
+                          [attr.aria-pressed]="borrador().comparar_con === 'GENERAL'" (click)="elegirComparar('GENERAL')">
+                    <mat-icon>groups</mat-icon> El tope general
+                  </button>
+                </div>
+                <span class="ayuda">{{ ayuda(c) }}</span>
+              </div>
+            }
+          }
+        </div>
+        @if (g.id === 'tope') {
+          <p class="cpe-fijo" id="cpe-redondeo-fijo">
+            <mat-icon aria-hidden="true">lock</mat-icon>
+            <span>{{ redondeoFijo }}<span class="cpe-fijo-ayuda"> · 899.990 → 900.000. Lo fija el motor; no se cambia aquí.</span></span>
+          </p>
+        }
+      </fieldset>
+    }
+
+    @for (a of lectura().avisos; track a) {
+      <p class="cpe-aviso" role="note"><mat-icon>warning_amber</mat-icon><span>{{ a }}</span></p>
+    }
+
+    @if (vistaPrevia(); as v) {
+      <section class="cpe-vista" aria-labelledby="cpe-vista-titulo">
+        <h3 id="cpe-vista-titulo"><mat-icon aria-hidden="true">visibility</mat-icon> Así queda</h3>
+        <p><strong>Superan el tope.</strong> {{ v.superaFrase }}</p>
+        <p><strong>Dentro del tope.</strong> {{ v.dentroFrase }}</p>
+      </section>
+    }
+  </form>
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica cpe-error" role="alert" id="cpe-error">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">No se guardaron las condiciones</span>
+        <span class="detalle">{{ e.mensaje }}</span>
+      </div>
+    </div>
+  }
+  @if (!lectura().valido) {
+    <p class="tes-error-campo cpe-revisa" role="alert">Revisa los campos marcados: así no se puede guardar.</p>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions class="cpe-acciones">
+  @if (cuantosCambios() > 0) {
+    <button type="button" class="tsr-boton pequeno" (click)="deshacer()" [disabled]="guardando()">
+      <mat-icon>undo</mat-icon> Deshacer
+    </button>
+  }
+  <span class="cpe-cuantos tes-tenue" aria-live="polite">
+    {{ cuantosCambios() === 0 ? 'Sin cambios' : cuantosCambios() === 1 ? '1 cambio' : cuantosCambios() + ' cambios' }}
+  </span>
+  <span class="cpe-espacio"></span>
+  <button type="button" class="tsr-boton" id="cpe-cancelar" (click)="cancelar()" [disabled]="guardando()">Cancelar</button>
+  <button type="submit" form="cpe-formulario" class="tsr-boton principal" id="cpe-guardar"
+          [disabled]="guardando() || cuantosCambios() === 0 || !lectura().valido" [attr.aria-busy]="guardando()">
+    <mat-icon>save</mat-icon> {{ guardando() ? 'Guardando…' : 'Guardar' }}
+  </button>
+</mat-dialog-actions>

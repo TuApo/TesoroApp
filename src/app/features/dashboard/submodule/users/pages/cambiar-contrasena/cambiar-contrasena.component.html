@@ -11,6 +11,15 @@
     </div>
 
     <div class="form-content">
+      @if (modoAspirante) {
+        <!-- Cuenta de aspirante: llega aquí desde su formulario (o retenido con la clave
+             inicial) y no sabe para qué le sirve esta cuenta. -->
+        <p class="aviso-aspirante">
+          <mat-icon aria-hidden="true">assignment_ind</mat-icon>
+          <span>Con esta cuenta terminas tu <strong>formulario de contratación</strong>. Pon una contraseña que
+          recuerdes: la necesitas para volver a entrar y seguir llenándolo.</span>
+        </p>
+      }
       <form [formGroup]="myForm" (ngSubmit)="onSubmit()" class="form-container">
 
         <mat-form-field appearance="outline" class="full-width">
@@ -65,6 +74,13 @@
                   <mat-icon>save</mat-icon>
                   Guardar Cambios
                 </button>
+                <!-- En su modo no hay menú ni botón Inicio: esta es la vuelta sin guardar. -->
+                @if (modoAspirante && !cambioPendiente) {
+                  <a mat-button class="volver-aspirante full-width" [routerLink]="rutaAspirante">
+                    <mat-icon aria-hidden="true">arrow_back</mat-icon>
+                    Volver a mi formulario
+                  </a>
+                }
               </div>
 
             </form>

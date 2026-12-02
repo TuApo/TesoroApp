@@ -1,0 +1,48 @@
+/* Catálogos oficiales. Solo tokens. */
+
+/* La plataforma pone min-height: 48px !important a todo <button> (global) y la regla del shell no
+   atraviesa el encapsulamiento de esta página: los controles densos se quedan densos aquí. */
+:host button { min-height: 0 !important; }
+
+.cat-totales { display: flex; gap: 8px; flex-wrap: wrap; }
+.cat-totales > span { padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 12.5px; color: var(--muted); }
+.cat-totales strong { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.cat-totales__warn { background: var(--warn-bg) !important; border-color: var(--warn-border) !important; color: var(--warn-fg) !important; }
+.cat-totales__warn strong { color: var(--warn-fg); }
+
+.cat-cuerpo { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .cat-cuerpo { grid-template-columns: minmax(0, 1fr); } }
+
+.cat-lista { padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 8px; }
+@media (max-width: 900px) {
+  .cat-lista { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: thin; }
+  .cat-lista .cat-item { flex: 0 0 240px; }
+}
+.cat-esqueleto { display: flex; flex-direction: column; gap: 10px; padding: 10px; width: 100%; }
+.cat-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 10px; padding: 8px 10px;
+  background: transparent; cursor: pointer; color: var(--text); }
+.cat-item:hover { background: var(--surface-3); }
+.cat-item:focus-visible { outline: none; box-shadow: var(--ring); }
+.cat-item.activo { background: var(--blue-soft, var(--surface-3)); border-color: var(--info-border); }
+.cat-item__icono { color: var(--muted); flex: none; }
+.cat-item.activo .cat-item__icono { color: var(--primary); }
+.cat-item__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cat-item__nombre { font: 600 13px var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-item__meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-item__meta .fin-mono { font-size: 11px; }
+.cat-item__n { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+
+.cat-items { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cat-titulo { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.cat-titulo h2 { margin: 0; display: flex; align-items: center; gap: 8px; font: 800 18px var(--font-sans); color: var(--text); }
+.cat-titulo h2 mat-icon { color: var(--primary); }
+.cat-titulo p { margin: 2px 0 0; }
+.cat-codigo { font-weight: 700; }
+.cat-extra { display: inline-block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+
+.cat-detalle { display: flex; flex-direction: column; gap: 10px; }
+.cat-detalle dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 8px 16px; margin: 0; }
+.cat-detalle dt, .cat-detalle__t { font: 700 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cat-detalle dd { margin: 2px 0 0; font-size: 13px; color: var(--text); }
+.cat-json { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); overflow: auto; max-height: 280px; color: var(--text); }
+.cat-detalle .fin-btn { align-self: flex-start; }

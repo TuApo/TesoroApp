@@ -18,14 +18,17 @@ import { CierrePaqueteService } from '../../service/cierre-contratacion/cierre-p
 
 type Vista = 'dias' | 'personas';
 
-/** Rangos de un clic sobre el día de hoy (hora del navegador = Bogotá). */
-const RANGOS: Array<{ id: string; texto: string; calcular: (h: Date) => { desde: string; hasta: string } }> = [
-  { id: 'hoy', texto: 'Hoy', calcular: (h) => ({ desde: isoLocal(h), hasta: isoLocal(h) }) },
-  { id: 'ayer', texto: 'Ayer', calcular: (h) => { const a = isoLocal(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1)); return { desde: a, hasta: a }; } },
-  { id: '7d', texto: 'Últimos 7 días', calcular: (h) => ({ desde: isoLocal(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 6)), hasta: isoLocal(h) }) },
-  { id: 'mes', texto: 'Este mes', calcular: (h) => ({ desde: isoLocal(new Date(h.getFullYear(), h.getMonth(), 1)), hasta: isoLocal(h) }) },
-  { id: '30d', texto: 'Últimos 30 días', calcular: (h) => ({ desde: isoLocal(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 29)), hasta: isoLocal(h) }) },
-];
+/** Rango por defecto: los últimos 7 días (hora del navegador = Bogotá). */
+function ultimos7(): { desde: string; hasta: string } {
+  const h = new Date();
+  return { desde: isoLocal(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 6)), hasta: isoLocal(h) };
+}
+
+/** 'YYYY-MM-DD' → Date local (para el calendario). */
+function aDate(iso: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
 
 const ORDEN_ESTADOS: EstadoDiaCierre[] = ['PENDIENTE', 'ABIERTO', 'CERRADO_CON_FALTANTES', 'CERRADO', 'SIN_CONTRATOS', 'HISTORICO', 'NO_APLICA'];
 
@@ -62,11 +65,10 @@ export class AuditoriaCierresComponent implements OnInit {
   readonly fechaCorta = fechaCorta;
   readonly fechaHora = fechaHora;
   readonly estados = ESTADOS_CIERRE;
-  readonly rangos = RANGOS;
 
   readonly vista = signal<Vista>('dias');
-  readonly desde = signal(RANGOS[2].calcular(new Date()).desde);
-  readonly hasta = signal(RANGOS[2].calcular(new Date()).hasta);
+  readonly desde = signal(ultimos7().desde);
+  readonly hasta = signal(ultimos7().hasta);
   readonly oficina = signal('');
   readonly q = signal('');
   readonly soloFaltantes = signal(false);
@@ -78,10 +80,9 @@ export class AuditoriaCierresComponent implements OnInit {
   readonly dias = signal<AuditoriaDias | null>(null);
   readonly personas = signal<AuditoriaPersonas | null>(null);
 
-  readonly rangoActivo = computed(() => {
-    const d = this.desde(), h = this.hasta();
-    return RANGOS.find((r) => { const x = r.calcular(new Date()); return x.desde === d && x.hasta === h; })?.id ?? '';
-  });
+  readonly hoyDate = new Date();
+  readonly desdeDate = computed(() => aDate(this.desde()));
+  readonly hastaDate = computed(() => aDate(this.hasta()));
 
   /** Chips del resumen por estado, en un orden útil (lo urgente primero). */
   readonly resumen = computed(() => {
@@ -106,7 +107,7 @@ export class AuditoriaCierresComponent implements OnInit {
     { id: 'completos', header: 'Completos', align: 'right', valor: (d) => d.completos, prioridad: 2 },
     { id: 'con_faltantes', header: 'Con faltantes', align: 'right', valor: (d) => d.con_faltantes,
       clase: (d) => (d.con_faltantes > 0 && d.exigible ? 'ac-num-mal' : '') },
-    { id: 'faltan', header: 'Faltan (examen · identidad · ARL)', valor: (d) => `${d.faltan.examen} · ${d.faltan.identidad} · ${d.faltan.arl}`, prioridad: 3 },
+    { id: 'faltan', header: 'Faltan (examen · documento de identidad · ARL)', valor: (d) => `${d.faltan.examen} · ${d.faltan.identidad} · ${d.faltan.arl}`, prioridad: 3 },
     { id: 'cerrado_por', header: 'Cerró', valor: (d) => d.cierre?.cerrado_por ?? '', formato: (d) => d.cierre?.cerrado_por ?? '—', prioridad: 2 },
     { id: 'cerrado_at', header: 'Cerrado el', valor: (d) => d.cierre?.cerrado_at ?? '', formato: (d) => (d.cierre ? fechaHora(d.cierre.cerrado_at) : '—'), prioridad: 2 },
     { id: 'justificacion', header: 'Justificación (forzado)', valor: (d) => d.cierre?.justificacion ?? '', formato: (d) => d.cierre?.justificacion || '—', prioridad: 3, minAncho: '200px' },
@@ -124,7 +125,7 @@ export class AuditoriaCierresComponent implements OnInit {
     { id: 'cedula', header: 'Documento', valor: (p) => p.cedula, tarjeta: 'subtitulo' },
     { id: 'codigo', header: 'Código', valor: (p) => p.codigo_contrato, prioridad: 3 },
     { id: 'examen', header: 'Examen médico', align: 'center', valor: (p) => (p.examen.ok ? 'Cargado' : 'Falta'), badge: (p) => AuditoriaCierresComponent.docBadge(p.examen.ok) },
-    { id: 'identidad', header: 'Identidad', align: 'center', valor: (p) => (p.identidad.ok ? 'Cargado' : 'Falta'), badge: (p) => AuditoriaCierresComponent.docBadge(p.identidad.ok) },
+    { id: 'identidad', header: 'Documento de identidad', align: 'center', valor: (p) => (p.identidad.ok ? 'Cargado' : 'Falta'), badge: (p) => AuditoriaCierresComponent.docBadge(p.identidad.ok) },
     { id: 'arl', header: 'ARL', align: 'center', valor: (p) => (p.arl.ok ? 'Cargado' : 'Falta'), badge: (p) => AuditoriaCierresComponent.docBadge(p.arl.ok) },
     { id: 'faltantes', header: 'Le falta hoy', valor: (p) => p.faltantes.join(', '), formato: (p) => p.faltantes.join(', ') || '—', tarjeta: 'cuerpo' },
     { id: 'al_cierre', header: 'Le faltaba al cerrar', prioridad: 2,
@@ -155,17 +156,9 @@ export class AuditoriaCierresComponent implements OnInit {
 
   // ---------------------------------------------------------------- acciones
 
-  ponerRango(id: string): void {
-    const r = RANGOS.find((x) => x.id === id);
-    if (!r) return;
-    const x = r.calcular(new Date());
-    this.desde.set(x.desde);
-    this.hasta.set(x.hasta);
-    this.consultar();
-  }
-
-  ponerFecha(cual: 'desde' | 'hasta', valor: string): void {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return;
+  ponerFecha(cual: 'desde' | 'hasta', d: Date | null): void {
+    if (!d) return;
+    const valor = isoLocal(d);
     (cual === 'desde' ? this.desde : this.hasta).set(valor);
     this.consultar();
   }

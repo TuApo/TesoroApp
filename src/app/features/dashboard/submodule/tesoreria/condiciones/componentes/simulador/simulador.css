@@ -1,0 +1,123 @@
+:host {
+  display: block;
+  --sim-acento: #2a78d6;
+  --sim-debe: #5b6577;
+  --sim-si: var(--ok-fg, #166534);
+  --sim-no: var(--danger-fg, #b91c1c);
+}
+
+:host-context(html[data-theme='dark']) {
+  --sim-acento: #3987e5;
+  --sim-debe: #8e99ad;
+  --sim-si: #6ee7a8;
+  --sim-no: #fca5a5;
+}
+
+.sim { margin-bottom: 0; }
+
+.sim-cabecera { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 12px; }
+.sim-cabecera h2 { margin: 0; font-size: 15px; font-weight: 700; }
+
+.sim-vivo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sim-punto { width: 7px; height: 7px; border-radius: 50%; background: var(--ok-fg, #166534); }
+
+.sim-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 14px; }
+
+.sim-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sim-campo label { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.sim-campo input,
+.sim-campo select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.sim-campo input:focus, .sim-campo select:focus { outline: 2px solid var(--sim-acento); outline-offset: -1px; border-color: var(--sim-acento); }
+
+.sim-dinero { display: flex; align-items: center; gap: 6px; }
+.sim-dinero > span { color: var(--muted); font-weight: 600; }
+.sim-dinero input { text-align: right; }
+
+.sim-nota { font-size: 12px; color: var(--muted); margin: 0; }
+
+.sim-veredictos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; transition: opacity .15s ease; }
+.sim-refrescando { opacity: .6; }
+
+.sim-v {
+  --tono: var(--sim-si);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 78px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.sim-v[data-puede='false'] { --tono: var(--sim-no); }
+.sim-v--cambio { border-color: var(--sim-acento); }
+
+.sim-v-titulo { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.sim-v-dice { font-size: 18px; font-weight: 800; color: var(--tono); }
+.sim-v-nota { font-size: 12px; color: var(--muted); }
+
+.sim-barra-cabeza { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+
+.sim-barra {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.sim-seg { display: block; height: 100%; }
+.sim-seg--debe { background: var(--sim-debe); }
+.sim-seg--pide { background: var(--sim-acento); }
+.sim-seg--exceso { background: var(--sim-no); }
+
+.sim-leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.sim-leyenda > span { display: inline-flex; align-items: center; gap: 5px; }
+.sim-muestra { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.sim-se-pasa { color: var(--sim-no); font-weight: 600; }
+
+.sim-frase {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sim-reglas { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+.sim-reglas li { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.sim-reglas mat-icon { flex: none; font-size: 16px; width: 16px; height: 16px; color: var(--sim-si); }
+.sim-reglas .sim-regla--bloquea { color: var(--text); font-weight: 600; }
+.sim-reglas .sim-regla--bloquea mat-icon { color: var(--sim-no); }
+
+.sim-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--sim-no); margin: 0 0 10px; }
+.sim-error mat-icon { font-size: 17px; width: 17px; height: 17px; }
+
+.sim-hueso { background: var(--surface-3); border-color: var(--border); animation: sim-pulso 1.2s ease-in-out infinite; }
+@keyframes sim-pulso { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-hueso { animation: none; }
+  .sim-veredictos { transition: none; }
+}
+
+@media (max-width: 380px) {
+  .sim-campos { grid-template-columns: minmax(0, 1fr); }
+}

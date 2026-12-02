@@ -3,9 +3,6 @@ import { isPlatformBrowser } from '@angular/common';
 
 import { NavegacionService } from './navegacion.service';
 
-/** Plegado/abierto: preferencia del equipo, sobrevive al cierre de sesión (safe-storage). */
-export const CLAVE_ACCIONES = 'tuapo.ui.acciones';
-
 /** Cabeceras que theme/acciones-pagina.css ya reconoce sin ayuda de este servicio. */
 const CABECERAS = [
   '.card-header-premium:not(.card-header-premium--portada)',
@@ -23,12 +20,19 @@ const ENCABEZADOS =
   'h1, h2, .titulo, mat-card-title, .page-title, .tienda-titulo, .disab-hero-title, ' +
   '.cfg-header__title, .section-title, .rp__title, .pl__titulo';
 
+/**
+ * Cabeceras con diseño y acciones propias (p. ej. la franja azul `.disab-hero` de Salud):
+ * su título no se oculta aunque repita el del menú, y ni ellas ni lo que llevan dentro se
+ * convierten en barra de acciones.
+ */
+const PROPIAS = '[data-acciones="propias"]';
+
 /** «Dashboard de Soporte» y «Soporte» son el mismo nombre. */
 const RELLENO = new Set(['dashboard', 'gestion', 'panel', 'modulo', 'de', 'del', 'la', 'el', 'los',
   'las', 'y', 'e', 'en', 'para', 'a', 'al', 'mi', 'mis', 'tu', 'tus']);
 
 /**
- * Cabecera de página: quitar el nombre repetido y plegar las acciones.
+ * Cabecera de página: quitar el nombre repetido y rotular las acciones.
  *
  * Cada pantalla abría con su propio título (y muchas con una franja oscura),
  * el mismo que ya sale en la barra superior. Aquí se hacen dos cosas sobre la
@@ -38,12 +42,13 @@ const RELLENO = new Set(['dashboard', 'gestion', 'panel', 'modulo', 'de', 'del',
  *     descripción e icono). Si lo que queda de la cabecera son solo acciones,
  *     la cabecera entera pasa a ser una barra de acciones; si no queda nada,
  *     desaparece.
- *  2. A cada barra con acciones se le añade el botón «Acciones», que la pliega:
- *     plegada solo se ve ese botón; abierta, todo lo que la pantalla puso ahí
- *     (botones, buscador, interruptores, rangos).
+ *  2. A cada barra con acciones se le añade el rótulo «Acciones · N acciones»
+ *     y, en la misma fila a su derecha, todo lo que la pantalla puso ahí
+ *     (botones, buscador, interruptores, rangos). No se pliega: las acciones
+ *     siempre están a la vista.
  *
  * Se hace desde el shell y no en las ~116 pantallas: se observa el contenedor
- * de página y se revisa en cada cambio. Los nodos propios (el botón) van al
+ * de página y se revisa en cada cambio. Los nodos propios (el rótulo) van al
  * final de la cabecera; Angular inserta lo suyo antes de sus anclas, así que no
  * se pisan, y si la pantalla rehace la cabecera, el observador lo repone.
  */
@@ -51,14 +56,12 @@ const RELLENO = new Set(['dashboard', 'gestion', 'panel', 'modulo', 'de', 'del',
 export class AccionesPaginaService {
   private readonly esNavegador = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly navegacion = inject(NavegacionService);
-  private abierta = false;
   private cuadro = 0;
   private contenedor: HTMLElement | null = null;
 
   iniciar(contenedor: HTMLElement, destroyRef: DestroyRef): void {
     if (!this.esNavegador) return;
     this.contenedor = contenedor;
-    this.abierta = this.leer() === '1';
     const observador = new MutationObserver(() => this.programar());
     observador.observe(contenedor, { childList: true, subtree: true });
     destroyRef.onDestroy(() => {
@@ -86,21 +89,19 @@ export class AccionesPaginaService {
   private revisar(contenedor: HTMLElement): void {
     this.quitarTituloRepetido(contenedor);
     for (const cabecera of Array.from(contenedor.querySelectorAll<HTMLElement>(CABECERAS))) {
-      if (cabecera.getAttribute('data-acciones') === 'oculto') continue;
-      const boton = cabecera.querySelector<HTMLButtonElement>(':scope > .acciones-pagina__toggle');
+      if (cabecera.getAttribute('data-acciones') === 'oculto' || cabecera.closest(PROPIAS)) continue;
+      const rotulo = cabecera.querySelector<HTMLElement>(':scope > .acciones-pagina__rotulo');
       const tieneAcciones = Array.from(cabecera.querySelectorAll(CONTROLES))
-        .some((c) => (!boton || (c !== boton && !boton.contains(c))) && !c.closest('[data-acciones="oculto"]'));
+        .some((c) => !c.closest('[data-acciones="oculto"]'));
       if (!tieneAcciones) {
-        boton?.remove();
-        cabecera.classList.remove('acciones-pagina', 'acciones-pagina--abierta');
+        rotulo?.remove();
+        cabecera.classList.remove('acciones-pagina');
         continue;
       }
       cabecera.classList.add('acciones-pagina');
-      cabecera.classList.toggle('acciones-pagina--abierta', this.abierta);
       const pista = this.asegurarPista(cabecera);
       this.sacarMenus(cabecera, pista);
-      const actual = boton ?? cabecera.appendChild(this.crearBoton());
-      actual.setAttribute('aria-expanded', String(this.abierta));
+      const actual = rotulo ?? cabecera.appendChild(this.crearRotulo());
       this.escribirCuenta(cabecera, actual);
     }
   }
@@ -123,7 +124,7 @@ export class AccionesPaginaService {
     for (const nodo of Array.from(cabecera.childNodes)) {
       if (nodo === pista) continue;
       if (nodo instanceof HTMLElement) {
-        if (nodo.classList.contains('acciones-pagina__toggle')) continue;
+        if (nodo.classList.contains('acciones-pagina__rotulo')) continue;
         // Los bloques con título se quedan arriba, no dentro de la pista.
         if (nodo.matches(ENCABEZADOS) || nodo.querySelector(ENCABEZADOS)) continue;
       }
@@ -270,8 +271,9 @@ export class AccionesPaginaService {
       if (!r.height || r.top > limite) continue;
       const texto = (h.textContent || '').trim();
       if (!texto || texto.length > 80) continue;
-      // Manda el primer título de arriba: si no es el del módulo, la pantalla se queda como está.
-      if (!this.coincide(texto, titulo)) return;
+      // Manda el primer título de arriba: si no es el del módulo, o va en una cabecera con
+      // acciones propias, la pantalla se queda como está.
+      if (h.closest(PROPIAS) || !this.coincide(texto, titulo)) return;
 
       const bloque = this.bloqueDeTitulo(h, contenedor);
       const barra = this.cabeceraDe(bloque, contenedor);
@@ -330,46 +332,27 @@ export class AccionesPaginaService {
     return comunes / Math.min(A.length, B.length) >= 0.6;
   }
 
-  // ── 2. Botón «Acciones» ────────────────────────────────────────────────────
+  // ── 2. Rótulo «Acciones» ───────────────────────────────────────────────────
 
-  /** Cuántas acciones hay dentro, sin contar las anidadas ni el propio botón. */
-  private escribirCuenta(cabecera: HTMLElement, boton: HTMLButtonElement): void {
-    const hueco = boton.querySelector('.acciones-pagina__cuenta');
+  /** Cuántas acciones hay dentro, sin contar las anidadas. */
+  private escribirCuenta(cabecera: HTMLElement, rotulo: HTMLElement): void {
+    const hueco = rotulo.querySelector('.acciones-pagina__cuenta');
     if (!hueco) return;
     const controles = Array.from(cabecera.querySelectorAll<HTMLElement>(CONTROLES))
-      .filter((c) => c !== boton && !boton.contains(c)
-        && !c.closest('[data-acciones="oculto"]') && !c.closest('[data-acciones="menu-origen"]'));
+      .filter((c) => !c.closest('[data-acciones="oculto"]') && !c.closest('[data-acciones="menu-origen"]'));
     const sueltos = controles.filter((c) => !controles.some((otro) => otro !== c && otro.contains(c)));
     const n = sueltos.length;
     const texto = n === 1 ? '1 acción' : `${n} acciones`;
     if (hueco.textContent !== texto) hueco.textContent = texto;
   }
 
-  private crearBoton(): HTMLButtonElement {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'acciones-pagina__toggle';
-    b.setAttribute('aria-expanded', String(this.abierta));
-    b.title = 'Mostrar u ocultar las acciones de esta pantalla';
-    b.innerHTML =
+  private crearRotulo(): HTMLElement {
+    const r = document.createElement('div');
+    r.className = 'acciones-pagina__rotulo';
+    r.innerHTML =
       '<span class="material-symbols-outlined acciones-pagina__icono" aria-hidden="true">bolt</span>' +
       '<span class="acciones-pagina__texto">Acciones</span>' +
-      '<span class="acciones-pagina__cuenta"></span>' +
-      '<span class="material-symbols-outlined acciones-pagina__chevron" aria-hidden="true">expand_more</span>';
-    b.addEventListener('click', () => this.alternar());
-    return b;
-  }
-
-  private alternar(): void {
-    this.abierta = !this.abierta;
-    try { localStorage.setItem(CLAVE_ACCIONES, this.abierta ? '1' : '0'); } catch { /* modo privado */ }
-    for (const cabecera of Array.from(document.querySelectorAll<HTMLElement>('.acciones-pagina'))) {
-      cabecera.classList.toggle('acciones-pagina--abierta', this.abierta);
-      cabecera.querySelector(':scope > .acciones-pagina__toggle')?.setAttribute('aria-expanded', String(this.abierta));
-    }
-  }
-
-  private leer(): string | null {
-    try { return localStorage.getItem(CLAVE_ACCIONES); } catch { return null; }
+      '<span class="acciones-pagina__cuenta"></span>';
+    return r;
   }
 }

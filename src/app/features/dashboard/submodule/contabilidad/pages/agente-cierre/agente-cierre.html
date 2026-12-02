@@ -1,0 +1,47 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>checklist</mat-icon> Inteligencia · Cierre</div>
+      <h1>Agente de cierre</h1>
+      <p>Ordena lo que falta del período y arma borradores de notas con cifras del libro. <b>No cierra el período, no contabiliza y no usa ningún modelo.</b></p>
+    </div>
+  </div>
+  <div class="ac-filtros">
+    <label class="fin-campo"><span>Año</span><input class="fin-input" type="number" [value]="anio()" (change)="anio.set(+$any($event.target).value)" /></label>
+    <label class="fin-campo"><span>Mes</span><input class="fin-input" type="number" min="1" max="12" [value]="periodo()" (change)="periodo.set(+$any($event.target).value)" /></label>
+    <button type="button" class="fin-btn" (click)="cargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Ver</button>
+  </div>
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (checklist(); as c) {
+    <div class="fin-aviso fin-aviso--info" role="status"><mat-icon>info</mat-icon><span>{{ c.aviso }} Avance {{ c.avance_pct }} % · {{ pendientes() }} por resolver.</span></div>
+    <div class="fin-card">
+      <ul class="ac-pasos">
+        @for (p of c.pasos; track p.subledger + p.codigo) {
+          <li class="ac-paso"><span [class]="claseEstado(p.estado)">{{ p.estado }}</span>
+            <span><b>{{ p.titulo }}</b> · {{ p.detalle }}</span>
+            @if (p.guia && p.estado !== 'OK') { <p class="ac-paso__guia fin-mute">{{ p.guia }}</p> }
+          </li>
+        }
+      </ul>
+    </div>
+  }
+  <div class="fin-encabezado">
+    <div><h2>Borradores de notas</h2><p class="fin-mute">Cifras del balance de prueba. Lo que está entre corchetes lo escribe el contador.</p></div>
+    <div class="fin-encabezado__acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="trabajando()"><mat-icon>edit_note</mat-icon> Generar borradores</button></div>
+  </div>
+  @if (checklist()?.listo_para_cerrar === false) { <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>warning</mat-icon><span>El período aún tiene pendientes: las cifras de estos borradores pueden cambiar.</span></div> }
+  <div class="ac-notas">
+    @for (n of notas(); track n.id) {
+      <div class="fin-card ac-nota">
+        <h3>{{ n.titulo }} <span class="fin-chip">{{ n.estado }}</span> @if (n.desactualizada) { <span class="fin-chip fin-chip--warn">cifras desactualizadas</span> }</h3>
+        <textarea class="fin-textarea" [value]="edicion()[n.id]" (input)="escribir(n.id, $any($event.target).value)" [attr.aria-label]="'Texto de la nota ' + n.titulo"></textarea>
+        <div class="ac-nota__acc">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="guardar(n, 'BORRADOR')" [disabled]="trabajando()">Guardar borrador</button>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="guardar(n, 'REVISADA')" [disabled]="trabajando()">Marcar revisada</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="guardar(n, 'RESTABLECER')" [disabled]="trabajando()" matTooltip="Borra lo escrito para generarla otra vez con el libro de hoy">Restablecer</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="guardar(n, 'DESCARTADA')" [disabled]="trabajando()">Descartar</button>
+        </div>
+      </div>
+    } @empty { <p class="fin-vacio">Sin borradores para este período.</p> }
+  </div>
+</div>

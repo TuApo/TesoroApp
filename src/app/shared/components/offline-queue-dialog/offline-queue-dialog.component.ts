@@ -7,7 +7,6 @@ import {
 } from '@angular/core';
 import { MatDialogRef } from '@angular/material/dialog';
 import { Subscription } from 'rxjs';
-import Swal from 'sweetalert2';
 
 import { SharedModule } from '../../shared.module';
 import { OfflineSyncService } from '../../../core/services/offline-sync.service';
@@ -35,7 +34,7 @@ interface QueuedRow {
 /**
  * Diálogo "Envíos pendientes": muestra al usuario QUÉ no se ha subido todavía
  * (el badge "9" del chip de red) y le da control: sincronizar ahora, reintentar
- * los fallidos o descartarlos. Se abre al hacer clic en el chip del header.
+ * los fallidos. Lo no confirmado no se puede descartar (I1). Se abre al hacer clic en el chip del header.
  */
 @Component({
   selector: 'app-offline-queue-dialog',
@@ -159,25 +158,6 @@ export class OfflineQueueDialogComponent implements OnInit, OnDestroy {
 
   async reintentar(row: QueuedRow): Promise<void> {
     await this.offlineSync.retryFailed(row.id);
-    await this.reload();
-  }
-
-  async descartar(row: QueuedRow): Promise<void> {
-    const confirm = await Swal.fire({
-      icon: 'warning',
-      title: '¿Descartar este envío?',
-      html:
-        `Se eliminará <b>${row.label}</b>` +
-        (row.fileNames.length ? ` y ${row.fileNames.length} archivo(s) adjunto(s)` : '') +
-        '.<br><br>Esta acción <b>no se puede deshacer</b> y los datos no se subirán.',
-      showCancelButton: true,
-      confirmButtonText: 'Sí, descartar',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#dc2626',
-      reverseButtons: true,
-    });
-    if (!confirm.isConfirmed) return;
-    await this.offlineSync.discardRequest(row.id);
     await this.reload();
   }
 

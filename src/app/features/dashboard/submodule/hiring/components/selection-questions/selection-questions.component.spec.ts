@@ -13,9 +13,9 @@
  *     en minúsculas). Datos correctos en la base, campo en blanco en pantalla.
  *  3. El campo Barrio estaba duplicado acá y en la pestaña de Entrevista.
  */
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { ComponentFixture, TestBed, discardPeriodicTasks, fakeAsync, flush, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
-import { of, throwError } from 'rxjs';
+import { of, throwError, NEVER } from 'rxjs';
 
 import { SelectionQuestionsComponent } from './selection-questions.component';
 import { GestionDocumentalService } from '../../service/gestion-documental/gestion-documental.service';
@@ -24,6 +24,7 @@ import { RobotsService } from '../../service/robots/robots.service';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
 import { ArchivosBackendService } from '../../service/archivos/archivos-backend.service';
+import { GuardadoIncompleto } from '../../shared/auto-guardado';
 
 /** Candidato mínimo con los antecedentes ya guardados que se quieran probar. */
 function candidatoCon(antecedentes: Array<{ nombre: string; observacion: any }>) {
@@ -54,8 +55,11 @@ describe('SelectionQuestionsComponent', () => {
     rpc.upsertCandidatoByDocumento.and.returnValue(of({}));
 
     const robots = jasmine.createSpyObj('RobotsService',
-      ['getResultadosAntecedentes', 'forzarConsultaFuente']);
+      ['getResultadosAntecedentes', 'forzarConsultaFuente', 'getEstadoColaAntecedentes',
+        'registrarForzado', 'fuentesForzadas', 'atenderForzado'],
+      { forzadoCambio$: NEVER });
     robots.getResultadosAntecedentes.and.returnValue(of({ encontrado: false, campos: {} }));
+    robots.fuentesForzadas.and.returnValue([]);
 
     await TestBed.configureTestingModule({
       imports: [SelectionQuestionsComponent, NoopAnimationsModule],
@@ -143,7 +147,7 @@ describe('SelectionQuestionsComponent', () => {
       ]));
 
       expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
-        .toEqual({ hechos: 3, total: 7 });
+        .toEqual({ hechos: 3, total: 8 });
     });
 
     it('cuenta lo que PRELLENA el robot', fakeAsync(() => {
@@ -157,7 +161,7 @@ describe('SelectionQuestionsComponent', () => {
       tick();
 
       expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
-        .toEqual({ hechos: 3, total: 7 });
+        .toEqual({ hechos: 3, total: 8 });
     }));
 
     it('una recarga de la MISMA persona no borra lo que llenó el robot', fakeAsync(() => {
@@ -185,7 +189,7 @@ describe('SelectionQuestionsComponent', () => {
       expect(comp.antecedentes.get('eps')!.value).toBe('SURA');
       expect(comp.vieneDelRobot(comp.fields.find(f => f.key === 'procuraduria')!)).toBeTrue();
       expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
-        .toEqual({ hechos: 3, total: 7 });
+        .toEqual({ hechos: 3, total: 8 });
     }));
 
     it('lo guardado a mano distinto del robot se respeta y deja de decir autocompletado', fakeAsync(() => {
@@ -214,7 +218,7 @@ describe('SelectionQuestionsComponent', () => {
 
       expect(comp.antecedentes.get('procuraduria')!.value).toBe('CUMPLE');
       expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
-        .toEqual({ hechos: 2, total: 7 });
+        .toEqual({ hechos: 2, total: 8 });
     });
 
     it('al cambiar de candidato no arrastra el avance del anterior', () => {
@@ -222,7 +226,7 @@ describe('SelectionQuestionsComponent', () => {
       abrirCandidato({ ...candidatoCon([]), numero_documento: '999' });
 
       expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
-        .toEqual({ hechos: 0, total: 7 });
+        .toEqual({ hechos: 0, total: 8 });
     });
   });
 
@@ -324,6 +328,277 @@ describe('SelectionQuestionsComponent', () => {
       tick();
 
       expect(rpc.upsertCandidatoByDocumento).not.toHaveBeenCalled();
+    }));
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  describe('re-consulta forzada: PDF y dato de HOY', () => {
+
+    it('muestra el PDF MÁS RECIENTE de cada tipo (el backend lista del más nuevo al más viejo)', fakeAsync(() => {
+      docsSrv.getDocumentosDeCandidato.and.returnValue(of([
+        { id: 20, type: 3, title: 'Procuraduria hoy', file_url: '/nuevo.pdf', uploaded_at: '2026-09-23T12:00:00Z' },
+        { id: 10, type: 3, title: 'Procuraduria abril', file_url: '/viejo.pdf', uploaded_at: '2026-04-25T00:00:00Z' },
+      ]));
+
+      abrirCandidato(candidatoCon([]));
+      tick();
+
+      expect(comp.uploadedFiles.procuraduria.file).toBe('/nuevo.pdf');
+      flush();
+    }));
+
+    it('cuando la fuente forzada vuelve FINALIZADO, el dato nuevo PISA el anterior y se recarga el PDF', fakeAsync(() => {
+      const robots = TestBed.inject(RobotsService) as jasmine.SpyObj<RobotsService>;
+      let pendientes = ['procuraduria'];
+      robots.fuentesForzadas.and.callFake(() => [...pendientes]);
+      robots.atenderForzado.and.callFake((_c: string, f: string[]) => {
+        pendientes = pendientes.filter((x) => !f.includes(x));
+      });
+      robots.getEstadoColaAntecedentes.and.returnValue(of({ estado_procuraduria: 'FINALIZADO' } as any));
+      let llamadas = 0;
+      robots.getResultadosAntecedentes.and.callFake(() => of((++llamadas === 1
+        ? { encontrado: false, campos: {} }
+        : { cedula: '1082490391', encontrado: true, campos: { procuraduria: { valor: 'CUMPLE' } } }) as any));
+
+      // Lo de la consulta anterior: NO CUMPLE guardado.
+      abrirCandidato(candidatoCon([{ nombre: 'PROCURADURIA', observacion: 'NO CUMPLE' }]));
+      tick();
+      expect(comp.antecedentes.get('procuraduria')!.value).toBe('NO CUMPLE');
+      docsSrv.getDocumentosDeCandidato.calls.reset();
+
+      tick(10_000);   // una vuelta de la vigilancia
+
+      expect(comp.antecedentes.get('procuraduria')!.value).toBe('CUMPLE');
+      expect(docsSrv.invalidarDocumentos).toHaveBeenCalledWith('1082490391');
+      expect(docsSrv.getDocumentosDeCandidato).toHaveBeenCalledWith(
+        '1082490391', jasmine.objectContaining({ force: true }));
+      expect(pendientes).toEqual([]);
+      discardPeriodicTasks();
+      flush();
+    }));
+  });
+  // ─────────────────────────────────────────────────────────────
+  describe('salud según ADRES en la tarjeta EPS (pedido #6)', () => {
+
+    it('régimen de excepción: chip en la tarjeta EPS', fakeAsync(() => {
+      const robots = TestBed.inject(RobotsService) as jasmine.SpyObj<RobotsService>;
+      robots.getResultadosAntecedentes.and.returnValue(of({
+        cedula: '1082490391', encontrado: true, campos: {},
+        regimen_excepcion: { regimen: 'ESPECIAL', entidad: 'FOMAG', estado: null, fecha: null },
+      } as any));
+
+      abrirCandidato(candidatoCon([]));
+      tick();
+      fixture.detectChanges();
+
+      const chips = fixture.nativeElement.querySelectorAll('.adres-salud--excepcion');
+      expect(chips.length).withContext('solo en la tarjeta EPS').toBe(1);
+      expect((chips[0] as HTMLElement).textContent).toContain('Régimen especial/excepción');
+      expect((chips[0] as HTMLElement).textContent).toContain('FOMAG');
+    }));
+
+    it('ADRES sin registro: aviso de verificar la afiliación', fakeAsync(() => {
+      const robots = TestBed.inject(RobotsService) as jasmine.SpyObj<RobotsService>;
+      robots.getResultadosAntecedentes.and.returnValue(of({
+        cedula: '1082490391', encontrado: true, campos: {}, regimen_excepcion: null, adres_sin_registro: true,
+      } as any));
+
+      abrirCandidato(candidatoCon([]));
+      tick();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement.querySelector('.adres-salud--verificar') as HTMLElement;
+      expect(el?.textContent).toContain('Verificar afiliación: ADRES sin registro');
+    }));
+
+    it('sin nada que avisar no pinta nada', fakeAsync(() => {
+      abrirCandidato(candidatoCon([]));
+      tick();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.adres-salud')).toBeNull();
+    }));
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  describe('semanas cotizadas obligatoria (novedad Apoyo 2026-11-10)', () => {
+    // Alimenta la ficha técnica ({{NÚMERO DE SEMANAS COTIZADAS}}): en blanco no
+    // se deja guardar; 0 (nunca ha cotizado) sí es una respuesta.
+
+    it('la pregunta se llama "Cantidad de semanas cotizadas" y es obligatoria', () => {
+      const fld = comp.fields.find(f => f.key === 'pensionSemanas')!;
+      expect(fld.label).toBe('Cantidad de semanas cotizadas');
+      expect(fld.required).toBeTrue();
+    });
+
+    it('vacía no cuenta como respondida; 0 sí', () => {
+      abrirCandidato(candidatoCon([]));
+      const c = comp.antecedentes.get('semanasCotizadas')!;
+      expect(c.hasError('required')).toBeTrue();
+
+      c.setValue(0);
+
+      expect(c.valid).withContext('0 = nunca ha cotizado').toBeTrue();
+      expect(TestBed.inject(PipelineNavService).avance('antecedentes'))
+        .toEqual({ hechos: 1, total: 8 });
+    });
+
+    it('solo enteros desde 0: negativos y decimales no son válidos', () => {
+      abrirCandidato(candidatoCon([]));
+      const c = comp.antecedentes.get('semanasCotizadas')!;
+      c.setValue(-3);
+      expect(c.valid).toBeFalse();
+      c.setValue(12.5);
+      expect(c.valid).toBeFalse();
+      c.setValue(350);
+      expect(c.valid).toBeTrue();
+    });
+
+    it('un proceso viejo sin la respuesta se carga igual', () => {
+      abrirCandidato(candidatoCon([{ nombre: 'EPS', observacion: 'SURA' }]));
+      expect(comp.antecedentes.get('eps')!.value).toBe('SURA');
+      expect(comp.antecedentes.get('semanasCotizadas')!.value).toBe('');
+    });
+
+    it('lo guardado como "0" se lee como 0 y cuenta como respondido', () => {
+      abrirCandidato(candidatoCon([{ nombre: 'SEMANAS_COTIZADAS', observacion: '0' }]));
+      const c = comp.antecedentes.get('semanasCotizadas')!;
+      expect(c.value).toBe(0);
+      expect(c.valid).toBeTrue();
+    });
+
+    it('un valor viejo no válido se carga, y la tarjeta lo avisa', () => {
+      abrirCandidato(candidatoCon([{ nombre: 'SEMANAS_COTIZADAS', observacion: '-500' }]));
+      const fld = comp.fields.find(f => f.key === 'pensionSemanas')!;
+      expect(comp.antecedentes.get('semanasCotizadas')!.value).toBe(-500);
+      expect(comp.advertenciasTarjeta(fld).join(' ')).toContain('Cantidad no válida');
+    });
+
+    it('el guardado automático NO borra las semanas guardadas al vaciar el campo, y dice qué falta', fakeAsync(() => {
+      abrirCandidato(candidatoCon([{ nombre: 'SEMANAS_COTIZADAS', observacion: '120' }]));
+      const semanas = comp.antecedentes.get('semanasCotizadas')!;
+      const eps = comp.antecedentes.get('eps')!;
+      semanas.setValue(null, { emitEvent: false });
+      semanas.markAsDirty();
+      eps.setValue('SURA', { emitEvent: false });
+      eps.markAsDirty();
+
+      let error: unknown = null;
+      comp.imprimirVerificacionesAplicacion({ silencioso: true }).catch(e => (error = e));
+      tick();
+
+      const payload = rpc.upsertSeleccionByDocumento.calls.mostRecent().args[1] as any;
+      expect(payload.eps).withContext('las demás tarjetas sí se guardan').toBe('SURA');
+      expect('semanasCotizadas' in payload).withContext('vacía no viaja: borraría la guardada').toBeFalse();
+      expect(error instanceof GuardadoIncompleto).toBeTrue();
+      expect(semanas.dirty).withContext('sigue pendiente de responder').toBeTrue();
+      flush();
+    }));
+
+    it('el guardado automático manda 0 como 0', fakeAsync(() => {
+      abrirCandidato(candidatoCon([]));
+      const semanas = comp.antecedentes.get('semanasCotizadas')!;
+      semanas.setValue(0, { emitEvent: false });
+      semanas.markAsDirty();
+
+      let error: unknown = null;
+      comp.imprimirVerificacionesAplicacion({ silencioso: true }).catch(e => (error = e));
+      tick();
+
+      expect((rpc.upsertSeleccionByDocumento.calls.mostRecent().args[1] as any).semanasCotizadas).toBe(0);
+      expect(error).toBeNull();
+      flush();
+    }));
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // Pedido 2026-11-28: lo firmado es inamovible. Firmado el 11-nov; los antecedentes se volvieron a
+  // consultar el 26-nov y la pestaña mostraba esa consulta (al auditar parecía buscada después de firmar).
+  describe('contrato firmado: antecedentes sellados a la firma', () => {
+    const SELLO = '2026-11-11T21:13:03Z';
+    function firmado(guardados: Array<{ nombre: string; observacion: any }>, puede_modificar = false) {
+      return {
+        ...candidatoCon(guardados),
+        sello_firma: { vigente: { proceso_id: 1, sellado_en: SELLO }, procesos: [{ proceso_id: 1, sellado_en: SELLO }], puede_modificar },
+      };
+    }
+    const DOCS = [
+      { id: 30, type: 3, title: 'Procuraduria 26-nov', file_url: '/despues.pdf', uploaded_at: '2026-11-26T17:28:28Z', created_at: '2026-11-26T17:28:28Z' },
+      { id: 20, type: 3, title: 'Procuraduria 10-nov', file_url: '/firma.pdf', uploaded_at: '2026-11-10T15:54:17Z', created_at: '2026-11-10T15:54:17Z' },
+    ];
+
+    it('muestra el PDF con el que se firmó, no la consulta posterior, y lo dice', fakeAsync(() => {
+      docsSrv.getDocumentosDeCandidato.and.returnValue(of(DOCS));
+      abrirCandidato(firmado([]));
+      tick();
+
+      expect(comp.sellado?.en).toBe(SELLO);
+      expect(comp.uploadedFiles.procuraduria.file).toBe('/firma.pdf');
+      expect(comp.posterioresALaFirma).toBe(1);
+      flush();
+    }));
+
+    it('avisa en la pestaña que el contrato está firmado y quién puede cambiarlo', fakeAsync(() => {
+      abrirCandidato(firmado([]));
+      tick();
+      fixture.detectChanges();
+      const aviso = (fixture.nativeElement as HTMLElement).querySelector('.aviso-sello')?.textContent ?? '';
+      expect(aviso).toContain('Contrato firmado');
+      expect(aviso).toContain('Solo Jefe de Área');
+      flush();
+    }));
+
+    it('no reconsulta sola ni deja que el robot escriba en las tarjetas', fakeAsync(() => {
+      const robots = TestBed.inject(RobotsService) as jasmine.SpyObj<RobotsService>;
+      abrirCandidato(firmado([{ nombre: 'AFP', observacion: 'PORVENIR' }]));
+      tick();
+
+      expect(robots.getEstadoColaAntecedentes).not.toHaveBeenCalled();
+      expect(robots.getResultadosAntecedentes).not.toHaveBeenCalled();
+      expect(comp.consultaVencida(comp.fields.find(f => f.key === 'procuraduria')!)).toBeFalse();
+      expect(comp.puedeForzarFuente('procuraduria' as any)).toBeFalse();
+      flush();
+    }));
+
+    it('sin rol de jefe un cambio no se guarda: vuelve lo guardado y se avisa', fakeAsync(() => {
+      abrirCandidato(firmado([{ nombre: 'AFP', observacion: 'PORVENIR' }]));
+      const afp = comp.antecedentes.get('afp')!;
+      afp.setValue('PROTECCION', { emitEvent: false });
+      afp.markAsDirty();
+
+      let error: unknown = null;
+      comp.imprimirVerificacionesAplicacion({ silencioso: true }).catch(e => (error = e));
+      tick();
+
+      expect(rpc.upsertSeleccionByDocumento).not.toHaveBeenCalled();
+      expect(afp.value).toBe('PORVENIR');
+      expect(error instanceof GuardadoIncompleto).toBeTrue();
+      flush();
+    }));
+
+    it('Jefe de Área sí cambia los veredictos del contrato firmado', fakeAsync(() => {
+      abrirCandidato(firmado([{ nombre: 'AFP', observacion: 'PORVENIR' }], true));
+      const afp = comp.antecedentes.get('afp')!;
+      afp.setValue('PROTECCION', { emitEvent: false });
+      afp.markAsDirty();
+
+      let error: unknown = null;
+      comp.imprimirVerificacionesAplicacion({ silencioso: true }).catch(e => (error = e));
+      tick();
+
+      expect((rpc.upsertSeleccionByDocumento.calls.mostRecent().args[1] as any).afp).toBe('PROTECCION');
+      expect(error).toBeNull();
+      expect(comp.puedeForzarFuente('procuraduria' as any)).toBeTrue();
+      flush();
+    }));
+
+    it('sin firma todo sigue igual: gana la consulta más nueva', fakeAsync(() => {
+      docsSrv.getDocumentosDeCandidato.and.returnValue(of(DOCS));
+      abrirCandidato(candidatoCon([]));
+      tick();
+
+      expect(comp.sellado).toBeNull();
+      expect(comp.uploadedFiles.procuraduria.file).toBe('/despues.pdf');
+      flush();
     }));
   });
 });

@@ -1,0 +1,271 @@
+@if (sinPermiso()) {
+  <div class="tsr-alerta aviso" role="alert">
+    <mat-icon>lock</mat-icon>
+    <div>
+      <span class="titulo">No puedes decidir solicitudes</span>
+      <span class="detalle">{{ mensajeSinPermiso }}</span>
+    </div>
+  </div>
+}
+
+@if (hecho()) {
+  <div class="tsr-alerta ok" role="status">
+    <mat-icon>check_circle</mat-icon>
+    <div><span class="detalle">{{ hecho() }}</span></div>
+  </div>
+}
+
+<!-- ── Decisión sin respuesta clara: lo que se comprobó en el servidor ── -->
+@if (incierto()) {
+  @let inc = incierto()!;
+  @let c = comprobado();
+  <div class="tsr-alerta incierto" role="alert"
+       [class.critica]="!c || c.resultado === 'SIN_DATO'"
+       [class.aviso]="c?.resultado === 'NO_QUEDO' || c?.resultado === 'OTRO_ESTADO'"
+       [class.ok]="c?.resultado === 'SI_QUEDO'">
+    <mat-icon>{{ c?.resultado === 'SI_QUEDO' ? 'check_circle' : 'help_outline' }}</mat-icon>
+    <div>
+      <span class="titulo">No sabemos si quedó registrado: {{ inc.envio.tipo }} la solicitud {{ inc.envio.codigo }} de {{ inc.envio.quien }}</span>
+      <span class="detalle">{{ inc.error.mensaje }}</span>
+      @if (comprobando()) {
+        <span class="detalle" role="status">Comprobando con el servidor cómo quedó esa solicitud…</span>
+      } @else if (c) {
+        <span class="detalle"><strong>{{ c.mensaje }}</strong></span>
+        @if (c.resultado === 'SIN_DATO') {
+          <span class="detalle">
+            Hasta saber cómo quedó no se puede elegir otra solicitud, cambiar el filtro ni salir de aquí.
+            @if (accion()) { Para repetir la decisión usa el botón del formulario de abajo. }
+          </span>
+          <div class="autz-atajos">
+            <button type="button" class="autz-atajo" (click)="comprobarTrasIncierto()">Volver a comprobar</button>
+          </div>
+        }
+      }
+    </div>
+  </div>
+}
+
+@if (errorLibranza()) {
+  <div class="tsr-alerta critica" role="alert">
+    <mat-icon>error_outline</mat-icon>
+    <div><span class="detalle">{{ errorLibranza() }}</span></div>
+  </div>
+}
+
+<!-- ── Decisión sobre una solicitud (se abre desde su fila) ── -->
+@if (accion()) {
+  @let a = accion()!;
+  <section class="pp-accion" [class.negar]="a.tipo === 'negar'" [class.anular]="a.tipo === 'anular'"
+           aria-label="Decisión sobre la solicitud">
+    <h3><mat-icon>{{ verbo()?.icono }}</mat-icon> {{ verbo()?.titulo }} {{ a.fila.codigo }}</h3>
+    <p class="de-quien">
+      <strong>{{ a.fila.nombre || 'Sin nombre' }}</strong> · {{ a.fila.numero_documento }} ·
+      pidió <strong>{{ pesos(a.fila.monto) }}</strong> en {{ a.fila.cuotas }} {{ a.fila.cuotas === 1 ? 'cuota' : 'cuotas' }}
+      @if (a.fila.quincena_pago) { · quincena deseada {{ fechaCorta(a.fila.quincena_pago) }} }
+    </p>
+
+    @if (a.fila.dictamen) {
+      @let d = a.fila.dictamen!;
+      <div class="tsr-alerta dictamen" [class.ok]="d.aprobado" [class.aviso]="!d.aprobado">
+        <mat-icon>{{ d.aprobado ? 'fact_check' : 'report' }}</mat-icon>
+        <div>
+          <span class="titulo">
+            {{ d.aprobado ? 'Dictamen al solicitar: cumplía las reglas de préstamo' : 'Dictamen al solicitar: NO cumplía las reglas de préstamo' }}
+          </span>
+          <span class="detalle">
+            @if (d.motivo) { {{ d.motivo }} }
+            @if (d.cupo_disponible !== null && d.cupo_disponible !== undefined) { Cupo disponible ese día: {{ pesos(d.cupo_disponible) }}. }
+            Al aprobar, el sistema vuelve a revisar las reglas con los datos de hoy.
+          </span>
+          <ul>
+            @for (regla of d.reglas ?? []; track regla.codigo) {
+              @if (regla.bloquea || regla.estado === 'NO_CUMPLE') {
+                <li><strong>{{ regla.nombre }}:</strong> {{ regla.mensaje }}</li>
+              }
+            }
+          </ul>
+        </div>
+      </div>
+    }
+
+    @if (rechazo()) {
+      @let r = rechazo()!;
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ tituloRechazo() }}</span>
+          <span class="detalle">{{ r.mensaje }}</span>
+          @if (reglasDelRechazo().length) {
+            <ul>
+              @for (regla of reglasDelRechazo(); track regla.codigo) {
+                <li><strong>{{ regla.nombre }}:</strong> {{ regla.mensaje }}</li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <form (submit)="confirmar($event)" novalidate autocomplete="off">
+      <fieldset class="autz-campos" [disabled]="bloqueada()">
+      @if (a.tipo === 'aprobar') {
+        <div class="tsr-fila">
+          <div class="tsr-campo" [class.con-error]="intentado() && !quincenaPago()">
+            <label for="pp-ap-quincena">Quincena de pago <span class="obligatorio">*</span></label>
+            @if (quincenas().length) {
+              <select #primerCampo #selQuincena id="pp-ap-quincena" (change)="quincenaPago.set(selQuincena.value)">
+                <option value="" [selected]="quincenaPago() === ''">Elige la quincena…</option>
+                @for (q of quincenas(); track q.quincena) {
+                  <option [value]="q.quincena" [selected]="quincenaPago() === q.quincena">
+                    {{ fechaCorta(q.quincena) }} · {{ q.aprobados }} aprobados
+                  </option>
+                }
+              </select>
+            } @else {
+              <app-tes-campo-fecha #primerCampo idCampo="pp-ap-quincena" [valor]="quincenaPago()"
+                                   (cambio)="quincenaPago.set($event)" />
+              <span class="ayuda">Día 15 o último día del mes.</span>
+            }
+          </div>
+
+          <div class="tsr-campo" [class.con-error]="!!errorMontoAprobado()">
+            <label for="pp-ap-monto">Monto aprobado</label>
+            <input #campoMonto id="pp-ap-monto" type="text" inputmode="decimal"
+                   [placeholder]="'Lo solicitado: ' + pesos(a.fila.monto)"
+                   [value]="montoAprobadoTexto()" (input)="alEscribirMonto(campoMonto)"
+                   (focus)="alEntrarAlMonto(campoMonto)" (blur)="alSalirDelMonto(campoMonto)"
+                   [attr.aria-invalid]="!!errorMontoAprobado()" aria-describedby="pp-ap-monto-ayuda" />
+            <div id="pp-ap-monto-ayuda" aria-live="polite">
+              @if (errorMontoAprobado()) {
+                <span class="error-campo">{{ errorMontoAprobado() }}</span>
+              } @else if (montoConCentavos() && montoAprobado() !== null) {
+                <span class="centavos">Sin centavos: se toma {{ pesos(montoAprobado()) }}.</span>
+              }
+              <span class="ayuda">Vacío = se aprueba lo solicitado.</span>
+            </div>
+          </div>
+
+          <div class="tsr-campo" [class.con-error]="!!errorCuotasAprobadas()">
+            <label for="pp-ap-cuotas">Cuotas aprobadas</label>
+            <!-- Texto y no `number`: «2.5» o «1e1» se ven tal cual y se señalan, nunca se envían como otro número. -->
+            <input #campoCuotas id="pp-ap-cuotas" type="text" inputmode="numeric" autocomplete="off"
+                   [placeholder]="'Las solicitadas: ' + a.fila.cuotas"
+                   [value]="cuotasAprobadasTexto()" (input)="cuotasAprobadasTexto.set(campoCuotas.value)"
+                   [attr.aria-invalid]="!!errorCuotasAprobadas()" aria-describedby="pp-ap-cuotas-ayuda" />
+            <div id="pp-ap-cuotas-ayuda" aria-live="polite">
+              @if (errorCuotasAprobadas()) { <span class="error-campo">{{ errorCuotasAprobadas() }}</span> }
+              <span class="ayuda">Vacío = las solicitadas.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tsr-campo">
+          <label for="pp-ap-observacion">Observación</label>
+          <input #campoObs id="pp-ap-observacion" type="text" maxlength="250" placeholder="Opcional"
+                 [value]="observacion()" (input)="observacion.set(campoObs.value)" />
+        </div>
+      } @else {
+        <div class="tsr-campo" [class.con-error]="intentado() && !!errorDeAccion()">
+          <label for="pp-motivo">
+            {{ a.tipo === 'negar' ? 'Por qué se niega' : 'Por qué se anula' }} <span class="obligatorio">*</span>
+          </label>
+          <input #primerCampo #campoMotivo id="pp-motivo" type="text" maxlength="250"
+                 [value]="motivo()" (input)="motivo.set(campoMotivo.value)" />
+          @if (a.tipo === 'anular' && a.fila.estado === 'APROBADO') {
+            <span class="ayuda">Estaba aprobada: al anularla se anula también su autorización y se libera el cupo.</span>
+          }
+        </div>
+      }
+
+      @if (intentado() && errorDeAccion()) {
+        <p class="error-accion" role="alert">{{ errorDeAccion() }}</p>
+      }
+
+      <div class="autz-pie-formulario">
+        <button type="button" class="tsr-boton" [disabled]="fijada()" (click)="cerrarAccion()">Volver sin decidir</button>
+        <button type="submit" class="tsr-boton grande" [class.principal]="a.tipo === 'aprobar'"
+                [class.peligro]="a.tipo !== 'aprobar'" [disabled]="bloqueada()" [attr.aria-busy]="enviando()">
+          <mat-icon>{{ verbo()?.icono }}</mat-icon>
+          {{ enviando() ? 'Guardando…' : (comprobando() ? 'Comprobando…' : verbo()?.boton + ' la solicitud') }}
+        </button>
+      </div>
+      </fieldset>
+    </form>
+  </section>
+}
+
+<!-- ── Lista de solicitudes ── -->
+<section class="tsr-tarjeta">
+  <h2><mat-icon>fact_check</mat-icon> Solicitudes de préstamo programado</h2>
+
+  <div class="pp-chips" role="group" aria-label="Estado de las solicitudes">
+    @for (f of filtros; track f.valor) {
+      <button type="button" class="autz-atajo" [class.activo]="estado() === f.valor" [disabled]="fijada()"
+              [attr.aria-pressed]="estado() === f.valor" (click)="filtrarEstado(f.valor)">
+        {{ f.texto }}
+      </button>
+    }
+  </div>
+
+  @if (error()) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <div>
+        <span class="detalle">{{ error() }}</span>
+        <div class="reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="cargar()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <app-tabla-estandar
+    id="tesoreria-programados-estudio"
+    titulo="Solicitudes de préstamo programado"
+    modulo="Tesorería"
+    busqueda="Buscar por cédula, nombre o código"
+    vacio="No hay solicitudes con este estado y esta búsqueda."
+    [datos]="filas()"
+    [columnas]="columnas"
+    [filaId]="idFila"
+    [seleccionable]="false"
+    [pegable]="false"
+    [cargando]="cargando()"
+    [attr.inert]="fijada() ? '' : null"
+    [totalServidor]="total()"
+    [paginaServidor]="pagina()"
+    [filasPorPagina]="porPagina()"
+    [opcionesPorPagina]="[25, 50, 100, 200]"
+    (paginaCambio)="paginar($event)"
+    (busquedaCambio)="buscar($event)">
+
+    <ng-template tablaCelda="codigo" let-f>
+      <span class="autz-mono">{{ f.codigo }}</span>
+    </ng-template>
+
+    <ng-template tablaAcciones let-f>
+      <div class="pp-fila-acciones">
+        @if (puedeAprobarONegar(f)) {
+          <button type="button" class="tsr-boton principal" [disabled]="fijada()" (click)="abrir('aprobar', f)">
+            <mat-icon>task_alt</mat-icon> Aprobar
+          </button>
+          <button type="button" class="tsr-boton peligro" [disabled]="fijada()" (click)="abrir('negar', f)">
+            <mat-icon>block</mat-icon> Negar
+          </button>
+        }
+        @if (puedeAnular(f)) {
+          <button type="button" class="tsr-boton" [disabled]="fijada()" (click)="abrir('anular', f)">
+            <mat-icon>cancel</mat-icon> Anular
+          </button>
+        }
+        @if (tieneLibranza(f)) {
+          <button type="button" class="tsr-boton" [disabled]="imprimiendo() !== null" (click)="imprimirLibranza(f)">
+            <mat-icon>print</mat-icon> {{ imprimiendo() === f.id ? 'Generando…' : 'Imprimir libranza' }}
+          </button>
+        }
+      </div>
+    </ng-template>
+  </app-tabla-estandar>
+</section>

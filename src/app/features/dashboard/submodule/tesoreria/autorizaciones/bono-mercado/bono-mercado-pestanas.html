@@ -1,0 +1,28 @@
+<div class="marco">
+  <div class="marco-fila">
+    <div class="autz-pestanas" role="tablist" aria-label="Bono de mercado">
+      <button type="button" role="tab" id="bm-tab-autorizar" class="autz-pestana" [class.activa]="pestana() === 'autorizar'"
+              [attr.aria-selected]="pestana() === 'autorizar'" (click)="irA('autorizar')">
+        <mat-icon>shopping_cart</mat-icon> Autorizar
+      </button>
+      <button type="button" role="tab" id="bm-tab-ejecucion" class="autz-pestana" [class.activa]="pestana() === 'ejecucion'"
+              [attr.aria-selected]="pestana() === 'ejecucion'" (click)="irA('ejecucion')">
+        <mat-icon>point_of_sale</mat-icon> Ejecución de bonos
+      </button>
+    </div>
+    <a class="tsr-boton autz-validar" [routerLink]="rutaValidar">
+      <mat-icon>qr_code_scanner</mat-icon> Validar comprobante
+    </a>
+  </div>
+</div>
+
+<!-- Las pestañas se ocultan, no se destruyen: lo que la cajera tenga a medias sigue ahí al volver. -->
+<div role="tabpanel" aria-labelledby="bm-tab-autorizar" [hidden]="pestana() !== 'autorizar'">
+  <app-tes-bono-mercado />
+</div>
+
+@if (ejecucionVisitada()) {
+  <div role="tabpanel" aria-labelledby="bm-tab-ejecucion" [hidden]="pestana() !== 'ejecucion'">
+    <app-tes-ejecucion-bonos />
+  </div>
+}

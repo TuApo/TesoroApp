@@ -65,6 +65,7 @@
                 <button type="button" class="tn-chip chip-btn" [class.tn-chip--info]="pieza().tipo === 'CURSO'" (click)="set('tipo', 'CURSO')">Curso</button>
               </div>
             </div>
+            @if (avisoSinInternet(pieza().tipo, pieza().url); as av) { <div class="tn-aviso" data-prueba="aviso-internet"><mat-icon>wifi_off</mat-icon> {{ av }}</div> }
 
             <label class="tn-campo"><span>Título</span><input [ngModel]="pieza().titulo" (ngModelChange)="set('titulo', $event)" placeholder="Campaña de seguridad, Bienvenida, Promoción…"></label>
 
@@ -206,6 +207,7 @@
                 @for (a of m.alcances; track a.id) { <span class="tn-chip" [title]="a.tipo">{{ a.valor_nombre || a.valor_ref }}</span> }
                 @if (m.es_cama) { <span class="tn-chip"><mat-icon>music_note</mat-icon> Cama musical</span> }
                 @if (m.intervalo_min) { <span class="tn-chip tn-chip--ok" [title]="horarioTexto(m)"><mat-icon>campaign</mat-icon> Cada {{ m.intervalo_min }} min</span> }
+                @if (avisoSinInternet(m.tipo, m.url); as av) { <span class="tn-chip tn-chip--warn" style="white-space:normal" data-prueba="aviso-internet"><mat-icon>wifi_off</mat-icon> {{ av }}</span> }
                 @if (!m.activo) { <span class="tn-chip tn-chip--danger">Retirada</span> }
                 @else if (!m.vigente) { <span class="tn-chip tn-chip--warn">Fuera de vigencia</span> }
               </div>

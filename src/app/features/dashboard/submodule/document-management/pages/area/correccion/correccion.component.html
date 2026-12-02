@@ -1,0 +1,110 @@
+<section class="co">
+  <header>
+    <h1>Corrección</h1>
+    <p>Lo que quedó para revisar a mano. Desde aquí no se archiva ni se borra ningún documento.</p>
+  </header>
+
+  <form class="co__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Clase</mat-label>
+      <mat-select name="clase" [(ngModel)]="filtros.clase">
+        <mat-option [value]="null">Todas</mat-option>
+        <mat-option value="PARTIR">Pieza para partir</mat-option>
+        <mat-option value="MEZCLADO">Documento por revisar</mat-option>
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Estado</mat-label>
+      <mat-select name="estado" [(ngModel)]="filtros.estado">
+        <mat-option [value]="null">Todos</mat-option>
+        <mat-option value="PENDIENTE">Pendiente</mat-option>
+        <mat-option value="RESUELTO">Resuelto</mat-option>
+        <mat-option value="DESCARTADO">Descartado</mat-option>
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula, archivo o motivo</mat-label>
+      <input matInput name="q" [(ngModel)]="filtros.q" /></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+  </form>
+
+  @if (resumen(); as r) {
+    <dl class="co__resumen">
+      @for (c of claves(r.porClase); track c) {
+        <div><dt>{{ texto(c) }} pendientes</dt><dd>{{ r.porClase[c]['PENDIENTE'] || 0 }}</dd></div>
+      }
+    </dl>
+  }
+
+  @if (error(); as e) { <p class="co__error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="co__aviso" role="status">{{ a }}</p> }
+
+  <app-tabla-estandar id="area-correccion" titulo="Corrección" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()" textoDetalle="Revisar"
+    (filaClick)="abrir($event)" vacio="Nada por corregir con estos filtros. Desde un paquete se puede enviar una pieza aquí." />
+
+  @if (filas().length < total()) {
+    <button mat-stroked-button class="co__mas" [disabled]="cargando()" (click)="verMas()">Ver más ({{ filas().length }} de {{ total() }})</button>
+  }
+
+  @if (detalle(); as d) {
+    <article class="co__detalle">
+      <div class="co__cab">
+        <h2>{{ texto(d.item.clase) }} · {{ d.item.cedula }} {{ d.item.nombre }}</h2>
+        <button mat-icon-button type="button" aria-label="Cerrar" (click)="detalle.set(null)"><mat-icon>close</mat-icon></button>
+      </div>
+      <p>{{ d.item.tipo || 'Sin clasificar' }}@if (d.item.desde != null) { · hojas {{ d.item.desde }}-{{ d.item.hasta }} }@if (d.item.archivo) { · {{ d.item.archivo }} }</p>
+      @if (d.item.motivo) { <p>{{ d.item.motivo }}</p> }
+      @if (d.item.paqueteId) { <a [routerLink]="['../paquetes', d.item.paqueteId]">Abrir su paquete</a> }
+      @if (d.item.cambiada) { <p class="co__error">La pieza ya no es la que se cargó: revísala en su paquete.</p> }
+      @if (d.motivoLectura) { <p class="co__nota">{{ d.motivoLectura }}</p> }
+
+      @if (d.item.piezaId && !d.item.partida && d.item.estado === 'PENDIENTE' && !d.item.cambiada) {
+        <h3>Partir</h3>
+        @for (p of partes(); track $index; let i = $index) {
+          <div class="co__parte">
+            <span>Hojas {{ p.desde }}-{{ p.hasta }}</span>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo</mat-label>
+              <mat-select [ngModel]="p.typeId" (ngModelChange)="tipoParte(i, $event)" [ngModelOptions]="{ standalone: true }">
+                @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+              </mat-select></mat-form-field>
+            @if (p.hasta > p.desde) {
+              <mat-form-field class="co__corto" appearance="outline" subscriptSizing="dynamic"><mat-label>Otra parte desde hoja</mat-label>
+                <input #h matInput type="number" [min]="p.desde + 1" [max]="p.hasta" (keydown.enter)="$event.preventDefault(); cortar(i, +h.value); h.value = ''" /></mat-form-field>
+              <button mat-button type="button" (click)="cortar(i, +h.value); h.value = ''">Cortar</button>
+            }
+          </div>
+        }
+        <label class="co__check"><input type="checkbox" [(ngModel)]="juntar" [ngModelOptions]="{ standalone: true }" /> Las partes del mismo tipo son un solo documento</label>
+        <div class="co__botones">
+          <button mat-stroked-button type="button" [disabled]="ocupado() || partes().length < 2" (click)="partir(true)">Simular</button>
+          <button mat-flat-button type="button" [disabled]="ocupado() || !simulacion()" (click)="partir(false)">Partir</button>
+          @if (simulacion(); as s) { <span class="co__nota">{{ s }}</span> }
+        </div>
+      }
+
+      @if (d.versiones.length) {
+        <h3>Versiones</h3>
+        <ul class="co__lista">
+          @for (v of d.versiones; track v.id) { <li>V{{ v.numero }}@if (v.vigente) { (vigente) } · {{ v.archivo }}</li> }
+        </ul>
+        <div class="co__parte">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Pasar a la cédula</mat-label>
+            <input matInput [(ngModel)]="cedulaNueva" [ngModelOptions]="{ standalone: true }" /></mat-form-field>
+          <button mat-stroked-button type="button" [disabled]="ocupado() || !cedulaNueva.trim()" (click)="asignar()">Asignar persona</button>
+        </div>
+      }
+
+      <h3>Cerrar</h3>
+      <mat-form-field class="co__ancho" appearance="outline" subscriptSizing="dynamic"><mat-label>Nota</mat-label>
+        <textarea matInput rows="2" [(ngModel)]="nota" [ngModelOptions]="{ standalone: true }"></textarea></mat-form-field>
+      <div class="co__botones">
+        @if (d.item.estado !== 'RESUELTO') { <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="cambiarEstado('RESUELTO')">Marcar resuelto</button> }
+        @if (d.item.estado !== 'DESCARTADO' && !d.item.partida) { <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="cambiarEstado('DESCARTADO')">Descartar</button> }
+        @if (d.item.estado !== 'PENDIENTE') { <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="cambiarEstado('PENDIENTE')">Reabrir</button> }
+      </div>
+
+      @if (d.bitacora.length) {
+        <h3>Bitácora</h3>
+        <ul class="co__lista">
+          @for (b of d.bitacora; track $index) { <li>{{ b.accion }} · {{ b.en | date: 'short' }}</li> }
+        </ul>
+      }
+    </article>
+  }
+</section>

@@ -9,7 +9,7 @@ export interface CambioPendiente {
   numero_documento?: string;
   nombre?: string;
   oficina?: string | null;
-  estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+  estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'REEMPLAZADO';
   creado_en: string;
   revisado_en?: string | null;
   revisado_por?: string | null;

@@ -1,0 +1,49 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>extension</mat-icon> Configuración · módulos</div>
+      <h1>Módulos</h1>
+      <p>Qué partes de Contabilidad usa esta empresa. Un módulo desactivado deja de responder para ella; las demás empresas no cambian y sus datos se conservan.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" [disabled]="cargando()" (click)="cargar()"><mat-icon>refresh</mat-icon> Actualizar</button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>toggle_on</mat-icon> Opcionales</h2></div>
+    @if (cargando() && !modulos().length) {
+      <div class="fin-card__cuerpo mod-esqueleto">@for (i of [1, 2, 3]; track i) { <div class="fin-esqueleto"></div> }</div>
+    }
+    <ul class="mod-lista">
+      @for (m of opcionales(); track m.codigo) {
+        <li class="mod-fila">
+          <div class="mod-info">
+            <strong>{{ m.nombre }}</strong>
+            <span class="fin-ayuda">{{ m.descripcion }}</span>
+            @if (m.depende_de.length) { <span class="fin-ayuda">Depende de: {{ nombres(m.depende_de) }}</span> }
+          </div>
+          <label class="mod-interruptor">
+            <input type="checkbox" role="switch" [checked]="m.activo" [disabled]="guardando() === m.codigo" [attr.aria-label]="'Módulo ' + m.nombre" (change)="cambiar(m, $event)" />
+            <span class="mod-interruptor__pista" aria-hidden="true"></span>
+            <span class="mod-interruptor__txt">{{ m.activo ? 'Activo' : 'Inactivo' }}</span>
+          </label>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>lock</mat-icon> Núcleo</h2></div>
+    <ul class="mod-lista">
+      @for (m of nucleo(); track m.codigo) {
+        <li class="mod-fila">
+          <div class="mod-info"><strong>{{ m.nombre }}</strong><span class="fin-ayuda">{{ m.descripcion }}</span></div>
+          <span class="fin-chip fin-chip--info">Siempre activo</span>
+        </li>
+      }
+    </ul>
+  </section>
+</div>

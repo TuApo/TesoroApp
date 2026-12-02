@@ -1,0 +1,231 @@
+<div class="mc-pagina">
+  <app-comer-navegacion
+    titulo="Combos y productos"
+    descripcion="Lo que vende la comercializadora: los combos que van a las oficinas y el catálogo de productos."
+    [esComercializadora]="true" [guia]="guia" />
+
+  @if (pidioFeria()) {
+    <div class="tsr-alerta info" role="status"><mat-icon aria-hidden="true">celebration</mat-icon>
+      <div><div class="titulo">Los combos de feria ahora están solo en Bono feria</div>
+        <div class="detalle">Tesorería › Bono feria › Combos. Aquí quedan los combos de oficina y el catálogo.</div></div></div>
+  }
+
+  <div class="ct-pestanas" role="tablist" aria-label="Qué quieres ver" data-guia="ct-pestanas">
+    <button type="button" role="tab" [attr.aria-selected]="pestana() === 'oficina'" [class.activa]="pestana() === 'oficina'" (click)="elegir('oficina')">
+      <mat-icon aria-hidden="true">shopping_basket</mat-icon> Combos de oficina <span class="ct-cuenta">{{ combos().length }}</span></button>
+    <button type="button" role="tab" [attr.aria-selected]="pestana() === 'productos'" [class.activa]="pestana() === 'productos'" (click)="elegir('productos')">
+      <mat-icon aria-hidden="true">category</mat-icon> Productos <span class="ct-cuenta">{{ productos().length }}</span></button>
+  </div>
+
+  @if (cargando()) {
+    <p class="tsr-cargando">Cargando el catálogo…</p>
+  } @else if (error()) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon aria-hidden="true">error</mat-icon><div><div class="titulo">{{ error() }}</div></div></div>
+  } @else {
+
+    @if (pestana() === 'oficina') {
+      <section class="mc-seccion">
+        <div class="ct-cab">
+          <p class="mc-nota">Son los mercados que mandas a las oficinas. El precio de la semana se cambia aquí mismo, en cada tarjeta.</p>
+          <button type="button" class="tsr-boton principal" data-guia="ct-nuevo-combo" (click)="abrirCombo('nuevo')"><mat-icon aria-hidden="true">add</mat-icon> Nuevo combo</button>
+        </div>
+        @if (!combos().length) {
+          <div class="mc-vacio">
+            <mat-icon aria-hidden="true">shopping_basket</mat-icon>
+            <p><strong>Crea tu primer combo de oficina.</strong></p>
+            <p>Por ejemplo: «Combo aseo», «Combo 75» y «Combo 120», cada uno con su precio y una foto.</p>
+            <button type="button" class="tsr-boton principal" (click)="abrirCombo('nuevo')">Crear combo</button>
+          </div>
+        } @else {
+          @if (avisoCombo()) { <p class="tsr-alerta ok ct-aviso" role="status"><mat-icon aria-hidden="true">check_circle</mat-icon> {{ avisoCombo() }}</p> }
+          @if (errorPrecio()) { <p class="mc-error" role="alert">{{ errorPrecio() }}</p> }
+          <div class="mc-cajas">
+            @for (c of combos(); track c.id; let primero = $first) {
+              <article class="mc-caja" [class.apagada]="!c.activo">
+                <div class="mc-foto">
+                  @if (imagenes.url('COMBO', c.id, c.imagen_version); as src) { <img [src]="src" [alt]="c.nombre" loading="lazy"> }
+                  @else { <mat-icon aria-hidden="true">add_photo_alternate</mat-icon> }
+                  @if (!c.activo) { <span class="mc-etiqueta">Desactivado</span> }
+                </div>
+                <div class="mc-cuerpo">
+                  <div class="mc-nombre">{{ c.nombre }}</div>
+                  <div class="mc-nota">{{ c.productos ? c.productos + ' productos' : 'Sin composición' }}{{ c.descripcion ? ' · ' + c.descripcion : '' }}</div>
+                  <div class="ct-precio-rapido" [attr.data-guia]="primero ? 'ct-precio-rapido' : null">
+                    <label class="ct-pesos"><span aria-hidden="true">$</span>
+                      <input type="text" inputmode="numeric" [ngModel]="precioDe(c)" (ngModelChange)="escribirPrecio(c, $event)"
+                             (keydown.enter)="guardarPrecio(c)" [attr.aria-label]="'Precio de esta semana de ' + c.nombre"></label>
+                    @if (cambioPrecio(c)) {
+                      <button type="button" class="tsr-boton principal pequeno" (click)="guardarPrecio(c)" [disabled]="guardandoPrecio() === c.id">
+                        {{ guardandoPrecio() === c.id ? '…' : 'Guardar precio' }}</button>
+                    }
+                  </div>
+                  <button type="button" class="tsr-boton" (click)="abrirCombo(c)"><mat-icon aria-hidden="true">edit</mat-icon> Abrir combo</button>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
+
+
+    @if (pestana() === 'productos') {
+      <section class="tsr-tarjeta" data-guia="ct-excel">
+        <h2><mat-icon aria-hidden="true">upload_file</mat-icon> Cargar productos con Excel</h2>
+        <ol class="ct-carga">
+          <li><span class="num">1</span> <button type="button" class="tsr-boton" (click)="descargarPlantilla()"><mat-icon aria-hidden="true">download</mat-icon> Descargar plantilla</button>
+            <span class="mc-nota">Una fila por producto. La hoja «Cómo llenarla» explica cada columna.</span></li>
+          <li><span class="num">2</span>
+            <label class="tsr-boton ct-subir"><mat-icon aria-hidden="true">upload</mat-icon> Subir el Excel lleno
+              <input type="file" accept=".xlsx" (change)="elegirExcel($event)" class="mc-oculto"></label>
+            @if (archivo(); as a) { <span class="mc-nota">{{ a.name }}</span> }</li>
+          <li><span class="num">3</span> <span class="mc-nota">Revisa lo que va a pasar con cada fila y guarda. Si algo tiene error, no se guarda nada.</span></li>
+        </ol>
+        @if (cargandoExcel()) { <p class="tsr-cargando">Revisando el Excel…</p> }
+        @if (errorExcel()) { <p class="mc-error" role="alert">{{ errorExcel() }}</p> }
+        @if (okExcel()) { <p class="tsr-alerta ok" role="status">{{ okExcel() }}</p> }
+        @if (previa(); as r) {
+          <div class="ct-resumen">
+            <span class="tsr-chip verde">{{ r.nuevos }} nuevos</span>
+            <span class="tsr-chip azul">{{ r.actualiza }} actualizan</span>
+            <span class="tsr-chip gris">{{ r.sin_cambio }} sin cambio</span>
+            @if (r.errores) { <span class="tsr-chip rojo">{{ r.errores }} con error</span> }
+          </div>
+          <div class="tsr-scroll ct-previa">
+            <table class="mc-renglones">
+              <thead><tr><th>Fila</th><th>Qué pasa</th><th>Código</th><th>Nombre</th><th>Categoría</th><th class="num">Precio</th><th>Detalle</th></tr></thead>
+              <tbody>
+                @for (f of r.filas; track f.fila) {
+                  <tr>
+                    <td data-etiqueta="Fila">{{ f.fila }}</td>
+                    <td><span class="tsr-chip" [class]="'tsr-chip ' + claseAccion(f.accion)">{{ etiquetaAccion(f.accion) }}</span></td>
+                    <td data-etiqueta="Código" class="com-mono">{{ f.codigo ?? 'automático' }}</td>
+                    <td><b>{{ f.nombre }}</b></td>
+                    <td data-etiqueta="Categoría">{{ f.categoria }}</td>
+                    <td class="num" data-etiqueta="Precio">{{ f.precio === null ? '' : pesos(f.precio) }}</td>
+                    <td data-etiqueta="Detalle">
+                      @if (f.errores.length) { <span class="mc-error">{{ f.errores.join(' ') }}</span> }
+                      @else if (f.cambios.length) { <span class="mc-nota">Cambia: {{ f.cambios.join(', ') }}</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="mc-pie">
+            <button type="button" class="tsr-boton" (click)="cancelarExcel()">Cancelar</button>
+            <button type="button" class="tsr-boton principal" (click)="aplicarExcel()" [disabled]="r.errores > 0 || (!r.nuevos && !r.actualiza) || cargandoExcel()">
+              {{ r.errores > 0 ? 'Corrige los errores para guardar' : 'Guardar ' + (r.nuevos + r.actualiza) + ' productos' }}</button>
+          </div>
+        }
+      </section>
+
+      <section class="mc-seccion">
+        <div class="ct-cab">
+          <label class="tsr-campo ct-buscar"><span class="mc-oculto">Buscar</span>
+            <input type="search" placeholder="Buscar por nombre, código o categoría" [ngModel]="filtroProductos()" (ngModelChange)="filtroProductos.set($event)"></label>
+          <button type="button" class="tsr-boton principal" (click)="abrirProducto('nuevo')"><mat-icon aria-hidden="true">add</mat-icon> Nuevo producto</button>
+        </div>
+
+        @if (okProducto()) { <p class="tsr-alerta ok ct-aviso" role="status"><mat-icon aria-hidden="true">check_circle</mat-icon> {{ okProducto() }}</p> }
+
+        @if (pEditando(); as p) {
+          <div #formProducto class="tsr-tarjeta ct-form ct-form-producto" role="group" aria-labelledby="ct-form-titulo">
+            <h2 id="ct-form-titulo">{{ p === 'nuevo' ? 'Nuevo producto' : 'Editar ' + p.nombre }}</h2>
+            <div class="ct-pf">
+              <!-- R4-C1: la foto del producto, al crear y al editar -->
+              <div class="ct-pf-foto">
+                <div class="ct-pf-pozo">
+                  @if (fotoProductoVista(); as src) { <img [src]="src" alt="Foto del producto"> }
+                  @else { <mat-icon aria-hidden="true">add_photo_alternate</mat-icon> }
+                </div>
+                <div class="ct-pf-lado">
+                  <div class="ct-pf-acciones">
+                    <label class="tsr-boton pequeno" [class.deshabilitado]="preparandoFoto() || guardando()">
+                      <mat-icon aria-hidden="true">photo_camera</mat-icon> {{ preparandoFoto() ? 'Preparando…' : (fotoProductoVista() ? 'Cambiar' : 'Elegir foto') }}
+                      <input type="file" class="mc-oculto" accept="image/jpeg,image/png,image/webp,image/*"
+                             [disabled]="preparandoFoto() || guardando()" (change)="elegirFotoProducto($event)" aria-label="Elegir la foto del producto"></label>
+                    @if (fotoProductoVista()) {
+                      <button type="button" class="tsr-boton pequeno" (click)="quitarFotoProducto()" [disabled]="guardando()">Quitar</button>
+                    }
+                  </div>
+                  @if (pQuitarFoto()) {
+                    <p class="mc-nota ct-pf-quitar">La foto se quitará al guardar.
+                      <button type="button" class="ct-enlace" (click)="pQuitarFoto.set(false)">No quitarla</button></p>
+                  } @else if (pFoto()) {
+                    <p class="mc-nota">Foto nueva lista: se sube al guardar el producto.</p>
+                  }
+                  @if (errorFoto()) { <p class="mc-error" role="alert">{{ errorFoto() }}</p> }
+                  <p class="mc-nota ct-pf-nota">La foto se guarda tal cual (se achica a 800 px). El fondo blanco de catálogo se pone después en lote desde Sistemas.</p>
+                </div>
+              </div>
+
+              <div class="ct-pf-campos">
+                <div class="mc-fila">
+                  <label class="tsr-campo"><span>Nombre <span class="obligatorio">*</span></span>
+                    <input type="text" name="p-nombre" maxlength="160" [ngModel]="pNombre()" (ngModelChange)="pNombre.set($event)"></label>
+                  <label class="tsr-campo"><span>Código</span>
+                    <input type="text" maxlength="30" [ngModel]="pCodigo()" (ngModelChange)="pCodigo.set($event)" placeholder="Automático si lo dejas vacío"></label>
+                </div>
+                <div class="mc-fila">
+                  <label class="tsr-campo"><span>Categoría</span>
+                    <input type="text" maxlength="60" list="ct-categorias" [ngModel]="pCategoria()" (ngModelChange)="pCategoria.set($event)"></label>
+                  <datalist id="ct-categorias">@for (c of categorias(); track c) { <option [value]="c"></option> }</datalist>
+                  <label class="tsr-campo ct-pf-unidad"><span>Unidad</span>
+                    <input type="text" maxlength="20" list="ct-unidades" [ngModel]="pUnidad()" (ngModelChange)="pUnidad.set($event)" placeholder="und"></label>
+                  <datalist id="ct-unidades">@for (u of unidades(); track u) { <option [value]="u"></option> }</datalist>
+                  <label class="tsr-campo"><span>Precio</span>
+                    <input type="text" inputmode="numeric" [ngModel]="pPrecio()" (ngModelChange)="pPrecio.set($event)" placeholder="850000"></label>
+                </div>
+                <label class="tsr-campo ct-pf-descripcion"><span>Descripción</span>
+                  <textarea rows="2" maxlength="500" [ngModel]="pDescripcion()" (ngModelChange)="pDescripcion.set($event)"
+                            placeholder="Lo que la oficina debe saber: tamaño, marca, qué trae…"></textarea></label>
+                <label class="ct-check"><input type="checkbox" [ngModel]="pActivo()" (ngModelChange)="pActivo.set($event)"> Activo (se ve en la vitrina y se puede enviar)</label>
+              </div>
+            </div>
+            @if (errorProducto()) { <p class="mc-error" role="alert">{{ errorProducto() }}</p> }
+            <div class="mc-pie">
+              <button type="button" class="tsr-boton" (click)="cerrarProducto()" [disabled]="guardando()">Cancelar</button>
+              <button type="button" class="tsr-boton principal" (click)="guardarProducto()" [disabled]="guardando() || preparandoFoto()">
+                <mat-icon aria-hidden="true">save</mat-icon> {{ guardando() ? 'Guardando…' : 'Guardar producto' }}</button>
+            </div>
+          </div>
+        }
+
+        @if (!productos().length) {
+          <div class="mc-vacio"><mat-icon aria-hidden="true">category</mat-icon>
+            <p><strong>El catálogo está vacío.</strong></p><p>Carga el listado con la plantilla de Excel o agrega productos uno a uno.</p></div>
+        } @else {
+          <div class="tsr-scroll">
+            <table class="mc-renglones ct-tabla">
+              <thead><tr><th><span class="mc-oculto">Foto</span></th><th>Código</th><th>Nombre</th><th>Categoría</th><th class="num">Precio</th><th>Estado</th><th></th></tr></thead>
+              <tbody>
+                @for (p of productosFiltrados(); track p.id) {
+                  <tr [class.ct-inactivo]="!p.activo">
+                    <td class="ct-mini">@if (imagenes.url('PRODUCTO', p.id, p.imagen_version); as src) { <img [src]="src" alt="" loading="lazy"> }</td>
+                    <td class="com-mono" data-etiqueta="Código">{{ p.codigo }}</td>
+                    <td><b>{{ p.nombre }}</b></td>
+                    <td data-etiqueta="Categoría">{{ p.categoria }}</td>
+                    <td class="num" data-etiqueta="Precio">{{ pesos(p.precio) }}</td>
+                    <td><span class="tsr-chip" [class.verde]="p.activo" [class.gris]="!p.activo">{{ p.activo ? 'Activo' : 'Inactivo' }}</span></td>
+                    <td class="num"><button type="button" class="tsr-boton pequeno com-boton-fila" (click)="abrirProducto(p)">Editar</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+  }
+</div>
+
+@if (editor(); as e) {
+  <app-comer-editor-combo
+    modo="oficina"
+    [titulo]="e === 'nuevo' ? 'Nuevo combo de oficina' : 'Combo · ' + e.nombre"
+    subtitulo="Lo que se manda a las oficinas y ellas venden. Busca los productos, pon las cantidades y el precio."
+    [inicial]="inicialEditor()" [fotoUrl]="fotoActual()" [conFoto]="true"
+    [puedeAgregarProductos]="puedeAgregarProductos()" [guardando]="guardando()" [error]="errorEditor()"
+    (guardar)="guardarCombo($event)" (cerrar)="cerrarEditor()" />
+}

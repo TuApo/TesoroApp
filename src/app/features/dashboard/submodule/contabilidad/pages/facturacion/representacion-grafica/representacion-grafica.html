@@ -1,0 +1,162 @@
+@let v = vista();
+<article class="rg" [class.rg--estimado]="v.estimado" aria-label="Representación gráfica del documento">
+  @if (marcaAgua(); as m) { <div class="rg-marca" aria-hidden="true">{{ m }}</div> }
+
+  @if (sinValorFiscal()) {
+    <div class="rg-banda">
+      <mat-icon>science</mat-icon>
+      <span>Documento de {{ v.modo === 'SIMULADO' ? 'prueba en modo simulado' : 'habilitación' }}: sin validez fiscal ante la DIAN.</span>
+    </div>
+  }
+
+  <!-- ── Emisor y documento ──────────────────────────────────────────────── -->
+  <header class="rg-cab">
+    <div class="rg-emisor">
+      @if (empresa(); as e) {
+        <strong class="rg-emisor__nombre">{{ e.razon_social }}</strong>
+        <span>NIT {{ emisorNit() }}</span>
+        @if (e.direccion) { <span>{{ e.direccion }}{{ e.municipio_dane ? ' · DANE ' + e.municipio_dane : '' }}</span> }
+        @if (emisorContacto()) { <span>{{ emisorContacto() }}</span> }
+        @if (e.responsabilidades) { <span class="rg-mute">Responsabilidades: {{ e.responsabilidades }}</span> }
+      }
+    </div>
+    <div class="rg-doc">
+      <span class="rg-doc__titulo">{{ titulo() }}</span>
+      <strong class="rg-doc__num">
+        @if (v.numero) { No. {{ v.numero }} } @else if (v.siguiente) { <span class="rg-mute">Próximo: {{ v.siguiente }}</span> } @else { <span class="rg-mute">Sin número</span> }
+      </strong>
+      <dl class="rg-doc__datos">
+        <div><dt>Emisión</dt><dd>{{ fecha(v.fecha) }}{{ v.hora ? ' ' + v.hora.substring(0, 5) : '' }}</dd></div>
+        @if (v.vencimiento) { <div><dt>Vence</dt><dd>{{ fecha(v.vencimiento) }}</dd></div> }
+        <div><dt>Pago</dt><dd>{{ textoFormaPago(v.forma_pago) }} · {{ textoMedioPago(v.medio_pago) }}</dd></div>
+        @if (v.moneda && v.moneda !== 'COP') { <div><dt>Moneda</dt><dd>{{ v.moneda }}</dd></div> }
+      </dl>
+    </div>
+  </header>
+
+  <!-- ── Resolución de numeración ────────────────────────────────────────── -->
+  @if (v.resolucion; as r) {
+    <p class="rg-resolucion">
+      @if (v.resolucion_prevista) { <mat-icon>schedule</mat-icon> Se numerará con la }
+      Resolución DIAN {{ r.numero_resolucion ?? '—' }}{{ r.fecha_resolucion ? ' del ' + fecha(r.fecha_resolucion) : '' }} ·
+      prefijo {{ r.prefijo || '(sin prefijo)' }} del {{ r.rango_desde }} al {{ r.rango_hasta }} ·
+      vigente del {{ fecha(r.vigencia_desde) }} al {{ fecha(r.vigencia_hasta) }}
+    </p>
+  } @else if (v.sin_resolucion) {
+    <p class="rg-resolucion rg-resolucion--falta"><mat-icon>warning</mat-icon> Sin resolución de numeración activa para esta fecha.</p>
+  } @else if (!v.numero) {
+    <p class="rg-resolucion"><mat-icon>schedule</mat-icon> El número y los datos de la resolución se asignan al emitir.</p>
+  }
+
+  <!-- ── Adquiriente ─────────────────────────────────────────────────────── -->
+  <section class="rg-partes">
+    <div class="rg-bloque">
+      <h4>Adquiriente</h4>
+      @if (v.cliente; as c) {
+        <strong>{{ c.nombre }}</strong>
+        <span>{{ clienteDoc() }}</span>
+        @if (c.direccion) { <span>{{ c.direccion }}</span> }
+        <span>
+          @if (c.municipio_dane) { DANE {{ c.municipio_dane }} } @else { <em class="rg-falta">Sin municipio</em> }
+          · @if (c.email) { {{ c.email }} } @else { <em class="rg-falta">sin correo</em> }
+        </span>
+      } @else {
+        <em class="rg-falta">Elija el cliente</em>
+      }
+    </div>
+    @if (v.referencia || v.periodo_servicio) {
+      <div class="rg-bloque">
+        @if (v.referencia; as ref) {
+          <h4>Documento que corrige</h4>
+          <strong>{{ ref.numero }} del {{ fecha(ref.fecha_emision) }}</strong>
+          @if (v.concepto_correccion) { <span>Concepto {{ v.concepto_correccion }}: {{ textoConcepto(v.concepto_correccion) }}</span> }
+          @if (ref.cufe_cude) { <span class="rg-cufe-corto">CUFE {{ ref.cufe_cude.substring(0, 24) }}…</span> }
+        } @else {
+          <h4>Período del servicio</h4>
+          <strong>{{ v.periodo_servicio }}</strong>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- ── Líneas ──────────────────────────────────────────────────────────── -->
+  <div class="rg-lineas-env">
+    <table class="rg-lineas">
+      <thead>
+        <tr>
+          <th class="rg-c-n">#</th>
+          <th class="rg-c-cod">Código</th>
+          <th>Descripción</th>
+          <th class="rg-num">Cant.</th>
+          <th class="rg-c-und">Und.</th>
+          <th class="rg-num">V. unitario</th>
+          <th class="rg-num rg-c-desc">Desc.</th>
+          <th class="rg-num">IVA</th>
+          <th class="rg-num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (l of v.lineas; track l.linea) {
+          <tr>
+            <td class="rg-c-n">{{ l.linea }}</td>
+            <td class="rg-c-cod rg-mono">{{ l.codigo ?? '' }}</td>
+            <td class="rg-desc">{{ l.descripcion || '—' }}</td>
+            <td class="rg-num">{{ cantidad(l.cantidad) }}</td>
+            <td class="rg-c-und">{{ l.unidad ?? '' }}</td>
+            <td class="rg-num">{{ cifra(l.precio_unitario) }}</td>
+            <td class="rg-num rg-c-desc">{{ l.descuento ? cifra(l.descuento) : '' }}</td>
+            <td class="rg-num" [class.rg-falta]="l.impuesto?.startsWith('IVA_') && l.tarifa === null">{{ impuestoCorto(l) }}</td>
+            <td class="rg-num rg-fuerte">{{ cifra(l.total) }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="9" class="rg-vacio">Sin líneas todavía.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ── Totales ─────────────────────────────────────────────────────────── -->
+  <section class="rg-pie">
+    <div class="rg-notas">
+      @if (letras()) { <p class="rg-letras"><b>Son:</b> {{ letras() }}</p> }
+      @if (v.observaciones) { <p><b>Observaciones:</b> {{ v.observaciones }}</p> }
+      @if (v.estimado) { <p class="rg-mute rg-estimado"><mat-icon>info</mat-icon> Cifras calculadas en vivo; el servidor las confirma al guardar.</p> }
+    </div>
+    <dl class="rg-totales">
+      <div><dt>Subtotal</dt><dd>{{ pesos(v.subtotal, { decimales: true }) }}</dd></div>
+      @if (v.descuentos) { <div><dt>Descuentos</dt><dd>{{ pesos(v.descuentos, { decimales: true }) }}</dd></div> }
+      <div><dt>Base gravable</dt><dd>{{ pesos(v.base_gravable, { decimales: true }) }}</dd></div>
+      @for (t of ivaPorTarifa(); track t.tarifa) {
+        <div><dt>IVA {{ tarifaTexto(t.tarifa) }}</dt><dd>{{ pesos(t.valor, { decimales: true }) }}</dd></div>
+      } @empty {
+        <div><dt>IVA</dt><dd>{{ pesos(v.iva, { decimales: true }) }}</dd></div>
+      }
+      <div class="rg-total"><dt>Total</dt><dd>{{ pesos(v.total, { decimales: true }) }}</dd></div>
+    </dl>
+  </section>
+
+  <!-- ── CUFE y QR ───────────────────────────────────────────────────────── -->
+  <footer class="rg-final">
+    <div class="rg-qr">
+      @if (qrImagen(); as src) {
+        <img [src]="src" alt="Código QR del documento" width="116" height="116" />
+      } @else if (v.qr_texto) {
+        <pre class="rg-qr__texto" [attr.aria-label]="'Texto del QR'">{{ v.qr_texto }}</pre>
+      } @else {
+        <div class="rg-qr__vacio"><mat-icon>qr_code_2</mat-icon><span>El QR se genera al emitir</span></div>
+      }
+    </div>
+    <div class="rg-cufe">
+      <span class="rg-etq">{{ v.tipo === 'FACTURA' ? 'CUFE' : 'CUDE' }}</span>
+      @if (v.cufe) {
+        <code class="rg-cufe__valor">{{ v.cufe }}</code>
+      } @else {
+        <span class="rg-mute">Se calcula al emitir (SHA-384 de número, fecha, valores, NIT y clave técnica).</span>
+      }
+      @if (qrPendienteUrl()) {
+        <span class="rg-aviso-qr"><mat-icon>warning</mat-icon> La URL de consulta del QR está pendiente de validación (parámetro facturacion.qr.url_consulta).</span>
+      }
+      <span class="rg-leyenda">Representación gráfica de {{ titulo().toLowerCase() }}{{ canal() ? ' · ' + canal() : '' }}.</span>
+    </div>
+  </footer>
+</article>

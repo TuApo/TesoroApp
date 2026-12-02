@@ -1,0 +1,305 @@
+<!-- ── La lista ── -->
+<section class="tsr-tarjeta vd" aria-labelledby="vd-titulo">
+  <h2 id="vd-titulo"><mat-icon>fact_check</mat-icon> Verificar lista de cédulas</h2>
+  <app-tes-modo-prueba [compacto]="true"
+    detalle="Regla de la reunión del 27-nov: por cédula, saldo del último desprendible + lo sacado después = deuda, frente a la del escritorio. Solo consulta: no cambia ningún saldo." />
+  <p class="tes-parrafo vd-intro">
+    Pega la lista de cédulas (o carga un Excel con ellas en la primera columna) y verifica, una por una, que la deuda
+    del Bono mercado cuadre: el último desprendible, lo sacado después, la deuda calculada, el tope, el cupo y la deuda
+    del escritorio con la diferencia explicada.
+  </p>
+
+  <div class="tsr-campo vd-campo">
+    <label for="vd-lista">Cédulas</label>
+    <textarea id="vd-lista" rows="6" autocomplete="off" spellcheck="false" inputmode="text"
+              placeholder="1073696639&#10;1241588015&#10;X5551234"
+              [value]="texto()" (input)="ponerTexto($any($event.target).value)" [disabled]="corriendo()"
+              aria-describedby="vd-ayuda vd-conteo"></textarea>
+    <span class="ayuda" id="vd-ayuda">
+      Una por línea, o separadas por coma, espacio o tabulación. Los puntos se quitan solos y la X de extranjeros y PPT
+      se respeta. Pega solo la columna de cédulas. Máximo 1.000 por corrida.
+    </span>
+  </div>
+
+  <div class="vd-conteo" id="vd-conteo" role="status" aria-live="polite">
+    @if (lista(); as l) {
+      @if (l.validas.length || l.invalidas.length) {
+        <span class="vd-dato vd-dato--ok"><mat-icon>check_circle</mat-icon>
+          <strong>{{ l.validas.length }}</strong> {{ l.validas.length === 1 ? 'cédula válida' : 'cédulas válidas' }}</span>
+        @if (l.repetidas) {
+          <span class="vd-dato">{{ l.repetidas }} {{ l.repetidas === 1 ? 'repetida quitada' : 'repetidas quitadas' }}</span>
+        }
+        @if (l.ignoradas) {
+          <span class="vd-dato">{{ l.ignoradas }} {{ l.ignoradas === 1 ? 'texto sin cifras ignorado' : 'textos sin cifras ignorados' }}</span>
+        }
+      }
+    }
+  </div>
+
+  @if (lista().invalidas; as inv) {
+    @if (inv.length) {
+      <div class="tsr-alerta aviso vd-bloque" role="status" id="vd-invalidas">
+        <mat-icon>rule</mat-icon>
+        <div>
+          <span class="titulo">{{ inv.length }} {{ inv.length === 1 ? 'valor no se entiende' : 'valores no se entienden' }} como cédula y no se envían</span>
+          <span class="detalle vd-invalidas">
+            @for (v of inv.slice(0, 20); track $index) { <code>{{ v }}</code> }
+            @if (inv.length > 20) { <span>… y {{ inv.length - 20 }} más</span> }
+          </span>
+        </div>
+      </div>
+    }
+  }
+
+  @if (excedeMaximo()) {
+    <div class="tsr-alerta aviso vd-bloque" role="alert">
+      <mat-icon>warning</mat-icon>
+      <div><span class="titulo">La lista tiene {{ lista().validas.length }} cédulas: el máximo por corrida es 1.000.</span>
+        <span class="detalle">Pártela y verifica por partes.</span></div>
+    </div>
+  }
+  @if (notaArchivo(); as n) {
+    <p class="tes-nota vd-bloque" role="status"><mat-icon>info</mat-icon><span>{{ n }}</span></p>
+  }
+  @if (falloArchivo(); as f) {
+    <div class="tsr-alerta critica vd-bloque" role="alert"><mat-icon>error_outline</mat-icon><div><span class="titulo">{{ f }}</span></div></div>
+  }
+
+  <div class="tes-botonera vd-botones">
+    <button type="button" class="tsr-boton principal" id="vd-verificar" (click)="verificar()" [disabled]="!puedeVerificar()"
+            [attr.aria-busy]="corriendo()">
+      <mat-icon>{{ corriendo() ? 'hourglass_top' : 'fact_check' }}</mat-icon>
+      {{ corriendo() ? 'Verificando…' : 'Verificar' }}
+    </button>
+    <input #archivo type="file" class="tes-escondido" accept=".xlsx,.xls,.csv" (change)="elegirArchivo($event)" />
+    <button type="button" class="tsr-boton" id="vd-cargar" (click)="archivo.click()" [disabled]="corriendo() || leyendoArchivo()"
+            title="Lee la columna de cédulas de la primera hoja">
+      <mat-icon>{{ leyendoArchivo() ? 'hourglass_top' : 'upload_file' }}</mat-icon> {{ leyendoArchivo() ? 'Leyendo…' : 'Cargar Excel' }}
+    </button>
+    @if (texto()) {
+      <button type="button" class="tsr-boton" (click)="limpiarLista()" [disabled]="corriendo()">
+        <mat-icon>backspace</mat-icon> Limpiar
+      </button>
+    }
+  </div>
+
+  @if (corriendo()) {
+    <div class="vd-avance" role="status" aria-live="polite">
+      <div class="vd-avance__texto">
+        @if (modo() === 'respaldo') {
+          <span>Grupo {{ lotesHechos() < lotesTotal() ? lotesHechos() + 1 : lotesTotal() }} de {{ lotesTotal() }}</span>
+        } @else if (loteId()) {
+          <span>{{ cancelando() ? 'Cancelando…' : 'Verificando en el servidor' }}</span>
+        } @else {
+          <span>Iniciando la verificación…</span>
+        }
+        <span class="vd-tenue">· {{ cedulasHechas() }} de {{ cedulasTotal() }} cédulas</span>
+      </div>
+      <div class="vd-barra" role="progressbar" aria-label="Avance de la verificación"
+           aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="porcentaje()">
+        <span [style.width.%]="porcentaje()"></span>
+      </div>
+      <button type="button" class="tsr-boton peligro pequeno" id="vd-cancelar" (click)="cancelar()" [disabled]="cancelando()">
+        <mat-icon>{{ cancelando() ? 'hourglass_top' : 'close' }}</mat-icon> {{ cancelando() ? 'Cancelando…' : 'Cancelar' }}
+      </button>
+    </div>
+  }
+  @if (modo() === 'respaldo') {
+    <p class="tes-nota vd-bloque" role="note" id="vd-nota-respaldo"><mat-icon>info</mat-icon>
+      <span>El servidor todavía no verifica en segundo plano: se consulta de a {{ tamanoRespaldo }} cédulas (más lento) y el
+        Excel se arma en el navegador.</span></p>
+  }
+
+  @if (aviso(); as a) {
+    <div class="tsr-alerta vd-bloque vd-aviso" [class.info]="a.tono === 'info'" [class.aviso]="a.tono === 'aviso'"
+         [class.critica]="a.tono === 'critica'" [attr.role]="a.tono === 'info' ? 'status' : 'alert'">
+      <mat-icon>{{ a.icono || (a.tono === 'info' ? 'info' : a.tono === 'aviso' ? 'warning' : 'error_outline') }}</mat-icon>
+      <div>
+        <span class="titulo">{{ a.titulo }}</span>
+        @if (a.detalle) { <span class="detalle">{{ a.detalle }}</span> }
+        @if (a.accion === 'seguir') {
+          <button type="button" class="tsr-boton pequeno vd-accion-aviso" id="vd-seguir" (click)="accionDelAviso('seguir')">
+            <mat-icon>sync</mat-icon> Seguir consultando
+          </button>
+        } @else if (a.accion === 'reverificar' && puedeVerificar()) {
+          <button type="button" class="tsr-boton pequeno vd-accion-aviso" id="vd-reverificar" (click)="accionDelAviso('reverificar')">
+            <mat-icon>fact_check</mat-icon> Volver a verificar
+          </button>
+        }
+      </div>
+    </div>
+  }
+</section>
+
+<!-- ── El resultado ── -->
+@if (filas().length) {
+  <section class="tsr-tarjeta vd-resultado" aria-labelledby="vd-titulo-resultado">
+    <header class="vd-cabecera">
+      <h2 id="vd-titulo-resultado"><mat-icon>summarize</mat-icon> Resultado</h2>
+      <div class="tes-botonera">
+        @if (cedulasFallidas() && !corriendo()) {
+          <button type="button" class="tsr-boton" id="vd-reintentar" (click)="reintentarFallidas()">
+            <mat-icon>refresh</mat-icon> Reintentar {{ cedulasFallidas() }} con error
+          </button>
+        }
+        <button type="button" class="tsr-boton" id="vd-excel" (click)="descargarExcel()" [disabled]="descargando() || corriendo()">
+          <mat-icon>{{ descargando() ? 'hourglass_top' : 'download' }}</mat-icon> {{ descargando() ? 'Preparando…' : 'Descargar Excel' }}
+        </button>
+      </div>
+    </header>
+
+    @if (resumen(); as r) {
+      <div class="tsr-cifras vd-cifras" aria-label="Resumen de la verificación">
+        <div class="tsr-cifra"><span class="valor">{{ r.total }}</span><span class="etiqueta">Cédulas verificadas</span></div>
+        <div class="tsr-cifra"><span class="valor">{{ r.con_desprendible }}</span><span class="etiqueta">Con desprendible</span></div>
+        <div class="tsr-cifra"><span class="valor">{{ r.sin_desprendible }}</span><span class="etiqueta">Sin desprendible</span></div>
+        <div class="tsr-cifra buena"><span class="valor">{{ r.coinciden }}</span><span class="etiqueta">Coinciden con el escritorio</span></div>
+        <div class="tsr-cifra" [class.aviso]="r.difieren > 0"><span class="valor">{{ r.difieren }}</span><span class="etiqueta">Difieren</span></div>
+        <div class="tsr-cifra" [class.mala]="r.errores > 0"><span class="valor">{{ r.errores }}</span><span class="etiqueta">Con error</span></div>
+      </div>
+    }
+    @if (totales(); as t) {
+      <p class="vd-totales">
+        <span>Deuda calculada <strong>{{ pesos(t.deuda) }}</strong></span>
+        <span>Deuda del escritorio <strong>{{ pesos(t.escritorio) }}</strong></span>
+        <span>Diferencia <strong [class.vd-difiere]="t.diferencia !== 0">{{ pesos(t.diferencia) }}</strong></span>
+      </p>
+    }
+
+    @if (notaExcel(); as n) {
+      <p class="tes-nota vd-bloque" role="status"><mat-icon>info</mat-icon><span>{{ n }}</span></p>
+    }
+    @if (errorExcel(); as e) {
+      <div class="tsr-alerta critica vd-bloque" role="alert"><mat-icon>error_outline</mat-icon><div><span class="titulo">{{ e }}</span></div></div>
+    }
+
+    <div class="tes-opciones vd-filtros" role="group" aria-label="Filtrar el resultado">
+      <span class="rotulo">Ver</span>
+      @for (f of filtros; track f.id) {
+        <button type="button" class="tes-chip" [id]="'vd-filtro-' + f.id" [attr.aria-pressed]="filtro() === f.id"
+                (click)="elegirFiltro(f.id)">
+          <mat-icon>{{ f.icono }}</mat-icon> {{ f.etiqueta }} <span class="vd-cuenta">{{ conteos()[f.id] }}</span>
+        </button>
+      }
+    </div>
+
+    <p class="tes-nota vd-ayuda-tabla"><mat-icon>touch_app</mat-icon>
+      <span>Toca el <strong>nombre</strong> para desplegar el detalle de la fila (fecha de generación, lo sacado después
+        operación por operación, pendientes, fuente, tope, deuda del escritorio y la explicación).</span></p>
+
+    <div class="vd-tabla">
+      <app-tabla-estandar id="tesoreria-verificador-deuda" titulo="Verificación de deuda" modulo="Tesorería" entidad="verificación de deuda"
+                          [datos]="filasVisibles()" [columnas]="columnas" [filaId]="idFila" [filaClase]="claseFila" [pie]="pie"
+                          [filasPorPagina]="50" [seleccionable]="false" [pegable]="false" [descargable]="false"
+                          [cargando]="corriendo()" vacio="Ninguna cédula cumple este filtro.">
+        <ng-template tablaCelda="nombre" let-f>
+          <button type="button" class="vd-persona" (click)="verDetalle(f)"
+                  [attr.aria-expanded]="filaAbierta() === f" aria-controls="vd-detalle"
+                  [title]="(filaAbierta() === f ? 'Recoger' : 'Ver') + ' el detalle de ' + (f.nombre || f.cedula)">
+            <span class="vd-persona__nombre">{{ f.nombre || (f.en_tesoreria === false ? 'No está en tesorería' : '—') }}</span>
+            @if (f.retirado_nomina) { <span class="vd-persona__nota">retirado según nómina</span> }
+            <mat-icon aria-hidden="true">{{ filaAbierta() === f ? 'expand_less' : 'expand_more' }}</mat-icon>
+          </button>
+        </ng-template>
+      </app-tabla-estandar>
+    </div>
+
+    <!-- ── Detalle de la fila (se despliega debajo de la tabla) ── -->
+    @if (filaAbierta(); as f) {
+      <section #panelDetalle class="vd-detalle" id="vd-detalle" tabindex="-1" aria-labelledby="vd-detalle-titulo"
+               (keydown.escape)="cerrarDetalle()">
+        <header class="vd-detalle__cabeza">
+          <h3 id="vd-detalle-titulo">
+            <mat-icon aria-hidden="true">person</mat-icon>
+            <span>{{ f.nombre || 'Sin nombre' }}</span>
+            <span class="vd-mono vd-tenue">{{ f.cedula }}</span>
+          </h3>
+          <div class="tes-botonera vd-detalle__botones">
+            <button type="button" class="tsr-boton pequeno" id="vd-detalle-anterior" (click)="moverDetalle(-1)"
+                    [disabled]="posicionAbierta() <= 0" aria-label="Fila anterior">
+              <mat-icon>chevron_left</mat-icon> Anterior
+            </button>
+            <button type="button" class="tsr-boton pequeno" id="vd-detalle-siguiente" (click)="moverDetalle(1)"
+                    [disabled]="posicionAbierta() >= filasVisibles().length - 1 && posicionAbierta() >= 0" aria-label="Fila siguiente">
+              Siguiente <mat-icon>chevron_right</mat-icon>
+            </button>
+            <button type="button" class="tsr-boton pequeno" id="vd-detalle-cerrar" (click)="cerrarDetalle()" aria-label="Cerrar el detalle">
+              <mat-icon>close</mat-icon> Cerrar
+            </button>
+          </div>
+        </header>
+        <p class="vd-detalle__estado">
+          <span>{{ f.en_tesoreria === false ? 'No está en tesorería' : 'En tesorería' }}</span>
+          @if (f.activo_escritorio !== null) { <span>· {{ f.activo_escritorio ? 'activo' : 'inactivo' }} en el escritorio</span> }
+          @if (f.retirado_nomina) { <span class="vd-detalle__retirado">· retirado según nómina</span> }
+        </p>
+
+        @if (f.error) {
+          <div class="tsr-alerta critica vd-bloque" role="alert"><mat-icon>error_outline</mat-icon>
+            <div><span class="titulo">No se pudo verificar</span><span class="detalle">{{ f.error }}</span></div></div>
+        }
+        @if (f.respaldo_escritorio) {
+          <div class="tsr-alerta aviso vd-bloque" role="note"><mat-icon>warning</mat-icon>
+            <div><span class="titulo">Se usó la deuda del escritorio</span>
+              @if (f.motivo_respaldo) { <span class="detalle">{{ f.motivo_respaldo }}</span> }</div></div>
+        }
+
+        <dl class="vd-detalle__datos">
+          <div><dt>Último desprendible</dt>
+            <dd>{{ f.periodo || etiquetaEstado(f.estado_desprendible) || '—' }}
+              @if (f.concepto) { <small>{{ f.concepto }}</small> }
+              @if (f.periodo && f.estado_desprendible === 'SIN_DETALLE') { <small>Sin detalle de préstamos</small> }</dd></div>
+          <div><dt>Generado</dt>
+            <dd>{{ f.generado_texto || (f.fecha_subida ? fechaCorta(f.fecha_subida) + ' (cargue)' : '—') }}
+              @if (f.corte_texto) {
+                <small>Cuenta lo sacado desde el {{ f.corte_texto }}{{ f.corte_origen === 'SUBIDA' ? ' (el PDF no trae fecha: se usó la de cargue)' : '' }}</small>
+              }</dd></div>
+          <div><dt>Saldo del desprendible</dt><dd class="vd-num">{{ pesos(f.saldo_desprendible) }}</dd></div>
+          <div><dt>Sacado después</dt>
+            <dd class="vd-num">{{ pesos(f.total_posteriores) }}
+              <small>{{ f.posteriores.length }} {{ f.posteriores.length === 1 ? 'operación' : 'operaciones' }}</small></dd></div>
+          <div><dt>Pendientes</dt><dd class="vd-num">{{ pesos(f.pendientes) }} <small>Autorizado sin ejecutar</small></dd></div>
+          @if (f.deuda_liquidacion_anterior !== null) {
+            <div><dt>Liquidación anterior</dt><dd class="vd-num">{{ pesos(f.deuda_liquidacion_anterior) }}</dd></div>
+          }
+          <div class="vd-detalle__deuda"><dt>Deuda calculada</dt><dd class="vd-num">{{ pesos(f.deuda) }}</dd></div>
+          <div><dt>Fuente</dt><dd>{{ etiquetaFuente(f) || '—' }}</dd></div>
+          <div><dt>Tope</dt><dd class="vd-num">{{ pesos(f.tope) }}</dd></div>
+          <div><dt>Cupo</dt><dd class="vd-num">{{ pesos(f.cupo) }}</dd></div>
+          <div [class.vd-detalle__difiere]="tieneDiferencia(f)"><dt>Deuda del escritorio</dt>
+            <dd class="vd-num">{{ pesos(f.deuda_escritorio) }}
+              <small>Diferencia: {{ badgeDiferencia(f).texto }}</small></dd></div>
+        </dl>
+
+        @if (f.explicacion) {
+          <p class="vd-detalle__explica"><mat-icon aria-hidden="true">lightbulb</mat-icon><span>{{ f.explicacion }}</span></p>
+        }
+        @if (f.resumen) {
+          <p class="vd-detalle__resumen">{{ f.resumen }}</p>
+        }
+
+        <h4>Sacado después del desprendible</h4>
+        @if (f.posteriores.length) {
+          <div class="tsr-scroll">
+            <table class="tsr-tabla vd-operaciones">
+              <thead><tr><th>Fecha</th><th>Código</th><th>Tipo</th><th>Origen</th><th class="num">Valor</th></tr></thead>
+              <tbody>
+                @for (p of f.posteriores; track $index) {
+                  <tr>
+                    <td>{{ p.fecha_texto || '—' }}</td>
+                    <td class="vd-mono">{{ p.codigo || '—' }}</td>
+                    <td>{{ etiquetaTipo(p.tipo) || '—' }}</td>
+                    <td>{{ etiquetaOrigen(p.origen) || '—' }}</td>
+                    <td class="num">{{ pesos(p.valor) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="vd-tenue">Nada ejecutado después del corte del desprendible.</p>
+        }
+      </section>
+    }
+  </section>
+}

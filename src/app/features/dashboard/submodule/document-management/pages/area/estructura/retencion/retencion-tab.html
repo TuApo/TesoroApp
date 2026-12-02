@@ -1,0 +1,85 @@
+<div class="rt">
+  <p class="rt__garantia" role="note">
+    <mat-icon aria-hidden="true">shield</mat-icon>
+    <span><b>Definir un plazo no borra nada automáticamente.</b> Ningún proceso de TuApo actúa hoy sobre este dato: ni borra, ni desactiva, ni marca documentos. Es información para planear.</span>
+  </p>
+
+  <section class="rt__cifras" aria-label="Resumen de retención">
+    <div class="cifra-t"><span class="cifra-t__n">{{ miles(cifras().conPlazo) }}</span><span class="cifra-t__l">Tipos con plazo</span></div>
+    <div class="cifra-t" [class.cifra-t--aviso]="cifras().sinPlazo > 0"><span class="cifra-t__n">{{ miles(cifras().sinPlazo) }}</span><span class="cifra-t__l">Tipos sin plazo</span></div>
+    <div class="cifra-t"><span class="cifra-t__n">{{ miles(cifras().documentosCubiertos) }}</span><span class="cifra-t__l">Documentos activos con plazo</span></div>
+    <div class="cifra-t"><span class="cifra-t__n">{{ miles(cifras().documentosSinCubrir) }}</span><span class="cifra-t__l">Documentos activos sin plazo</span></div>
+    <div class="cifra-t">
+      <span class="cifra-t__n cifra-t__n--texto">{{ cifras().plazoComun ? texto(cifras().plazoComun!.dias) : 'Ninguno' }}</span>
+      <span class="cifra-t__l">Plazo más común{{ cifras().plazoComun ? ' · ' + cifras().plazoComun!.tipos + (cifras().plazoComun!.tipos === 1 ? ' tipo' : ' tipos') : '' }}</span>
+    </div>
+    <div class="cifra-t"><span class="cifra-t__n">{{ miles(cifras().inactivos) }}</span><span class="cifra-t__l">Tipos inactivos</span></div>
+  </section>
+
+  <section class="rt__filtros" aria-label="Filtros">
+    <div class="segmento" role="group" aria-label="Con o sin plazo">
+      <button type="button" [class.activo]="filtro() === 'todos'" (click)="filtro.set('todos')">Todos</button>
+      <button type="button" [class.activo]="filtro() === 'con'" (click)="filtro.set('con')">Con plazo</button>
+      <button type="button" [class.activo]="filtro() === 'sin'" (click)="filtro.set('sin')">Sin plazo</button>
+    </div>
+    <label class="rt__raiz">Raíz
+      <select [value]="raiz() ?? ''" (change)="cambiarRaiz($any($event.target).value)">
+        <option value="">Todas</option>
+        @for (r of raices(); track r.id) { <option [value]="r.id">{{ r.nombre }}</option> }
+      </select>
+    </label>
+    <span class="rt__cuenta">{{ filas().length }} de {{ tipos().length }} tipos · no cuenta carpetas sin documentos</span>
+  </section>
+
+  <app-tabla-estandar id="doc-estructura-retencion" titulo="Retención documental" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()" [filasPorPagina]="50"
+    [seleccionable]="permisos().estructura" [accionesMasivas]="acciones()" busqueda="Buscar tipo o ubicación…"
+    vacio="Ningún tipo coincide con estos filtros.">
+    <ng-template tablaAcciones let-t>
+      <button mat-stroked-button type="button" class="rt__editar" [disabled]="!permisos().estructura" (click)="editar(t)"
+              [matTooltip]="permisos().estructura ? '' : 'Tu rol no puede cambiar plazos'">
+        <mat-icon>edit_calendar</mat-icon> Plazo
+      </button>
+    </ng-template>
+  </app-tabla-estandar>
+
+  <section class="rt__preview">
+    <header>
+      <div>
+        <h3>Vista previa: qué vencería</h3>
+        <p>Solo informa. Cuenta documentos activos sin retención legal cuya última versión es anterior al plazo.</p>
+      </div>
+      @if (permisos().retencionPreview) {
+        <button mat-stroked-button type="button" (click)="verPreview()" [disabled]="previewCargando()">
+          @if (previewCargando()) { <mat-spinner diameter="16"></mat-spinner> } @else { <mat-icon>calculate</mat-icon> }
+          {{ preview() ? 'Volver a calcular' : 'Calcular' }}
+        </button>
+      }
+    </header>
+    @if (!permisos().retencionPreview) {
+      <p class="rt__nota"><mat-icon aria-hidden="true">lock</mat-icon><span>La vista previa cuenta sobre todo el archivo y es solo de administración.</span></p>
+    } @else if (previewError()) {
+      <p class="rt__nota rt__nota--mal" role="alert">{{ previewError() }}</p>
+    } @else if (preview(); as p) {
+      <p class="rt__nota">{{ p.mensaje }}</p>
+      @if (p.tipos.length) {
+        <div class="rt__tabla-prev">
+          <table>
+            <thead><tr><th>Tipo</th><th>Plazo</th><th class="num">Hoy</th><th class="num">En 30 días</th><th class="num">En 90 días</th><th class="num">Peso hoy</th></tr></thead>
+            <tbody>
+              @for (x of p.tipos; track x.tipoId) {
+                <tr>
+                  <td>{{ x.nombre }}</td><td>{{ texto(x.dias) }}</td>
+                  <td class="num">{{ miles(x.hoy.documentos) }}</td>
+                  <td class="num">{{ miles(x.en30Dias.documentos) }}</td>
+                  <td class="num">{{ miles(x.en90Dias.documentos) }}</td>
+                  <td class="num">{{ tamano(x.hoy.bytes) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </section>
+</div>

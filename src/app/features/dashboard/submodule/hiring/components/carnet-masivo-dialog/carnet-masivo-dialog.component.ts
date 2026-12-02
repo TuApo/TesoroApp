@@ -12,9 +12,16 @@
  *    idea es completar los que faltan, no re-imprimir lo que ya salió.
  *  - Un carnet ya generado se puede volver a marcar a mano para regenerarlo
  *    (uno o varios); queda advertido en la fila.
- *  - "Previsualizar" arma el PDF del lote sin escribir nada en el servidor.
+ *  - "Previsualizar" arma el PDF del lote sin escribir nada en el servidor e
+ *    incluye a TODOS los marcados, también a los que les faltan datos (o les
+ *    falta todo): salen con los huecos en blanco para ver cómo quedarían. Las
+ *    hojas de Apoyo y de Tu Alianza van en un solo PDF para ver todas juntas.
+ *  - "Generar" sigue saltándose a quien le falte algo.
  *  - "Generar" sube el carnet de cada persona al gestor documental y marca
  *    `carnet_generado`, además de descargar el lote para imprimir.
+ *  - Los datos salen del contrato EN CURSO (`procesoContratoEnCurso`, la regla
+ *    del pipeline) y la foto de `/biometria/<cédula>` o del documento 89: ver
+ *    `construirFila` y `rutaFoto` (arreglo del 2026-11-11).
  */
 import { CommonModule } from '@angular/common';
 import { centroDeCostosImpreso } from '../../shared/contrato-campos';
@@ -42,6 +49,10 @@ import {
 import { GestionDocumentalService } from '../../service/gestion-documental/gestion-documental.service';
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { VacantesService } from '../../../vacancies/service/vacantes/vacantes.service';
+import { CodigoCentroVacanteService } from '../../service/vacantes/codigo-centro-vacante.service';
+import { ArchivosBackendService } from '../../service/archivos/archivos-backend.service';
+import { HomeService } from '../../../home/service/home.service';
+import { procesoContratoEnCurso } from '../../pages/recruitment-pipeline/contrato.rules';
 import {
   CARNETS_POR_HOJA,
   DatosCarnet,
@@ -58,8 +69,12 @@ import {
 import { CarnetImpresionComponent } from '../generate-contracting-documents/carnet-impresion.component';
 import {
   ConfigImpresionCarnet,
+  CARNETS_POR_HOJA_MAX,
   FormatoCarnet,
+  guardarPorHoja,
   leerImpresion,
+  leerPorHoja,
+  normalizarPorHoja,
 } from '../generate-contracting-documents/carnet-impresion';
 import QRCode from 'qrcode';
 
@@ -68,6 +83,37 @@ type TemporalCarnet = 'apoyo' | 'alianza';
 
 /** type_id del carnet en el gestor documental. */
 const TIPO_DOC_CARNET = 102;
+
+/**
+ * Temporal escrita como venga: la vacante dice "TU ALIANZA SAS" / "Apoyo
+ * Laboral TS" y el contrato guarda la sigla (`TA` / `AL`).
+ */
+export function temporalCarnetDe(v: unknown): TemporalCarnet | null {
+  const t = String(v ?? '').trim().toUpperCase();
+  if (!t) return null;
+  if (t === 'TA' || t.includes('ALIANZA')) return 'alianza';
+  if (t === 'AL' || t.includes('APOYO')) return 'apoyo';
+  return null;
+}
+
+/**
+ * Cargo del proceso cuando no hay vacante con qué leerlo.
+ *
+ * Los contratos que llegan del Excel del legacy (IMPORT_EXCEL, la gran mayoría
+ * desde nov-2026) no traen publicación: el cargo solo está en `vacante_tipo`,
+ * y el import le quitó la barra a "Y/U" ("OPERARIO DE CULTIVO YU OFICIOS
+ * VARIOS"). Se repone para que el carnet diga lo que dice el contrato. Hay
+ * procesos con el NOMBRE DE UN PASO en ese campo ("Autorizacion de ingreso",
+ * "Prueba tecnica"): eso no es un cargo y no se imprime.
+ */
+export function cargoDelProceso(proc: any): string {
+  const pasos = new Set(['AUTORIZACION DE INGRESO', 'PRUEBA TECNICA']);
+  for (const v of [proc?.vacante_tipo, proc?.vacante_detalle_cargo]) {
+    const s = String(v ?? '').trim();
+    if (s && !pasos.has(s.toUpperCase())) return s.replace(/\bY([UO])(?=\s+OFICIOS\b)/gi, 'Y/$1');
+  }
+  return '';
+}
 
 export interface CarnetMasivoDialogData {
   /** Cédulas sugeridas al abrir (p. ej. las de la cola de turnos). */
@@ -109,7 +155,17 @@ export class CarnetMasivoDialogComponent {
   private readonly gc = inject(RegistroProcesoContratacion);
   private readonly docsSrv = inject(GestionDocumentalService);
   private readonly vacantesSrv = inject(VacantesService);
+  private readonly centrosVacanteSrv = inject(CodigoCentroVacanteService);
+  private readonly archivos = inject(ArchivosBackendService);
+  private readonly homeSrv = inject(HomeService);
   private readonly dialog = inject(MatDialog);
+
+  /**
+   * Lo que devuelve `reporte/candidatos-mini` por cédula (el mismo de Home y del
+   * carnet individual del pipeline): respaldo de la foto (documento 89) y del
+   * contacto de emergencia. Se pide UNA vez por revisión, para todas las cédulas.
+   */
+  private miniPorCedula = new Map<string, any>();
 
   /**
    * Aviso/confirmación. Devuelve true si se confirmó.
@@ -145,40 +201,68 @@ export class CarnetMasivoDialogComponent {
   filas = signal<FilaCarnet[]>([]);
   private readonly marcadas = signal<Set<string>>(new Set<string>());
 
+  /**
+   * Carnets por hoja (1..9). Es un dato del puesto —cómo quiere el operador
+   * aprovechar el papel—, así que se recuerda igual que el volteo.
+   */
+  readonly porHoja = signal(leerPorHoja());
+  /** Opciones del selector: 1..9, lo que cabe en la grilla sin desbordar. */
+  readonly opcionesPorHoja = Array.from({ length: CARNETS_POR_HOJA_MAX }, (_, i) => i + 1);
+  /** Celdas de la mini-vista (siempre la grilla 3x3 completa). */
+  readonly celdasMiniHoja = Array.from({ length: CARNETS_POR_HOJA_MAX }, (_, i) => i);
+
+  elegirPorHoja(n: number): void {
+    const v = normalizarPorHoja(n);
+    this.porHoja.set(v);
+    guardarPorHoja(v);
+  }
+
   /** Vacantes ya consultadas (varias personas comparten la misma). */
   private readonly vacantesCache = new Map<number, any>();
 
   readonly total = computed(() => this.filas().length);
+  /** Todo lo marcado, completo o no: es lo que entra en la previsualización. */
+  readonly aPrevisualizar = computed(() =>
+    this.filas().filter(f => this.marcadas().has(f.cedula)),
+  );
+  /** Lo que de verdad se genera: marcado Y con todos los datos. */
   readonly seleccionadas = computed(() =>
-    this.filas().filter(f => this.marcadas().has(f.cedula) && this.puedeGenerar(f)),
+    this.aPrevisualizar().filter(f => this.puedeGenerar(f)),
+  );
+  /** Marcadas que se ven en la vista previa pero no se van a generar. */
+  readonly soloVistaPrevia = computed(() =>
+    this.aPrevisualizar().length - this.seleccionadas().length,
   );
   /** Seleccionadas por temporal: cada una arma sus propias hojas. */
-  readonly porTemporal = computed(() => {
-    const sel = this.seleccionadas();
-    return {
-      apoyo: sel.filter(f => f.temporal === 'apoyo').length,
-      alianza: sel.filter(f => f.temporal === 'alianza').length,
-    };
-  });
+  readonly porTemporal = computed(() => this.contarPorTemporal(this.seleccionadas()));
+  /** Hojas de la vista previa (incluye a los incompletos). */
+  readonly hojasPrevia = computed(() => this.contarHojas(this.contarPorTemporal(this.aPrevisualizar())));
   /**
    * Hojas totales. Se cuentan POR SEPARADO porque los dos formatos no comparten
    * hoja: 5 de Apoyo + 5 de Alianza son 2 hojas, no 1.
    */
-  readonly hojas = computed(() => {
-    const t = this.porTemporal();
-    // Cada formato con SU constante: hoy ambas valen 9, pero si mañana cambia
-    // la grilla de una, este contador tiene que seguirla sin tocar nada más.
-    return Math.ceil(t.apoyo / CARNETS_POR_HOJA)
-      + Math.ceil(t.alianza / CARNETS_POR_HOJA_ALIANZA);
-  });
+  readonly hojas = computed(() => this.contarHojas(this.porTemporal()));
+
+  private contarPorTemporal(filas: FilaCarnet[]): Record<TemporalCarnet, number> {
+    return {
+      apoyo: filas.filter(f => f.temporal === 'apoyo').length,
+      alianza: filas.filter(f => f.temporal === 'alianza').length,
+    };
+  }
+
+  private contarHojas(t: Record<TemporalCarnet, number>): number {
+    // Cada formato acota con SU grilla: hoy ambas son de 9, pero si mañana
+    // cambia una, este contador tiene que seguirla sin tocar nada más.
+    return Math.ceil(t.apoyo / normalizarPorHoja(this.porHoja(), CARNETS_POR_HOJA))
+      + Math.ceil(t.alianza / normalizarPorHoja(this.porHoja(), CARNETS_POR_HOJA_ALIANZA));
+  }
   readonly bloqueadas = computed(() => this.filas().filter(f => !this.puedeGenerar(f)).length);
   /**
-   * Qué formato(s) se van a imprimir. Importa para el bloque de volteo: los dos
-   * formatos usan hojas de orientación distinta, así que el MISMO volteo se
-   * llama "lado corto" en uno y "lado largo" en el otro.
+   * Qué formato(s) se van a imprimir, para el texto del bloque de volteo. Desde
+   * 2026-11-06 los dos usan carta vertical, así que el volteo se llama igual.
    */
   readonly formatoImpresion = computed<FormatoCarnet | 'ambos'>(() => {
-    const t = this.porTemporal();
+    const t = this.contarPorTemporal(this.aPrevisualizar());
     if (t.apoyo && t.alianza) return 'ambos';
     return t.alianza ? 'alianza' : 'apoyo';
   });
@@ -231,19 +315,35 @@ export class CarnetMasivoDialogComponent {
     this.marcadas.set(s);
   }
 
+  /**
+   * Marca todas, también las incompletas: esas entran en la vista previa y
+   * `generar()` las salta solas (ver `seleccionadas`).
+   */
   marcarTodas(checked: boolean): void {
     this.marcadas.set(
-      checked
-        ? new Set(this.filas().filter(f => this.puedeGenerar(f)).map(f => f.cedula))
-        : new Set<string>(),
+      checked ? new Set(this.filas().map(f => f.cedula)) : new Set<string>(),
     );
   }
 
-  /** Vuelve a marcar solo los pendientes (el estado por defecto). */
+  /** Vuelve a marcar solo los pendientes (el estado por defecto), completos o no. */
   soloPendientes(): void {
     this.marcadas.set(
-      new Set(this.filas().filter(f => this.puedeGenerar(f) && !f.yaGenerado).map(f => f.cedula)),
+      new Set(this.filas().filter(f => !f.yaGenerado).map(f => f.cedula)),
     );
+  }
+
+  /**
+   * Datos para pintar la fila en la vista previa. Si no hay datos (candidato no
+   * encontrado, sin contrato) se pinta lo poco que se sabe —cédula y nombre— y
+   * el resto en blanco: el carnet tiene que verse igual.
+   */
+  private datosVistaPrevia(f: FilaCarnet): DatosCarnet {
+    return f.datos ?? {
+      nombreCompleto: f.nombre, cedula: f.cedula, centroCostos: '', cargo: '',
+      consecutivo: '', fechaIngreso: '', eps: '', afp: '',
+      emergenciaNombre: '', emergenciaTelefono: '',
+      telefonoCoordinador: null, logoDataUrl: null, fotoDataUrl: null,
+    };
   }
 
   // ───────── Carga y validación ─────────
@@ -272,6 +372,8 @@ export class CarnetMasivoDialogComponent {
     const acumulado: FilaCarnet[] = [];
 
     try {
+      this.progreso.set('Consultando datos del carnet…');
+      this.miniPorCedula = await this.cargarMini(cedulas);
       // Secuencial a propósito: son consultas pesadas (candidato completo +
       // vacante) y el backend no tiene por qué recibir 200 a la vez.
       for (let i = 0; i < cedulas.length; i++) {
@@ -301,30 +403,34 @@ export class CarnetMasivoDialogComponent {
     }
     if (!cand?.numero_documento) return { ...base, error: 'No se encontró el candidato.' };
 
-    // Misma elección de entrevista que generate-contracting-documents: la que
-    // tiene publicación, si no la que tiene contrato, si no la más reciente.
-    const entrevistas: any[] = Array.isArray(cand?.entrevistas) ? [...cand.entrevistas] : [];
-    entrevistas.sort((a, b) => (Number(b?.id) || 0) - (Number(a?.id) || 0));
-    const ent = entrevistas.find(e => e?.proceso?.publicacion)
-      || entrevistas.find(e => e?.proceso?.contrato_codigo || e?.proceso?.contrato?.codigo_contrato)
-      || entrevistas[0];
-    const proc = ent?.proceso ?? null;
+    // El proceso del contrato EN CURSO, con la misma regla del pipeline (header,
+    // carnet individual, finalizar). Antes se tomaba "la entrevista más reciente
+    // CON publicación": los contratos que entran por el Excel del legacy no
+    // traen publicación, así que se saltaba el contrato vigente y se imprimía
+    // el de un proceso VIEJO —código, fecha de ingreso, centro de costo y hasta
+    // la temporal de un contrato de 2022— y sin EPS ni AFP (11-nov-2026: 581 de
+    // los 1.280 contratos activos con ingreso en noviembre).
+    const proc = procesoContratoEnCurso(cand);
     const contrato = proc?.contrato ?? null;
 
-    const nombre = [cand.primer_nombre, cand.segundo_nombre, cand.primer_apellido, cand.segundo_apellido]
+    // Apellidos primero, igual que el carnet individual y `carnet_nombre`.
+    const nombre = [cand.primer_apellido, cand.segundo_apellido, cand.primer_nombre, cand.segundo_nombre]
       .map((v: any) => String(v ?? '').trim()).filter(Boolean).join(' ');
 
     if (!contrato) {
       return { ...base, nombre, tipoDoc: cand.tipo_doc ?? null, error: 'No tiene contrato: primero Pago y Transporte.' };
     }
 
-    const vacante = await this.vacante(proc?.publicacion ?? null);
+    const vacante = await this.vacante(proc?.publicacion ?? proc?.publicacion_id ?? null);
     const antecedentes: any[] = Array.isArray(proc?.antecedentes) ? proc.antecedentes : [];
     const porNombre = (n: string) =>
       String(antecedentes.find(a => String(a?.nombre ?? '').toUpperCase() === n)?.observacion ?? '').trim();
 
+    const mini = this.miniPorCedula.get(String(cand.numero_documento).trim().toUpperCase()) ?? {};
     const familiares: any[] = Array.isArray(cand?.familiares) ? cand.familiares : [];
     const emerg = familiares.find(f => String(f?.tipo ?? '').toUpperCase().includes('EMERGENCIA')) ?? {};
+    const emergNombre = String(emerg?.nombre ?? '').trim() || String(mini?.FAMILIAR_EMERGENCIA_NOMBRE ?? '').trim();
+    const emergTel = String(emerg?.telefono ?? '').trim() || String(mini?.FAMILIAR_EMERGENCIA_TELEFONO ?? '').trim();
 
     // El consecutivo del carnet ES el código de contrato (lo asigna el backend
     // por rango de oficina); carnet_codigo queda de respaldo para los viejos.
@@ -332,7 +438,10 @@ export class CarnetMasivoDialogComponent {
       contrato.codigo_contrato || proc?.contrato_codigo || contrato.carnet_codigo || '',
     ).trim();
 
-    const centroCostos = centroDeCostosImpreso(contrato);
+    // "0" / "00" es relleno del legacy (FLORES IPANEMA, sin centro): no es un
+    // centro de costo y no se imprime; la fila queda pidiendo el dato.
+    const centroImpreso = centroDeCostosImpreso(contrato);
+    const centroCostos = /^0+$/.test(centroImpreso) ? '' : centroImpreso;
     // Solo `fecha_ingreso` (el DateField real). `carnet_fecha_ingreso` es texto
     // libre y hacía que el carnet saliera con distinta fecha según desde dónde
     // se generara; ver la misma decisión en generate-contracting-documents.
@@ -345,28 +454,33 @@ export class CarnetMasivoDialogComponent {
       nombreCompleto: nombre,
       cedula: String(cand.numero_documento),
       centroCostos,
-      cargo: String(vacante?.cargo ?? proc?.vacante_tipo ?? '').trim(),
+      cargo: String(vacante?.cargo ?? '').trim() || cargoDelProceso(proc),
       consecutivo,
       fechaIngreso,
-      eps: porNombre('EPS'),
+      eps: porNombre('EPS') || String(contrato?.seleccion_eps ?? '').trim(),
       afp: porNombre('AFP'),
-      emergenciaNombre: String(emerg?.nombre ?? '').trim(),
-      emergenciaTelefono: String(emerg?.telefono ?? '').trim(),
+      emergenciaNombre: emergNombre,
+      emergenciaTelefono: emergTel,
+      // "Contacto Coordinador de la Temporal" = teléfono del gestor del centro
+      // de costo de la vacante; sin vacante (contratos del Excel del legacy) se
+      // busca por la finca del contrato. Sin él, el carnet cae al fijo.
+      telefonoCoordinador: await this.telefonoGestor(vacante ?? (centroCostos ? { finca: centroCostos } : null)),
       logoDataUrl: null,   // se resuelve una sola vez al generar
-      fotoDataUrl: String(cand?.biometria?.foto?.file_url ?? '') || null,
+      // RUTA de la foto; los bytes se bajan con token al armar el PDF.
+      fotoDataUrl: await this.rutaFoto(String(cand.numero_documento), mini),
     };
 
-    // La temporal decide FORMATO, logo, ARL y teléfono del coordinador. Si la
-    // vacante no la trae, no hay forma de saber si el carnet es de Apoyo o de
-    // Tu Alianza: antes se asumía Apoyo en silencio y podía salir el carnet
-    // equivocado. Ahora la fila se bloquea y se dice por qué.
-    const temporalVacante = String(vacante?.temporal ?? '').toUpperCase();
-    const esAlianza = temporalVacante.includes('ALIANZA');
-    const esApoyo = temporalVacante.includes('APOYO');
+    // La temporal decide FORMATO, logo, ARL y teléfono del coordinador. Manda
+    // la de la vacante (la regla de siempre); sin vacante, la del contrato
+    // (`AL` / `TA`). Si ninguna la dice, no hay forma de saber si el carnet es
+    // de Apoyo o de Tu Alianza: la fila se bloquea y se dice por qué, en vez
+    // de asumir Apoyo en silencio.
+    const temporal = temporalCarnetDe(vacante?.temporal) ?? temporalCarnetDe(contrato?.temporal);
+    const esAlianza = temporal === 'alianza';
 
     // Todo tiene que estar lleno: si falta algo, esta persona no se genera.
     const faltantes: string[] = [];
-    if (!esAlianza && !esApoyo) faltantes.push('temporal de la vacante (Apoyo / Tu Alianza)');
+    if (!temporal) faltantes.push('temporal (Apoyo / Tu Alianza)');
     if (!datos.nombreCompleto) faltantes.push('nombre');
     if (!datos.consecutivo) faltantes.push('código de contrato');
     if (!datos.centroCostos) faltantes.push('centro de costo');
@@ -395,6 +509,100 @@ export class CarnetMasivoDialogComponent {
       nombres: [cand.primer_nombre, cand.segundo_nombre]
         .map((v: any) => String(v ?? '').trim()).filter(Boolean).join(' '),
     };
+  }
+
+  /** `candidatos-mini` de todas las cédulas en UNA consulta; si falla, sin respaldo. */
+  private async cargarMini(cedulas: string[]): Promise<Map<string, any>> {
+    const out = new Map<string, any>();
+    try {
+      const resp: any = await firstValueFrom(this.homeSrv.getCandidatosMini(cedulas));
+      const items: any[] = Array.isArray(resp) ? resp : (resp?.ITEMS ?? resp?.items ?? []);
+      for (const it of items) {
+        const ced = String(it?.CEDULA ?? it?.NUMERO_DOCUMENTO ?? '').trim().toUpperCase();
+        if (ced) out.set(ced, it);
+      }
+    } catch (e) {
+      console.warn('[carnet masivo] candidatos-mini no respondió; sin respaldo de foto/emergencia', e);
+    }
+    return out;
+  }
+
+  /**
+   * Ruta de la foto de la persona.
+   *
+   * `candidatos/by-document?full=1` NO trae la biometría (llega sin `biometria`),
+   * así que leer `cand.biometria.foto` dejaba a TODO el mundo "sin foto": el
+   * carnet salía con el recuadro en blanco y la fila quedaba bloqueada. Se usa
+   * lo mismo que el carnet individual: `GET /biometria/<cédula>` (resuelve por
+   * persona) y, si ahí no hay, la foto del gestor documental (tipo 89) que
+   * trae `candidatos-mini`.
+   */
+  private async rutaFoto(cedula: string, mini: any): Promise<string | null> {
+    const bio: any = await firstValueFrom(
+      this.gc.getBiometriaPorCedula(cedula).pipe(take(1), catchError(() => of(null))),
+    );
+    const f = bio?.foto;
+    const deBio = String(f?.file_url ?? f?.file ?? f?.current_file?.url ?? '').trim();
+    return deBio || String(mini?.DOCUMENTO_89_URL ?? '').trim() || null;
+  }
+
+  /**
+   * Foto lista para el PDF: JPEG, al derecho y de tamaño razonable.
+   *
+   * La ruta es del backend y está protegida: un `fetch` suelto la resolvía
+   * contra tesoro.tuapo.co (nginx devuelve el index.html) y sin token. Se baja
+   * con `ArchivosBackendService` (apiUrl + token). Se endereza como en el
+   * carnet individual (EXIF y, si viene apaisada, 90°) y sale como JPEG,
+   * que es lo que esperan los dos formatos del carnet.
+   */
+  private async fotoJpeg(ruta?: string | null): Promise<string | null> {
+    if (!ruta) return null;
+    const r = await this.archivos.resolverBlob(ruta);
+    if (!r?.blob?.size) return null;
+    try {
+      let bmp: ImageBitmap | null = null;
+      try {
+        bmp = await createImageBitmap(r.blob, { imageOrientation: 'from-image' });
+      } catch {
+        bmp = await createImageBitmap(r.blob).catch(() => null);
+      }
+      if (!bmp) return null;
+      const girar = bmp.width > bmp.height;
+      const ancho = girar ? bmp.height : bmp.width;
+      const alto = girar ? bmp.width : bmp.height;
+      // El recuadro del carnet mide ~2-3 cm: 900 px sobran y el PDF de 200 no pesa una tonelada.
+      const escala = Math.min(1, 900 / Math.max(ancho, alto));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(ancho * escala));
+      c.height = Math.max(1, Math.round(alto * escala));
+      const ctx = c.getContext('2d');
+      if (!ctx) { bmp.close?.(); return null; }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.scale(escala, escala);
+      if (girar) {
+        ctx.translate(ancho, 0);
+        ctx.rotate(Math.PI / 2);
+      }
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close?.();
+      return c.toDataURL('image/jpeg', 0.9);
+    } catch (e) {
+      console.warn('[carnet masivo] no se pudo preparar la foto', ruta, e);
+      return null;
+    } finally {
+      URL.revokeObjectURL(r.url);
+    }
+  }
+
+  private async telefonoGestor(vacante: any): Promise<string | null> {
+    if (!vacante) return null;
+    try {
+      const resolver = await firstValueFrom(this.centrosVacanteSrv.resolverTelefonoGestor());
+      return resolver(vacante);
+    } catch {
+      return null;
+    }
   }
 
   private async vacante(id: number | null): Promise<any> {
@@ -437,11 +645,11 @@ export class CarnetMasivoDialogComponent {
     };
     const out: DatosCarnet[] = [];
     for (const f of filas) {
-      const d = f.datos!;
+      const d = this.datosVistaPrevia(f);
       out.push({
         ...d,
         logoDataUrl: logos[f.temporal],
-        fotoDataUrl: await this.aDataUrl(d.fotoDataUrl),
+        fotoDataUrl: await this.fotoJpeg(d.fotoDataUrl),
       });
     }
     return out;
@@ -458,6 +666,7 @@ export class CarnetMasivoDialogComponent {
       CENTRO_COSTO: datos.centroCostos,
       FAMILIAR_EMERGENCIA_NOMBRE: datos.emergenciaNombre,
       FAMILIAR_EMERGENCIA_TELEFONO: datos.emergenciaTelefono,
+      TELEFONO_COORDINADOR: datos.telefonoCoordinador ?? null,
       fotoDataUrl: datos.fotoDataUrl ?? null,
       // Mismo payload que el QR de la masiva de Home, para que sirva el mismo lector.
       qrDataUrl: await QRCode.toDataURL(`${datos.cedula}|${datos.consecutivo}`, {
@@ -494,7 +703,7 @@ export class CarnetMasivoDialogComponent {
     if (idxApoyo.length) {
       out.push({
         temporal: 'apoyo',
-        blob: buildCarnetApoyoLotePdf(idxApoyo.map(x => datos[x.i]), impresion),
+        blob: buildCarnetApoyoLotePdf(idxApoyo.map(x => datos[x.i]), impresion, this.porHoja()),
         cantidad: idxApoyo.length,
       });
     }
@@ -505,8 +714,10 @@ export class CarnetMasivoDialogComponent {
       for (const x of idxAlianza) rows.push(await this.filaAlianza(x.f, datos[x.i]));
       out.push({
         temporal: 'alianza',
-        blob: buildCarnetsMasivoPdf(
-          rows, this.opcionesAlianza(datos[idxAlianza[0].i].logoDataUrl ?? null, impresion)),
+        blob: buildCarnetsMasivoPdf(rows, {
+          ...this.opcionesAlianza(datos[idxAlianza[0].i].logoDataUrl ?? null, impresion),
+          porHoja: this.porHoja(),
+        }),
         cantidad: idxAlianza.length,
       });
     }
@@ -539,10 +750,32 @@ export class CarnetMasivoDialogComponent {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
+  /**
+   * Junta los PDF de cada temporal en uno solo. Las hojas de Apoyo son
+   * verticales igual que las de Tu Alianza (desde 2026-11-06).
+   */
+  private async unirPdfs(blobs: Blob[]): Promise<Blob> {
+    if (blobs.length === 1) return blobs[0];
+    const { PDFDocument } = await import('pdf-lib');
+    const salida = await PDFDocument.create();
+    for (const b of blobs) {
+      const origen = await PDFDocument.load(await b.arrayBuffer());
+      const paginas = await salida.copyPages(origen, origen.getPageIndices());
+      paginas.forEach(p => salida.addPage(p));
+    }
+    const bytes = await salida.save();
+    return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+  }
+
+  /**
+   * Siempre previsualiza lo marcado, aunque a alguien le falten datos o le
+   * falte todo: se pinta con los huecos en blanco. Todas las hojas, de las dos
+   * temporales, salen en un solo PDF.
+   */
   async previsualizar(): Promise<void> {
-    const sel = this.seleccionadas();
+    const sel = this.aPrevisualizar();
     if (!sel.length) {
-      this.aviso({ icono: 'info', titulo: 'Nada seleccionado', html: 'Marca al menos una persona con todos los datos completos.' });
+      this.aviso({ icono: 'info', titulo: 'Nada seleccionado', html: 'Marca al menos una persona.' });
       return;
     }
     // Antes de cualquier await: si no, el navegador bloquea el popup.
@@ -554,12 +787,9 @@ export class CarnetMasivoDialogComponent {
     try {
       const datos = await this.datosConImagenes(sel);
       const lotes = await this.lotesPorTemporal(sel, datos);
+      const todo = await this.unirPdfs(lotes.map(l => l.blob));
       progreso.close();
-      // La ventana ya abierta se usa para el primero; el resto va a descarga.
-      lotes.forEach((l, i) => this.abrirPdf(
-        i === 0 ? ventana : null, l.blob,
-        `carnets_previsualizacion_${l.temporal}.pdf`,
-      ));
+      this.abrirPdf(ventana, todo, 'carnets_previsualizacion.pdf');
     } catch (e) {
       console.error('[carnet masivo] previsualizar', e);
       ventana?.close();
@@ -582,11 +812,15 @@ export class CarnetMasivoDialogComponent {
     const confirmado = await this.aviso({
       icono: 'question',
       titulo: `Generar ${sel.length} carnet(s)`,
-      html: `Se imprimirán en <b>${this.hojas()}</b> hoja(s) de 9.`
+      html: `Se imprimirán en <b>${this.hojas()}</b> hoja(s), `
+        + `<b>${this.porHoja()}</b> por hoja.`
         + `<br><small>Apoyo: <b>${this.porTemporal().apoyo}</b> · `
         + `Tu Alianza: <b>${this.porTemporal().alianza}</b> — salen en PDF aparte, `
         + `no se mezclan en la misma hoja.</small>`
-        + (regen ? `<br><br><b>${regen}</b> ya tenían carnet y se van a REGENERAR.` : ''),
+        + (regen ? `<br><br><b>${regen}</b> ya tenían carnet y se van a REGENERAR.` : '')
+        + (this.soloVistaPrevia()
+          ? `<br><br><b>${this.soloVistaPrevia()}</b> marcado(s) con datos incompletos NO se generan.`
+          : ''),
       textoConfirmar: 'Generar',
       textoCancelar: 'Cancelar',
     });
@@ -598,6 +832,7 @@ export class CarnetMasivoDialogComponent {
 
     this.generando.set(true);
     const fallidas: string[] = [];
+    const noParametrizadas: string[] = [];
     let progreso: ReturnType<typeof this.abrirProgreso> | null = null;
     try {
       this.progreso.set('Armando los carnets…');
@@ -631,6 +866,9 @@ export class CarnetMasivoDialogComponent {
           await firstValueFrom(this.docsSrv.guardarDocumento(
             `carnet_${fila.cedula}.pdf`, fila.cedula, TIPO_DOC_CARNET, archivo,
             datos[i].consecutivo || undefined, fila.tipoDoc ?? undefined,
+            // El carné es de nivel CONTRATO: con el proceso de la fila queda en el
+            // expediente de ESE vínculo y no reemplaza el carné de uno anterior.
+            fila.procesoId ?? null,
           ));
           await firstValueFrom(this.gc.updateProcesoByDocumento({
             numero_documento: fila.cedula,
@@ -647,6 +885,8 @@ export class CarnetMasivoDialogComponent {
         } catch (e) {
           console.error('[carnet masivo] falló', fila.cedula, e);
           fallidas.push(fila.cedula);
+          // 409 = el carné no está chuleado para la requisición de esa persona.
+          if ((e as { status?: number })?.status === 409) noParametrizadas.push(fila.cedula);
         }
       }
 
@@ -662,7 +902,8 @@ export class CarnetMasivoDialogComponent {
         icono: fallidas.length ? 'warning' : 'success',
         titulo: fallidas.length ? 'Generado con errores' : 'Carnets generados',
         html: `Se generaron <b>${sel.length - fallidas.length}</b> de ${sel.length}.`
-          + (fallidas.length ? `<br><br>No se pudieron guardar: ${fallidas.join(', ')}` : ''),
+          + (fallidas.length ? `<br><br>No se pudieron guardar: ${fallidas.join(', ')}` : '')
+          + (noParametrizadas.length ? `<br><br>El carné no está parametrizado para la requisición de: ${noParametrizadas.join(', ')}` : ''),
       });
     } catch (e: any) {
       // Sin este catch, un fallo armando los lotes quedaba como unhandled

@@ -1,0 +1,142 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>menu_book</mat-icon> Contabilidad · Libros</div>
+      <h1>Libro auxiliar{{ tituloCuenta() ? ' · ' + tituloCuenta() : '' }}</h1>
+      <p>Movimientos de una cuenta (o de toda una agrupación) con saldo corrido. Clic en una fila para ver el comprobante.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (cuenta()) {
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="verCuenta(cuenta())" matTooltip="Ficha de la cuenta"
+                aria-label="Ver la ficha de la cuenta"><mat-icon>info</mat-icon></button>
+      }
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando() || !cuenta()"
+              matTooltip="Actualizar" aria-label="Actualizar el auxiliar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="exportar()" [disabled]="!datos() || exportando()">
+        <mat-icon>{{ exportando() ? 'hourglass_top' : 'download' }}</mat-icon> Excel
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Controles ──────────────────────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cuerpo fin-filtros ax-filtros">
+      <div class="fin-campo ax-cuenta">
+        <span>Cuenta o agrupación</span>
+        <app-fin-selector-cuenta [(codigo)]="cuenta" [soloMovimiento]="false" placeholder="Código o nombre (ej. 1105, bancos)"
+                                 (elegida)="alElegirCuenta($event)" />
+      </div>
+      <label class="fin-campo ax-fecha">
+        <span>Desde</span>
+        <input type="date" class="fin-input" [value]="desde()" (change)="desde.set($any($event.target).value)" [class.fin-input--error]="!rangoValido()" />
+      </label>
+      <label class="fin-campo ax-fecha">
+        <span>Hasta</span>
+        <input type="date" class="fin-input" [value]="hasta()" (change)="hasta.set($any($event.target).value)" [class.fin-input--error]="!rangoValido()" />
+      </label>
+      <div class="fin-campo ax-rapido">
+        <span>Rápido</span>
+        <div class="ax-rapido__btns">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="anioCorrido()" matTooltip="1 de enero al fin del período del contexto">Año corrido</button>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="soloPeriodo()" [matTooltip]="'Solo ' + ctx.etiquetaPeriodo()">Mes</button>
+        </div>
+      </div>
+      <div class="fin-campo ax-tercero">
+        <span>Tercero (opcional)</span>
+        <div class="ax-tercero__fila">
+          @for (v of [versionTercero()]; track v) {
+            <app-fin-selector-tercero class="ax-flex" [(terceroId)]="tercero" [etiqueta]="terceroEtiqueta()" placeholder="Todos los terceros" />
+          }
+          @if (tercero()) {
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono fin-btn--sm" (click)="limpiarTercero()" matTooltip="Quitar el tercero"
+                    aria-label="Quitar el tercero"><mat-icon>close</mat-icon></button>
+          }
+        </div>
+      </div>
+    </div>
+    @if (!rangoValido()) {
+      <div class="fin-card__pie ax-pie-aviso"><span class="fin-neg">La fecha inicial debe ser anterior o igual a la final.</span></div>
+    }
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="ax-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  @if (!cuenta()) {
+    <!-- ── Sin cuenta elegida ────────────────────────────────────────── -->
+    <section class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>menu_book</mat-icon>
+        <h3>Elija una cuenta para ver su libro auxiliar</h3>
+        <p>Escriba el código o el nombre arriba (tecla <kbd>/</kbd>). También sirve una agrupación: «11» trae todo el efectivo.
+          @if (tercero()) { <br />Con el tercero elegido puede ver también una clase completa. }</p>
+        <div class="ax-sugeridas">
+          @if (tercero()) {
+            @for (s of clasesTercero; track s.codigo) {
+              <button type="button" class="fin-btn fin-btn--sm" (click)="elegirSugerida(s.codigo)"><span class="fin-mono">{{ s.codigo }}</span> {{ s.nombre }}</button>
+            }
+          }
+          @for (s of sugeridas; track s.codigo) {
+            <button type="button" class="fin-btn fin-btn--sm" (click)="elegirSugerida(s.codigo)"><span class="fin-mono">{{ s.codigo }}</span> {{ s.nombre }}</button>
+          }
+        </div>
+      </div>
+    </section>
+  } @else {
+    <!-- ── Resumen ───────────────────────────────────────────────────── -->
+    <section class="ax-resumen" [class.ax-recargando]="cargando()">
+      @if (datos(); as d) {
+        <div class="fin-card ax-kpi"><span class="ax-kpi__nom">Saldo inicial</span><strong class="fin-cifra" [class.fin-neg]="d.saldo_inicial < 0">{{ pesos(d.saldo_inicial) }}</strong><small class="fin-mute">al {{ fecha(desde()) }}</small></div>
+        <div class="fin-card ax-kpi"><span class="ax-kpi__nom">Débitos</span><strong class="fin-cifra">{{ pesos(d.total_debitos) }}</strong><small class="fin-mute">{{ d.movimientos.length }} movimientos</small></div>
+        <div class="fin-card ax-kpi"><span class="ax-kpi__nom">Créditos</span><strong class="fin-cifra">{{ pesos(d.total_creditos) }}</strong><small class="fin-mute">&nbsp;</small></div>
+        <div class="fin-card ax-kpi ax-kpi--final"><span class="ax-kpi__nom">Saldo final</span><strong class="fin-cifra" [class.fin-neg]="d.saldo_final < 0">{{ pesos(d.saldo_final) }}</strong><small class="fin-mute">al {{ fecha(hasta()) }}</small></div>
+      } @else if (cargando()) {
+        @for (i of [1, 2, 3, 4]; track i) { <div class="fin-card ax-kpi"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto ax-esq-grande"></div></div> }
+      }
+    </section>
+
+    @if (datos(); as d) {
+      @if (d.movimientos.length >= limite) {
+        <div class="fin-aviso fin-aviso--warn">
+          <mat-icon>warning</mat-icon>
+          <span>Se muestran los primeros {{ limite }} movimientos: el saldo final y los totales corresponden solo a ellos. Acorte el rango de fechas para verlo completo.</span>
+        </div>
+      }
+
+      <!-- ── Movimientos ─────────────────────────────────────────────── -->
+      <section class="fin-card ax-tarjeta">
+        <div class="fin-card__cab ax-cab">
+          <label class="ax-buscar">
+            <mat-icon>search</mat-icon>
+            <input #filtro type="search" class="fin-input" placeholder="Filtrar: comprobante, detalle, tercero, documento…" [value]="texto()"
+                   (input)="texto.set($any($event.target).value)" aria-label="Filtrar movimientos" />
+          </label>
+          <label class="fin-check"><input type="checkbox" [checked]="porMes()" (change)="porMes.set($any($event.target).checked)" /> Totales por mes</label>
+        </div>
+
+        @if (!d.movimientos.length) {
+          <div class="fin-vacio">
+            <mat-icon>event_busy</mat-icon>
+            <h3>Sin movimientos en el rango</h3>
+            <p>La cuenta {{ cuenta() }} no tiene movimientos contabilizados entre el {{ fecha(desde()) }} y el {{ fecha(hasta()) }}{{ tercero() ? ' para este tercero' : '' }}.
+              Saldo al corte: <strong>{{ pesos(d.saldo_final) }}</strong>.</p>
+            <button type="button" class="fin-btn" (click)="anioCorrido()"><mat-icon>date_range</mat-icon> Ver el año corrido</button>
+          </div>
+        } @else {
+          <div class="fin-card__cuerpo">
+            <app-fin-grilla-virtual [columnas]="columnas()" [filas]="filasGrilla()" [claveFila]="claveFila" [seleccion]="seleccion()" etiqueta="Movimientos del libro auxiliar"
+                                    pantalla="auxiliar" altura="max(240px, calc(100vh - 470px))" [filtrable]="false" [ordenable]="false" [sumable]="esMovimiento" [claseFila]="claseFila" [filaClicable]="esMovimiento"
+                                    [etiquetaTotal]="texto().trim() ? 'Filtrados' : 'Movimientos'" [extra]="extraVista()" (extraAplicado)="aplicarExtraVista($event)" (filaClic)="abrirFila($event)" />
+            @if (texto().trim() && !movimientos().length) { <p class="fin-mute ax-sin">Ningún movimiento coincide con «{{ texto() }}».</p> }
+          </div>
+        }
+      </section>
+      <p class="fin-mute ax-nota">Saldo = débitos − créditos (entre paréntesis, saldo crédito). El saldo corrido es el real de la cuenta aunque se filtre la lista.</p>
+    }
+  }
+</div>

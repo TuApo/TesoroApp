@@ -1,0 +1,126 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">event_repeat</mat-icon> Contabilidad · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Comprobantes recurrentes</h1>
+      <p>Plantillas que se contabilizan solas cada mes. Cada versión necesita dos firmas de personas distintas a quien la creó. Del día 29 al 31 se usa el último día del mes más corto,
+        y nunca entran al período 13. Lo que no se pueda contabilizar queda en la bandeja para reintentarlo con la misma fecha.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="nueva()" [disabled]="soloLectura()"><mat-icon>add</mat-icon> Nueva plantilla</button>
+      </span>
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (form(); as f) {
+    <section class="fin-card es-seccion" aria-label="Plantilla recurrente">
+      <h2><mat-icon>edit_note</mat-icon> {{ f.plantilla_id ? 'Nueva versión de ' + f.codigo : 'Nueva plantilla' }}</h2>
+      @if (f.plantilla_id) { <p class="es-nota" style="padding-top:10px">Se precargó la definición de la versión anterior. Revísela: esta versión reemplaza a la anterior y necesita de nuevo las dos firmas.</p> }
+      <div class="es-formulario">
+        <label>Código <input class="fin-input" maxlength="40" [value]="f.codigo" [disabled]="!!f.plantilla_id" (input)="cambiar({ codigo: $any($event.target).value })"></label>
+        <label>Nombre <input class="fin-input" [value]="f.nombre" [disabled]="!!f.plantilla_id" (input)="cambiar({ nombre: $any($event.target).value })"></label>
+        <label>Tipo de comprobante
+          <select class="fin-select" (change)="cambiar({ tipo: $any($event.target).value })">
+            @for (t of tipos(); track t.codigo) { <option [value]="t.codigo" [selected]="t.codigo === f.tipo">{{ t.codigo }} · {{ t.nombre }}</option> }
+          </select></label>
+        <label>Día del mes <input class="fin-input" type="number" min="1" max="31" [value]="f.dia_mes" (input)="cambiar({ dia_mes: $any($event.target).value })"></label>
+        <label>Vigente desde <input class="fin-input" type="date" [value]="f.vigente_desde" (change)="cambiar({ vigente_desde: $any($event.target).value })"></label>
+        <label>Vigente hasta (opcional) <input class="fin-input" type="date" [value]="f.vigente_hasta" (change)="cambiar({ vigente_hasta: $any($event.target).value })"></label>
+        <label style="grid-column:1 / -1">Descripción <input class="fin-input" [value]="f.descripcion" (input)="cambiar({ descripcion: $any($event.target).value })"></label>
+        <label class="fin-check"><input type="checkbox" [checked]="f.con_reversa" (change)="cambiar({ con_reversa: $any($event.target).checked })" /> Se reversa sola</label>
+        @if (f.con_reversa) {
+          <label>Días después <input class="fin-input" type="number" min="1" [value]="f.reversa_dias" (input)="cambiar({ reversa_dias: $any($event.target).value })"></label>
+          <label>Motivo de la reversa <input class="fin-input" [value]="f.reversa_motivo" (input)="cambiar({ reversa_motivo: $any($event.target).value })"></label>
+        }
+      </div>
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla">
+          <thead><tr><th style="min-width:180px">Cuenta</th><th style="min-width:180px">Tercero</th><th>CC</th><th>Descripción</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th><th></th></tr></thead>
+          <tbody>
+            @for (l of f.lineas; track $index; let i = $index) {
+              <tr>
+                <td><app-fin-selector-cuenta [codigo]="l.cuenta" (codigoChange)="cambiarLinea(i, { cuenta: $event })" placeholder="Cuenta" /></td>
+                <td><app-fin-selector-tercero [terceroId]="l.tercero_id" (terceroIdChange)="cambiarLinea(i, { tercero_id: $event })" placeholder="NIT o nombre" /></td>
+                <td><input class="fin-input" [value]="l.cc" (input)="cambiarLinea(i, { cc: $any($event.target).value })" aria-label="Centro de costo"></td>
+                <td><input class="fin-input" [value]="l.descripcion" (input)="cambiarLinea(i, { descripcion: $any($event.target).value })" aria-label="Descripción"></td>
+                <td><input class="fin-input fin-input--num" [value]="l.debito" (input)="cambiarLinea(i, { debito: $any($event.target).value })" aria-label="Débito"></td>
+                <td><input class="fin-input fin-input--num" [value]="l.credito" (input)="cambiarLinea(i, { credito: $any($event.target).value })" aria-label="Crédito"></td>
+                <td><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarLinea(i)" [disabled]="f.lineas.length <= 2" aria-label="Quitar la línea"><mat-icon>close</mat-icon></button></td>
+              </tr>
+            }
+          </tbody>
+          <tfoot><tr><th colspan="4">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarLinea()"><mat-icon>add</mat-icon> Línea</button>
+            @if (!cuadra()) { <span class="fin-chip fin-chip--warn" style="margin-left:8px">No cuadra</span> }
+          </th><th class="fin-cifra">{{ cifra(sumas().debito) }}</th><th class="fin-cifra">{{ cifra(sumas().credito) }}</th><th></th></tr></tfoot>
+        </table>
+      </div>
+      @if (errorForm()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:10px 14px 0"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+      <div class="es-acciones">
+        <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+          <button type="button" class="fin-btn fin-btn--primario" (click)="guardar()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>save</mat-icon> Guardar y dejar para firma</button>
+        </span>
+        <button type="button" class="fin-btn fin-btn--fantasma" (click)="form.set(null)">Cancelar</button>
+      </div>
+    </section>
+  }
+
+  <div class="es-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" [class.activa]="pestana() === 'plantillas'" [attr.aria-selected]="pestana() === 'plantillas'" (click)="pestana.set('plantillas')">Plantillas y firmas</button>
+    <button type="button" role="tab" [class.activa]="pestana() === 'bandeja'" [attr.aria-selected]="pestana() === 'bandeja'" (click)="pestana.set('bandeja')">Bandeja ({{ bandeja().length }})</button>
+  </div>
+
+  @if (pestana() === 'plantillas') {
+    <app-tabla-estandar id="fincore-recurrentes" titulo="Plantillas recurrentes" modulo="Contabilidad" entidad="recurrentes"
+      [datos]="versiones()" [columnas]="columnas" [filaId]="idVersion" [cargando]="cargando()" [seleccionable]="false" [detalle]="false"
+      vacio="No hay plantillas recurrentes en esta empresa.">
+      <ng-template tablaCelda="estado" let-v><span [class]="'fin-chip ' + chip(v['estado'])">{{ v['estado'] }}</span></ng-template>
+      <ng-template tablaCelda="acciones" let-v>
+        <span style="display:inline-flex;gap:4px;flex-wrap:wrap">
+          @if (v['estado'] === 'PENDIENTE') {
+            <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Firmar esta versión'">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="aprobar(v)" [disabled]="soloLectura() || !!ocupado()"><mat-icon>draw</mat-icon> Firmar</button></span>
+            <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="rechazar(v)" [disabled]="soloLectura() || !!ocupado()">Rechazar</button></span>
+          }
+          @if (esUltima(v)) {
+            <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Nueva versión de esta plantilla'">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="nuevaVersion(v)" [disabled]="soloLectura()">Nueva versión</button></span>
+          }
+        </span>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else {
+    <section class="fin-card es-seccion" aria-label="Bandeja">
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Clase</th><th>Código</th><th>Nombre o motivo</th><th>Fecha</th><th>Estado</th><th>Error</th><th></th></tr></thead>
+        <tbody>
+          @for (b of bandeja(); track b['clase'] + b['id']) {
+            <tr>
+              <td>{{ b['clase'] === 'REVERSA' ? 'Reversa programada' : 'Recurrente' }}</td>
+              <td class="es-mono">@if (b['entry_id'] && b['clase'] === 'REVERSA') { <a class="fin-enlace" [routerLink]="['/dashboard/contabilidad/comprobantes', b['entry_id']]">{{ b['codigo'] }}</a> } @else { {{ b['codigo'] }} }</td>
+              <td>{{ b['nombre'] }}</td><td>{{ fecha(b['fecha']) }}</td>
+              <td><span class="fin-chip fin-chip--warn">{{ b['estado'] }}</span></td>
+              <td>{{ b['error'] }}</td>
+              <td style="white-space:nowrap">
+                <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Reintenta con la misma fecha'">
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="reintentar(b)" [disabled]="soloLectura() || !!ocupado()"><mat-icon>replay</mat-icon> Reintentar</button></span>
+                @if (b['clase'] === 'REVERSA') {
+                  <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cancelarReversa(b)" [disabled]="soloLectura() || !!ocupado()">Cancelar</button></span>
+                } @else {
+                  <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Solo si la versión ya no está vigente o la fecha ya se causó'">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="descartar(b)" [disabled]="soloLectura() || !!ocupado()">Descartar</button></span>
+                }
+              </td>
+            </tr>
+          } @empty { <tr><td colspan="7"><div class="fin-vacio">La bandeja está vacía.</div></td></tr> }
+        </tbody>
+      </table></div>
+    </section>
+  }
+</div>

@@ -24,8 +24,13 @@
    Design tokens → src/theme/tokens.css (paleta + semánticos claro/oscuro)
 ====================== */
 @import "./theme/tokens.css";
+/* Letra y rellenos compactos en toda la plataforma (ver el archivo). */
+@import "./theme/densidad.css";
 @import "./theme/vendors-dark.css";
 @import "./theme/acciones-pagina.css";
+/* Temporadas (Halloween, Navidad…): solo aplican con <html data-temporada>. */
+@import "./theme/temporadas/halloween.css";
+@import "./theme/temporadas/navidad.css";
 
 /* ======================
    Reset / normalize
@@ -136,7 +141,11 @@ app-dashboard > .dashboard-container > .dashboard-content {
 }
 
 .dashboard-page-wrapper {
-  padding: 1.5rem 2rem;
+  /* Relleno de la página. Va en variables porque el pipeline y el croquis se
+     salen de él con márgenes negativos para llegar al borde. */
+  --pagina-pad-y: 10px;
+  --pagina-pad-x: 14px;
+  padding: var(--pagina-pad-y) var(--pagina-pad-x);
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -164,6 +173,29 @@ app-dashboard > .dashboard-container > .dashboard-content {
   width: auto;
 }
 
+/* Contabilidad trae su propio riel y barra de contexto: ocupa toda el área y desplaza por dentro.
+   Se le quita aquí el relleno en vez de que se salga con márgenes negativos: en un contenedor con
+   `overflow: auto` lo que sobresale por la izquierda no se puede alcanzar y sale recortado. */
+.dashboard-page-wrapper:has(> app-contabilidad-shell) {
+  padding: 0;
+  overflow: hidden;
+}
+/* La pestaña flotante de Turnos cuelga del borde superior del área de contenido: Contabilidad la
+   deja libre, porque va de borde a borde. Solo aparece para quien puede atender turnos. */
+.dashboard-content:has(> app-panel-atencion .pestanas-marco) > .dashboard-page-wrapper > app-contabilidad-shell {
+  --fin-sobre-turnos: 34px;
+}
+
+/* En móvil el pipeline también se sale 1rem a los lados (el relleno de
+   `.dashboard-content`) para ir de borde a borde, pero el `overflow: auto` del
+   wrapper recortaba justo esa franja. El pipeline ya mide exactamente el alto
+   disponible y desplaza por dentro, así que aquí el wrapper no necesita scroll. */
+@media (max-width: 900px) {
+  .dashboard-page-wrapper:has(> app-recruitment-pipeline) {
+    overflow: visible;
+  }
+}
+
 /* Gráficas ECharts: el canvas lleva un ancho fijo en px y, sin contención, ese
    ancho entra en el min-content de la tarjeta o rejilla que la contiene. Al
    achicar la ventana (o girar el teléfono) el contenedor ya no se encogía, el
@@ -179,8 +211,8 @@ app-dashboard > .dashboard-container > .dashboard-content {
    Global helpers
 ====================== */
 .titulo {
-  margin: 0 0 14px 0;
-  font-size: 18px !important;
+  margin: 0 0 8px 0;
+  font-size: 16px !important;
   font-weight: 900 !important;
   line-height: 1.15 !important;
   letter-spacing: -0.3px;
@@ -204,7 +236,7 @@ mat-card {
   background: var(--surface) !important;
   width: 100%;
   max-width: 95vw;
-  padding: 12px;
+  padding: 8px;
   margin: 0 auto;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -292,7 +324,7 @@ mat-step {
 .table-container table {
   width: 100%;
   text-align: center;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* sticky headers */
@@ -309,7 +341,7 @@ mat-step {
   background-color: var(--table-head) !important;
   color: #ffffff !important;
   text-align: center !important;
-  font-size: 14px !important;
+  font-size: 12.5px !important;
   font-weight: 700 !important;
   border-bottom: 2px solid var(--border) !important;
 }
@@ -464,14 +496,25 @@ mat-card-content p {
 
   app-dashboard > .dashboard-container > .dashboard-content {
     margin-left: 0;
-    padding: 1rem 1rem 80px 1rem;
+    padding: 8px 8px 80px 8px;
     /* Extra padding bottom for mobile bottom-bar */
   }
 
   /* En móvil el contenido ya trae 1rem de margen: el 2rem del wrapper se sumaba
      y dejaba 48 px por lado, con las páginas empujadas fuera de la pantalla. */
   .dashboard-page-wrapper {
-    padding: 0.75rem 0;
+    --pagina-pad-y: 6px;
+    --pagina-pad-x: 0px;
+  }
+
+  /* Contabilidad va de borde a borde también en móvil: su barra y sus páginas ya traen margen. */
+  app-dashboard > .dashboard-container > .dashboard-content:has(> .dashboard-page-wrapper > app-contabilidad-shell) {
+    padding: 0 0 80px;
+  }
+
+  /* En móvil la pestaña de Turnos es más alta que la franja del escritorio. */
+  .dashboard-content:has(> app-panel-atencion .pestanas-marco) > .dashboard-page-wrapper > app-contabilidad-shell {
+    --fin-sobre-turnos: 48px;
   }
 
   .nombre {
@@ -483,7 +526,7 @@ mat-card-content p {
   mat-card {
     width: auto;
     max-width: 100%;
-    padding: 15px;
+    padding: 8px;
   }
 
   .example-full-width {
@@ -510,6 +553,72 @@ mat-card-content p {
   .search-container {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+/* ======================
+   Modo aspirante (18-nov-2026)
+   El marco (DashboardComponent) pone <html data-modo-aspirante="1"> mientras la sesión es de un
+   aspirante y lo quita al salir. Sin menú lateral ni barra inferior móvil, así que aquí se
+   deshace lo que el layout de arriba reserva para ellos. Va después del bloque responsivo y con
+   más especificidad: gana sin !important y el personal no se entera.
+====================== */
+html[data-modo-aspirante] {
+  /* Alto TOTAL de la cabecera del aspirante (cabecera-aspirante.component.css), con la zona
+     segura de arriba. Contrato con el módulo Aspirante: lo usa para elementos `position: fixed`
+     (lo sticky dentro de la página no lo necesita: la cabecera no tapa el área que desplaza). */
+  --cabecera-aspirante-h: calc(60px + env(safe-area-inset-top, 0px));
+}
+
+/* 100vh en el celular incluye la barra de direcciones: el final del formulario (y su botón de
+   guardar) quedaba debajo de ella. dvh es el alto visible de verdad. */
+@supports (height: 100dvh) {
+  html[data-modo-aspirante] app-dashboard > .dashboard-container {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+}
+
+html[data-modo-aspirante] app-dashboard > .dashboard-container > .dashboard-content {
+  /* Además de --app-menu-w: 0px (que pone el marco): por si un menú de otra sesión lo dejó publicado. */
+  margin-left: 0;
+}
+
+/* Lo último del formulario no queda bajo la barra de gestos del teléfono. */
+html[data-modo-aspirante] .dashboard-page-wrapper {
+  padding-bottom: calc(var(--pagina-pad-y) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Adornos de temporada (app-adornos-temporada, global en app.component): fuera para el aspirante.
+   En ≤ 700 px la estrella de Navidad es un botón fijo de 40 px en el borde izquierdo que tapaba el
+   comienzo de los campos y etiquetas del formulario, y su panel (novena, contenido religioso) es
+   de puertas adentro. La paleta de la temporada se queda; solo se apagan los adornos. */
+html[data-modo-aspirante] app-adornos-temporada {
+  display: none;
+}
+
+/* Módulo Aspirante: desde el 24-nov-2026 no hay barra de guardar pegajosa (autoguardado), así que
+   no hace falta descontar su alto al desplazar por foco. Queda un margen pequeño para que el campo
+   enfocado no quede pegado al borde de abajo (teclado del celular). */
+.dashboard-page-wrapper:has(> app-aspirante-shell) {
+  scroll-padding-bottom: 24px;
+}
+
+@media (max-width: 900px) {
+  html[data-modo-aspirante] {
+    --cabecera-aspirante-h: calc(52px + env(safe-area-inset-top, 0px));
+  }
+
+  /* Sin la barra inferior del menú móvil sobran sus 80 px de abajo; y el relleno pasa del
+     contenido a la página para que la cabecera vaya de borde a borde. Los 8 px a los lados
+     son los mismos que hoy tiene cualquier pantalla en el celular. */
+  html[data-modo-aspirante] app-dashboard > .dashboard-container > .dashboard-content {
+    padding: 0;
+  }
+
+  html[data-modo-aspirante] .dashboard-page-wrapper {
+    --pagina-pad-y: 8px;
+    --pagina-pad-x: 8px;
   }
 }
 
@@ -646,8 +755,8 @@ mat-card-content p {
 /* cada item */
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-filters-dialog__item {
   display: grid;
-  grid-template-rows: 18px 48px;
-  gap: 8px;
+  grid-template-rows: 16px 36px;
+  gap: 4px;
   align-content: start;
   min-width: 0;
 }
@@ -669,7 +778,7 @@ mat-card-content p {
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff {
   width: 100%;
-  height: 48px;
+  height: 36px;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .mat-mdc-text-field-wrapper {
@@ -680,19 +789,19 @@ mat-card-content p {
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mdc-text-field,
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-mdc-text-field-wrapper,
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-mdc-form-field-flex {
-  height: 48px !important;
+  height: 36px !important;
   align-items: center !important;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-mdc-form-field-infix {
-  min-height: 48px !important;
+  min-height: 36px !important;
   padding: 0 12px !important;
   display: flex;
   align-items: center;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mdc-notched-outline {
-  height: 48px !important;
+  height: 36px !important;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff input.mat-mdc-input-element {
@@ -703,7 +812,7 @@ mat-card-content p {
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-mdc-select-trigger {
-  height: 48px !important;
+  height: 36px !important;
   display: flex !important;
   align-items: center !important;
 }
@@ -715,15 +824,16 @@ mat-card-content p {
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-date-range-input-container {
-  height: 48px !important;
+  height: 36px !important;
   display: flex !important;
   align-items: center !important;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .sf-ff .mat-mdc-icon-button {
-  width: 40px !important;
-  height: 40px !important;
+  width: 32px !important;
+  height: 32px !important;
   margin-right: 4px;
+  padding: 4px !important;
 }
 
 .mat-mdc-dialog-panel.sf-filters-dialog-panel .mdc-notched-outline__leading,
@@ -986,15 +1096,10 @@ body.dark-theme mat-card {
   min-width: 0;
 }
 
-/* Botones amigables en tap */
-button {
-  min-height: 48px !important;
-}
-
-/* …salvo en la tabla estándar, que tiene controles compactos a propósito
-   (embudo de 22 px, paginador de 32 px, iconos de acción en cada fila): con
-   48 px cada fila medía ~70 px. Va aquí y no en el componente porque los
-   botones de las acciones los proyecta la pantalla. */
+/* Antes aquí: `button { min-height: 48px !important }` para todo botón. Con la
+   densidad compacta (theme/densidad.css) cada botón mide lo que su contenido;
+   en táctil Material conserva su zona de toque de 48 px invisible. Las
+   excepciones de abajo se quedan por si alguna pantalla fija una altura. */
 .te-barra button,
 .te-tabla button,
 .te-tarjeta button,
@@ -1170,3 +1275,127 @@ html.swal2-shown.swal2-shown {
   contain: none !important;
   will-change: auto !important;
 }
+
+
+/* ── Diálogos de la tabla estándar (revisar la selección, acción masiva) ──
+   Viven en el overlay del CDK, fuera del componente de la tabla, así que sus
+   botones necesitan los estilos aquí. Mismos tonos que dentro de la tabla. */
+.te-panel .mat-mdc-dialog-surface { padding: 14px 16px 12px; border-radius: 14px; }
+.te-panel .te-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px;
+  padding: 0 12px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--surface-2, var(--surface));
+  color: var(--text); font: 600 13px var(--font-sans);
+  transition: background-color .15s ease, border-color .15s ease, filter .15s ease;
+}
+.te-panel .te-btn:hover:not(:disabled) { border-color: var(--brand-blue); }
+.te-panel .te-btn:disabled { opacity: .5; cursor: default; }
+.te-panel .te-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.te-panel .te-btn .mat-icon { font-size: 17px; width: 17px; height: 17px; color: inherit; }
+.te-panel :is(.te-btn--primario, .te-btn[data-tono='primario']) {
+  background: var(--brand-blue); border-color: transparent; color: #fff;
+}
+.te-panel :is(.te-btn--primario, .te-btn[data-tono='primario']):hover:not(:disabled) {
+  border-color: transparent; filter: brightness(1.08);
+}
+.te-panel :is(.te-btn--aviso, .te-btn[data-tono='aviso']) {
+  background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg);
+}
+.te-panel :is(.te-btn--peligro, .te-btn[data-tono='peligro']) {
+  background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg);
+}
+.te-panel :is(.te-btn--aviso, .te-btn--peligro, .te-btn[data-tono='aviso'], .te-btn[data-tono='peligro']):hover:not(:disabled) {
+  border-color: currentColor; filter: brightness(.97);
+}
+@media (max-width: 720px) {
+  .cdk-overlay-pane.te-panel { max-width: 100vw !important; }
+}
+
+/* ─── Comunicaciones (chat y llamadas) ─────────────────────────────────────
+   Colores de acento del módulo, con su versión para el tema oscuro (un fondo claro
+   fijo con texto blanco encima no se lee). */
+:root {
+  --com-ambar-bg: #FEF3C7; --com-ambar-borde: #FDE68A; --com-ambar-txt: #92400E;
+  --com-verde-bg: #D1FAE5; --com-verde-suave: #ECFDF5; --com-verde-txt: #0B6B58; --com-ok-txt: #15803D;
+  --com-ia-burbuja: #E6F6EF;
+}
+html[data-theme='dark'] {
+  --com-ambar-bg: rgba(245, 158, 11, .16); --com-ambar-borde: rgba(245, 158, 11, .5); --com-ambar-txt: #FCD34D;
+  --com-verde-bg: rgba(16, 185, 129, .2); --com-verde-suave: rgba(16, 185, 129, .12); --com-verde-txt: #6EE7B7; --com-ok-txt: #4ADE80;
+  --com-ia-burbuja: rgba(16, 185, 129, .14);
+}
+/* Paneles de diálogo del módulo: el visor de adjuntos y la cámara van sin marco
+   ni fondo (el componente pinta su propio fondo oscuro). */
+.com-visor-panel .mat-mdc-dialog-surface,
+.com-dialogo-oscuro .mat-mdc-dialog-surface { background: transparent !important; box-shadow: none !important; border-radius: 0 !important; padding: 0 !important; }
+.com-visor-panel .mat-mdc-dialog-container,
+.com-dialogo-oscuro .mat-mdc-dialog-container { padding: 0 !important; }
+.com-acta-panel .mat-mdc-dialog-surface { border-radius: 18px !important; overflow: hidden; }
+.com-dialogo .mat-mdc-dialog-surface { border-radius: 18px !important; overflow: hidden; }
+.com-emojis.mat-mdc-menu-panel { max-width: none !important; }
+/* En Capacitaciones está la burbuja del tutor abajo a la derecha: las pestañas del chat suben. */
+body:has(app-ai-tutor .tutor) app-chat-dock nav.pestanas { bottom: 84px; }
+@media (max-width: 900px) {
+  .com-acta-panel { max-width: 100vw !important; width: 100vw !important; height: 100vh !important; }
+  .com-acta-panel .mat-mdc-dialog-surface { border-radius: 0 !important; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────
+   Editor de plantillas EPS a pantalla completa
+   panelClass: editor-plantilla-panel (PlantillaEditorComponent)
+   Va en global: los estilos del componente no llegan al panel del CDK.
+   ───────────────────────────────────────────────────────────────────── */
+.mat-mdc-dialog-panel.editor-plantilla-panel .mat-mdc-dialog-surface {
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+/* Ficha de persona de Métricas de Contratación: panel lateral a toda altura, sin esquinas a la derecha. */
+.ficha-contratacion-panel .mat-mdc-dialog-surface { border-radius: 20px 0 0 20px !important; overflow: hidden; }
+.ficha-contratacion-panel .mat-mdc-dialog-container { --mat-dialog-container-max-height: 100vh; }
+@media (max-width: 600px) { .ficha-contratacion-panel .mat-mdc-dialog-surface { border-radius: 0 !important; } }
+
+/* ── Entrevista ↔ cédula (form-entrevista/cotejo-cedula.ts) ─────────────────
+   Amarillo = campo sin llenar; rojo = no cuadra con lo leído en la cédula.
+   El borde va en el contorno del outline y la sombra DENTRO del input. */
+.mat-mdc-form-field.fe-vacio .mdc-notched-outline > * {
+  border-color: #e3a600 !important;
+  border-width: 2px !important;
+}
+.mat-mdc-form-field.fe-vacio .mdc-text-field--outlined {
+  box-shadow: inset 0 0 10px 2px rgba(240, 180, 0, 0.45);
+  border-radius: var(--mdc-outlined-text-field-container-shape, 4px);
+}
+.mat-mdc-form-field.fe-difiere .mdc-notched-outline > * {
+  border-color: #d32f2f !important;
+  border-width: 2px !important;
+}
+.mat-mdc-form-field.fe-difiere .mdc-text-field--outlined {
+  box-shadow: inset 0 0 10px 2px rgba(211, 47, 47, 0.40);
+  border-radius: var(--mdc-outlined-text-field-container-shape, 4px);
+}
+.mat-mdc-form-field.fe-difiere .mat-mdc-floating-label,
+.mat-mdc-form-field.fe-difiere .mdc-floating-label {
+  color: #c62828 !important;
+}
+
+/* Estado de candidatos › Inscritos: lista de «Le falta» (Swal, colgado del body). */
+.ec-sw-faltantes .ec-sw-sub { margin: 0 0 10px; font-size: 13px; opacity: .8; }
+.ec-sw-faltantes .ec-sw-pasos { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 12px; }
+.ec-sw-faltantes .ec-sw-paso { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; }
+.ec-sw-faltantes .ec-sw-lista {
+  text-align: left; margin: 0; padding: 8px 8px 8px 32px; max-height: 50vh; overflow: auto;
+  columns: 2; column-gap: 24px; font-size: 14px; line-height: 1.6;
+}
+@media (max-width: 600px) { .ec-sw-faltantes .ec-sw-lista { columns: 1; } }
+/* 11-nov-2026: las preguntas sin responder agrupadas por sección del formulario. */
+.ec-sw-faltantes .ec-sw-grupos { text-align: left; max-height: 55vh; overflow: auto; padding: 0 8px 4px; }
+.ec-sw-faltantes .ec-sw-grupo h4 {
+  display: flex; justify-content: space-between; gap: 12px; margin: 12px 0 4px; padding-bottom: 2px;
+  font-size: 13px; font-weight: 700; color: #92400e; border-bottom: 1px solid #fde68a;
+}
+.ec-sw-faltantes .ec-sw-grupo h4 span { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ec-sw-faltantes .ec-sw-grupo ul { margin: 0; padding-left: 20px; columns: 2; column-gap: 24px; font-size: 13.5px; line-height: 1.55; }
+@media (max-width: 600px) { .ec-sw-faltantes .ec-sw-grupo ul { columns: 1; } }

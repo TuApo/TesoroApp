@@ -1,0 +1,503 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>insights</mat-icon> Contabilidad · Reportes</div>
+      <h1>Rentabilidad por dimensión</h1>
+      <p>{{ ctx.empresa()?.nombre_corto }} · {{ info().etiqueta }}{{ info().sufijo ? ' (' + info().sufijo + ')' : '' }} · {{ rangoTexto() }}.
+        Ingresos (clase 4) contra costos (6 y 7) y gastos (5). Clic en un valor para ver su tendencia, sus cuentas y sus comprobantes.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el reporte"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="exportarCsv()" [disabled]="!reporte()?.filas?.length" matTooltip="Separado por punto y coma, abre en Excel">
+        <mat-icon>description</mat-icon> CSV
+      </button>
+      <button type="button" class="fin-btn" (click)="exportarXlsx()" [disabled]="!reporte()?.filas?.length || exportando()">
+        <mat-icon>{{ exportando() ? 'hourglass_top' : 'download' }}</mat-icon> Excel
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Barra: dimensión + rango ───────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cuerpo rt-barra">
+      <div class="fin-campo rt-dim">
+        <span>Dimensión</span>
+        <div class="rt-seg" role="radiogroup" aria-label="Dimensión del reporte">
+          @for (d of dimensiones; track d.valor) {
+            <button type="button" role="radio" [attr.aria-checked]="dimension() === d.valor" [class.activo]="dimension() === d.valor"
+                    [disabled]="!dimensionDisponible(d.valor)" (click)="elegirDimension(d.valor)" [matTooltip]="d.ayuda">
+              {{ d.etiqueta }}@if (d.sufijo) { <small>({{ d.sufijo }})</small> }
+            </button>
+          }
+        </div>
+      </div>
+      <div class="rt-rango">
+        <label class="fin-campo rt-fecha">
+          <span>Desde</span>
+          <input class="fin-input" type="date" [value]="consulta().desde" (change)="cambiarDesde($any($event.target).value)" aria-label="Fecha inicial" />
+        </label>
+        <label class="fin-campo rt-fecha">
+          <span>Hasta</span>
+          <input class="fin-input" type="date" [value]="consulta().hasta" (change)="cambiarHasta($any($event.target).value)" aria-label="Fecha final" />
+        </label>
+        <div class="fin-campo rt-atajos">
+          <span>Rápido</span>
+          <div class="rt-atajos__btns">
+            @for (a of atajos; track a.valor) {
+              <button type="button" class="fin-btn fin-btn--sm" [class.activo]="atajoActivo() === a.valor" [attr.aria-pressed]="atajoActivo() === a.valor"
+                      (click)="aplicarAtajo(a.valor)" [matTooltip]="ayudaAtajo(a.valor)">{{ a.etiqueta }}</button>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="rt-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Cargando por primera vez ───────────────────────────────────── -->
+  @if (cargando() && !reporte()) {
+    <div class="rt-kpis">
+      @for (i of [1, 2, 3, 4, 5]; track i) {
+        <div class="fin-card rt-esq"><div class="fin-esqueleto" style="width: 55%"></div><div class="fin-esqueleto rt-esq--grande"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+      }
+    </div>
+    <div class="fin-card rt-esq">
+      @for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 3 === 0 ? 70 : 100"></div> }
+    </div>
+  }
+
+  @if (reporte(); as r) {
+    <div class="rt-contenido" [class.rt-atenuado]="cargando()" [attr.aria-busy]="cargando()">
+      @if (cargando()) { <div class="rt-progreso" role="progressbar" aria-label="Actualizando el reporte"></div> }
+      @if (!r.filas.length) {
+        <!-- ── Vacío ─────────────────────────────────────────────────── -->
+        <section class="fin-card">
+          <div class="fin-vacio">
+            <mat-icon>insights</mat-icon>
+            <h3>Sin ingresos, costos ni gastos en el rango</h3>
+            <p>No hay comprobantes contabilizados en cuentas 4, 5, 6 o 7 entre el {{ fecha(r.desde) }} y el {{ fecha(r.hasta) }}.</p>
+            @if (atajoActivo() !== 'anio') {
+              <button type="button" class="fin-btn" (click)="aplicarAtajo('anio')"><mat-icon>date_range</mat-icon> Ver el año a la fecha</button>
+            }
+          </div>
+        </section>
+      } @else {
+        <!-- ── Aviso de cobertura ────────────────────────────────────── -->
+        @if (aviso(); as a) {
+          <div class="fin-aviso rt-aviso" [class.fin-aviso--warn]="a.tono === 'warn'" [class.fin-aviso--info]="a.tono === 'info'" role="status">
+            <mat-icon>{{ a.tono === 'warn' ? 'warning_amber' : 'info' }}</mat-icon>
+            <div class="rt-aviso__txt">
+              <strong>{{ a.titulo }}</strong>
+              <span>{{ a.texto }}</span>
+              <small>{{ a.detalle }}</small>
+            </div>
+            @if (filaSinAsignar()) {
+              <button type="button" class="fin-btn fin-btn--sm" (click)="verSinAsignar()">Ver «{{ SIN }}»</button>
+            }
+          </div>
+        }
+
+        <!-- ── KPI ───────────────────────────────────────────────────── -->
+        @if (kpis(); as k) {
+          <section class="rt-kpis" aria-label="Resumen del rango">
+            <button type="button" class="fin-card fin-kpi rt-kpi rt-kpi--ing" (click)="ordenar('ingresos')" matTooltip="Ordenar la tabla por ingresos">
+              <span class="fin-kpi__nombre">Ingresos</span>
+              <span class="fin-kpi__valor" [class.fin-neg]="k.ingresos < 0" [matTooltip]="pesos(k.ingresos, { decimales: true })">{{ compacto(k.ingresos) }}</span>
+              <span class="fin-kpi__pie">{{ k.valores }} {{ k.valores === 1 ? info().singular : info().plural }}@if (k.comprobantes !== null) { · {{ k.comprobantes }} {{ k.comprobantes === 1 ? 'comprobante' : 'comprobantes' }} }</span>
+            </button>
+            <button type="button" class="fin-card fin-kpi rt-kpi rt-kpi--cos" (click)="ordenar('costos')" matTooltip="Ordenar la tabla por costos">
+              <span class="fin-kpi__nombre">Costos</span>
+              <span class="fin-kpi__valor" [matTooltip]="pesos(k.costos, { decimales: true })">{{ compacto(k.costos) }}</span>
+              <span class="fin-kpi__pie">{{ pct(k.pctCostos) }} de los ingresos</span>
+            </button>
+            <button type="button" class="fin-card fin-kpi rt-kpi rt-kpi--gas" (click)="ordenar('gastos')" matTooltip="Ordenar la tabla por gastos">
+              <span class="fin-kpi__nombre">Gastos</span>
+              <span class="fin-kpi__valor" [matTooltip]="pesos(k.gastos, { decimales: true })">{{ compacto(k.gastos) }}</span>
+              <span class="fin-kpi__pie">{{ pct(k.pctGastos) }} de los ingresos</span>
+            </button>
+            <button type="button" class="fin-card fin-kpi rt-kpi" (click)="ordenar('margen_bruto')" matTooltip="Ingresos − costos · ordenar por margen bruto">
+              <span class="fin-kpi__nombre">Margen bruto</span>
+              <span class="fin-kpi__valor" [class.fin-neg]="k.margen < 0" [matTooltip]="pesos(k.margen, { decimales: true })">{{ compacto(k.margen) }}</span>
+              <span class="fin-kpi__pie"><b [class.fin-neg]="(k.pctMargen ?? 0) < 0" [class.fin-pos]="(k.pctMargen ?? 0) > 0">{{ pct(k.pctMargen) }}</b> de los ingresos</span>
+            </button>
+            <button type="button" class="fin-card fin-kpi rt-kpi rt-kpi--res" [class.rt-kpi--perdida]="k.resultado < 0" (click)="ordenar('resultado')" matTooltip="Ingresos − costos − gastos · ordenar por resultado">
+              <span class="fin-kpi__nombre">Resultado</span>
+              <span class="fin-kpi__valor" [class.fin-neg]="k.resultado < 0" [class.fin-pos]="k.resultado > 0" [matTooltip]="pesos(k.resultado, { decimales: true })">{{ compacto(k.resultado) }}</span>
+              <span class="fin-kpi__pie"><b [class.fin-neg]="(k.pctResultado ?? 0) < 0" [class.fin-pos]="(k.pctResultado ?? 0) > 0">{{ pct(k.pctResultado) }}</b> de los ingresos</span>
+            </button>
+          </section>
+        }
+
+        <!-- ── Tendencia de la empresa + cobertura ───────────────────── -->
+        <div class="rt-medio">
+          <section class="fin-card rt-emp">
+            <div class="fin-card__cab">
+              <h2><mat-icon>show_chart</mat-icon> Tendencia de la empresa</h2>
+              <span class="fin-mute rt-nota">Toda la empresa, con y sin {{ info().singular }}</span>
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (tendenciaEmpresa() === null) {
+                <div class="rt-esq-graf"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 80%"></div><div class="fin-esqueleto" style="width: 60%"></div></div>
+              } @else if (graficaEmpresa(); as g) {
+                <div echarts [options]="g" class="rt-grafica-emp" role="img" aria-label="Tendencia mensual de la empresa: ingresos contra costos y gastos"></div>
+              } @else {
+                <div class="fin-vacio rt-vacio-graf"><mat-icon>show_chart</mat-icon><span>Sin tendencia mensual para el rango.</span></div>
+              }
+            </div>
+          </section>
+
+          <section class="fin-card rt-cob" aria-label="Cobertura de la dimensión">
+            <div class="fin-card__cab">
+              <h2><mat-icon>data_usage</mat-icon> Cobertura de la dimensión</h2>
+            </div>
+            <div class="fin-card__cuerpo rt-cob__cuerpo">
+              <p class="fin-ayuda rt-cob__ayuda">Qué parte de cada rubro trae {{ info().articulo }}. Lo demás queda en «{{ SIN }}».</p>
+              @for (c of cobertura(); track c.clave) {
+                <div class="rt-cob__fila" [attr.data-tono]="c.tono">
+                  <div class="rt-cob__cab">
+                    <span class="rt-cob__nom"><i class="rt-punto" [style.background]="c.color"></i> {{ c.nombre }} <small class="fin-mute">{{ c.cuentas }}</small></span>
+                    <b class="fin-cifra rt-cob__pct">{{ pct(c.pct) }}</b>
+                  </div>
+                  <div class="rt-cob__barra" role="progressbar" [attr.aria-valuenow]="c.pct ?? 0" aria-valuemin="0" aria-valuemax="100"
+                       [attr.aria-label]="c.nombre + ' con ' + info().singular + ': ' + pct(c.pct)">
+                    <i [style.width.%]="c.pct ?? 0"></i>
+                  </div>
+                  <div class="rt-cob__pie fin-mute">
+                    @if (c.pct === null) { Sin movimientos en el rango }
+                    @else { {{ compacto(c.asignado) }} con {{ info().singular }} · {{ compacto(c.falta) }} sin asignar }
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+        </div>
+
+        <!-- ── Resultado por valor ───────────────────────────────────── -->
+        <section class="fin-card rt-graf">
+            <div class="fin-card__cab">
+              <h2><mat-icon>align_horizontal_left</mat-icon> Resultado por {{ info().singular }}</h2>
+              <span class="fin-mute rt-nota">{{ filasAsignadas().length > 10 ? '10 de mayor magnitud' : filasAsignadas().length + ' ' + (filasAsignadas().length === 1 ? info().singular : info().plural) }} · clic: detalle</span>
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (grafica(); as g) {
+                <div echarts [options]="g" class="rt-grafica" [style.height.px]="altoGrafica()" (chartClick)="clicGrafica($event)" role="img"
+                     [attr.aria-label]="'Barras del resultado por ' + info().singular"></div>
+                @if (filaSinAsignar(); as s) {
+                  <p class="fin-ayuda rt-graf__nota">No se grafica «{{ SIN }}»: resultado {{ pesos(s.resultado) }}.
+                    <button type="button" class="fin-enlace" (click)="elegir(s)">Ver su detalle</button></p>
+                }
+              } @else {
+                <div class="fin-vacio rt-vacio-graf">
+                  <mat-icon>bar_chart_off</mat-icon>
+                  <span>Ningún movimiento trae {{ info().articulo }} en el rango.</span>
+                </div>
+              }
+            </div>
+        </section>
+
+        <!-- ── Tabla por valor ───────────────────────────────────────── -->
+        <section class="fin-card rt-tabla-card">
+          <div class="fin-card__cab rt-tabla-cab">
+            <h2><mat-icon>table_rows</mat-icon> Por {{ info().singular }}
+              <span class="fin-mute rt-cuenta">{{ filas().length }}@if (filtroActivo()) { de {{ r.filas.length }} }</span>
+            </h2>
+            <div class="rt-buscar">
+              <mat-icon>search</mat-icon>
+              <input class="fin-input" type="search" [placeholder]="'Buscar ' + info().singular" [value]="texto()" (input)="texto.set($any($event.target).value)"
+                     [attr.aria-label]="'Buscar ' + info().singular" />
+            </div>
+          </div>
+          <div class="fin-tabla-envoltura rt-envoltura">
+            <table class="fin-tabla rt-tabla">
+              <thead>
+                <tr>
+                  <th class="rt-col-clave" [attr.aria-sort]="ariaOrden('clave')">
+                    <button type="button" class="rt-orden" (click)="ordenar('clave')">{{ info().etiqueta }} <mat-icon>{{ iconoOrden('clave') }}</mat-icon></button>
+                  </th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('ingresos')"><button type="button" class="rt-orden" (click)="ordenar('ingresos')">Ingresos <mat-icon>{{ iconoOrden('ingresos') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('costos')"><button type="button" class="rt-orden" (click)="ordenar('costos')">Costos <mat-icon>{{ iconoOrden('costos') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('gastos')"><button type="button" class="rt-orden" (click)="ordenar('gastos')">Gastos <mat-icon>{{ iconoOrden('gastos') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('margen_bruto')"><button type="button" class="rt-orden" (click)="ordenar('margen_bruto')">Margen bruto <mat-icon>{{ iconoOrden('margen_bruto') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('resultado')"><button type="button" class="rt-orden" (click)="ordenar('resultado')">Resultado <mat-icon>{{ iconoOrden('resultado') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('resultado_pct')"><button type="button" class="rt-orden" (click)="ordenar('resultado_pct')" matTooltip="Resultado sobre los ingresos del valor">Result. % <mat-icon>{{ iconoOrden('resultado_pct') }}</mat-icon></button></th>
+                  <th class="fin-cifra" [attr.aria-sort]="ariaOrden('participacion_ingresos_pct')"><button type="button" class="rt-orden" (click)="ordenar('participacion_ingresos_pct')" matTooltip="Participación en los ingresos totales">Partic. % <mat-icon>{{ iconoOrden('participacion_ingresos_pct') }}</mat-icon></button></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of filas(); track f.clave) {
+                  <tr class="rt-fila" [class.rt-fila--sin]="f.sin_asignar" [class.fin-fila--sel]="esSel(f)" tabindex="0"
+                      (click)="elegir(f)" (keydown)="teclaFila($event, f)" [attr.aria-selected]="esSel(f)"
+                      [attr.aria-label]="'Ver el detalle de ' + (f.sin_asignar ? SIN : f.clave)">
+                    <td class="rt-col-clave">
+                      <span class="rt-clave">
+                        @if (f.sin_asignar) {
+                          <mat-icon class="rt-clave__icono">help_outline</mat-icon>
+                          <span class="rt-clave__txt"><b>{{ SIN }}</b><small>Sin {{ info().singular }} · {{ f.comprobantes }} comprobantes</small></span>
+                        } @else {
+                          <span class="rt-clave__txt"><b class="fin-mono">{{ f.clave }}</b><small>{{ f.comprobantes }} {{ f.comprobantes === 1 ? 'comprobante' : 'comprobantes' }}</small></span>
+                        }
+                        <mat-icon class="rt-clave__ir" aria-hidden="true">{{ esSel(f) ? 'expand_more' : 'chevron_right' }}</mat-icon>
+                      </span>
+                    </td>
+                    <td class="fin-cifra" [class.fin-mute]="!f.ingresos">{{ cifra(f.ingresos) }}</td>
+                    <td class="fin-cifra" [class.fin-mute]="!f.costos">{{ cifra(f.costos) }}</td>
+                    <td class="fin-cifra" [class.fin-mute]="!f.gastos">{{ cifra(f.gastos) }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="f.margen_bruto < 0" [class.fin-mute]="!f.margen_bruto">{{ cifra(f.margen_bruto) }}</td>
+                    <td class="fin-cifra rt-res">
+                      <span class="rt-res__num" [class.fin-neg]="f.resultado < 0" [class.fin-pos]="f.resultado > 0">{{ cifra(f.resultado) }}</span>
+                      <!-- Mini-barra divergente: verde a la derecha del eje, roja a la izquierda. -->
+                      <span class="rt-barra-res" aria-hidden="true">
+                        <span class="rt-barra-res__eje"></span>
+                        @if (f.resultado < 0) {
+                          <i class="rt-barra-res__neg" [style.width.%]="anchoBarra(f.resultado)"></i>
+                        } @else if (f.resultado > 0) {
+                          <i class="rt-barra-res__pos" [style.width.%]="anchoBarra(f.resultado)"></i>
+                        }
+                      </span>
+                    </td>
+                    <td class="fin-cifra" [class.fin-neg]="(f.resultado_pct ?? 0) < 0" [class.fin-mute]="f.resultado_pct === null"
+                        [matTooltip]="f.resultado_pct === null ? 'Sin ingresos: no hay base para el porcentaje' : ''">{{ pct(f.resultado_pct) }}</td>
+                    <td class="fin-cifra" [class.fin-mute]="!f.participacion_ingresos_pct">{{ pct(f.participacion_ingresos_pct) }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8">
+                    <div class="fin-vacio">
+                      <mat-icon>filter_alt_off</mat-icon>
+                      <h3>Ningún valor coincide con «{{ texto() }}»</h3>
+                      <button type="button" class="fin-btn fin-btn--sm" (click)="texto.set('')">Quitar el filtro</button>
+                    </div>
+                  </td></tr>
+                }
+              </tbody>
+              <tfoot>
+                @if (filtroActivo()) {
+                  <tr class="rt-tot-vis">
+                    <td class="rt-col-clave">Visibles ({{ totalesVisibles().n }})</td>
+                    <td class="fin-cifra">{{ cifra(totalesVisibles().ingresos) }}</td>
+                    <td class="fin-cifra">{{ cifra(totalesVisibles().costos) }}</td>
+                    <td class="fin-cifra">{{ cifra(totalesVisibles().gastos) }}</td>
+                    <td class="fin-cifra">{{ cifra(totalesVisibles().margen_bruto) }}</td>
+                    <td class="fin-cifra">{{ cifra(totalesVisibles().resultado) }}</td>
+                    <td colspan="2"></td>
+                  </tr>
+                }
+                @if (kpis(); as k) {
+                  <tr>
+                    <td class="rt-col-clave">Total</td>
+                    <td class="fin-cifra">{{ cifra(k.ingresos) }}</td>
+                    <td class="fin-cifra">{{ cifra(k.costos) }}</td>
+                    <td class="fin-cifra">{{ cifra(k.gastos) }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="k.margen < 0">{{ cifra(k.margen) }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="k.resultado < 0">{{ cifra(k.resultado) }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="(k.pctResultado ?? 0) < 0">{{ pct(k.pctResultado) }}</td>
+                    <td class="fin-cifra">{{ k.ingresos ? '100 %' : '—' }}</td>
+                  </tr>
+                }
+              </tfoot>
+            </table>
+          </div>
+        </section>
+
+        <!-- ── Detalle del valor elegido ─────────────────────────────── -->
+        @if (clave()) {
+          <section id="rt-detalle" class="fin-card rt-detalle" [class.rt-detalle--sin]="clave() === SIN" aria-live="polite">
+            <div class="fin-card__cab rt-detalle__cab">
+              <h2>
+                <mat-icon>{{ clave() === SIN ? 'help_outline' : 'insights' }}</mat-icon>
+                <span class="rt-detalle__titulo">
+                  <span class="fin-mute rt-detalle__dim">{{ info().etiqueta }}</span>
+                  <span class="fin-mono">{{ clave() }}</span>
+                </span>
+              </h2>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarDetalle()" aria-label="Cerrar el detalle" matTooltip="Cerrar (Esc)">
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+
+            @if (filaSel(); as f) {
+              <div class="rt-mini" aria-label="Cifras del valor">
+                <div><span>Ingresos</span><b class="fin-cifra">{{ pesos(f.ingresos) }}</b></div>
+                <div><span>Costos</span><b class="fin-cifra">{{ pesos(f.costos) }}</b></div>
+                <div><span>Gastos</span><b class="fin-cifra">{{ pesos(f.gastos) }}</b></div>
+                <div><span>Margen bruto</span><b class="fin-cifra" [class.fin-neg]="f.margen_bruto < 0">{{ pesos(f.margen_bruto) }}</b></div>
+                <div><span>Resultado</span><b class="fin-cifra" [class.fin-neg]="f.resultado < 0" [class.fin-pos]="f.resultado > 0">{{ pesos(f.resultado) }}</b>
+                  <small class="fin-mute">{{ f.resultado_pct === null ? 'sin ingresos' : pct(f.resultado_pct) + ' de sus ingresos' }}</small></div>
+              </div>
+            }
+            @if (clave() === SIN) {
+              <p class="fin-ayuda rt-detalle__nota"><mat-icon>info</mat-icon> Movimientos del rango que no traen {{ info().articulo }}. Revise las cuentas de ingreso: ahí suele estar lo que falta asignar.</p>
+            }
+
+            @if (errorDetalle()) {
+              <div class="fin-aviso fin-aviso--error rt-detalle__aviso" role="alert">
+                <mat-icon>error</mat-icon><span class="rt-flex">{{ errorDetalle() }}</span>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="reintentarDetalle()">Reintentar</button>
+              </div>
+            }
+
+            <div class="rt-detalle__grid">
+              <!-- Tendencia -->
+              <div class="rt-bloque">
+                <h3><mat-icon>show_chart</mat-icon> Tendencia mensual</h3>
+                @if (tendencia() === null) {
+                  <div class="rt-esq-graf"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 80%"></div><div class="fin-esqueleto" style="width: 60%"></div></div>
+                } @else if (graficaTendencia(); as g) {
+                  @if (tendencia()!.length) {
+                    <div echarts [options]="g" class="rt-grafica-tend" role="img" [attr.aria-label]="'Tendencia mensual de ' + clave() + ': ingresos contra costos y gastos'"></div>
+                  } @else {
+                    <div class="fin-vacio rt-vacio-graf"><mat-icon>show_chart</mat-icon><span>Sin movimientos mensuales en el rango.</span></div>
+                  }
+                }
+              </div>
+
+              <!-- Por cuenta -->
+              <div class="rt-bloque">
+                <h3><mat-icon>account_tree</mat-icon> Por cuenta <span class="fin-mute rt-bloque__ayuda">clic: sus líneas y comprobantes</span></h3>
+                @if (cuentas() === null) {
+                  <div class="rt-esq-graf">@for (i of [1, 2, 3, 4]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 2 ? 100 : 75"></div> }</div>
+                } @else if (!cuentas()!.length) {
+                  <div class="fin-vacio rt-vacio-graf"><mat-icon>account_tree</mat-icon><span>Sin cuentas con movimiento.</span></div>
+                } @else {
+                  <div class="fin-tabla-envoltura rt-cuentas-env">
+                    <table class="fin-tabla rt-cuentas">
+                      <thead>
+                        <tr><th>Cuenta</th><th class="fin-cifra">Líneas</th><th class="fin-cifra">Valor</th></tr>
+                      </thead>
+                      <tbody>
+                        @for (g of gruposCuentas(); track g.nombre) {
+                          <tr class="rt-grupo" [class.rt-grupo--clic]="!!g.prefijo" [class.fin-fila--sel]="!!g.prefijo && cuenta() === g.prefijo"
+                              [attr.tabindex]="g.prefijo ? 0 : null" (click)="elegirGrupo(g.prefijo)" (keydown)="g.prefijo && teclaGrupo($event, g.prefijo)"
+                              [attr.aria-label]="g.prefijo ? 'Líneas de todas las cuentas ' + g.prefijo + ' (' + g.nombre + ')' : null"
+                              [matTooltip]="g.prefijo ? 'Ver las líneas de todas las cuentas ' + g.prefijo : ''">
+                            <td><i class="rt-punto" [style.background]="g.color"></i> {{ g.nombre }} <small class="fin-mute">{{ g.prefijo ? g.prefijo + '…' : g.cuentas }}</small></td>
+                            <td class="fin-cifra fin-mute">{{ g.lineas }}</td>
+                            <td class="fin-cifra">{{ cifra(g.total) }}</td>
+                          </tr>
+                          @for (c of g.items; track c.cuenta) {
+                            <tr class="rt-cta" [class.fin-fila--sel]="cuenta() === c.cuenta" tabindex="0" (click)="elegirCuenta(c)" (keydown)="teclaCuenta($event, c)"
+                                [attr.aria-selected]="cuenta() === c.cuenta" [attr.aria-label]="'Líneas de la cuenta ' + c.cuenta">
+                              <td>
+                                <span class="rt-cta__txt">
+                                  <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(c, $event)" [matTooltip]="'Ver la cuenta ' + c.cuenta">{{ c.cuenta }}</button>
+                                  <span class="rt-cta__nom">{{ c.nombre }}</span>
+                                </span>
+                              </td>
+                              <td class="fin-cifra fin-mute">{{ c.lineas }}</td>
+                              <td class="fin-cifra rt-cta__valor" [class.fin-neg]="c.valor < 0">
+                                {{ cifra(c.valor) }} <mat-icon class="rt-cta__ir" aria-hidden="true">{{ cuenta() === c.cuenta ? 'expand_more' : 'chevron_right' }}</mat-icon>
+                              </td>
+                            </tr>
+                          }
+                        }
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>Resultado</td>
+                          <td></td>
+                          <td class="fin-cifra" [class.fin-neg]="resultadoCuentas() < 0">{{ cifra(resultadoCuentas()) }}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <!-- Líneas de la cuenta -->
+            @if (cuenta(); as cu) {
+              <div id="rt-lineas" class="rt-lineas">
+                <div class="rt-lineas__cab">
+                  <h3><mat-icon>receipt_long</mat-icon> Líneas de {{ cu }} @if (cuentaSel(); as cs) { <span class="fin-mute rt-lineas__nom">{{ cs.nombre }}</span> }</h3>
+                  <div class="rt-lineas__acc">
+                    @if (movimientosPosibles()) {
+                      <button type="button" class="fin-btn fin-btn--sm" (click)="verMovimientos()" matTooltip="Movimientos de la cuenta en el auxiliar (meses completos del rango)">
+                        <mat-icon>menu_book</mat-icon> Movimientos
+                      </button>
+                    }
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cuenta.set(null)" aria-label="Cerrar las líneas"><mat-icon>close</mat-icon></button>
+                  </div>
+                </div>
+
+                @if (errorLineas()) {
+                  <div class="fin-aviso fin-aviso--error" role="alert">
+                    <mat-icon>error</mat-icon><span class="rt-flex">{{ errorLineas() }}</span>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="reintentarLineas()">Reintentar</button>
+                  </div>
+                }
+                @if (lineasTruncadas()) {
+                  <div class="fin-aviso fin-aviso--info rt-mas" role="status">
+                    <mat-icon>info</mat-icon>
+                    <span class="rt-flex">Se muestran {{ lineas()!.length }} de {{ totalLineas() }} líneas; los totales de arriba sí incluyen todas.</span>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="cargarMas()" [disabled]="cargandoMas()">
+                      <mat-icon>{{ cargandoMas() ? 'hourglass_top' : 'expand_more' }}</mat-icon> {{ cargandoMas() ? 'Cargando…' : 'Cargar ' + siguientePagina() + ' más' }}
+                    </button>
+                  </div>
+                } @else if (lineas()?.length && totalLineas() && totalLineas()! > 500) {
+                  <p class="fin-ayuda rt-todas"><mat-icon>done_all</mat-icon> Las {{ totalLineas() }} líneas están cargadas.</p>
+                }
+
+                @if (comprobantes().length) {
+                  <div class="rt-comps" aria-label="Comprobantes de la cuenta">
+                    <span class="rt-comps__t">{{ comprobantes().length }} {{ comprobantes().length === 1 ? 'comprobante' : 'comprobantes' }}</span>
+                    @for (x of comprobantesVisibles(); track x.id) {
+                      <span class="rt-comp">
+                        <button type="button" class="rt-comp__btn" (click)="verComprobante(x.id, x.numero)" [matTooltip]="'Vista previa · ' + x.lineas + ' líneas · ' + fecha(x.fecha)">
+                          <b class="fin-mono">{{ x.numero }}</b>
+                          <span class="fin-cifra" [class.fin-neg]="x.valor < 0">{{ compacto(x.valor) }}</span>
+                        </button>
+                        <a class="rt-comp__ir" [routerLink]="[rutaComprobante, x.id]" [attr.aria-label]="'Abrir la página del comprobante ' + x.numero" matTooltip="Abrir la página del comprobante"><mat-icon>open_in_new</mat-icon></a>
+                      </span>
+                    }
+                    @if (comprobantes().length > 8) {
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verTodosComprobantes.set(!verTodosComprobantes())">
+                        {{ verTodosComprobantes() ? 'Ver menos' : '+ ' + (comprobantes().length - 8) + ' más' }}
+                      </button>
+                    }
+                  </div>
+                }
+
+                <app-tabla-estandar
+                  id="fincore-rentabilidad-lineas"
+                  [titulo]="'Líneas ' + cu + ' · ' + clave()"
+                  modulo="Contabilidad"
+                  entidad="lineas-rentabilidad"
+                  [datos]="lineas() ?? []"
+                  [columnas]="columnasLineas()"
+                  [filaId]="idLinea"
+                  [pie]="pieLineas"
+                  [cargando]="cargandoLineas()"
+                  [seleccionable]="false"
+                  [pegable]="false"
+                  [filasPorPagina]="25"
+                  [detalle]="false"
+                  vacio="La cuenta no tiene líneas en el rango.">
+                  <ng-template tablaCelda="numero" let-l>
+                    <span class="rt-num">
+                      <button type="button" class="fin-enlace fin-mono" (click)="verComprobante(l.entry_id, l.numero, $event)" matTooltip="Vista previa del comprobante">{{ l.numero ?? 'Sin número' }}</button>
+                      <a class="rt-num__ir" [routerLink]="[rutaComprobante, l.entry_id]" [attr.aria-label]="'Abrir la página del comprobante ' + (l.numero ?? '')" matTooltip="Abrir la página del comprobante"><mat-icon>open_in_new</mat-icon></a>
+                    </span>
+                  </ng-template>
+                  <ng-template tablaCelda="tercero" let-l>
+                    @if (l.party_id) {
+                      <button type="button" class="fin-enlace rt-ter" (click)="verTercero(l, $event)" [matTooltip]="'Ver el tercero'">{{ l.tercero ?? '(sin nombre)' }}</button>
+                    } @else { <span class="fin-mute">—</span> }
+                  </ng-template>
+                </app-tabla-estandar>
+              </div>
+            } @else if (cuentas()?.length) {
+              <p class="fin-ayuda rt-lineas__guia"><mat-icon>touch_app</mat-icon> Elija una cuenta para ver sus líneas y abrir cada comprobante.</p>
+            }
+          </section>
+        }
+      }
+    </div>
+  }
+</div>

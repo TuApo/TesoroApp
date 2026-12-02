@@ -1,0 +1,214 @@
+<div class="tsr-pagina">
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Personal activo (simulación)</h1>
+      <p>
+        Compara a quién tiene <strong>contratación</strong> como activo con a quién tiene <strong>tesorería</strong>
+        y muestra las diferencias, para decidir si el personal activo puede salir automáticamente de contratación.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <button type="button" class="tsr-boton" (click)="cargarLista()" [disabled]="cargandoLista() || generando()">
+        <mat-icon>refresh</mat-icon> Actualizar lista
+      </button>
+      <button type="button" class="tsr-boton principal" id="pa-generar" (click)="generar()" [disabled]="generando() || sinPermiso()"
+              [attr.aria-busy]="generando()" title="Compara de nuevo contratación con tesorería. No cambia a ninguna persona">
+        <mat-icon>analytics</mat-icon> {{ generando() ? 'Comparando… (tarda unos segundos)' : 'Generar simulación nueva' }}
+      </button>
+    </div>
+  </header>
+
+  @if (sinPermiso()) {
+    <app-tes-solo-administra que="ver la simulación de personal activo" />
+  } @else {
+    <div class="tsr-alerta info pa-solo-simulacion" role="note">
+      <mat-icon>science</mat-icon>
+      <div>
+        <span class="titulo">Esto es solo una simulación: no cambia a nadie</span>
+        <span class="detalle">
+          Generarla guarda una foto de la comparación y nada más. No activa, inactiva ni crea a ninguna persona en
+          tesorería, y no hay botón para aplicarla. Las cifras son un diagnóstico para decidir.
+        </span>
+      </div>
+    </div>
+
+    @if (avisoGenerar(); as ag) {
+      <div class="tsr-alerta info" role="status"><mat-icon>info</mat-icon><div><span class="detalle">{{ ag }}</span></div></div>
+    }
+
+    @if (errorGenerar(); as eg) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="titulo">{{ eg.codigo === 'MIGRACION_PENDIENTE' ? 'El servidor todavía no puede guardar simulaciones' : 'No se generó la simulación' }}</span>
+          <span class="detalle">{{ textoDeError(eg) }}</span>
+        </div>
+      </div>
+    }
+
+    @if (errorLista(); as el) {
+      <div class="tsr-alerta" [class.critica]="el.codigo !== 'MIGRACION_PENDIENTE'" [class.info]="el.codigo === 'MIGRACION_PENDIENTE'" role="alert">
+        <mat-icon>{{ el.sinConexion ? 'cloud_off' : el.codigo === 'MIGRACION_PENDIENTE' ? 'info' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">
+            {{ el.sinConexion ? 'Sin conexión' : el.codigo === 'MIGRACION_PENDIENTE' ? 'Todavía no se pueden guardar simulaciones' : 'No se pudieron cargar las simulaciones' }}
+          </span>
+          <span class="detalle">{{ textoDeError(el) }}</span>
+          <div class="tes-reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="cargarLista()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          </div>
+        </div>
+      </div>
+    } @else if (cargandoLista() && !simulacion()) {
+      <div class="tsr-tarjeta tsr-cargando" role="status">Cargando las simulaciones…</div>
+    } @else if (!simulacion()) {
+      <div class="tsr-tarjeta tsr-vacio">
+        <mat-icon class="icono">analytics</mat-icon>
+        <p>Todavía no hay ninguna simulación.</p>
+        <p class="sugerencia">Pulsa «Generar simulación nueva»: compara contratación con tesorería y no cambia nada.</p>
+      </div>
+    }
+
+    @if (simulacion(); as s) {
+      <!-- ── Qué simulación se está viendo ── -->
+      <section class="tsr-tarjeta" aria-label="Simulación que se está viendo">
+        <div class="tes-filtros pa-cual">
+          <div class="tsr-campo doble">
+            <label for="pa-simulacion">Simulación</label>
+            <select #campoSimulacion id="pa-simulacion" (change)="elegirPorId(campoSimulacion.value)">
+              @for (x of simulaciones(); track x.id) {
+                <option [value]="x.id" [selected]="x.id === s.id">{{ etiquetaDeSimulacion(x) }}</option>
+              }
+            </select>
+          </div>
+          <p class="pa-ficha">
+            Generada el <strong>{{ fechaHora(s.generado_en) || '—' }}</strong> por {{ s.generado_por || '—' }}.
+            @if (s.fecha_referencia) { Retiros evaluados al {{ fechaCorta(s.fecha_referencia) }}. }
+          </p>
+        </div>
+      </section>
+
+      <!-- ── Diagnóstico ── -->
+      <section class="tsr-cifras tes-totales pa-base" aria-label="Cuántas personas activas hay en cada lado">
+        <div class="tsr-cifra">
+          <span class="valor">{{ conMiles(s.resumen.activos_tesoreria) || '0' }}</span>
+          <span class="etiqueta">Activas hoy en tesorería</span>
+        </div>
+        <div class="tsr-cifra">
+          <span class="valor">{{ conMiles(s.resumen.activos_contratacion) || '0' }}</span>
+          <span class="etiqueta">Activas según contratación</span>
+          <span class="nota">Contrato más reciente activo y sin retiro</span>
+        </div>
+      </section>
+
+      @if (datoPocoFiable()) {
+        <div class="tsr-alerta aviso" id="pa-dato" role="note">
+          <mat-icon>report_problem</mat-icon>
+          <div>
+            <span class="titulo">Lee estas cifras como un diagnóstico, no como una lista de trabajo</span>
+            <span class="detalle">
+              Contratación marca como activas a <strong>{{ conMiles(s.resumen.activos_contratacion) }}</strong> personas y
+              tesorería tiene <strong>{{ conMiles(s.resumen.activos_tesoreria) }}</strong>: casi no se registran los retiros.
+              Por eso, si la regla se aplicara tal cual, activaría a {{ conMiles(s.resumen.activar) }} y crearía a
+              {{ conMiles(s.resumen.crear) }}. Nadie lo va a hacer desde aquí. Lo útil hoy es revisar a quienes
+              tesorería tiene activos y contratación ya no.
+            </span>
+          </div>
+        </div>
+      }
+
+      <section class="pa-hallazgos" aria-label="Diferencias encontradas">
+        @for (h of hallazgos(); track h.accion) {
+          <button type="button" class="pa-hallazgo" [class.elegido]="accion() === h.accion" [attr.aria-pressed]="accion() === h.accion"
+                  (click)="verAccion(h.accion)">
+            <span class="cantidad" [class]="'cantidad ' + h.clase">{{ conMiles(h.cantidad) || '0' }}</span>
+            <span class="que">{{ h.titulo }}</span>
+            <span class="nota">{{ h.nota }}</span>
+          </button>
+        }
+      </section>
+
+      <!-- ── Personas de la diferencia elegida ── -->
+      <section class="tsr-tarjeta" aria-labelledby="pa-titulo-filas">
+        <h2 id="pa-titulo-filas"><mat-icon>groups</mat-icon> {{ tituloDeLaVista() }}</h2>
+
+        @if (!hayDetalle()) {
+          <p class="tes-parrafo">
+            De esta simulación solo se conserva el resumen (el detalle se guarda para las más recientes). Elige una
+            más nueva o genera otra para ver las personas.
+          </p>
+        } @else {
+          <form class="tes-filtros" (submit)="buscarYa($event)" novalidate autocomplete="off">
+            <div class="tsr-campo doble">
+              <label for="pa-texto">Cédula o nombre</label>
+              <div class="tes-con-boton">
+                <input #campoTexto id="pa-texto" type="search" spellcheck="false" placeholder="Ej.: 1099999001 o PEREZ"
+                       [value]="texto()" (input)="alEscribirTexto(campoTexto.value)" />
+                <button type="submit" class="tsr-boton" aria-label="Buscar"><mat-icon>search</mat-icon></button>
+              </div>
+            </div>
+            <div class="tsr-campo">
+              <label for="pa-ingreso">Ingreso desde</label>
+              <!-- Campo de fecha común de tesorería (DD/MM/AAAA, calendario en español; rechaza fechas imposibles). -->
+              <app-tes-campo-fecha idCampo="pa-ingreso" [valor]="ingresoDesde()" (cambio)="ponerIngresoDesde($event)" />
+            </div>
+            <div class="tsr-campo">
+              <button type="button" class="tes-chip pa-con-deuda" [attr.aria-pressed]="conDeuda()" (click)="alternarConDeuda()">
+                <mat-icon>{{ conDeuda() ? 'check' : 'add' }}</mat-icon> Solo con deuda en tesorería
+              </button>
+            </div>
+            <div class="tsr-campo">
+              <button type="button" class="tsr-boton" id="pa-excel" (click)="descargarExcel()" [disabled]="!puedeDescargar()">
+                <mat-icon>download</mat-icon> {{ descargando() ? 'Generando…' : 'Descargar Excel' }}
+              </button>
+            </div>
+          </form>
+
+          @if (errorFilas(); as ef) {
+            <div class="tsr-alerta critica pa-bloque" role="alert">
+              <mat-icon>{{ ef.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+              <div>
+                <span class="titulo">{{ ef.sinConexion ? 'Sin conexión' : 'No se pudieron cargar las personas' }}</span>
+                <span class="detalle">{{ textoDeError(ef) }}</span>
+                <div class="tes-reintento">
+                  <button type="button" class="tsr-boton pequeno" (click)="cargarFilas()"><mat-icon>refresh</mat-icon> Reintentar</button>
+                </div>
+              </div>
+            </div>
+          }
+
+          @if (errorDescarga(); as ed) {
+            <div class="tsr-alerta critica pa-bloque" role="alert">
+              <mat-icon>error_outline</mat-icon>
+              <div>
+                <span class="titulo">{{ ed.codigo === 'DEMASIADAS_FILAS' ? 'Son demasiadas filas para un solo Excel' : 'No se descargó el Excel' }}</span>
+                <span class="detalle">{{ textoDeError(ed) }}</span>
+              </div>
+            </div>
+          }
+
+          <div class="pa-bloque" [class.tes-escondido]="!!errorFilas()">
+            <app-tabla-estandar
+              id="tesoreria-personal-activo-simulacion"
+              titulo="Simulación de personal activo (página visible)"
+              modulo="Tesorería"
+              vacio="No hay personas con esta diferencia y estos filtros."
+              [busqueda]="false"
+              [datos]="filas()"
+              [columnas]="columnas"
+              [filaId]="idFila"
+              [seleccionable]="false"
+              [pegable]="false"
+              [cargando]="cargandoFilas()"
+              [totalServidor]="total()"
+              [paginaServidor]="pagina()"
+              [filasPorPagina]="porPagina()"
+              [opcionesPorPagina]="[25, 50, 100, 200]"
+              (paginaCambio)="paginar($event)"
+              (ordenCambio)="ordenar($event)" />
+          </div>
+        }
+      </section>
+    }
+  }
+</div>

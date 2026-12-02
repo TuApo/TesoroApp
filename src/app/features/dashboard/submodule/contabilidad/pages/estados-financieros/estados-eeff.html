@@ -1,0 +1,71 @@
+@if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span>
+  <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div> }
+
+@if (cargando() && !datos()) { <section class="fin-card es-seccion"><div class="fin-esqueleto" style="height:200px;margin:14px"></div></section> }
+
+@if (datos(); as d) {
+  @if (vista() === 'flujo') {
+    <section class="fin-card es-seccion" aria-label="Flujo de efectivo">
+      <h2><mat-icon>waterfall_chart</mat-icon> Flujo de efectivo {{ d['anio'] }} · método {{ d['metodo'] }} <span class="es-hueco"></span>
+        <span [class]="'fin-chip ' + chipEstado(d['estado'])">{{ d['estado'] }}</span></h2>
+      <p class="es-nota" style="padding-top:10px">{{ d['nota'] }}</p>
+      @if (hallazgos().length) {
+        <ul class="es-hallazgos">@for (h of hallazgos(); track $index) { <li><mat-icon>warning</mat-icon><span><b class="es-mono">{{ h['codigo'] }}</b> · {{ h['mensaje'] }}</span></li> }</ul>
+      }
+      @if (d['actividades']) {
+        <div class="es-kpis" style="padding:0 14px">
+          <div class="fin-card es-kpi"><span>Resultado del ejercicio</span><strong>{{ pesos(d['resultado_ejercicio']) }}</strong></div>
+          <div class="fin-card es-kpi"><span>Ajustes sin efectivo</span><strong>{{ pesos(d['ajustes_sin_efectivo']) }}</strong></div>
+          <div class="fin-card es-kpi"><span>Flujo neto</span><strong>{{ pesos(d['flujo_neto']) }}</strong></div>
+          <div class="fin-card es-kpi"><span>Variación del efectivo</span><strong>{{ pesos(d['variacion_efectivo']) }}</strong><small>{{ d['cuadra'] ? 'Cuadra con el flujo neto' : 'No cuadra con el flujo neto' }}</small></div>
+        </div>
+        @for (a of actividades; track a.codigo) {
+          <h3 class="es-subtitulo">{{ a.nombre }} <span class="es-hueco"></span><span class="fin-cifra">{{ pesos(total(a.codigo)) }}</span></h3>
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Cuenta</th><th>Nombre</th><th class="fin-cifra">Entradas</th><th class="fin-cifra">Salidas</th><th class="fin-cifra">Efecto</th></tr></thead>
+            <tbody>@for (l of lineas(a.codigo); track l['cuenta']) {
+              <tr><td class="es-mono">{{ l['cuenta'] }}</td><td>{{ l['nombre'] }}</td><td class="fin-cifra">{{ cifra(l['entradas'], true) }}</td><td class="fin-cifra">{{ cifra(l['salidas'], true) }}</td><td class="fin-cifra">{{ cifra(l['efecto']) }}</td></tr>
+            } @empty { <tr><td colspan="5"><div class="fin-vacio">Sin movimiento clasificado.</div></td></tr> }</tbody>
+          </table></div>
+        }
+        <div class="es-kpis" style="padding:10px 14px">
+          <div class="fin-card es-kpi"><span>Efectivo inicial</span><strong>{{ pesos(d['efectivo_inicial']) }}</strong></div>
+          <div class="fin-card es-kpi"><span>Efectivo final</span><strong>{{ pesos(d['efectivo_final']) }}</strong></div>
+        </div>
+      }
+    </section>
+  }
+
+  @if (vista() === 'patrimonio') {
+    <section class="fin-card es-seccion" aria-label="Cambios en el patrimonio">
+      <h2><mat-icon>account_balance</mat-icon> Cambios en el patrimonio {{ d['anio'] }} <span class="es-hueco"></span>
+        <span [class]="'fin-chip ' + (d['concilia_esf'] ? 'fin-chip--ok' : 'fin-chip--warn')">{{ d['concilia_esf'] ? 'Concilia con situación financiera' : 'No concilia con situación financiera' }}</span></h2>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Grupo</th><th>Concepto</th><th class="fin-cifra">Saldo inicial</th><th class="fin-cifra">Aumentos</th><th class="fin-cifra">Disminuciones</th><th class="fin-cifra">Saldo final</th></tr></thead>
+        <tbody>@for (f of filas(); track f['grupo']) {
+          <tr><td class="es-mono">{{ f['grupo'] }}</td><td>{{ f['nombre'] }}</td><td class="fin-cifra">{{ cifra(f['saldo_inicial']) }}</td><td class="fin-cifra">{{ cifra(f['aumentos'], true) }}</td><td class="fin-cifra">{{ cifra(f['disminuciones'], true) }}</td><td class="fin-cifra">{{ cifra(f['saldo_final']) }}</td></tr>
+        } @empty { <tr><td colspan="6"><div class="fin-vacio">Sin movimiento patrimonial en {{ d['anio'] }}.</div></td></tr> }</tbody>
+        <tfoot><tr><th colspan="2">Patrimonio</th><th class="fin-cifra">{{ cifra(d['patrimonio_inicial']) }}</th><th colspan="2"></th><th class="fin-cifra">{{ cifra(d['patrimonio_final']) }}</th></tr></tfoot>
+      </table></div>
+      <p class="es-nota" style="padding-top:10px">Patrimonio del estado de situación financiera: {{ pesos(d['patrimonio_esf']) }}.</p>
+    </section>
+  }
+
+  @if (vista() === 'notas') {
+    <section class="fin-card es-seccion" aria-label="Notas a los estados financieros">
+      <h2><mat-icon>sticky_note_2</mat-icon> Notas a los estados financieros {{ d['anio'] }} <span class="es-hueco"></span>
+        <span [class]="'fin-chip ' + chipEstado(d['estado'])">{{ d['estado'] }}</span></h2>
+      @for (n of notas(); track n['codigo']) {
+        <h3 class="es-subtitulo"><span class="es-mono">{{ n['codigo'] }}</span> {{ n['titulo'] }} <span class="es-hueco"></span>
+          <span class="fin-mute">{{ d['anio'] }}: {{ pesos(n['valor_actual']) }} · {{ d['anio'] - 1 }}: {{ pesos(n['valor_anterior']) }}</span></h3>
+        <div style="padding:0 14px 8px">
+          <textarea class="fin-textarea" style="width:100%;height:auto" rows="3" [value]="textoDe(n)" [disabled]="soloLectura()" (input)="escribir(n['codigo'], $any($event.target).value)" [attr.aria-label]="'Texto de la nota ' + n['codigo']"></textarea>
+        </div>
+        <div class="es-acciones" style="padding-top:0">
+          <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardarNota(n)" [disabled]="soloLectura() || !!guardando()"><mat-icon>save</mat-icon> Guardar</button></span>
+          @if (n['actualizado_en']) { <span class="fin-mute">Actualizada {{ fechaHora(n['actualizado_en']) }}</span> }
+        </div>
+      } @empty { <div class="fin-vacio">{{ d['estado'] === 'SIN_PARAMETRO' ? 'La empresa no tiene definido el esqueleto de notas (reportes.eeff.notas).' : 'Sin notas para este año.' }}</div> }
+    </section>
+  }
+}

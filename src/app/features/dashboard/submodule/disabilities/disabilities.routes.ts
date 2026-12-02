@@ -12,6 +12,25 @@ export const routes: Routes = [
     { path: 'total', component: VistaTotalIncapacidadesComponent },
     { path: 'subir', component: SubidaArchivosIncapacidadesComponent },
 
+    // ── Inicio del modulo (2026-10-23) ──────────────────────────────────
+    // Todas las estadisticas recortadas por el alcance del usuario + accesos
+    // rapidos a los submodulos de su menu. NO es la ruta por defecto ('' sigue
+    // en 'formulario').
+    {
+      path: 'inicio',
+      loadComponent: () =>
+        import('./pages/inicio-incapacidades/inicio-incapacidades.component').then(
+          (m) => m.InicioIncapacidadesComponent,
+        ),
+    },
+
+    // Reunion funcional 2026-11-24 (S-6): Inicio de Salud, basico, de accesos (todos los modulos con inicio).
+    {
+      path: 'inicio-salud',
+      loadComponent: () =>
+        import('./pages/inicio-salud/inicio-salud.component').then((m) => m.InicioSaludComponent),
+    },
+
     // ── Incapacidades v2 ────────────────────────────────────────────────
     // Rutas HERMANAS de las viejas: los 4 componentes de arriba siguen
     // vivos hasta que la funcional valide los nuevos. Se cargan con
@@ -85,6 +104,12 @@ export const routes: Routes = [
       path: 'radicacion',
       loadComponent: () =>
         import('./pages/radicacion/radicacion.component').then((m) => m.RadicacionComponent),
+    },
+    // Reunion funcional 2026-11-24 (S-3): Carga masiva ARL dentro de Radicacion (hereda su permiso).
+    {
+      path: 'radicacion/carga-arl',
+      loadComponent: () =>
+        import('./pages/carga-arl/carga-arl.component').then((m) => m.CargaArlComponent),
     },
     {
       path: 'radicacion/recobro',

@@ -1,0 +1,280 @@
+@if (modoPrueba() !== false) {
+  <app-comer-modo-prueba texto="Cargue nuevo (reunión del 27-nov): revísalo con Tesorería antes de usarlo con ventas reales." />
+}
+
+@if (cargando()) {
+  <div class="tsr-tarjeta tsr-cargando" role="status">Abriendo el cargue de proveedores externos…</div>
+} @else if (errorCarga(); as e) {
+  <section class="tsr-tarjeta">
+    @if (e.estado === 404) {
+      <!-- Servidor sin el cargue todavía (la web puede publicarse antes que ms-payroll): aviso tranquilo, no error. -->
+      <div class="tsr-alerta info" role="status">
+        <mat-icon>schedule</mat-icon>
+        <div>
+          <span class="titulo">El cargue de proveedores externos aún no está activo</span>
+          <span class="detalle">Se activa cuando se actualice el servidor de tesorería. La venta de la feria funciona igual.</span>
+        </div>
+      </div>
+    } @else {
+      <div class="tsr-alerta" [class.critica]="!e.sinPermiso" [class.info]="e.sinPermiso" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : (e.sinPermiso ? 'lock' : 'error_outline') }}</mat-icon>
+        <div>
+          <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : (e.sinPermiso ? 'Esto lo carga Tesorería' : 'No se pudo abrir') }}</span>
+          <span class="detalle">{{ e.sinPermiso ? 'Los descuentos de proveedores externos los carga Tesorería (o gerencia). Si te toca a ti, pide el permiso.' : e.mensaje }}</span>
+        </div>
+      </div>
+      @if (!e.sinPermiso) { <button type="button" class="tsr-boton" (click)="iniciar()"><mat-icon>refresh</mat-icon> Volver a intentar</button> }
+    }
+  </section>
+} @else if (condiciones(); as cond) {
+
+  @if (!cond.activo) {
+    <div class="tsr-alerta aviso" role="status"><mat-icon>toggle_off</mat-icon>
+      <div><span class="titulo">El cargue está apagado</span><span class="detalle">Se ven las cargas hechas; para cargar, pídelo a Sistemas.</span></div></div>
+  }
+
+  <!-- ── Cargar ── -->
+  <section class="tsr-tarjeta fx-cargar">
+    <h2><mat-icon>upload_file</mat-icon> Cargar las ventas de un proveedor externo</h2>
+    <p class="fx-intro">Para quien vende en la feria sin ser de la temporal (por ejemplo, el de maletas). El proveedor llena la
+      plantilla con una fila por venta; tú la subes, revisas y confirmas. Cada venta queda como descuento de feria por nómina, con su
+      código, y sale en el historial de la persona.</p>
+
+    <ol class="fx-pasos">
+      <li>
+        <span class="fx-num">1</span>
+        <div class="fx-paso">
+          <strong>Plantilla para el proveedor</strong>
+          <div class="fx-campos">
+            <label class="tsr-campo"><span>Proveedor</span>
+              <input type="text" maxlength="120" list="fx-proveedores" [ngModel]="proveedor()" (ngModelChange)="elegirProveedor($event)"
+                     placeholder="Maletas El Viajero" autocomplete="off"></label>
+            <datalist id="fx-proveedores">@for (p of cond.proveedores; track p.nombre) { <option [value]="p.nombre"></option> }</datalist>
+            <label class="tsr-campo"><span>NIT (opcional)</span>
+              <input type="text" maxlength="30" [ngModel]="nit()" (ngModelChange)="nit.set($event)" placeholder="900123456-7" autocomplete="off"></label>
+            <label class="tsr-campo"><span>Feria</span>
+              <input type="text" maxlength="120" [ngModel]="feria()" (ngModelChange)="feria.set($event)" placeholder="Feria de diciembre · Funza" autocomplete="off"></label>
+          </div>
+          <button type="button" class="tsr-boton" (click)="descargarPlantilla()"><mat-icon>download</mat-icon> Descargar plantilla</button>
+          <span class="fx-nota">Si escribes proveedor y feria, la plantilla sale con esas dos columnas ya llenas. Columnas: proveedor, feria,
+            fecha, cédula, nombre, producto, valor total y cuotas ({{ cond.cuotas_por_defecto }} si se dejan vacías; máximo {{ cond.cuotas_maximas }}).</span>
+        </div>
+      </li>
+      <li>
+        <span class="fx-num">2</span>
+        <div class="fx-paso">
+          <strong>Subir el Excel que devolvió el proveedor</strong>
+          <label class="tsr-boton principal fx-subir" [class.deshabilitado]="!cond.activo || revisando()">
+            <mat-icon>upload</mat-icon> {{ revisando() ? 'Revisando…' : (archivo() ? 'Subir otro archivo' : 'Elegir el Excel') }}
+            <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="fx-oculto"
+                   (change)="elegirArchivo($event)" [disabled]="!cond.activo || revisando()"></label>
+          @if (archivo(); as a) { <span class="fx-nota">{{ a.name }}</span> }
+        </div>
+      </li>
+      <li>
+        <span class="fx-num">3</span>
+        <div class="fx-paso">
+          <strong>Revisar y confirmar</strong>
+          <span class="fx-nota">Antes de guardar ves qué pasa con cada fila. Si una tiene error, no se guarda nada: corrígela en el Excel y vuelve a subirlo.</span>
+        </div>
+      </li>
+    </ol>
+
+    @if (errorRevision(); as e) {
+      <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+    }
+
+    @if (hecha(); as h) {
+      <div class="tsr-alerta info fx-hecha" role="status">
+        <mat-icon>task_alt</mat-icon>
+        <div>
+          <span class="titulo">{{ h.reintento ? 'Esta carga ya estaba hecha' : 'Carga #' + h.id + ' guardada' }}: {{ h.lineas }} ventas de {{ h.proveedor }} por {{ pesos(h.total) }}</span>
+          <span class="detalle">{{ h.feria }}@if (h.lineas_excede) { · {{ h.lineas_excede }} cargadas por encima del cupo }. Ya cuentan en la deuda de cada persona.</span>
+          <div class="fx-acciones">
+            <button type="button" class="tsr-boton pequeno" (click)="descargar(h, 'descuentos')"><mat-icon>download</mat-icon> Descuentos para nómina</button>
+            <button type="button" class="tsr-boton pequeno" (click)="descargar(h, 'cobro')"><mat-icon>receipt_long</mat-icon> Cuenta de cobro del proveedor</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (revision(); as r) {
+      <div class="fx-revision" aria-live="polite">
+        <div class="fx-cab-revision">
+          <div>
+            <span class="fx-proveedor">{{ r.proveedor ?? 'Sin proveedor' }}</span>
+            <span class="fx-nota">{{ r.feria ?? 'Sin feria' }}@if (r.proveedor_nit) { · NIT {{ r.proveedor_nit }} } · {{ r.archivo_nombre }}</span>
+          </div>
+        </div>
+
+        <div class="tsr-cifras fx-cifras">
+          <div class="tsr-cifra"><span class="valor">{{ r.resumen.lineas }}</span><span class="etiqueta">Ventas</span><span class="nota">{{ r.resumen.personas }} personas</span></div>
+          <div class="tsr-cifra buena"><span class="valor">{{ r.resumen.ok }}</span><span class="etiqueta">Listas</span><span class="nota">{{ pesos(r.resumen.total_ok) }}</span></div>
+          <div class="tsr-cifra" [class.aviso]="r.resumen.excede_cupo > 0"><span class="valor">{{ r.resumen.excede_cupo }}</span><span class="etiqueta">Exceden cupo</span><span class="nota">{{ pesos(r.resumen.total_excede) }}</span></div>
+          <div class="tsr-cifra" [class.mala]="r.resumen.errores > 0"><span class="valor">{{ r.resumen.errores }}</span><span class="etiqueta">Con error</span><span class="nota">no se carga nada mientras haya</span></div>
+          <div class="tsr-cifra"><span class="valor">{{ pesos(r.resumen.total) }}</span><span class="etiqueta">Total del archivo</span></div>
+        </div>
+
+        @for (e of r.errores_archivo; track $index) {
+          <div class="tsr-alerta critica" role="alert"><mat-icon>report</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+        }
+        @if (r.resumen.excede_cupo > 0 && r.excede_cupo_modo === 'CARGAR_MARCADA') {
+          <div class="tsr-alerta aviso" role="note"><mat-icon>warning_amber</mat-icon>
+            <div><span class="titulo">{{ r.resumen.excede_cupo }} {{ r.resumen.excede_cupo === 1 ? 'venta pasa' : 'ventas pasan' }} el cupo de la persona</span>
+              <span class="detalle">La venta ya ocurrió en la feria, así que se puede cargar marcada «Excede cupo»: escribe en cada una por qué
+                (mínimo {{ r.observacion_minima }} letras). Quedará marcada en los descuentos y en la cuenta de cobro.</span></div></div>
+        }
+
+        <div class="autz-atajos fx-filtros" role="group" aria-label="Qué filas ver">
+          <button type="button" class="autz-atajo" [class.activo]="filtro() === 'todas'" (click)="filtro.set('todas')">Todas {{ r.resumen.lineas }}</button>
+          <button type="button" class="autz-atajo" [class.activo]="filtro() === 'error'" (click)="filtro.set('error')" [disabled]="!r.resumen.errores">Con error {{ r.resumen.errores }}</button>
+          <button type="button" class="autz-atajo" [class.activo]="filtro() === 'excede'" (click)="filtro.set('excede')" [disabled]="!r.resumen.excede_cupo">Exceden cupo {{ r.resumen.excede_cupo }}</button>
+          <button type="button" class="autz-atajo" [class.activo]="filtro() === 'ok'" (click)="filtro.set('ok')" [disabled]="!r.resumen.ok">Listas {{ r.resumen.ok }}</button>
+        </div>
+
+        <div class="tsr-scroll fx-scroll">
+          <table class="tsr-tabla fx-tabla fx-tabla-revision">
+            <thead><tr><th>Fila</th><th>Persona</th><th>Producto</th><th class="num">Valor</th><th class="num">Cupo antes</th><th>Qué pasa</th></tr></thead>
+            <tbody>
+              @for (f of filasVisibles(); track f.fila) {
+                <tr [class.fx-error]="f.estado === 'ERROR'" [class.fx-excede]="f.estado === 'EXCEDE_CUPO'">
+                  <td class="fx-celda-fila" data-etiqueta="Fila"><span class="fx-num-fila">{{ f.fila }}</span>
+                    <span class="tsr-chip" [class]="'tsr-chip ' + chip(f.estado)">{{ etiqueta(f.estado) }}</span></td>
+                  <td data-etiqueta="Persona"><span class="autz-mono">{{ f.numero_documento }}</span>
+                    <span class="fx-bloque">{{ f.nombre_persona ?? f.nombre_en_archivo }}</span>
+                    @if (f.nombre_persona && f.nombre_en_archivo && f.nombre_persona !== f.nombre_en_archivo) { <span class="fx-nota fx-bloque">en el archivo: {{ f.nombre_en_archivo }}</span> }</td>
+                  <td data-etiqueta="Producto">{{ f.descripcion }}<span class="fx-nota fx-bloque">{{ diaMesAnio(f.fecha_venta) }}</span></td>
+                  <td class="num" data-etiqueta="Valor">{{ f.valor === null ? '' : pesos(f.valor) }}<span class="fx-nota fx-bloque">{{ f.cuotas }} {{ f.cuotas === 1 ? 'cuota' : 'cuotas' }}</span></td>
+                  <td class="num" data-etiqueta="Cupo antes">{{ f.cupo_antes === null ? '—' : pesos(f.cupo_antes) }}</td>
+                  <td class="fx-que" data-etiqueta="Qué pasa">
+                    @for (e of f.errores; track $index) { <span class="fx-msg-error">{{ e }}</span> }
+                    @for (a of f.advertencias; track $index) { <span class="fx-nota fx-bloque">{{ a }}</span> }
+                    @if (f.estado === 'EXCEDE_CUPO') {
+                      <label class="fx-obs"><span>Por qué se carga <span class="fx-obligatorio">*</span></span>
+                        <input type="text" maxlength="300" [ngModel]="observacionDe(f.fila)" (ngModelChange)="escribirObservacion(f.fila, $event)"
+                               placeholder="Ej.: la maleta ya se entregó; lo autorizó la coordinadora"
+                               [attr.aria-invalid]="faltanObservaciones().includes(f.fila)"></label>
+                    }
+                    @if (f.estado === 'OK' && !f.advertencias.length) { <span class="fx-nota">Lista para cargar.</span> }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="tsr-vacio">No hay filas con ese filtro.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="autz-pie-formulario fx-pie">
+          @if (faltanObservaciones().length) {
+            <span class="fx-nota">@if (faltanObservaciones().length === 1) { Falta la observación en 1 venta que pasa el cupo (fila {{ faltanObservaciones()[0] }}). }
+              @else { Falta la observación en {{ faltanObservaciones().length }} ventas que pasan el cupo (filas {{ faltanObservaciones().join(', ') }}). }</span>
+          }
+          <button type="button" class="tsr-boton" (click)="cancelar()" [disabled]="confirmando()">Cancelar</button>
+          <button type="button" class="tsr-boton principal" (click)="confirmar()" [disabled]="!puedeConfirmar()">
+            <mat-icon>done_all</mat-icon>
+            @if (confirmando()) { Guardando… }
+            @else if (!r.puede_confirmar) { Corrige los errores para guardar }
+            @else { Confirmar {{ r.resumen.lineas }} ventas por {{ pesos(r.resumen.total) }} }
+          </button>
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- ── Cargas hechas ── -->
+  <section class="tsr-tarjeta">
+    <div class="fx-cab-lista">
+      <h2><mat-icon>history</mat-icon> Cargas hechas <span class="fx-cuenta">{{ cargas().length }}</span></h2>
+      @if (ferias().length) {
+        <div class="fx-feria-descarga">
+          <label class="tsr-campo"><span>Descuentos de toda una feria</span>
+            <select [ngModel]="feriaDescarga() || ferias()[0]" (ngModelChange)="feriaDescarga.set($event)">
+              @for (f of ferias(); track f) { <option [value]="f">{{ f }}</option> }
+            </select></label>
+          <button type="button" class="tsr-boton pequeno" (click)="descargarFeria()"><mat-icon>download</mat-icon> Descargar</button>
+        </div>
+      }
+    </div>
+    @if (aviso(); as a) { <div class="tsr-alerta info" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div> }
+    @if (errorLista(); as e) { <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div> }
+
+    @if (!cargas().length) {
+      <p class="tsr-vacio">Todavía no hay cargas de proveedores externos.</p>
+    } @else {
+      <ul class="fx-cargas">
+        @for (c of cargas(); track c.id) {
+          <li class="fx-carga" [class.deshecha]="c.estado !== 'ACTIVA'">
+            <div class="fx-carga-cab">
+              <div class="fx-carga-datos">
+                <span class="fx-proveedor">#{{ c.id }} · {{ c.proveedor }}</span>
+                <span class="fx-nota">{{ c.feria }} · {{ fechaHora(c.cargada_en) }} por {{ c.cargada_por }}</span>
+              </div>
+              <div class="fx-carga-cifras">
+                <span><b>{{ c.lineas_activas }}</b>/{{ c.lineas }} ventas</span>
+                <span><b>{{ pesos(c.total_activo) }}</b></span>
+                @if (c.lineas_excede) { <span class="tsr-chip ambar">{{ c.lineas_excede }} exceden cupo</span> }
+                @if (c.lineas_descontadas) { <span class="tsr-chip azul">{{ c.lineas_descontadas }} ya descontadas</span> }
+                <span class="tsr-chip" [class]="'tsr-chip ' + chip(c.estado)">{{ etiqueta(c.estado) }}</span>
+              </div>
+            </div>
+            @if (c.estado === 'DESHECHA') { <p class="fx-nota">Deshecha {{ fechaHora(c.deshecha_en) }} por {{ c.deshecha_por }}: «{{ c.motivo_deshacer }}»</p> }
+            <div class="fx-acciones">
+              <button type="button" class="tsr-boton pequeno" (click)="abrir(c)" [attr.aria-expanded]="abierta()?.id === c.id">
+                <mat-icon>{{ abierta()?.id === c.id ? 'expand_less' : 'list' }}</mat-icon> {{ abierta()?.id === c.id ? 'Ocultar ventas' : 'Ver ventas' }}</button>
+              @if (c.lineas_activas) {
+                <button type="button" class="tsr-boton pequeno" (click)="descargar(c, 'descuentos')"><mat-icon>download</mat-icon> Descuentos para nómina</button>
+                <button type="button" class="tsr-boton pequeno" (click)="descargar(c, 'cobro')"><mat-icon>receipt_long</mat-icon> Cuenta de cobro</button>
+              }
+              @if (c.puede_deshacer && cond.activo) {
+                @if (deshaciendo() === c.id) {
+                  <input class="fx-motivo" type="text" maxlength="500" placeholder="¿Por qué se deshace?" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" aria-label="Motivo para deshacer la carga">
+                  <button type="button" class="tsr-boton pequeno" (click)="cancelarMotivo()">No</button>
+                  <button type="button" class="tsr-boton pequeno peligro" (click)="deshacer(c)" [disabled]="ocupado()">Deshacer carga</button>
+                } @else {
+                  <button type="button" class="tsr-boton pequeno" (click)="pedirDeshacer(c)"><mat-icon>undo</mat-icon> Deshacer</button>
+                }
+              }
+            </div>
+
+            @if (abierta()?.id === c.id && abierta(); as d) {
+              <div class="tsr-scroll fx-scroll fx-detalle">
+                <table class="tsr-tabla fx-tabla fx-tabla-detalle">
+                  <thead><tr><th>Fila</th><th>Persona</th><th>Producto</th><th class="num">Valor</th><th>Código</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    @for (l of d.lineas_detalle ?? []; track l.id) {
+                      <tr [class.fx-anulada]="l.estado !== 'ACTIVA'">
+                        <td class="fx-celda-fila" data-etiqueta="Fila"><span class="fx-num-fila">{{ l.fila }}</span></td>
+                        <td data-etiqueta="Persona"><span class="autz-mono">{{ l.numero_documento }}</span><span class="fx-bloque">{{ l.nombre }}</span></td>
+                        <td data-etiqueta="Producto">{{ l.descripcion }}<span class="fx-nota fx-bloque">{{ diaMesAnio(l.fecha_venta) }}</span>
+                          @if (l.excede_cupo) { <span class="tsr-chip ambar fx-bloque fx-chip-bloque">Excede cupo</span><span class="fx-nota fx-bloque">{{ l.observacion }}</span> }</td>
+                        <td class="num" data-etiqueta="Valor">{{ pesos(l.valor) }}<span class="fx-nota fx-bloque">{{ l.cuotas }} × {{ pesos(l.valor_cuota) }}</span></td>
+                        <td class="autz-mono" data-etiqueta="Código">{{ l.codigo_ejecucion ?? l.codigo_autorizacion }}</td>
+                        <td data-etiqueta="Estado">
+                          <span class="tsr-chip" [class]="'tsr-chip ' + chip(l.estado)">{{ etiqueta(l.estado) }}</span>
+                          @if (l.descontada) { <span class="tsr-chip azul fx-chip-bloque">Descontada</span> }
+                          @if (l.estado === 'ANULADA') { <span class="fx-nota fx-bloque">«{{ l.motivo_anulacion }}»</span> }
+                          @if (l.estado === 'ACTIVA' && !l.descontada && c.estado === 'ACTIVA' && cond.activo) {
+                            @if (anulandoLinea() === l.id) {
+                              <div class="fx-anular">
+                                <input class="fx-motivo" type="text" maxlength="500" placeholder="¿Por qué se anula?" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" aria-label="Motivo para anular la venta">
+                                <button type="button" class="tsr-boton pequeno" (click)="cancelarMotivo()">No</button>
+                                <button type="button" class="tsr-boton pequeno peligro" (click)="anularLinea(l)" [disabled]="ocupado()">Anular</button>
+                              </div>
+                            } @else {
+                              <button type="button" class="tsr-boton pequeno fx-boton-anular" (click)="pedirAnular(l)">Anular</button>
+                            }
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
+}

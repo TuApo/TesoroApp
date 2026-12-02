@@ -1,0 +1,53 @@
+/* Listado de comprobantes. Los controles son densos a propósito (la plataforma fuerza 48 px). */
+button { min-height: 0 !important; }
+
+.cp-kbd { background: rgb(255 255 255 / .16); color: inherit; border-color: rgb(255 255 255 / .35); }
+.cp-hueco { flex: 1; min-width: 0; }
+
+/* ── Resumen por estado ─────────────────────────────────────────────────── */
+.cp-resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 10px; }
+.cp-res { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 14px; border-radius: var(--r-md, 14px);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; min-width: 0;
+  transition: border-color .15s, box-shadow .15s, background .15s; font: inherit; }
+.cp-res:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.cp-res:focus-visible { outline: none; box-shadow: var(--ring); }
+.cp-res.activo { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.cp-res__t { display: inline-flex; align-items: center; gap: 6px; font: 700 11.5px var(--font-sans); color: var(--muted);
+  text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.cp-res__n { font: 800 22px/1.1 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.cp-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+.cp-res--warn .cp-punto { background: var(--warning); }
+.cp-res--ok .cp-punto { background: var(--success); }
+.cp-res--violeta .cp-punto { background: var(--violet-fg); }
+.cp-res--suma { cursor: default; background: var(--surface-2); align-items: flex-end; }
+.cp-res--suma:hover { box-shadow: none; border-color: var(--border); }
+.cp-res--suma .cp-res__n { font-size: 20px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Filtros ────────────────────────────────────────────────────────────── */
+.cp-filtros { padding: 12px 14px 8px; }
+.cp-filtros__rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.cp-f-texto { grid-column: span 2; }
+.cp-f-tercero { grid-column: span 2; }
+.cp-filtros__pie { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; margin-top: 10px; border-top: 1px dashed var(--border); }
+
+/* ── Celdas de la tabla ─────────────────────────────────────────────────── */
+.cp-num { font-weight: 700; white-space: nowrap; }
+.cp-marca { font-size: 15px; width: 15px; height: 15px; vertical-align: middle; margin-left: 4px; color: var(--violet-fg); }
+.cp-acciones { display: inline-flex; gap: 2px; align-items: center; }
+.cp-acciones .fin-btn--icono { width: 30px; height: 30px; }
+.cp-ok { color: var(--ok-fg); }
+.cp-peligro { color: var(--danger-fg); }
+.cp-vacio-acciones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+
+@media (max-width: 1100px) {
+  .cp-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-res--suma { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .cp-f-texto, .cp-f-tercero { grid-column: 1 / -1; }
+  .cp-filtros__rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-res__n { font-size: 19px; }
+  .fin-encabezado__acciones { width: 100%; }
+  .fin-encabezado__acciones .fin-btn--primario { flex: 1; }
+  .cp-kbd { display: none; }
+}

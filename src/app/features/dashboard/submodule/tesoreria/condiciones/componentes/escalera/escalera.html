@@ -1,0 +1,114 @@
+<section class="tsr-tarjeta esc" aria-labelledby="esc-titulo">
+  <header class="esc-cabecera">
+    <div>
+      <h2 id="esc-titulo">Escalera de topes</h2>
+      <p>Cada fila es un tramo de días trabajados y lo máximo que puede sacar en ese tramo.</p>
+    </div>
+  </header>
+
+  @if (grafica().opciones) {
+    <div echarts class="esc-lienzo" role="img" [attr.aria-label]="'Escalera de topes. ' + resumenGrafica()"
+         [options]="grafica().opciones!" [autoResize]="true" [style.height.px]="grafica().alto"></div>
+  }
+
+  @for (av of avisos(); track $index) {
+    <p class="esc-aviso" role="status"><mat-icon>warning</mat-icon> {{ av }}</p>
+  }
+
+  <div class="esc-tabla" role="table" aria-label="Tramos de la escalera">
+    <div class="esc-fila esc-fila--titulo" role="row">
+      <span role="columnheader" class="esc-col-n"></span>
+      <span role="columnheader">Días trabajados</span>
+      <span role="columnheader">Puede sacar hasta</span>
+      <span role="columnheader" class="esc-col-x"><span class="esc-oculto">Quitar</span></span>
+    </div>
+
+    @for (f of filas(); track f.indice) {
+      <div class="esc-fila" role="row" [class.esc-fila--cambiada]="f.antes !== null" [attr.data-tramo]="f.indice">
+        <span role="cell" class="esc-col-n"><span class="esc-numero">{{ f.numero }}</span></span>
+
+        <span role="cell" class="esc-dias">
+          Del día <strong>{{ f.tramo.desde_dias }}</strong>
+          @if (f.ultimo) {
+            <span class="esc-adelante">en adelante</span>
+          } @else if (!puedeEditar()) {
+            al día <strong>{{ f.tramo.hasta_dias }}</strong>
+          } @else {
+            al día
+            <input #hasta class="esc-entrada esc-entrada--dias" type="number" inputmode="numeric" step="1"
+                   [attr.min]="f.tramo.desde_dias" [value]="f.tramo.hasta_dias ?? ''"
+                   [attr.aria-label]="'Hasta qué día va el tramo que empieza el día ' + f.tramo.desde_dias"
+                   [attr.aria-invalid]="!!f.problemaHasta"
+                   (change)="ponerHasta(f.indice, hasta.value)" />
+          }
+          @if (f.problemaHasta) { <span class="esc-error">{{ f.problemaHasta }}</span> }
+        </span>
+
+        <span role="cell" class="esc-tope">
+          @if (puedeEditar()) {
+            <span class="esc-dinero">
+              <span aria-hidden="true">$</span>
+              <input #tope class="esc-entrada" type="text" inputmode="numeric" autocomplete="off"
+                     [value]="conMiles(f.tramo.tope)"
+                     [attr.aria-label]="'Puede sacar hasta, tramo ' + f.numero"
+                     [attr.aria-invalid]="!!f.problemaTope"
+                     (focus)="entrarMonto(tope)" (blur)="ponerTope(f.indice, tope)" (keydown.enter)="tope.blur()" />
+            </span>
+          } @else {
+            <span class="esc-valor">{{ f.tramo.tope ? pesos(f.tramo.tope) : 'Sin cupo' }}</span>
+          }
+          @if (puedeEditar() && !f.tramo.tope) { <span class="esc-sin-cupo">Sin cupo</span> }
+          @if (f.antes !== null) { <span class="esc-antes">Antes {{ pesos(f.antes) }}</span> }
+          @if (f.problemaTope) { <span class="esc-error">{{ f.problemaTope }}</span> }
+        </span>
+
+        <span role="cell" class="esc-col-x">
+          @if (puedeEditar() && filas().length > 1) {
+            <button type="button" class="esc-quitar" (click)="quitar(f.indice)"
+                    [attr.aria-label]="'Quitar el tramo ' + f.numero" title="Quitar este tramo">
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </span>
+      </div>
+    }
+  </div>
+
+  @if (puedeEditar()) {
+    <button type="button" class="tsr-boton esc-agregar" (click)="agregar()">
+      <mat-icon>add</mat-icon> Agregar tramo
+    </button>
+  }
+
+  @if (bonos().length) {
+    <div class="esc-bonos">
+      <h3>Bonos que suman al tope</h3>
+      <ul>
+        @for (b of bonos(); track $index) {
+          <li class="esc-bono" [class.esc-bono--apagado]="!b.activo" [class.esc-bono--cambiado]="bonoCambiado($index)">
+            <span class="esc-bono-texto">
+              <span class="esc-bono-nombre">{{ b.nombre }}</span>
+              <span class="esc-bono-quien">{{ aQuien(b) }}@if (b.excluye) { · no se suma con «{{ b.excluye }}» }</span>
+            </span>
+            @if (puedeEditar()) {
+              <span class="esc-dinero esc-dinero--bono">
+                <span aria-hidden="true">+ $</span>
+                <input #valor class="esc-entrada" type="text" inputmode="numeric" autocomplete="off"
+                       [value]="conMiles(b.valor)" [attr.aria-label]="'Valor del ' + b.nombre"
+                       (focus)="entrarMonto(valor)" (blur)="ponerValorBono($index, valor)" (keydown.enter)="valor.blur()" />
+              </span>
+              <button type="button" class="esc-activo" role="switch" [attr.aria-checked]="b.activo"
+                      [attr.aria-label]="(b.activo ? 'Apagar ' : 'Encender ') + b.nombre" (click)="alternarBono($index)">
+                <span class="esc-pista" aria-hidden="true"><span class="esc-perilla"></span></span>
+                {{ b.activo ? 'Activo' : 'Apagado' }}
+              </button>
+            } @else {
+              <span class="esc-valor">+ {{ pesos(b.valor) }}</span>
+              <span class="esc-estado">{{ b.activo ? 'Activo' : 'Apagado' }}</span>
+            }
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</section>

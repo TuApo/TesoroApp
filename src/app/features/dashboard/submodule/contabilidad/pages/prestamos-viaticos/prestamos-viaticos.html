@@ -1,0 +1,580 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>handshake</mat-icon> Tesorería · Préstamos, viáticos y GMF</div>
+      <h1>Préstamos, viáticos y GMF</h1>
+      <p>Préstamos a trabajadores con su plan de cuotas y los descuentos para nómina; anticipos de viaje y su legalización; y el control mensual del 4 × 1.000.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @switch (vista()) {
+        @case ('prestamos') { <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevoPrestamo()"><mat-icon>add</mat-icon> Nuevo préstamo</button> }
+        @case ('viaticos') { <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevoViatico()"><mat-icon>add</mat-icon> Nuevo anticipo</button> }
+        @case ('cheques') { <button type="button" class="fin-btn" (click)="abrirChequera()"><mat-icon>library_add</mat-icon> Nueva chequera</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="abrirCheque()"><mat-icon>edit_note</mat-icon> Girar cheque</button> }
+      }
+    </div>
+  </div>
+
+  <div class="pv-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="pv-pestana" [class.activa]="vista() === 'prestamos'" [attr.aria-selected]="vista() === 'prestamos'" (click)="elegirVista('prestamos')">
+      <mat-icon>request_quote</mat-icon> Préstamos @if (totalesPrestamos().porAprobar) { <span class="pv-n pv-n--warn">{{ totalesPrestamos().porAprobar }}</span> }</button>
+    <button type="button" role="tab" class="pv-pestana" [class.activa]="vista() === 'viaticos'" [attr.aria-selected]="vista() === 'viaticos'" (click)="elegirVista('viaticos')">
+      <mat-icon>luggage</mat-icon> Viáticos</button>
+    <button type="button" role="tab" class="pv-pestana" [class.activa]="vista() === 'gmf'" [attr.aria-selected]="vista() === 'gmf'" (click)="elegirVista('gmf')">
+      <mat-icon>percent</mat-icon> GMF (4 × 1.000)</button>
+    <button type="button" role="tab" class="pv-pestana" [class.activa]="vista() === 'cheques'" [attr.aria-selected]="vista() === 'cheques'" (click)="elegirVista('cheques')">
+      <mat-icon>money</mat-icon> Cheques</button>
+  </div>
+
+  <!-- ══ Préstamos ══════════════════════════════════════════════════════ -->
+  @if (vista() === 'prestamos') {
+    @if (errorPrestamos()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="pv-flex">{{ errorPrestamos() }}</span><button type="button" class="fin-btn fin-btn--sm" (click)="cargarPrestamos()">Reintentar</button></div> }
+    @let t = totalesPrestamos();
+    <section class="pv-kpis">
+      <div class="fin-card pv-kpi"><span>Cartera de préstamos</span><b class="fin-cifra">{{ pesos(t.cartera) }}</b><small>{{ t.activos }} desembolsado(s)</small></div>
+      <div class="fin-card pv-kpi" [class.pv-kpi--warn]="t.porAprobar > 0"><span>Por aprobar</span><b>{{ t.porAprobar }}</b><small>los aprueba alguien distinto de quien registra</small></div>
+    </section>
+    <section class="fin-card pv-tabla-card" [class.pv-atenuado]="cargandoPrestamos()">
+      <div class="pv-herr">
+        <select class="fin-select" [value]="filtroEstado()" (change)="filtroEstado.set($any($event.target).value)" aria-label="Estado">
+          <option value="">Todos los estados ({{ prestamos().length }})</option>
+          @for (e of ['EN_APROBACION', 'APROBADO', 'DESEMBOLSADO', 'PAGADO', 'ANULADO']; track e) { <option [value]="e">{{ estadosPrestamo[e] }} ({{ conteo(e) }})</option> }
+        </select>
+        <span class="pv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarPrestamos()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      </div>
+      <div class="pv-tabla-env">
+        <table class="fin-tabla pv-tabla">
+          <thead><tr><th>Número</th><th>Trabajador</th><th class="fin-cifra">Monto</th><th>Cuotas</th><th>Frecuencia</th><th class="fin-cifra">Saldo</th><th>Estado</th></tr></thead>
+          <tbody>
+            @for (p of prestamosVisibles(); track p.id) {
+              <tr class="pv-fila" [class.activa]="prestamo()?.id === p.id" (click)="abrirPrestamo(p.id)">
+                <td><button type="button" class="fin-enlace fin-mono" (click)="$event.stopPropagation(); abrirPrestamo(p.id)">{{ p.numero }}</button></td>
+                <td>{{ p.trabajador }}<small class="pv-sub fin-mono">{{ p.documento }}</small></td>
+                <td class="fin-cifra">{{ cifra(p.monto) }}</td>
+                <td class="pv-nowrap">{{ p.cuotas }} × {{ cifra(p.valor_cuota) }}</td>
+                <td>{{ p.frecuencia === 'QUINCENAL' ? 'Quincenal' : 'Mensual' }}</td>
+                <td class="fin-cifra"><b>{{ cifra(p.saldo) }}</b></td>
+                <td><span [class]="claseEstado(p.estado)">{{ textoPrestamo(p.estado) }}</span>@if (p.motivo_anulacion) { <small class="pv-sub pv-motivo-lista">{{ p.motivo_anulacion }}</small> }</td>
+              </tr>
+            } @empty { <tr><td colspan="7" class="pv-sin">{{ cargandoPrestamos() ? 'Cargando…' : 'Sin préstamos con este filtro.' }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="fin-card pv-nov">
+      <div class="pv-nov__cab"><h3><mat-icon>payments</mat-icon> Descuentos para nómina</h3><span class="fin-mute pv-nota">cuotas pendientes que caen en el rango: lo que la nómina debe descontar</span></div>
+      <div class="pv-herr">
+        <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="novDesde()" (change)="novDesde.set($any($event.target).value)" /></label>
+        <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="novHasta()" (change)="novHasta.set($any($event.target).value)" /></label>
+        <button type="button" class="fin-btn" (click)="consultarNovedades()" [disabled]="cargandoNov()"><mat-icon>search</mat-icon> Consultar</button>
+        <span class="pv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma" (click)="exportarNovedades()" [disabled]="!novedades()?.length"><mat-icon>download</mat-icon> CSV</button>
+      </div>
+      @if (novedades(); as ns) {
+        <div class="pv-tabla-env">
+          <table class="fin-tabla pv-tabla">
+            <thead><tr><th>Fecha</th><th>Trabajador</th><th>Documento</th><th>Préstamo</th><th>Cuota</th><th>Concepto</th><th class="fin-cifra">Valor</th></tr></thead>
+            <tbody>
+              @for (n of ns; track $index) {
+                <tr><td class="pv-nowrap">{{ fecha(n.fecha) }}</td><td>{{ n.trabajador }}</td><td class="fin-mono">{{ n.tipo_documento }} {{ n.documento }}</td><td class="fin-mono">{{ n.prestamo }}</td>
+                  <td>{{ n.cuota }}</td><td class="fin-mono">{{ n.concepto }}</td><td class="fin-cifra">{{ cifra(n.valor) }}</td></tr>
+              } @empty { <tr><td colspan="7" class="pv-sin">Ninguna cuota en el rango.</td></tr> }
+            </tbody>
+            @if (ns.length) { <tfoot><tr><td colspan="6">{{ ns.length }} descuento(s)</td><td class="fin-cifra">{{ cifra(totalNovedades()) }}</td></tr></tfoot> }
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Viáticos ═══════════════════════════════════════════════════════ -->
+  @if (vista() === 'viaticos') {
+    @if (errorViaticos()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="pv-flex">{{ errorViaticos() }}</span><button type="button" class="fin-btn fin-btn--sm" (click)="cargarViaticos()">Reintentar</button></div> }
+    @let tv = totalesViaticos();
+    <section class="pv-kpis pv-kpis--4">
+      <div class="fin-card pv-kpi"><span>En viaje</span><b class="fin-cifra">{{ pesos(tv.enViaje) }}</b><small>{{ tv.nEnViaje }} anticipo(s) girado(s) sin legalizar</small></div>
+      <div class="fin-card pv-kpi" [class.pv-kpi--mal]="tv.nPorReintegrar > 0"><span>Por reintegrar</span><b class="fin-cifra">{{ pesos(tv.porReintegrar) }}</b><small>{{ tv.nPorReintegrar }} legalizado(s) con saldo a favor</small></div>
+      <div class="fin-card pv-kpi" [class.pv-kpi--warn]="tv.porAprobar > 0"><span>Por aprobar</span><b>{{ tv.porAprobar }}</b><small>los aprueba alguien distinto de quien registra</small></div>
+      <div class="fin-card pv-kpi" [class.pv-kpi--warn]="tv.sinSoporte > 0"><span>Gastos sin soporte</span><b>{{ tv.sinSoporte }}</b><small>sin foto ni PDF adjunto</small></div>
+    </section>
+    <section class="fin-card pv-tabla-card" [class.pv-atenuado]="cargandoViaticos()">
+      <div class="pv-herr">
+        <select class="fin-select" [value]="filtroViatico()" (change)="filtroViatico.set($any($event.target).value)" aria-label="Estado">
+          <option value="">Todos ({{ viaticos().length }})</option>
+          @for (e of ['SOLICITADO', 'APROBADO', 'GIRADO', 'LEGALIZADO', 'ANULADO']; track e) { <option [value]="e">{{ estadosViatico[e] }}</option> }
+          <option value="POR_REINTEGRAR">Con reintegro pendiente ({{ tv.nPorReintegrar }})</option>
+        </select>
+        <span class="pv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarViaticos()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      </div>
+      <div class="pv-tabla-env">
+        <table class="fin-tabla pv-tabla">
+          <thead><tr><th>Número</th><th>Trabajador</th><th>Destino</th><th>Fechas</th><th>CC</th><th class="fin-cifra">Anticipo</th><th class="fin-cifra">Gastado</th><th class="fin-cifra">Saldo</th><th>Estado</th></tr></thead>
+          <tbody>
+            @for (v of viaticosVisibles(); track v.id) {
+              @let s = saldoViatico(v);
+              <tr class="pv-fila" [class.activa]="viatico()?.id === v.id" [class.pv-fila--anulada]="v.estado === 'ANULADO'" (click)="abrirViatico(v.id)">
+                <td><button type="button" class="fin-enlace fin-mono" (click)="$event.stopPropagation(); abrirViatico(v.id)">{{ v.numero }}</button></td>
+                <td>{{ v.trabajador }}<small class="pv-sub">{{ v.motivo }}</small></td>
+                <td>{{ v.destino ?? '—' }}</td>
+                <td class="pv-nowrap">{{ fecha(v.fecha_salida) }}{{ v.fecha_regreso && v.fecha_regreso !== v.fecha_salida ? ' – ' + fecha(v.fecha_regreso) : '' }}</td>
+                <td class="fin-mono">{{ v.cc ?? '—' }}</td>
+                <td class="fin-cifra">{{ cifra(v.monto) }}</td>
+                <td class="fin-cifra">{{ cifra(gastado(v), true) || '—' }}
+                  @if (v.n_gastos) { <small class="pv-sub">{{ v.n_gastos }} gasto(s)@if (v.sin_soporte) { · <span class="pv-ambar">{{ v.sin_soporte }} sin soporte</span> }</small> }</td>
+                <td class="fin-cifra" [class.fin-neg]="s < 0">{{ v.estado === 'SOLICITADO' || v.estado === 'APROBADO' || v.estado === 'ANULADO' ? '—' : cifra(s) }}
+                  @if (v.reintegro_entry_id) { <small class="pv-sub pv-verde">reintegrado</small> }
+                  @else if (porReintegrar(v)) { <small class="pv-sub pv-rojo">por reintegrar</small> }</td>
+                <td><span [class]="claseEstado(v.estado)">{{ textoViatico(v.estado) }}</span>@if (v.motivo_anulacion) { <small class="pv-sub pv-motivo-lista">{{ v.motivo_anulacion }}</small> }</td>
+              </tr>
+            } @empty { <tr><td colspan="9" class="pv-sin">{{ cargandoViaticos() ? 'Cargando…' : viaticos().length ? 'Ningún anticipo con este filtro.' : 'Sin anticipos de viaje.' }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <p class="fin-mute pv-nota pv-pad">Saldo = anticipo − gastos: positivo es reintegro a favor de la empresa; negativo, mayor valor por pagar al trabajador.</p>
+    </section>
+  }
+
+  <!-- ══ GMF ════════════════════════════════════════════════════════════ -->
+  @if (vista() === 'gmf') {
+    <div class="pv-herr pv-herr--gmf">
+      <label class="fin-campo"><span>Año</span><select class="fin-select" (change)="cambiarGmf(+$any($event.target).value, gmfPeriodo())">@for (a of anios(); track a) { <option [value]="a" [selected]="a === gmfAnio()">{{ a }}</option> }</select></label>
+      <label class="fin-campo"><span>Mes</span><select class="fin-select" (change)="cambiarGmf(gmfAnio(), +$any($event.target).value)">@for (m of meses; track $index) { <option [value]="$index + 1" [selected]="$index + 1 === gmfPeriodo()">{{ m }}</option> }</select></label>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarGmf()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+    @if (errorGmf()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="pv-flex">{{ errorGmf() }}</span></div> }
+    @if (gmf(); as g) {
+      <section class="pv-kpis pv-kpis--4" [class.pv-atenuado]="cargandoGmf()">
+        <div class="fin-card pv-kpi"><span>Esperado</span><b class="fin-cifra">{{ pesos(g.esperado) }}</b><small>salidas gravadas × tarifa</small></div>
+        <div class="fin-card pv-kpi"><span>Causado</span><b class="fin-cifra">{{ pesos(g.causado) }}</b><small>en la cuenta {{ g.cuenta_gmf ?? '—' }}</small></div>
+        <div class="fin-card pv-kpi" [class.pv-kpi--mal]="Math.abs(g.diferencia) >= 1"><span>Diferencia</span><b class="fin-cifra" [class.fin-neg]="g.diferencia < 0">{{ pesos(g.diferencia) }}</b><small>causado − esperado</small></div>
+        <div class="fin-card pv-kpi"><span>Tarifa</span><b>{{ g.tarifa_pct === null ? 'Pendiente' : (g.tarifa_pct + ' %').replace('.', ',') }}</b><small>4 × 1.000 = 0,4 %</small></div>
+      </section>
+      @for (h of g.hallazgos; track $index) {
+        @let x = hallazgoGmf(h.codigo);
+        <div class="fin-aviso" [class.fin-aviso--warn]="h.codigo !== 'DIFERENCIA_GMF'" [class.fin-aviso--error]="h.codigo === 'DIFERENCIA_GMF'">
+          <mat-icon>{{ h.codigo === 'DIFERENCIA_GMF' ? 'error' : 'warning' }}</mat-icon>
+          <div class="pv-flex"><strong>{{ x.titulo }}</strong>@if (x.texto) { <div class="pv-nota">{{ x.texto }}</div> }<div class="pv-nota fin-mute">{{ h.mensaje }}</div></div>
+          @if (h.codigo === 'TARIFA_PENDIENTE') { <a class="fin-btn fin-btn--sm" routerLink="/dashboard/contabilidad/parametros" [queryParams]="{ clave: 'gmf.tarifa' }">Ver parámetro</a> }
+        </div>
+      }
+      <section class="fin-card pv-tabla-card">
+        <div class="pv-tabla-env">
+          <table class="fin-tabla pv-tabla">
+            <thead><tr><th>Cuenta bancaria</th><th class="fin-cifra">Salidas</th><th class="fin-cifra">Exento</th><th class="fin-cifra">Base</th><th class="fin-cifra">Esperado</th><th class="fin-cifra">Causado</th><th class="fin-cifra">Diferencia</th></tr></thead>
+            <tbody>
+              @for (c of g.cuentas; track c.cuenta_bancaria_id) {
+                <tr><td>{{ c.banco }} <span class="fin-mono fin-mute">{{ c.numero }}</span>@if (c.exenta) { <span class="fin-chip fin-chip--info">exenta</span> }</td>
+                  <td class="fin-cifra">{{ cifra(c.salidas) }}</td><td class="fin-cifra">{{ c.exencion === null ? '—' : cifra(c.exencion) }}</td><td class="fin-cifra">{{ cifra(c.base) }}</td>
+                  <td class="fin-cifra">{{ c.esperado === null ? '—' : cifra(c.esperado) }}</td><td class="fin-cifra">{{ cifra(c.causado) }}</td>
+                  <td class="fin-cifra" [class.fin-neg]="(c.diferencia ?? 0) < 0"><b>{{ c.diferencia === null ? '—' : cifra(c.diferencia) }}</b></td></tr>
+              } @empty { <tr><td colspan="7" class="pv-sin">Sin cuentas bancarias con salidas en el mes.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    } @else if (cargandoGmf()) { <div class="fin-card pv-esq"><div class="fin-esqueleto" style="height:160px"></div></div> }
+  }
+
+  <!-- ══ Cheques ═══════════════════════════════════════════════════════ -->
+  @if (vista() === 'cheques') {
+    @if (errorCheques()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="pv-flex">{{ errorCheques() }}</span><button type="button" class="fin-btn fin-btn--sm" (click)="cargarCheques()">Reintentar</button></div> }
+    <section class="fin-card pv-tabla-card">
+      <div class="pv-nov__cab"><h3><mat-icon>menu_book</mat-icon> Chequeras</h3>
+        <span class="fin-mute pv-nota">{{ montoDoble() === null ? 'Sin monto de doble aprobación: los cheques se contabilizan al girarlos' : 'Desde ' + pesos(montoDoble()) + ' el cheque queda por aprobar (otra persona)' }}</span></div>
+      <div class="pv-tabla-env">
+        <table class="fin-tabla pv-tabla">
+          <thead><tr><th>Cuenta</th><th>Rango</th><th class="fin-cifra">Siguiente</th><th class="fin-cifra">Disponibles</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            @for (c of chequeras(); track c.id) {
+              <tr><td>{{ c.cuenta }} <span class="fin-mono fin-mute">{{ c.cuenta_numero }}</span></td><td class="fin-mono">{{ c.desde }} – {{ c.hasta }}</td>
+                <td class="fin-cifra fin-mono"><b>{{ c.estado === 'ACTIVA' ? c.siguiente : '—' }}</b></td><td class="fin-cifra">{{ c.disponibles }}</td>
+                <td><span [class]="c.estado === 'ACTIVA' ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.estado === 'ACTIVA' ? 'Activa' : c.estado === 'AGOTADA' ? 'Agotada' : c.estado }}</span></td>
+                <td class="pv-der">@if (c.estado === 'ACTIVA') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma pv-peligro" (click)="anularNumero(c)"><mat-icon>block</mat-icon> Anular n.º {{ c.siguiente }} (dañado)</button> }</td></tr>
+            } @empty { <tr><td colspan="6" class="pv-sin">Sin chequeras: cree una con «Nueva chequera» (cuenta y rango de números).</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="fin-card pv-tabla-card" [class.pv-atenuado]="cargandoCheques()">
+      <div class="pv-herr">
+        <select class="fin-select" (change)="fChCuenta.set($any($event.target).value); cargarCheques()" aria-label="Cuenta">
+          <option value="" [selected]="!fChCuenta()">Todas las cuentas</option>@for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === fChCuenta()">{{ b.nombre }} · {{ b.numero }}</option> }</select>
+        <select class="fin-select" (change)="fChEstado.set($any($event.target).value); cargarCheques()" aria-label="Estado">
+          <option value="" [selected]="!fChEstado()">Todos los estados</option>@for (e of ['POR_APROBAR', 'GIRADO', 'ENTREGADO', 'COBRADO', 'ANULADO']; track e) { <option [value]="e" [selected]="e === fChEstado()">{{ estadosCheque[e] }}</option> }</select>
+        <span class="pv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarCheques()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      </div>
+      <div class="pv-tabla-env">
+        <table class="fin-tabla pv-tabla">
+          <thead><tr><th>N.º</th><th>Fecha</th><th>Beneficiario</th><th>Cuenta</th><th class="fin-cifra">Valor</th><th>Estado</th><th>Concepto</th><th></th></tr></thead>
+          <tbody>
+            @for (c of cheques(); track c.id) {
+              <tr [class.pv-fila--anulada]="c.estado === 'ANULADO'">
+                <td class="fin-mono"><b>{{ c.numero }}</b></td><td class="pv-nowrap">{{ fecha(c.fecha) }}</td><td>{{ c.beneficiario ?? '—' }}</td><td class="pv-nowrap">{{ c.cuenta }}</td>
+                <td class="fin-cifra"><b>{{ cifra(c.valor) }}</b></td>
+                <td><span [class]="claseCheque(c.estado)">{{ textoCheque(c.estado) }}</span>
+                  @if (c.entregado_a) { <small class="pv-sub">entregado a {{ c.entregado_a }}</small> }
+                  @if (c.cobrado_en) { <small class="pv-sub">cobrado {{ fecha(c.cobrado_en) }}</small> }
+                  @if (c.motivo_anulacion) { <small class="pv-sub pv-motivo-lista">{{ c.motivo_anulacion }}</small> }
+                  @if (c.estado === 'POR_APROBAR') { <small class="pv-sub">lo aprueba alguien distinto de {{ c.creado_por }}</small> }</td>
+                <td>{{ c.concepto ?? '—' }}@if (c.documento_ref) { <small class="pv-sub fin-mono">{{ c.documento_ref }}</small> }</td>
+                <td class="pv-nowrap pv-der">
+                  @if (c.estado === 'POR_APROBAR') { <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobarCheque(c)"><mat-icon>verified</mat-icon> Aprobar</button> }
+                  @if (c.estado === 'GIRADO') { <button type="button" class="fin-btn fin-btn--sm" (click)="entregarCheque(c)"><mat-icon>front_hand</mat-icon> Entregar</button> }
+                  @if (c.estado === 'GIRADO' || c.estado === 'ENTREGADO') { <button type="button" class="fin-btn fin-btn--sm" (click)="cobrarCheque(c)"><mat-icon>price_check</mat-icon> Cobrar</button> }
+                  @if (c.estado === 'POR_APROBAR' || c.estado === 'GIRADO' || c.estado === 'ENTREGADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma pv-peligro" (click)="anularCheque(c)" matTooltip="Anular (reversa el CE)"><mat-icon>block</mat-icon></button> }
+                  @if (c.entry_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(c.entry_id, 'Cheque ' + c.numero)" matTooltip="Comprobante de egreso"><mat-icon>receipt_long</mat-icon></button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="pv-sin">{{ cargandoCheques() ? 'Cargando…' : 'Sin cheques con este filtro.' }}</td></tr> }
+          </tbody>
+          @if (cheques().length) { <tfoot><tr><td colspan="4">{{ cheques().length }} cheque(s) · sin anulados</td><td class="fin-cifra">{{ cifra(totalCheques()) }}</td><td colspan="3"></td></tr></tfoot> }
+        </table>
+      </div>
+    </section>
+
+    <section class="fin-card pv-tabla-card">
+      <div class="pv-nov__cab"><h3><mat-icon>pending</mat-icon> En circulación</h3><span class="fin-mute pv-nota">girados o entregados sin cobrar a la fecha: las partidas de la conciliación bancaria</span></div>
+      <div class="pv-herr">
+        <label class="fin-campo"><span>A la fecha</span><input class="fin-input" type="date" [value]="circFecha()" (change)="circFecha.set($any($event.target).value); cargarCirculacion()" /></label>
+        <label class="fin-campo"><span>Cuenta</span><select class="fin-select" (change)="circCuenta.set($any($event.target).value); cargarCirculacion()">
+          <option value="" [selected]="!circCuenta()">Todas</option>@for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === circCuenta()">{{ b.nombre }} · {{ b.numero }}</option> }</select></label>
+        <span class="pv-flex"></span>
+        @if (circulacion(); as ci) { @if (ci.antiguos) { <span class="fin-chip fin-chip--warn">{{ ci.antiguos }} con más de {{ ci.dias_alerta }} días</span> } }
+      </div>
+      @if (circulacion(); as ci) {
+        <div class="pv-tabla-env">
+          <table class="fin-tabla pv-tabla">
+            <thead><tr><th>N.º</th><th>Fecha</th><th>Beneficiario</th><th>Cuenta</th><th>Estado</th><th class="fin-cifra">Días</th><th class="fin-cifra">Valor</th></tr></thead>
+            <tbody>
+              @for (c of ci.cheques; track c.id) {
+                <tr [class.pv-antiguo]="c.antiguo"><td class="fin-mono">{{ c.numero }}</td><td class="pv-nowrap">{{ fecha(c.fecha) }}</td><td>{{ c.beneficiario ?? '—' }}</td><td class="pv-nowrap">{{ c.cuenta }}</td>
+                  <td><span [class]="claseCheque(c.estado)">{{ textoCheque(c.estado) }}</span></td>
+                  <td class="fin-cifra"><b [class.pv-rojo]="c.antiguo">{{ c.dias }}</b>@if (c.antiguo) { <small class="pv-sub">antiguo</small> }</td><td class="fin-cifra">{{ cifra(c.valor) }}</td></tr>
+              } @empty { <tr><td colspan="7" class="pv-sin">Ningún cheque en circulación a {{ fecha(ci.fecha) }}.</td></tr> }
+            </tbody>
+            @if (ci.cheques.length) { <tfoot><tr><td colspan="6">{{ ci.cheques.length }} cheque(s) en circulación a {{ fecha(ci.fecha) }}</td><td class="fin-cifra">{{ cifra(ci.total) }}</td></tr></tfoot> }
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Diálogo: nueva chequera ═════════════════════════════════════ -->
+  @if (formChequera(); as f) {
+    <div class="pv-velo pv-velo--dlg" (click)="formChequera.set(null)"></div>
+    <section class="pv-dlg pv-dlg--angosto" role="dialog" aria-modal="true" aria-labelledby="pv-cq-tit" (keydown.escape)="formChequera.set(null)">
+      <div class="pv-dlg__cab"><h2 id="pv-cq-tit"><mat-icon>library_add</mat-icon> Nueva chequera</h2><button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formChequera.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pv-dlg__cuerpo">
+        <div class="pv-rejilla">
+          <label class="fin-campo pv-c2"><span>Cuenta bancaria</span><select class="fin-select" (change)="formChequera.set({ banco: $any($event.target).value, desde: f.desde, hasta: f.hasta })">
+            @for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === f.banco">{{ b.nombre }} · {{ b.numero }}</option> }</select></label>
+          <label class="fin-campo"><span>Desde el número</span><input class="fin-input fin-input--num" inputmode="numeric" [value]="f.desde" (input)="formChequera.set({ banco: f.banco, desde: $any($event.target).value, hasta: f.hasta })" placeholder="5001" /></label>
+          <label class="fin-campo"><span>Hasta el número</span><input class="fin-input fin-input--num" inputmode="numeric" [value]="f.hasta" (input)="formChequera.set({ banco: f.banco, desde: f.desde, hasta: $any($event.target).value })" placeholder="5050" /></label>
+        </div>
+        <p class="fin-mute pv-nota">Los cheques se giran en orden desde el primer número; un número dañado se anula antes de girar el siguiente.</p>
+      </div>
+      <div class="pv-dlg__pie"><span class="pv-flex"></span><button type="button" class="fin-btn" (click)="formChequera.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crearChequera()" [disabled]="!f.banco || !f.desde || !f.hasta || trabajando()"><mat-icon>save</mat-icon> Crear chequera</button></div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: girar cheque ═══════════════════════════════════════ -->
+  @if (formCheque(); as f) {
+    @let pc = previaCheque()!;
+    <div class="pv-velo pv-velo--dlg" (click)="formCheque.set(null)"></div>
+    <section class="pv-dlg" role="dialog" aria-modal="true" aria-labelledby="pv-ch-tit" (keydown.escape)="formCheque.set(null)">
+      <div class="pv-dlg__cab"><h2 id="pv-ch-tit"><mat-icon>edit_note</mat-icon> Girar cheque{{ pc.chequera ? ' n.º ' + pc.chequera.siguiente : '' }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formCheque.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pv-dlg__cuerpo">
+        <div class="pv-rejilla">
+          <label class="fin-campo pv-c2"><span>Cuenta bancaria</span><select class="fin-select" (change)="cambiarCheque({ banco: $any($event.target).value })">
+            @for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === f.banco">{{ b.nombre }} · {{ b.numero }}{{ chequeraDe(b.id) ? ' · sigue el ' + chequeraDe(b.id)!.siguiente : ' · sin chequera' }}</option> }</select></label>
+          <div class="fin-campo pv-c2"><span>Beneficiario</span><app-fin-selector-tercero [terceroId]="f.beneficiarioId" (terceroIdChange)="cambiarCheque({ beneficiarioId: $event })" placeholder="NIT o nombre" [error]="!f.beneficiarioId" /></div>
+          <label class="fin-campo"><span>Valor</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.valor" (input)="cambiarCheque({ valor: $any($event.target).value })" placeholder="0" /></label>
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarCheque({ fecha: $any($event.target).value })" /></label>
+          <div class="fin-campo"><span>Cuenta que se paga</span><app-fin-selector-cuenta [codigo]="f.cuenta" (codigoChange)="cambiarCheque({ cuenta: $event })" placeholder="220505" [error]="!f.cuenta" /></div>
+          <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiarCheque({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+            @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Concepto</span><input class="fin-input" [value]="f.concepto" (input)="cambiarCheque({ concepto: $any($event.target).value })" placeholder="Pago factura…" /></label>
+          <label class="fin-campo"><span>Documento</span><input class="fin-input fin-mono" [value]="f.documento" (input)="cambiarCheque({ documento: $any($event.target).value })" placeholder="FC-1234" /></label>
+        </div>
+        @if (f.banco && !pc.chequera) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Esta cuenta no tiene chequera activa: créela con «Nueva chequera».</span></div> }
+        @if (pc.porAprobar) { <div class="fin-aviso fin-aviso--info"><mat-icon>how_to_reg</mat-icon><span>Desde {{ pesos(montoDoble()) }} el cheque <b>queda por aprobar</b>: lo aprueba otra persona y entonces se contabiliza el CE.</span></div> }
+        <table class="fin-tabla pv-asiento"><thead><tr><th>Cuenta</th><th>Detalle</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+          <tbody><tr><td class="fin-mono">{{ f.cuenta || '—' }}</td><td>{{ f.concepto || 'Pago con cheque' }}{{ f.cc ? ' · CC ' + f.cc : '' }}</td><td class="fin-cifra">{{ cifra(pc.valor) }}</td><td></td></tr>
+            <tr><td class="fin-mono">{{ pc.banco?.cuenta_contable ?? '—' }}</td><td>{{ pc.banco?.nombre ?? 'Banco' }} · cheque {{ pc.chequera?.siguiente ?? '' }}</td><td></td><td class="fin-cifra">{{ cifra(pc.valor) }}</td></tr></tbody></table>
+        <small class="fin-mute">Comprobante de egreso (CE){{ pc.porAprobar ? ', al aprobarlo' : ', al girarlo' }}.</small>
+      </div>
+      <div class="pv-dlg__pie">
+        @if (pc.faltan.length) { <span class="pv-flex fin-ayuda">Falta: {{ pc.faltan.join(', ') }}</span> } @else { <span class="pv-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formCheque.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="girarCheque()" [disabled]="!!pc.faltan.length || trabajando()"><mat-icon>task_alt</mat-icon> {{ pc.porAprobar ? 'Girar (queda por aprobar)' : 'Girar ' + pesos(pc.valor) }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Detalle: préstamo ═══════════════════════════════════════════════ -->
+  @if (prestamo(); as p) {
+    <div class="pv-velo" (click)="cerrarPrestamo()"></div>
+    <aside class="pv-panel" role="dialog" aria-modal="true" aria-labelledby="pv-pre-tit" (keydown.escape)="escDetalle()" tabindex="-1">
+      <div class="pv-panel__cab">
+        <div class="pv-flex"><span class="pv-eti fin-mono">{{ p.numero }} <span [class]="claseEstado(p.estado)">{{ textoPrestamo(p.estado) }}</span></span>
+          <h2 id="pv-pre-tit"><button type="button" class="fin-enlace" (click)="verTercero(p.party_id, p.trabajador)">{{ p.trabajador }}</button></h2>
+          <small class="fin-mute">{{ p.motivo ?? 'Sin motivo' }} · registró {{ p.creado_por ?? '—' }}{{ p.aprobado_por ? ' · aprobó ' + p.aprobado_por : '' }}</small></div>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarPrestamo()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="pv-panel__cuerpo">
+        @if (p.estado === 'ANULADO') {
+          <div class="fin-aviso fin-aviso--error"><mat-icon>block</mat-icon><span class="pv-flex"><strong>Anulado</strong>{{ p.motivo_anulacion ? ': ' + p.motivo_anulacion : '' }}. No se desembolsa ni genera descuentos de nómina.</span></div>
+        }
+        <div class="pv-cifras">
+          <div><small>Monto</small><b class="fin-cifra">{{ pesos(p.monto) }}</b></div>
+          <div><small>Pagado</small><b class="fin-cifra">{{ p.estado === 'ANULADO' ? '—' : pesos(p.pagado) }}</b></div>
+          <div><small>Saldo</small><b class="fin-cifra">{{ p.estado === 'ANULADO' ? '—' : pesos(p.saldo) }}</b></div>
+        </div>
+        <div class="pv-acciones">
+          @if (p.estado === 'EN_APROBACION') {
+            @let mot = motivoNoAprobar(p);
+            <span [matTooltip]="mot ?? ''"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobarPrestamo(p)" [disabled]="!!mot || trabajando()"><mat-icon>verified</mat-icon> Aprobar</button></span>
+            @if (mot) { <small class="pv-motivo">{{ mot }}</small> }
+          }
+          @if (p.estado === 'APROBADO' && !formDesembolso()) { <button type="button" class="fin-btn fin-btn--primario" (click)="abrirDesembolso()"><mat-icon>account_balance</mat-icon> Desembolsar</button> }
+          @if (p.estado === 'EN_APROBACION' || p.estado === 'APROBADO') {
+            <button type="button" class="fin-btn fin-btn--fantasma pv-peligro" (click)="anularPrestamo(p)" [disabled]="trabajando()"><mat-icon>block</mat-icon> Anular / rechazar</button>
+          }
+          @if (p.entry_id) { <button type="button" class="fin-btn" (click)="verComprobante(p.entry_id, 'Desembolso ' + p.numero)"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+        </div>
+        @if (formDesembolso(); as f) {
+          @let b = nombreBanco(f.banco);
+          <div class="pv-form">
+            <div class="pv-rejilla">
+              <label class="fin-campo"><span>Cuenta bancaria</span><select class="fin-select" (change)="formDesembolso.set({ banco: $any($event.target).value, fecha: f.fecha })">@for (x of bancos(); track x.id) { <option [value]="x.id" [selected]="x.id === f.banco">{{ x.nombre }} · {{ x.numero }}</option> }</select></label>
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="formDesembolso.set({ banco: f.banco, fecha: $any($event.target).value })" /></label>
+            </div>
+            <table class="fin-tabla pv-asiento"><thead><tr><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody><tr><td class="fin-mono">{{ p.cuenta_prestamo }}</td><td>{{ p.trabajador }}</td><td class="fin-cifra">{{ cifra(p.monto) }}</td><td></td></tr>
+                <tr><td class="fin-mono">{{ b?.cuenta_contable ?? '—' }}</td><td>{{ b?.nombre ?? 'Banco' }}</td><td></td><td class="fin-cifra">{{ cifra(p.monto) }}</td></tr></tbody></table>
+            <div class="pv-acciones"><button type="button" class="fin-btn" (click)="formDesembolso.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="desembolsar(p)" [disabled]="!f.banco || trabajando()"><mat-icon>task_alt</mat-icon> Desembolsar {{ pesos(p.monto) }}</button></div>
+          </div>
+        }
+        <h4 class="pv-sec"><span>{{ p.estado === 'ANULADO' ? 'Plan que se había propuesto' : 'Plan de cuotas' }} · {{ p.frecuencia === 'QUINCENAL' ? 'quincenal' : 'mensual' }} desde {{ fecha(p.primera_cuota) }}</span></h4>
+        <div class="pv-tabla-env">
+          <table class="fin-tabla pv-tabla">
+            <thead><tr><th>Cuota</th><th>Fecha</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Pagado</th><th>Estado</th></tr></thead>
+            <tbody>@for (c of p.plan; track c.cuota) { <tr><td>{{ c.cuota }}</td><td>{{ fecha(c.fecha) }}</td><td class="fin-cifra">{{ cifra(c.valor) }}</td><td class="fin-cifra">{{ cifra(c.pagado, true) }}</td><td><span [class]="claseEstado(c.estado)">{{ c.estado === 'PAGADA' ? 'Pagada' : c.estado === 'PENDIENTE' ? 'Pendiente' : c.estado === 'VENCIDA' ? 'Vencida' : c.estado === 'PARCIAL' ? 'Parcial' : c.estado }}</span></td></tr> }</tbody>
+          </table>
+        </div>
+        <p class="fin-mute pv-nota">El saldo sale del libro: los descuentos de nómina se aplican a los préstamos más antiguos del trabajador primero.</p>
+      </div>
+    </aside>
+  }
+
+  <!-- ══ Detalle: viático ════════════════════════════════════════════════ -->
+  @if (viatico(); as v) {
+    <div class="pv-velo" (click)="cerrarViatico()"></div>
+    <aside class="pv-panel" role="dialog" aria-modal="true" aria-labelledby="pv-via-tit" (keydown.escape)="escDetalle()" tabindex="-1">
+      <div class="pv-panel__cab">
+        <div class="pv-flex"><span class="pv-eti fin-mono">{{ v.numero }} <span [class]="claseEstado(v.estado)">{{ textoViatico(v.estado) }}</span></span>
+          <h2 id="pv-via-tit">{{ v.trabajador }}</h2>
+          <small class="fin-mute">{{ v.motivo }} · {{ v.destino ?? 'sin destino' }} · {{ fecha(v.fecha_salida) }}{{ v.fecha_regreso ? ' – ' + fecha(v.fecha_regreso) : '' }}{{ v.cc ? ' · CC ' + v.cc : '' }}</small></div>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarViatico()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="pv-panel__cuerpo">
+        @if (v.estado === 'ANULADO') {
+          <div class="fin-aviso fin-aviso--error"><mat-icon>block</mat-icon><span class="pv-flex"><strong>Anulado</strong>{{ v.motivo_anulacion ? ': ' + v.motivo_anulacion : '' }}. El anticipo no se giró.</span></div>
+        }
+        <div class="pv-cifras">
+          <div><small>Anticipo</small><b class="fin-cifra">{{ pesos(v.monto) }}</b></div>
+          <div><small>Gastos</small><b class="fin-cifra">{{ pesos(v.total_gastos) }}</b></div>
+          <div><small>{{ v.diferencia >= 0 ? 'Reintegro' : 'Por pagar' }}</small><b class="fin-cifra" [class.fin-neg]="v.diferencia < 0">{{ pesos(Math.abs(v.diferencia)) }}</b></div>
+        </div>
+        @if (v.estado === 'LEGALIZADO' && (v.saldo ?? 0) > 0) {
+          @if (v.reintegro_entry_id) {
+            <div class="fin-aviso fin-aviso--ok"><mat-icon>check_circle</mat-icon><span class="pv-flex"><strong>Reintegrado {{ pesos(v.reintegrado ?? v.saldo ?? 0) }}</strong>: el trabajador devolvió el saldo y la cuenta del anticipo quedó en cero.</span>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(v.reintegro_entry_id, 'Reintegro ' + v.numero)"><mat-icon>receipt_long</mat-icon> RC</button></div>
+          } @else {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>assignment_return</mat-icon><span class="pv-flex"><strong>{{ v.trabajador }} debe reintegrar {{ pesos(v.saldo ?? 0) }}</strong>: sigue en la cuenta del anticipo ({{ v.cuenta_anticipo }}) hasta registrar el recibo de caja.</span></div>
+          }
+        }
+        <div class="pv-acciones">
+          @if (v.estado === 'SOLICITADO') {
+            @let mot = motivoNoAprobar(v);
+            <span [matTooltip]="mot ?? ''"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobarViatico(v)" [disabled]="!!mot || trabajando()"><mat-icon>verified</mat-icon> Aprobar</button></span>
+            @if (mot) { <small class="pv-motivo">{{ mot }}</small> }
+          }
+          @if (v.estado === 'APROBADO' && !formGiro()) { <button type="button" class="fin-btn fin-btn--primario" (click)="abrirGiro()"><mat-icon>account_balance</mat-icon> Girar anticipo</button> }
+          @if (v.estado === 'SOLICITADO' || v.estado === 'APROBADO') {
+            <button type="button" class="fin-btn fin-btn--fantasma pv-peligro" (click)="anularViatico(v)" [disabled]="trabajando()"><mat-icon>block</mat-icon> Anular / rechazar</button>
+          }
+          @if (v.estado === 'LEGALIZADO' && (v.saldo ?? 0) > 0 && !v.reintegro_entry_id && !formReintegro()) {
+            <button type="button" class="fin-btn fin-btn--primario" (click)="abrirReintegro()"><mat-icon>assignment_return</mat-icon> Registrar reintegro</button>
+          }
+          @if (v.estado === 'GIRADO') {
+            @if (!formGastoV()) { <button type="button" class="fin-btn" (click)="abrirGastoV()"><mat-icon>add</mat-icon> Gasto</button> }
+            @if (!formLegalizar()) { <button type="button" class="fin-btn fin-btn--primario" (click)="abrirLegalizar()" [disabled]="!v.gastos.length" [matTooltip]="v.gastos.length ? '' : 'Registre los gastos antes de legalizar'"><mat-icon>fact_check</mat-icon> Legalizar</button> }
+          }
+          @if (v.giro_entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(v.giro_entry_id, 'Giro ' + v.numero)"><mat-icon>receipt_long</mat-icon> Giro</button> }
+          @if (v.legalizacion_entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(v.legalizacion_entry_id, 'Legalización ' + v.numero)"><mat-icon>receipt_long</mat-icon> Legalización</button> }
+          @if (v.reintegro_entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(v.reintegro_entry_id, 'Reintegro ' + v.numero)"><mat-icon>receipt_long</mat-icon> Reintegro</button> }
+        </div>
+
+        @if (formReintegro(); as f) {
+          @let b = nombreBanco(f.banco);
+          <div class="pv-form">
+            <p class="pv-nota">Recibo de caja (RC): el saldo a favor entra al banco y cancela lo que queda del anticipo.</p>
+            <div class="pv-rejilla">
+              <label class="fin-campo"><span>Cuenta bancaria donde consignó</span><select class="fin-select" (change)="formReintegro.set({ banco: $any($event.target).value, fecha: f.fecha })">@for (x of bancos(); track x.id) { <option [value]="x.id" [selected]="x.id === f.banco">{{ x.nombre }} · {{ x.numero }}</option> }</select></label>
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="formReintegro.set({ banco: f.banco, fecha: $any($event.target).value })" /></label>
+            </div>
+            <table class="fin-tabla pv-asiento"><thead><tr><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody><tr><td class="fin-mono">{{ b?.cuenta_contable ?? '—' }}</td><td>{{ b?.nombre ?? 'Banco' }}</td><td class="fin-cifra">{{ cifra(v.saldo ?? 0) }}</td><td></td></tr>
+                <tr><td class="fin-mono">{{ v.cuenta_anticipo }}</td><td>{{ v.trabajador }} · anticipo {{ v.numero }}</td><td></td><td class="fin-cifra">{{ cifra(v.saldo ?? 0) }}</td></tr></tbody></table>
+            <div class="pv-acciones"><button type="button" class="fin-btn" (click)="formReintegro.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="reintegrar(v)" [disabled]="!f.banco || trabajando()"><mat-icon>task_alt</mat-icon> Registrar {{ pesos(v.saldo ?? 0) }}</button></div>
+          </div>
+        }
+
+        @if (formGiro(); as f) {
+          @let b = nombreBanco(f.banco);
+          <div class="pv-form">
+            <div class="pv-rejilla">
+              <label class="fin-campo"><span>Cuenta bancaria</span><select class="fin-select" (change)="formGiro.set({ banco: $any($event.target).value, fecha: f.fecha })">@for (x of bancos(); track x.id) { <option [value]="x.id" [selected]="x.id === f.banco">{{ x.nombre }} · {{ x.numero }}</option> }</select></label>
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="formGiro.set({ banco: f.banco, fecha: $any($event.target).value })" /></label>
+            </div>
+            <table class="fin-tabla pv-asiento"><thead><tr><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody><tr><td class="fin-mono">{{ v.cuenta_anticipo }}</td><td>{{ v.trabajador }}</td><td class="fin-cifra">{{ cifra(v.monto) }}</td><td></td></tr>
+                <tr><td class="fin-mono">{{ b?.cuenta_contable ?? '—' }}</td><td>{{ b?.nombre ?? 'Banco' }}</td><td></td><td class="fin-cifra">{{ cifra(v.monto) }}</td></tr></tbody></table>
+            <div class="pv-acciones"><button type="button" class="fin-btn" (click)="formGiro.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="girar(v)" [disabled]="!f.banco || trabajando()"><mat-icon>task_alt</mat-icon> Girar {{ pesos(v.monto) }}</button></div>
+          </div>
+        }
+
+        @if (formGastoV(); as g) {
+          <div class="pv-form">
+            <div class="pv-rejilla">
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="g.fecha" (change)="cambiarGastoV({ fecha: $any($event.target).value })" /></label>
+              <label class="fin-campo"><span>Valor</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="g.valor" (input)="cambiarGastoV({ valor: $any($event.target).value })" placeholder="0" /></label>
+              <label class="fin-campo pv-c2"><span>Concepto</span><input class="fin-input" [value]="g.concepto" (input)="cambiarGastoV({ concepto: $any($event.target).value })" placeholder="Alojamiento, transporte, alimentación…" /></label>
+              <div class="fin-campo"><span>Cuenta de gasto</span><app-fin-selector-cuenta [codigo]="g.cuenta" (codigoChange)="cuentaGastoCambio($event)" (elegida)="cuentaGastoElegida($event)" placeholder="519595" [error]="!g.cuenta" />
+                @if (cuentaExigeCc()) { <small class="fin-mute">Esta cuenta exige centro de costo{{ v.cc ? ' (se usa el del anticipo: ' + v.cc + ')' : '' }}.</small> }</div>
+              <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" [class.pv-select--error]="cuentaExigeCc() && !g.cc && !v.cc" (change)="cambiarGastoV({ cc: $any($event.target).value })"><option value="" [selected]="!g.cc">{{ v.cc ? '— (el del anticipo)' : '— (el anticipo no tiene)' }}</option>@for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === g.cc">{{ x.nombre }}</option> }</select></label>
+              <div class="fin-campo"><span>Proveedor (opcional)</span><app-fin-selector-tercero [terceroId]="g.terceroId" (terceroIdChange)="cambiarGastoV({ terceroId: $event })" placeholder="NIT o nombre" /></div>
+              <label class="fin-campo"><span>N.º de recibo</span><input class="fin-input" [value]="g.ref" (input)="cambiarGastoV({ ref: $any($event.target).value })" placeholder="FE-123" /></label>
+              <label class="pv-archivo pv-c2"><input type="file" accept="image/*,application/pdf" capture="environment" (change)="elegirArchivoV($event)" /><mat-icon>photo_camera</mat-icon> {{ g.archivo?.name ?? 'Adjuntar el soporte (foto o PDF)' }}</label>
+            </div>
+            @if (faltanGastoV().length && (g.valor || g.concepto)) { <small class="pv-motivo">Falta: {{ faltanGastoV().join(', ') }}</small> }
+            <div class="pv-acciones"><button type="button" class="fin-btn" (click)="formGastoV.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="guardarGastoV(v)" [disabled]="!!faltanGastoV().length || trabajando()"><mat-icon>save</mat-icon> Registrar gasto</button></div>
+          </div>
+        }
+
+        @if (formLegalizar(); as f) {
+          @let pl = previaLegalizacion()!;
+          <div class="pv-form pv-legal">
+            <div class="pv-ecuacion">
+              <div><small>Anticipo</small><b class="fin-cifra">{{ pesos(v.monto) }}</b></div><span>−</span>
+              <div><small>Gastos</small><b class="fin-cifra">{{ pesos(pl.total) }}</b></div><span>=</span>
+              <div [class.pv-ec--mal]="pl.saldo < 0" [class.pv-ec--ok]="pl.saldo >= 0"><small>{{ pl.saldo > 0 ? 'Reintegro a favor de la empresa' : pl.saldo < 0 ? 'Por pagar al trabajador' : 'Sin diferencia' }}</small><b class="fin-cifra">{{ pesos(Math.abs(pl.saldo)) }}</b></div>
+            </div>
+            @if (pl.saldo > 0) { <p class="pv-nota">El trabajador devuelve {{ pesos(pl.saldo) }}: queda en la cuenta del anticipo ({{ v.cuenta_anticipo }}) hasta que se registre el reintegro.</p> }
+            @if (pl.saldo < 0) { <p class="pv-nota">El mayor valor ({{ pesos(-pl.saldo) }}) queda por pagar al trabajador en la cuenta de abajo.</p> }
+            <div class="pv-rejilla">
+              @if (pl.saldo < 0) { <div class="fin-campo"><span>Cuenta por pagar</span><app-fin-selector-cuenta [codigo]="f.cxp" (codigoChange)="formLegalizar.set({ cxp: $event, fecha: f.fecha })" placeholder="233595" /></div> }
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="formLegalizar.set({ cxp: f.cxp, fecha: $any($event.target).value })" /></label>
+            </div>
+            <table class="fin-tabla pv-asiento"><thead><tr><th>Cuenta</th><th>Detalle</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody>
+                @for (x of v.gastos; track x.id) { <tr><td class="fin-mono">{{ x.cuenta_gasto }}</td><td>{{ x.concepto }}{{ x.cc ? ' · CC ' + x.cc : '' }}</td><td class="fin-cifra">{{ cifra(x.valor) }}</td><td></td></tr> }
+                <tr><td class="fin-mono">{{ v.cuenta_anticipo }}</td><td>Anticipo {{ v.numero }}</td><td></td><td class="fin-cifra">{{ cifra(pl.contraAnticipo) }}</td></tr>
+                @if (pl.mayor > 0) { <tr><td class="fin-mono">{{ pl.cxp }}</td><td>Mayor valor por pagar a {{ v.trabajador }}</td><td></td><td class="fin-cifra">{{ cifra(pl.mayor) }}</td></tr> }
+              </tbody>
+              <tfoot><tr><td colspan="2">Sumas</td><td class="fin-cifra">{{ cifra(pl.total) }}</td><td class="fin-cifra">{{ cifra(pl.contraAnticipo + pl.mayor) }}</td></tr></tfoot>
+            </table>
+            <div class="pv-acciones"><button type="button" class="fin-btn" (click)="formLegalizar.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="legalizar(v)" [disabled]="trabajando()"><mat-icon>fact_check</mat-icon> Legalizar</button></div>
+          </div>
+        }
+
+        <h4 class="pv-sec"><span>Gastos del viaje</span> @if (v.sin_soporte) { <span class="fin-chip fin-chip--warn">{{ v.sin_soporte }} sin soporte</span> }</h4>
+        <div class="pv-tabla-env">
+          <table class="fin-tabla pv-tabla">
+            <thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>CC</th><th class="fin-cifra">Valor</th><th>Soporte</th></tr></thead>
+            <tbody>
+              @for (x of v.gastos; track x.id) {
+                <tr><td class="pv-nowrap">{{ fecha(x.fecha) }}</td><td>{{ x.concepto }}@if (x.tercero) { <small class="pv-sub">{{ x.tercero }}</small> }</td><td class="fin-mono">{{ x.cuenta_gasto }}</td>
+                  <td>{{ x.cc ?? '—' }}</td><td class="fin-cifra">{{ cifra(x.valor) }}</td>
+                  <td>@if (x.archivo_id) { <span class="fin-chip fin-chip--ok">adjunto</span> } @else if (x.soporte_ref) { <span class="fin-mono">{{ x.soporte_ref }}</span> } @else { <span class="fin-chip fin-chip--warn">sin soporte</span> }</td></tr>
+              } @empty { <tr><td colspan="6" class="pv-sin">{{ v.estado === 'GIRADO' ? 'Registre los gastos del viaje con su recibo.' : 'Los gastos se registran cuando el anticipo esté girado.' }}</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+  }
+
+  <!-- ══ Diálogo: nuevo préstamo ═════════════════════════════════════════ -->
+  @if (formPrestamo(); as f) {
+    @let pl = planNuevo()!;
+    <div class="pv-velo pv-velo--dlg" (click)="formPrestamo.set(null)"></div>
+    <section class="pv-dlg" role="dialog" aria-modal="true" aria-labelledby="pv-np-tit" (keydown.escape)="formPrestamo.set(null)">
+      <div class="pv-dlg__cab"><h2 id="pv-np-tit"><mat-icon>request_quote</mat-icon> Nuevo préstamo</h2><button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formPrestamo.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pv-dlg__cuerpo">
+        <div class="pv-rejilla">
+          <div class="fin-campo pv-c2"><span>Trabajador</span><app-fin-selector-tercero [terceroId]="f.partyId" (terceroIdChange)="cambiarPrestamo({ partyId: $event })" placeholder="Nombre o cédula" [error]="!f.partyId" /></div>
+          <label class="fin-campo"><span>Monto</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.monto" (input)="cambiarPrestamo({ monto: $any($event.target).value })" placeholder="900.000" /></label>
+          <label class="fin-campo"><span>Cuotas</span><input class="fin-input fin-input--num" inputmode="numeric" [value]="f.cuotas" (input)="cambiarPrestamo({ cuotas: $any($event.target).value })" /></label>
+          <div class="fin-campo"><span>Frecuencia</span>
+            <div class="pv-seg"><button type="button" [class.activo]="f.frecuencia === 'QUINCENAL'" (click)="cambiarPrestamo({ frecuencia: 'QUINCENAL' })">Quincenal</button><button type="button" [class.activo]="f.frecuencia === 'MENSUAL'" (click)="cambiarPrestamo({ frecuencia: 'MENSUAL' })">Mensual</button></div></div>
+          <label class="fin-campo"><span>Primera cuota</span><input class="fin-input" type="date" [value]="f.primera" (change)="cambiarPrestamo({ primera: $any($event.target).value })" /></label>
+          <label class="fin-campo pv-c2"><span>Motivo</span><input class="fin-input" [value]="f.motivo" (input)="cambiarPrestamo({ motivo: $any($event.target).value })" placeholder="Calamidad doméstica, estudio…" /></label>
+        </div>
+        @if (pl.plan.length) {
+          <div class="pv-plan">
+            <div class="pv-plan__cab"><strong>Plan de cuotas</strong><span class="fin-mute">{{ pl.n }} × {{ pesos(pl.cuota) }}@if (pl.plan[pl.plan.length - 1].valor !== pl.cuota) { (la última de {{ pesos(pl.plan[pl.plan.length - 1].valor) }}) }</span></div>
+            <div class="pv-tabla-env pv-plan__tabla">
+              <table class="fin-tabla pv-tabla"><thead><tr><th>Cuota</th><th>Fecha</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>@for (c of pl.plan; track c.cuota) { <tr><td>{{ c.cuota }}</td><td>{{ fecha(c.fecha) }}</td><td class="fin-cifra">{{ cifra(c.valor) }}</td></tr> }</tbody>
+                <tfoot><tr><td colspan="2">Total</td><td class="fin-cifra">{{ cifra(pl.monto) }}</td></tr></tfoot></table>
+            </div>
+          </div>
+        }
+      </div>
+      <div class="pv-dlg__pie">
+        @if (pl.faltan.length) { <span class="pv-flex fin-ayuda">Falta: {{ pl.faltan.join(', ') }}</span> } @else { <span class="pv-flex fin-ayuda">Queda en aprobación: lo aprueba alguien distinto de usted.</span> }
+        <button type="button" class="fin-btn" (click)="formPrestamo.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crearPrestamo()" [disabled]="!!pl.faltan.length || trabajando()"><mat-icon>save</mat-icon> Registrar préstamo</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: nuevo anticipo ═════════════════════════════════════════ -->
+  @if (formViatico(); as f) {
+    <div class="pv-velo pv-velo--dlg" (click)="formViatico.set(null)"></div>
+    <section class="pv-dlg" role="dialog" aria-modal="true" aria-labelledby="pv-nv-tit" (keydown.escape)="formViatico.set(null)">
+      <div class="pv-dlg__cab"><h2 id="pv-nv-tit"><mat-icon>luggage</mat-icon> Nuevo anticipo de viaje</h2><button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formViatico.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pv-dlg__cuerpo">
+        <div class="pv-rejilla">
+          <div class="fin-campo pv-c2"><span>Trabajador</span><app-fin-selector-tercero [terceroId]="f.partyId" (terceroIdChange)="cambiarViatico({ partyId: $event })" placeholder="Nombre o cédula" [error]="!f.partyId" /></div>
+          <label class="fin-campo pv-c2"><span>Motivo del viaje</span><input class="fin-input" [value]="f.motivo" (input)="cambiarViatico({ motivo: $any($event.target).value })" placeholder="Supervisión de puestos en…" /></label>
+          <label class="fin-campo"><span>Destino</span><input class="fin-input" [value]="f.destino" (input)="cambiarViatico({ destino: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Anticipo</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.monto" (input)="cambiarViatico({ monto: $any($event.target).value })" placeholder="0" /></label>
+          <label class="fin-campo"><span>Salida</span><input class="fin-input" type="date" [value]="f.salida" (change)="cambiarViatico({ salida: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Regreso</span><input class="fin-input" type="date" [value]="f.regreso" (change)="cambiarViatico({ regreso: $any($event.target).value })" /></label>
+          <label class="fin-campo pv-c2"><span>Centro de costo</span><select class="fin-select" (change)="cambiarViatico({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>@for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+        </div>
+        <p class="fin-mute pv-nota">El anticipo va a la cuenta 133015 a nombre del trabajador; al legalizar, los gastos se cruzan contra él.</p>
+      </div>
+      <div class="pv-dlg__pie">
+        @if (faltanViatico().length) { <span class="pv-flex fin-ayuda">Falta: {{ faltanViatico().join(', ') }}</span> } @else { <span class="pv-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formViatico.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crearViatico()" [disabled]="!!faltanViatico().length || trabajando()"><mat-icon>save</mat-icon> Solicitar anticipo</button>
+      </div>
+    </section>
+  }
+</div>

@@ -1,0 +1,56 @@
+<section class="pq">
+  <header class="pq__cab">
+    <div>
+      <h1>Paquetes por cédula</h1>
+      <p>Todo lo que llegó de una persona. Cada archivo se parte en documentos antes de publicarlos en su expediente.</p>
+    </div>
+    <button mat-flat-button type="button" (click)="abierto.set(!abierto())"><mat-icon>upload_file</mat-icon>Subir archivos</button>
+  </header>
+
+  @if (abierto()) {
+    <form class="pq__subir" (ngSubmit)="subir()">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+        <input matInput name="cedula" required [(ngModel)]="cedula" /></mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre (opcional)</mat-label>
+        <input matInput name="nombre" [(ngModel)]="nombre" /></mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo (opcional)</mat-label>
+        <mat-select name="tipo" [(ngModel)]="tipoSubida">
+          <mat-option [value]="null">Sin clasificar</mat-option>
+          @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+        </mat-select></mat-form-field>
+      <input class="pq__file" type="file" multiple accept="application/pdf,image/jpeg,image/png" aria-label="Archivos" (change)="elegirArchivos($event)" />
+      <button mat-stroked-button type="submit" [disabled]="subiendo() || !cedula.trim() || !elegidos().length">
+        {{ subiendo() ? 'Subiendo…' : 'Subir ' + elegidos().length + ' archivo(s)' }}</button>
+      @if (errorSubida(); as e) { <p class="pq__error" role="alert">{{ e }}</p> }
+      @if (resultado(); as r) {
+        <p class="pq__ok" role="status">
+          {{ r.archivosCreados }} archivo(s) nuevos, {{ r.paginas }} hojas@if (r.archivosExistentes) {; {{ r.archivosExistentes }} ya estaban}.
+        </p>
+        @for (x of r.rechazados; track x) { <p class="pq__error">{{ x }}</p> }
+      }
+    </form>
+  }
+
+  <form class="pq__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula o nombre</mat-label>
+      <input matInput name="q" [(ngModel)]="q" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Estado</mat-label>
+      <mat-select name="estado" [(ngModel)]="estado">
+        <mat-option [value]="null">Todos</mat-option>
+        <mat-option value="PENDIENTE">Pendiente</mat-option>
+        <mat-option value="EN_REVISION">En revisión</mat-option>
+        <mat-option value="COMPLETO">Completo</mat-option>
+      </mat-select></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+  </form>
+
+  @if (error(); as e) { <p class="pq__error" role="alert">{{ e }}</p> }
+
+  <app-tabla-estandar id="area-paquetes" titulo="Paquetes" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()"
+    textoDetalle="Abrir" (filaClick)="abrir($event)" vacio="Todavía no hay paquetes con estos filtros." />
+
+  @if (filas().length < total()) {
+    <button mat-stroked-button class="pq__mas" [disabled]="cargando()" (click)="verMas()">Ver más ({{ filas().length }} de {{ total() }})</button>
+  }
+</section>

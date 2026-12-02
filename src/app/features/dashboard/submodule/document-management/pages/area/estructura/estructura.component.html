@@ -1,0 +1,348 @@
+<main class="pagina">
+  <header class="cabecera">
+    <div class="cabecera__texto">
+      <h1><span>Estructura Documental</span> <span class="insignia">Nivel gerencial</span></h1>
+      <p>Diseña la jerarquía de tipos documentales, de dónde llega cada uno y sus plazos de retención.</p>
+    </div>
+    @if (pestana() === 'estructura') {
+      <div class="cabecera__nuevo">
+        <button mat-flat-button color="primary" [matMenuTriggerFor]="menuNuevo" [disabled]="loading() || !permisos().estructura">
+          <mat-icon>add</mat-icon> Nuevo <mat-icon iconPositionEnd>expand_more</mat-icon>
+        </button>
+      </div>
+    }
+    <mat-menu #menuNuevo="matMenu" xPosition="before">
+      <button mat-menu-item (click)="nuevo('documento')"><mat-icon class="c-primario">note_add</mat-icon><span><b>Tipo de documento</b><br /><small class="menu-sub">Donde se guardan archivos</small></span></button>
+      <button mat-menu-item (click)="nuevo('carpeta')"><mat-icon class="c-carpeta">create_new_folder</mat-icon><span><b>Carpeta</b><br /><small class="menu-sub">Para agrupar tipos</small></span></button>
+    </mat-menu>
+  </header>
+
+  <nav class="pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="pestana" [class.pestana--activa]="pestana() === 'estructura'" [attr.aria-selected]="pestana() === 'estructura'" (click)="cambiarPestana('estructura')"><mat-icon aria-hidden="true">account_tree</mat-icon> Estructura</button>
+    <button type="button" role="tab" class="pestana" [class.pestana--activa]="pestana() === 'retencion'" [attr.aria-selected]="pestana() === 'retencion'" (click)="cambiarPestana('retencion')"><mat-icon aria-hidden="true">inventory_2</mat-icon> Retención</button>
+  </nav>
+
+  @if (!cargado()) {
+    <div class="tarjeta espera"><mat-spinner diameter="40"></mat-spinner><span>Cargando la estructura documental…</span></div>
+  } @else if (errorCarga(); as e) {
+    <div class="tarjeta sin-tipos" role="alert">
+      <mat-icon class="sin-tipos__icono">error_outline</mat-icon><p>{{ e }}</p>
+      <button mat-stroked-button (click)="loadTree()">Reintentar</button>
+    </div>
+  } @else if (pestana() === 'retencion') {
+    <app-retencion-tab [arbol]="arbol()" [permisos]="permisos()" [cargando]="loading()" (recargar)="loadTree()" />
+  } @else {
+    <section class="barra">
+      <div class="barra__buscar">
+        <span class="barra__rotulo">Buscar</span>
+        <div class="buscador" (focusin)="resultadosAbiertos.set(true)" (focusout)="alSalirDelBuscador($event)">
+          <mat-icon>search</mat-icon>
+          <input type="search" [formControl]="busqueda" placeholder="Nombre o código del tipo…" aria-label="Buscar tipo documental"
+                 (keydown.enter)="hallados().length && elegirHallado(hallados()[0])" (keydown.escape)="limpiarBusqueda()" />
+          @if (busqueda.value) {
+            <button type="button" class="buscador__limpiar" (click)="limpiarBusqueda()" aria-label="Limpiar búsqueda"><mat-icon>close</mat-icon></button>
+          }
+          @if (texto() && vista() === '3d' && resultadosAbiertos()) {
+            <div class="resultados" aria-label="Tipos encontrados" (mousedown)="$event.preventDefault()">
+              @for (n of hallados().slice(0, 8); track n.id) {
+                <button type="button" class="resultado" (click)="elegirHallado(n)">
+                  <mat-icon>{{ n.subtypes.length ? 'folder' : 'description' }}</mat-icon>
+                  <span>{{ n.name }}</span>
+                  @if (n.code !== n.name) { <span class="resultado__codigo">{{ n.code }}</span> }
+                </button>
+              } @empty {
+                <div class="resultado resultado--vacio">Nada coincide con «{{ texto() }}»</div>
+              }
+              @if (hallados().length > 8) {
+                <div class="resultado resultado--vacio">y {{ hallados().length - 8 }} más iluminados en el árbol</div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="barra__vista">
+        <span class="barra__rotulo">Vista</span>
+        <mat-button-toggle-group [value]="vista()" (change)="cambiarVista($event.value)" hideSingleSelectionIndicator aria-label="Forma de ver la jerarquía">
+          <mat-button-toggle value="3d"><mat-icon>view_in_ar</mat-icon> 3D</mat-button-toggle>
+          <mat-button-toggle value="lista"><mat-icon>account_tree</mat-icon> Lista</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+
+      <div class="cifras" aria-label="Resumen del árbol">
+        <span class="cifra"><b>{{ resumen().total }}</b> tipos</span>
+        <span class="cifra"><b>{{ resumen().carpetas }}</b> con subtipos</span>
+        <span class="cifra cifra--ok"><b>{{ resumen().activos }}</b> activos</span>
+        @if (resumen().inactivos) { <span class="cifra cifra--off"><b>{{ resumen().inactivos }}</b> inactivos</span> }
+        <span class="cifra"><b>{{ resumen().profundidad }}</b> niveles</span>
+        <button mat-icon-button matTooltip="Recargar la estructura" aria-label="Recargar la estructura" (click)="loadTree()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
+      </div>
+    </section>
+
+    @if (arbol().length === 0) {
+      <div class="tarjeta sin-tipos">
+        <mat-icon class="sin-tipos__icono">account_tree</mat-icon>
+        <h3>Aún no hay tipos documentales</h3>
+        @if (permisos().estructura) { <button mat-button color="primary" (click)="nuevo('carpeta')">Crear la primera carpeta</button> }
+      </div>
+    } @else {
+      <div class="zona" [class.zona--lista]="vista() === 'lista'">
+        <section class="lienzo tarjeta">
+          @if (loading()) { <mat-progress-bar mode="indeterminate" class="lienzo__carga"></mat-progress-bar> }
+
+          @if (vista() === '3d') {
+            <app-jerarquia-3d class="lienzo__3d" [raices]="arbol()" [contexto]="contexto"
+                              [seleccionadoId]="seleccionadoId()" [resaltados]="idsHallados()" (seleccionar)="elegir($event)" />
+          } @else {
+            <div class="lista__barra">
+              <span class="lista__ayuda">
+                @if (texto()) { {{ hallados().length }} coincidencias · se muestran sus ramas } @else { Clic en una fila para ver su detalle }
+              </span>
+              <span class="lista__botones">
+                <button mat-button (click)="expandirTodo()"><mat-icon>unfold_more</mat-icon> Expandir</button>
+                <button mat-button (click)="contraerTodo()"><mat-icon>unfold_less</mat-icon> Contraer</button>
+              </span>
+            </div>
+            <div class="lista">
+              @if (texto() && hallados().length === 0) { <p class="lista__vacio">Nada coincide con «{{ texto() }}».</p> }
+              <mat-tree [dataSource]="dataSource" [treeControl]="treeControl" class="document-tree">
+                <mat-tree-node *matTreeNodeDef="let node" class="tree-node-item">
+                  <div class="fila" [class.fila--sel]="seleccionadoId() === node.id" [class.fila--hallada]="idsHallados().has(node.id)"
+                       (click)="elegir(node.id)" (keydown.enter)="$event.target === $event.currentTarget && elegir(node.id)" tabindex="0">
+                    <div class="fila__izq">
+                      @if (esCarpeta(node)) {
+                        <mat-icon class="fila__icono c-carpeta">folder</mat-icon>
+                      } @else {
+                        <mat-icon class="fila__icono icono-fuente" [class]="'f-' + (node.fuente?.tipo ?? 'NINGUNA')">description</mat-icon>
+                      }
+                      <span class="fila__nombre" [class.tachado]="!node.estado">{{ node.name }}</span>
+                      @if (!node.estado) { <span class="chip chip--off">Inactivo</span> }
+                      @if (!esCarpeta(node)) {
+                        <span class="fuente-fila">
+                          @if (node.fuente) { <mat-icon>{{ infoFuente(node.fuente.tipo)?.icono }}</mat-icon>{{ describirFuente(node.fuente) }} }
+                          @else { <span class="c-carpeta">Sin fuente</span> }
+                        </span>
+                      }
+                    </div>
+                    <div class="fila__der">
+                      <button mat-icon-button class="icono-chico" [matMenuTriggerFor]="menuTipo" [matMenuTriggerData]="{ node: node }" (click)="$event.stopPropagation()" [attr.aria-label]="'Acciones de ' + node.name"><mat-icon>more_horiz</mat-icon></button>
+                    </div>
+                  </div>
+                </mat-tree-node>
+
+                <mat-nested-tree-node *matTreeNodeDef="let node; when: hasChild" class="tree-node-item">
+                  <div class="fila" [class.fila--sel]="seleccionadoId() === node.id" [class.fila--hallada]="idsHallados().has(node.id)"
+                       (click)="elegir(node.id)" (keydown.enter)="$event.target === $event.currentTarget && elegir(node.id)" tabindex="0">
+                    <div class="fila__izq">
+                      <button mat-icon-button matTreeNodeToggle class="icono-chico alternar" [class.alternar--abierto]="treeControl.isExpanded(node)" (click)="$event.stopPropagation()" [attr.aria-label]="(treeControl.isExpanded(node) ? 'Contraer ' : 'Expandir ') + node.name"><mat-icon>chevron_right</mat-icon></button>
+                      <mat-icon class="fila__icono c-carpeta">{{ treeControl.isExpanded(node) ? 'folder_open' : 'folder' }}</mat-icon>
+                      <span class="fila__nombre fila__nombre--carpeta" [class.tachado]="!node.estado">{{ node.name }}</span>
+                      <span class="chip chip--cuenta" [matTooltip]="node.subtypes.length + ' subtipos directos'">{{ node.subtypes.length }}</span>
+                      @if (!node.estado) { <span class="chip chip--off">Inactivo</span> }
+                    </div>
+                    <div class="fila__der">
+                      @if (permisos().estructura) {
+                        <button mat-icon-button class="icono-chico solo-escritorio c-primario" (click)="$event.stopPropagation(); agregarDentro(node)" matTooltip="Agregar un tipo dentro" [attr.aria-label]="'Agregar un tipo dentro de ' + node.name"><mat-icon>add</mat-icon></button>
+                      }
+                      <button mat-icon-button class="icono-chico" [matMenuTriggerFor]="menuTipo" [matMenuTriggerData]="{ node: node }" (click)="$event.stopPropagation()" [attr.aria-label]="'Acciones de ' + node.name"><mat-icon>more_horiz</mat-icon></button>
+                    </div>
+                  </div>
+                  <div class="hijos children-group" [class.hijos--oculto]="!treeControl.isExpanded(node)" role="group">
+                    <ng-container matTreeNodeOutlet></ng-container>
+                  </div>
+                </mat-nested-tree-node>
+              </mat-tree>
+            </div>
+          }
+        </section>
+
+        <aside class="panel tarjeta" aria-live="polite">
+          @if (seleccionado(); as n) {
+            <nav class="migas" aria-label="Ubicación">
+              <button type="button" (click)="elegir(null)">{{ contexto }}</button>
+              @for (p of ruta(); track p.id; let ultimo = $last) {
+                <mat-icon>chevron_right</mat-icon>
+                @if (ultimo) { <span>{{ p.name }}</span> } @else { <button type="button" (click)="elegir(p.id)">{{ p.name }}</button> }
+              }
+            </nav>
+
+            <div class="panel__titulo">
+              <span class="panel__icono" [class.panel__icono--carpeta]="esCarpeta(n)"><mat-icon>{{ esCarpeta(n) ? 'folder_open' : 'description' }}</mat-icon></span>
+              <div>
+                <h2>{{ n.name }}</h2>
+                @if (n.code !== n.name) { <code>{{ n.code }}</code> }
+              </div>
+              <span class="chip chip--derecha" [class.chip--ok]="n.estado" [class.chip--off]="!n.estado">{{ n.estado ? 'Activo' : 'Inactivo' }}</span>
+            </div>
+
+            @if (esCarpeta(n)) {
+              <section class="origen">
+                <h3>De dónde llega lo que guarda</h3>
+                @for (f of fuentesDeCarpeta(n); track f.texto) {
+                  <div class="origen__fila" [class]="'f-' + (f.tipo ?? 'NINGUNA')">
+                    <mat-icon>{{ infoFuente(f.tipo)?.icono ?? 'help' }}</mat-icon>
+                    <span class="truncar">{{ f.texto }}</span>
+                    <span class="chip chip--derecha">{{ f.cuantos }}</span>
+                  </div>
+                } @empty {
+                  <p class="vacio-texto">Esta carpeta aún no tiene tipos de documento.</p>
+                }
+              </section>
+            } @else if (n.fuente; as f) {
+              <section class="origen" [class]="'f-' + f.tipo">
+                <h3>De dónde llega</h3>
+                <div class="origen__principal">
+                  <mat-icon>{{ infoFuente(f.tipo)?.icono }}</mat-icon>
+                  <div class="truncar"><b>{{ infoFuente(f.tipo)?.titulo }}</b><span>{{ describirFuente(f) }}</span></div>
+                </div>
+                <div class="origen__marcas">
+                  @if (f.automatico) { <span class="chip">Se guarda solo</span> } @else if (f.tipo !== 'FORANEO') { <span class="chip">Lo sube una persona</span> }
+                </div>
+                @if (f.detalle) { <p class="origen__detalle">{{ f.detalle }}</p> }
+                @if (f.ruta) {
+                  <a mat-stroked-button class="w-todo" [routerLink]="f.ruta"><mat-icon>open_in_new</mat-icon> Abrir dónde se registra</a>
+                }
+              </section>
+            } @else {
+              <div class="aviso">
+                <mat-icon>link_off</mat-icon>
+                <span>No dice de dónde llega. Edítalo y elige el proceso, formulario o sistema que lo registra.</span>
+                @if (permisos().estructura) { <button mat-button color="primary" (click)="editNode(n)">Definir</button> }
+              </div>
+            }
+            @if (!esCarpeta(n) && !n.referencias) {
+              <div class="aviso">
+                <mat-icon>image_not_supported</mat-icon>
+                <span>No tiene documento de referencia: para reconocerlo solo se cuenta con su nombre y palabras clave.</span>
+                @if (permisos().referencias) { <button mat-button color="primary" (click)="manageReferences(n)">Subir</button> }
+              </div>
+            }
+
+            <div class="acciones">
+              @if (esCarpeta(n) && permisos().estructura) {
+                <button mat-flat-button color="primary" [matMenuTriggerFor]="menuDentro" [disabled]="loading()"><mat-icon>add</mat-icon> Agregar dentro</button>
+                <mat-menu #menuDentro="matMenu">
+                  <button mat-menu-item (click)="agregarDentro(n, 'documento')"><mat-icon class="c-primario">note_add</mat-icon>Tipo de documento</button>
+                  <button mat-menu-item (click)="agregarDentro(n, 'carpeta')"><mat-icon class="c-carpeta">create_new_folder</mat-icon>Carpeta</button>
+                </mat-menu>
+              }
+              <button mat-stroked-button (click)="editNode(n)" [disabled]="loading() || !permisos().estructura"><mat-icon>edit</mat-icon> Editar</button>
+              @if (!esCarpeta(n)) {
+                <span [matTooltip]="permisos().referencias ? '' : 'Las referencias las administra jefe de área o administración'">
+                  <button mat-stroked-button (click)="manageReferences(n)" [disabled]="!permisos().referencias"><mat-icon class="c-violeta">collections_bookmark</mat-icon> Referencias</button>
+                </span>
+              }
+              <span [matTooltip]="n.codigo ? 'Lo usa la parametrización de documentos (' + n.codigo + '): aquí solo se le cambia el nombre visible' : ''">
+                <button mat-stroked-button (click)="toggleStatus(n)" [disabled]="loading() || !!n.codigo || !permisos().estructura">
+                  <mat-icon [class.c-peligro]="n.estado" [class.c-ok]="!n.estado">{{ n.estado ? 'block' : 'check_circle' }}</mat-icon>
+                  {{ n.estado ? 'Desactivar' : 'Activar' }}
+                </button>
+              </span>
+            </div>
+
+            <dl class="datos">
+              @if (esCarpeta(n)) {
+                <div><dt>Tipos directos</dt><dd>{{ n.subtypes.length }}</dd></div>
+                <div><dt>En total dentro</dt><dd>{{ totalDebajo() }}</dd></div>
+                @if (n.documentos) { <div class="col-span-2"><dt>Documentos en esta carpeta</dt><dd>{{ n.documentos.toLocaleString('es-CO') }}</dd></div> }
+              } @else {
+                <div><dt>Documentos</dt><dd>{{ (n.documentos ?? 0).toLocaleString('es-CO') }}</dd></div>
+                <div><dt>Referencias</dt><dd>{{ n.referencias ?? 0 }}</dd></div>
+                <div><dt>Al personal</dt><dd>{{ n.is_required ? 'Exigido' : 'No exigido' }}</dd></div>
+                <div><dt>Lectura (OCR)</dt><dd>{{ n.skip_ocr ? 'No se lee' : 'Sí' }}</dd></div>
+                <div class="col-span-2"><dt>Vencimiento</dt><dd>{{ textoRenovacion(n) }}</dd></div>
+                @if (n.renewal_config?.alertBeforeDays) {
+                  <div class="col-span-2"><dt>Aviso antes de vencer</dt><dd>{{ n.renewal_config?.alertBeforeDays }} días</dd></div>
+                }
+              }
+              @if (!esCarpeta(n) || n.documentos) {
+                <div class="col-span-2">
+                  <dt>Retención</dt>
+                  <dd class="retencion-dato">
+                    <span>{{ textoPlazo(n.retention_days) }}</span>
+                    <button mat-button (click)="editarRetencion(n)" [disabled]="loading() || !permisos().estructura"><mat-icon>edit_calendar</mat-icon> Editar</button>
+                  </dd>
+                </div>
+              }
+            </dl>
+
+            @if (!esCarpeta(n)) {
+              <p class="nota-def"><mat-icon aria-hidden="true">info</mat-icon><span>Vencimiento, condiciones y exigido se guardan como definición; todavía no se aplican al cargar. Definir retención no borra nada.</span></p>
+            }
+
+            @if (condiciones(n); as cs) {
+              @if (cs.length) {
+                <div class="bloque">
+                  <h3>Condiciones al recibir</h3>
+                  <div class="chips">@for (c of cs; track c) { <span class="chip">{{ c }}</span> }</div>
+                </div>
+              }
+            }
+
+            @if (esCarpeta(n)) {
+              <div class="bloque">
+                <h3>Dentro</h3>
+                @for (h of n.subtypes; track h.id) {
+                  <button type="button" class="hijo" (click)="elegir(h.id)">
+                    @if (esCarpeta(h)) { <mat-icon class="c-carpeta">folder</mat-icon> }
+                    @else { <mat-icon class="icono-fuente" [class]="'f-' + (h.fuente?.tipo ?? 'NINGUNA')">description</mat-icon> }
+                    <span class="truncar" [class.tachado]="!h.estado">{{ h.name }}</span>
+                    @if (h.subtypes.length) { <span class="chip chip--cuenta">{{ h.subtypes.length }}</span> }
+                    @if (!h.estado) { <span class="chip chip--off">Inactivo</span> }
+                    <mat-icon class="hijo__fin">chevron_right</mat-icon>
+                  </button>
+                } @empty {
+                  <p class="vacio-texto">Vacía. Usa «Agregar dentro» para crear sus tipos.</p>
+                }
+              </div>
+            }
+          } @else {
+            <div class="panel__vacio">
+              <mat-icon>{{ vista() === '3d' ? 'view_in_ar' : 'touch_app' }}</mat-icon>
+              <h2>{{ contexto }}</h2>
+              <p>{{ resumen().total }} tipos en {{ arbol().length }} raíces. Elige uno {{ vista() === '3d' ? 'en el árbol 3D' : 'en la lista' }} para ver su detalle, sus subtipos y todas sus acciones.</p>
+              @if (vista() === '3d') {
+                <ul>
+                  <li><b>Arrastra</b> para girar el árbol; <b>rueda</b> o <b>pellizco</b> para acercar.</li>
+                  <li><b>Clic</b> en un tipo: la cámara vuela a su rama.</li>
+                  <li>Con el teclado: <b>flechas</b> para moverte entre ramas, <b>Esc</b> para subir, <b>0</b> para ver todo.</li>
+                </ul>
+              }
+              <h3>Raíces</h3>
+              @for (r of arbol(); track r.id) {
+                <button type="button" class="hijo" (click)="elegir(r.id)">
+                  <mat-icon class="c-carpeta">{{ r.subtypes.length ? 'folder' : 'description' }}</mat-icon>
+                  <span class="truncar" [class.tachado]="!r.estado">{{ r.name }}</span>
+                  @if (r.subtypes.length) { <span class="chip chip--cuenta">{{ r.subtypes.length }}</span> }
+                  <mat-icon class="hijo__fin">chevron_right</mat-icon>
+                </button>
+              }
+              @if (permisos().estructura) {
+                <button mat-stroked-button color="primary" class="mt w-todo" [matMenuTriggerFor]="menuNuevo" [disabled]="loading()"><mat-icon>add</mat-icon> Nuevo tipo o carpeta</button>
+              }
+            </div>
+          }
+        </aside>
+      </div>
+    }
+  }
+
+  <mat-menu #menuTipo="matMenu">
+    <ng-template matMenuContent let-node="node">
+      @if (esCarpeta(node) && permisos().estructura) {
+        <button mat-menu-item (click)="agregarDentro(node, 'documento')"><mat-icon class="c-primario">note_add</mat-icon><span>Agregar tipo de documento dentro</span></button>
+        <button mat-menu-item (click)="agregarDentro(node, 'carpeta')"><mat-icon class="c-carpeta">create_new_folder</mat-icon><span>Agregar carpeta dentro</span></button>
+        <mat-divider></mat-divider>
+      }
+      <button mat-menu-item (click)="editNode(node)" [disabled]="!permisos().estructura"><mat-icon>edit</mat-icon><span>Editar</span></button>
+      <button mat-menu-item (click)="editarRetencion(node)" [disabled]="!permisos().estructura"><mat-icon>edit_calendar</mat-icon><span>Retención</span></button>
+      @if (!esCarpeta(node)) {
+        <button mat-menu-item (click)="manageReferences(node)" [disabled]="!permisos().referencias"><mat-icon class="c-violeta">collections_bookmark</mat-icon><span>Referencias</span></button>
+      }
+      <button mat-menu-item (click)="toggleStatus(node)" [disabled]="!!node.codigo || !permisos().estructura">
+        <mat-icon>{{ node.estado ? 'block' : 'check_circle' }}</mat-icon>
+        <span [class.c-peligro]="node.estado" [class.c-ok]="!node.estado">{{ node.estado ? 'Desactivar' : 'Activar' }}</span>
+      </button>
+    </ng-template>
+  </mat-menu>
+</main>

@@ -28,6 +28,8 @@ import { saveAs } from 'file-saver';
 import {
   AlertaValidacion,
   ArchivoRadicacion,
+  AvisoContrato,
+  DatosContratacionResponse,
   DondeRadicado,
   RadicacionIncapacidad,
   RadicarPeticion,
@@ -62,12 +64,32 @@ import {
   etiquetaDeCatalogo,
 } from '../../consulta-incapacidades.model';
 import { fechaHoraLegible, fechaLegible } from '../../exportacion-incapacidades';
+import {
+  DiferenciaVinculacion,
+  contratoDeNomina,
+  contratoDistinto,
+  contratoVigente,
+  diferenciasVinculacion,
+  ingresoMasReciente,
+  peticionActualizarVinculacion,
+} from '../../../../utils/vinculacion';
+import { obtenerUsuarioActual } from '@/app/core/utils/usuario-actual';
+import { motivoDe } from '../../../../utils/fechas-por-revisar';
 
 /** Lo que recibe el dialogo. */
 export interface DatosDialogoDetalle {
   id: number;
   /** Fila del listado: se pinta al instante mientras llega el detalle. */
   resumen?: IncapacidadResumenExtendido;
+  /**
+   * Reunion 2026-10-20: nivel 4 = "solo consulta". Ve y descarga, pero no edita, valida ni
+   * elimina. Sin el campo, como siempre.
+   */
+  soloLectura?: boolean;
+  /** Reunion 2026-10-20: los niveles 1 y 4 no radican (eso es del modulo Radicacion). */
+  sinRadicacion?: boolean;
+  /** Pedido 2026-10-25: los niveles 1 y 2 editan pero no eliminan. Sin el campo, como siempre. */
+  sinEliminar?: boolean;
 }
 
 /** Lo que devuelve al cerrarse (la pagina ejecuta la accion). */
@@ -190,6 +212,8 @@ const DONDES_RESPALDO: { codigo: DondeRadicado; etiqueta: string }[] = [
  */
 @Component({
   selector: 'app-dialogo-detalle-incapacidad',
+  // Ancla de la guia de Consulta: el recorrido resalta el dialogo entero y lo cierra con .det-cerrar.
+  host: { 'data-guia': 'detalle' },
   standalone: true,
   imports: [
     MatDialogModule,
@@ -217,8 +241,71 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
     );
 
   readonly detalle = signal<IncapacidadV2Detalle | null>(null);
+  /** Reunion 2026-11-24 (S-8): motivo de «Fechas por revisar» (null = fechas posibles). */
+  readonly motivoFechas = computed(() => {
+    const d = this.detalle();
+    return d ? motivoDe(d) : null;
+  });
   readonly cargando = signal(true);
   readonly error = signal('');
+
+  // ── Vinculacion frente a contratacion (casos de Salud, 20-nov-2026) ────
+  //
+  // La tarjeta «Vinculacion» es la FOTO guardada al registrar. Al abrir se consulta lo que
+  // contratacion tiene HOY para la misma persona: si el contrato o el ingreso cambiaron, o
+  // contratacion avisa de un reingreso que no tiene, se dice. En RECIBIDA (y con permiso de
+  // editar) se puede reemplazar SOLO la vinculacion con la de contratacion.
+
+  /** Autollenado de contratacion para la cedula y tipo de esta incapacidad (null = sin dato). */
+  readonly contratacionHoy = signal<DatosContratacionResponse | null>(null);
+  readonly consultandoContratacion = signal(false);
+  /** Paso de confirmacion del reemplazo (lista de cambios a la vista). */
+  readonly confirmandoVinculacion = signal(false);
+  readonly actualizandoVinculacion = signal(false);
+  readonly errorVinculacion = signal('');
+  readonly vinculacionActualizada = signal(false);
+  private huboCambiosVinculacion = false;
+
+  /** Campos en que contratacion trae algo distinto a lo guardado. */
+  readonly diferenciasConContratacion = computed<DiferenciaVinculacion[]>(() =>
+    diferenciasVinculacion(this.detalle(), this.contratacionHoy()),
+  );
+  readonly avisoContratacion = computed<AvisoContrato | null>(() => {
+    const aviso = this.contratacionHoy()?.aviso_contrato;
+    return aviso && (aviso.texto ?? '').trim() ? aviso : null;
+  });
+  /** Contratacion tiene otro contrato o un ingreso distinto al guardado. */
+  readonly contratoCambio = computed(() => contratoDistinto(this.diferenciasConContratacion()));
+  readonly contratoMasReciente = computed(() => ingresoMasReciente(this.diferenciasConContratacion()));
+  /** Hay algo que avisar en la tarjeta «Vinculacion» (contrato distinto o aviso de contratacion). */
+  readonly hayAvisoVinculacion = computed(
+    () => (this.contratoCambio() && !this.vinculacionActualizada()) || !!this.avisoContratacion(),
+  );
+  /**
+   * Solo RECIBIDA, con permiso de editar (el mismo del boton «Editar») y cuando contratacion tiene
+   * OTRO contrato o ingreso: un aviso que contratacion no puede resolver (reingreso que no tiene)
+   * no ofrece reemplazo.
+   */
+  readonly puedeActualizarVinculacion = computed(
+    () =>
+      !this.datos.soloLectura &&
+      !this.vinculacionActualizada() &&
+      this.estadoActual() === 'RECIBIDA' &&
+      this.contratoCambio() &&
+      !this.nominaSinNumeroContrato(),
+  );
+  /**
+   * Reunion de Salud del 20-nov-2026: el contrato vigente salio de NOMINA (reingreso que contratacion
+   * no tiene). La tarjeta lo dice con «Nómina» en vez de «Contratación».
+   */
+  readonly vigenteDeNomina = computed(() => contratoDeNomina(this.contratacionHoy()));
+  /**
+   * Nomina no trae numero de contrato: reemplazar solo ingreso y finca dejaria el NUMERO del contrato
+   * viejo con el ingreso del nuevo (dos contratos mezclados). Ese caso se completa editando.
+   */
+  readonly nominaSinNumeroContrato = computed(
+    () => this.vigenteDeNomina() && !(contratoVigente(this.contratacionHoy()).codigo_contrato ?? '').trim(),
+  );
 
   private readonly catalogos = computed(
     () => this.srv.catalogosCache() ?? CATALOGOS_RESPALDO,
@@ -595,10 +682,14 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
     () => this.detalle()?.estado ?? this.datos.resumen?.estado ?? '',
   );
 
-  /** La seccion solo aplica desde VALIDADA en adelante (o si ya hay archivos). */
+  /**
+   * La seccion aplica desde RECIBIDA (respuesta 1 de la funcional 2026-10-07: se puede radicar sin
+   * validar) en adelante, o si ya hay archivos.
+   */
   readonly muestraRadicacion = computed(() => {
     const e = this.estadoActual();
     return (
+      e === 'RECIBIDA' ||
       e === 'VALIDADA' ||
       e === 'PENDIENTE_RADICACION' ||
       e === 'RADICADA' ||
@@ -607,11 +698,16 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
     );
   });
 
+  /** El paquete de PDF sigue saliendo solo de VALIDADA (pasar a pendiente no cambio). */
   readonly puedePasarAPendiente = computed(() => this.estadoActual() === 'VALIDADA');
 
+  /**
+   * RECIBIDA tambien: ms-hr la deja RADICADA e intenta generar el paquete si aun no existe (si
+   * faltan soportes queda radicada sin paquete; el aviso de la seccion lo explica).
+   */
   readonly puedeRadicar = computed(() => {
     const e = this.estadoActual();
-    return e === 'VALIDADA' || e === 'PENDIENTE_RADICACION' || e === 'RADICADA';
+    return e === 'RECIBIDA' || e === 'VALIDADA' || e === 'PENDIENTE_RADICACION' || e === 'RADICADA';
   });
 
   readonly yaRadicada = computed(() => !!this.radicacion()?.numeroRadicado);
@@ -823,6 +919,14 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
       .join(' · ');
   }
 
+  /**
+   * Causal que mando la EPS para los dias que no reconocio en ese pago (V64_2). Vacio si no la trajo
+   * (o si ms-hr aun no la envia): la fila no pinta la linea.
+   */
+  causalPago(p: PagoItem): string {
+    return (p.causalTexto ?? '').trim();
+  }
+
   /** Causal homologada si la hay; si no, el texto que mando la EPS. */
   causalNegacion(n: NegacionItem): string {
     return (n.causalNombre || n.causalTexto || '').trim() || VACIO;
@@ -882,6 +986,7 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
             this.detalle.set(detalle as IncapacidadV2Detalle);
             this.cargando.set(false);
             this.cargarSaludSiAplica();
+            this.consultarContratacion();
           },
           error: () => {
             this.cargando.set(false);
@@ -901,11 +1006,124 @@ export class DialogoDetalleIncapacidadComponent implements OnInit, OnDestroy {
     this.cerrarPreview();
   }
 
+  // ── Vinculacion frente a contratacion ────────────────────────────────
+
+  /**
+   * Lo que contratacion tiene HOY para la cedula y el tipo guardados. Silencioso si falla: el
+   * dialogo sigue igual, sin aviso (no se puede afirmar nada sin el dato).
+   */
+  consultarContratacion(): void {
+    const d = this.detalle();
+    const cedula = (d?.cedula ?? '').trim();
+    if (!d || !cedula || this.consultandoContratacion()) return;
+    this.consultandoContratacion.set(true);
+    this.subs.add(
+      this.srv
+        .datosContratacion(cedula, { tipo: d.tipoDocumento ?? null })
+        .pipe(catchError(() => of(null)))
+        .subscribe((datos) => {
+          this.consultandoContratacion.set(false);
+          // La respuesta es de ESTA incapacidad: si entretanto se releyo otra cedula, se descarta.
+          if ((this.detalle()?.cedula ?? '').trim() !== cedula) return;
+          this.contratacionHoy.set(datos);
+        }),
+    );
+  }
+
+  pedirActualizarVinculacion(): void {
+    if (!this.puedeActualizarVinculacion()) return;
+    this.errorVinculacion.set('');
+    this.confirmandoVinculacion.set(true);
+  }
+
+  cancelarActualizarVinculacion(): void {
+    this.confirmandoVinculacion.set(false);
+  }
+
+  /**
+   * Reemplaza SOLO la vinculacion con la de contratacion usando el PUT de siempre
+   * (`PUT /Incapacidades/v2/{id}`, que reemplaza la fila entera). Para no pisar cambios de otra
+   * persona, la incapacidad se RELEE justo antes y el PUT se arma sobre esa lectura; si ya no esta
+   * en RECIBIDA no se toca. El motor de reglas recalcula como en cualquier edicion.
+   */
+  confirmarActualizarVinculacion(): void {
+    if (this.actualizandoVinculacion()) return;
+    const datosContratacion = this.contratacionHoy();
+    if (!datosContratacion) return;
+    this.actualizandoVinculacion.set(true);
+    this.errorVinculacion.set('');
+    const usuario = obtenerUsuarioActual();
+    this.subs.add(
+      this.srv.obtener(this.datos.id).subscribe({
+        next: (fresca) => {
+          if (fresca.estado !== 'RECIBIDA') {
+            this.detalle.set(fresca as IncapacidadV2Detalle);
+            this.actualizandoVinculacion.set(false);
+            this.confirmandoVinculacion.set(false);
+            this.errorVinculacion.set(
+              'La incapacidad ya no está en RECIBIDA: la vinculación no se cambió. Revísala con «Editar».',
+            );
+            return;
+          }
+          const diferencias = diferenciasVinculacion(fresca, datosContratacion);
+          const peticion = peticionActualizarVinculacion(fresca, diferencias, {
+            nombre: usuario.email || usuario.nombreCompleto,
+            rol: usuario.rol,
+          });
+          if (!diferencias.length || !peticion) {
+            this.detalle.set(fresca as IncapacidadV2Detalle);
+            this.actualizandoVinculacion.set(false);
+            this.confirmandoVinculacion.set(false);
+            if (!peticion && diferencias.length) {
+              this.errorVinculacion.set(
+                'A la incapacidad le faltan datos obligatorios: actualízala con «Editar».',
+              );
+            }
+            return;
+          }
+          this.subs.add(
+            this.srv.actualizar(this.datos.id, peticion).subscribe({
+              next: (guardada) => {
+                this.detalle.set({ ...fresca, ...guardada } as IncapacidadV2Detalle);
+                this.actualizandoVinculacion.set(false);
+                this.confirmandoVinculacion.set(false);
+                this.vinculacionActualizada.set(true);
+                this.huboCambiosVinculacion = true;
+              },
+              error: (err: unknown) => {
+                this.actualizandoVinculacion.set(false);
+                this.errorVinculacion.set(
+                  motivoHttp(err) || 'No se pudo actualizar la vinculación. Intenta de nuevo o usa «Editar».',
+                );
+              },
+            }),
+          );
+        },
+        error: (err: unknown) => {
+          this.actualizandoVinculacion.set(false);
+          this.errorVinculacion.set(
+            motivoHttp(err) || 'No se pudo releer la incapacidad: la vinculación no se cambió.',
+          );
+        },
+      }),
+    );
+  }
+
+  /** yyyy-MM-dd a dd/mm/aaaa para la lista de cambios; el resto tal cual. */
+  valorVinculacion(d: DiferenciaVinculacion, valor: string): string {
+    if (!valor) return VACIO;
+    return d.campo === 'fechaIngreso' ? fechaLegible(valor) || valor : valor;
+  }
+
+  trackDiferencia = (_: number, d: DiferenciaVinculacion) => d.campo;
+
   // ── Acciones ──────────────────────────────────────────────────────────
 
   cerrar(): void {
     // Si hubo transiciones de radicacion, la pagina debe refrescar la tabla.
-    this.ref.close(this.huboCambiosRadicacion ? { accion: 'recargar' } : undefined);
+    this.ref.close(
+      this.huboCambiosRadicacion || this.huboCambiosVinculacion ? { accion: 'recargar' } : undefined,
+    );
   }
 
   editar(): void {

@@ -1,0 +1,86 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>move_to_inbox</mat-icon> Operación · Facturación electrónica</div>
+      <h1>Buzón de recepción</h1>
+      <p>Las facturas de los proveedores llegan aquí: se descomprime el ZIP, se valida la firma y el CUFE contra el canal, y se crea la cuenta por pagar. Lo que no cuadra queda en cuarentena con su motivo.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <label class="fin-btn" matTooltip="Un .eml, .zip o .xml recibido por fuera del buzón"><mat-icon>upload_file</mat-icon> Cargar correo o ZIP
+        <input type="file" accept=".eml,.zip,.xml" hidden (change)="cargarArchivo($event)" [disabled]="ocupado()" /></label>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="leer()" [disabled]="ocupado() || !config()['carpeta'] && !config()['host']"><mat-icon>mark_email_read</mat-icon> Leer ahora</button>
+    </div>
+  </header>
+  <app-fe-navegacion activa="facturacion/buzon" />
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>settings</mat-icon> Configuración</h2>
+      @if (config()['ultima_lectura']) { <span class="fin-mute">Última lectura: {{ fechaHora(config()['ultima_lectura']) }}</span> }</div>
+    @if (config()['ultimo_error']) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ config()['ultimo_error'] }}</span></div> }
+    <div class="fe-form">
+      <label class="fin-campo"><span>Tipo</span>
+        <select class="fin-select" (change)="poner('tipo', $any($event.target).value)">
+          <option value="DIRECTORIO" [selected]="form()['tipo'] !== 'IMAP'">Carpeta local (.eml / .zip)</option>
+          <option value="IMAP" [selected]="form()['tipo'] === 'IMAP'">IMAP (TLS)</option>
+        </select></label>
+      <label class="fin-campo"><span>Correo del buzón (registrado ante la DIAN)</span>
+        <input class="fin-input" type="email" [value]="form()['direccion'] ?? ''" (input)="poner('direccion', $any($event.target).value)" /></label>
+      @if (form()['tipo'] === 'IMAP') {
+        <label class="fin-campo"><span>Servidor</span><input class="fin-input" [value]="form()['host'] ?? ''" (input)="poner('host', $any($event.target).value)" /></label>
+        <label class="fin-campo"><span>Puerto</span><input class="fin-input" inputmode="numeric" [value]="form()['puerto'] ?? 993" (input)="poner('puerto', $any($event.target).value)" /></label>
+        <label class="fin-campo"><span>Usuario</span><input class="fin-input" [value]="form()['usuario'] ?? ''" (input)="poner('usuario', $any($event.target).value)" /></label>
+        <label class="fin-campo"><span>Clave (referencia: env:NOMBRE)</span>
+          <input class="fin-input" [placeholder]="config()['clave_ref'] ? 'Configurada: escriba solo para cambiarla' : 'env:FINCORE_BUZON_CLAVE'" [value]="form()['clave_ref'] ?? ''"
+                 (input)="poner('clave_ref', $any($event.target).value)" autocomplete="off" /></label>
+        <label class="fin-campo"><span>Carpeta IMAP</span><input class="fin-input" [value]="form()['carpeta'] ?? 'INBOX'" (input)="poner('carpeta', $any($event.target).value)" /></label>
+      } @else {
+        <label class="fin-campo"><span>Ruta absoluta de la carpeta</span><input class="fin-input fin-mono" [value]="form()['carpeta'] ?? ''" (input)="poner('carpeta', $any($event.target).value)" /></label>
+      }
+      <label class="fin-campo"><span>Mensajes por lectura</span><input class="fin-input" inputmode="numeric" [value]="form()['max_mensajes'] ?? 50" (input)="poner('max_mensajes', $any($event.target).value)" /></label>
+      <label class="fin-check"><input type="checkbox" [checked]="!!form()['activo']" (change)="poner('activo', $any($event.target).checked)" /> Leer automáticamente cada 10 minutos</label>
+    </div>
+    <div class="fe-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="guardar()" [disabled]="ocupado()"><mat-icon>save</mat-icon> Guardar</button></div>
+    @if (form()['tipo'] === 'IMAP') { <p class="fin-ayuda">La lectura por IMAP no se ha probado contra un servidor real: se valida en la habilitación.</p> }
+  </section>
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>mail</mat-icon> Mensajes recibidos</h2></div>
+    @if (!mensajes().length) { <p class="fin-vacio">Aún no se ha leído ningún mensaje.</p> } @else {
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Recibido</th><th>Remitente</th><th>Asunto</th><th>NIT · número</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+          @for (m of mensajes(); track m.id) {
+            <tr>
+              <td>{{ fechaHora(m.recibido_en ?? m.procesado_en) }}</td>
+              <td>{{ m.remitente ?? '—' }}</td>
+              <td class="fe-corta">{{ m.asunto ?? '—' }}</td>
+              <td class="fin-mono">{{ m.asunto_nit ?? '' }} {{ m.asunto_numero ?? '' }}</td>
+              <td><span [class]="'fin-chip fin-chip--' + tono(m.estado)">{{ m.estado }}</span></td>
+              <td>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="abierto.set(abierto() === m.id ? null : m.id)" [attr.aria-expanded]="abierto() === m.id">Detalle</button>
+                @if (m.purchase_invoice_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="abrirCompra(m.purchase_invoice_id)">Ver CxP</button> }
+              </td>
+            </tr>
+            @if (abierto() === m.id) {
+              <tr><td colspan="6">
+                @for (d of detalle(m); track $index) {
+                  <div class="fe-fila-datos">
+                    <span class="fin-mono">{{ d['archivo'] ?? '' }}</span>
+                    <span [class]="'fin-chip fin-chip--' + tono(d['estado'])">{{ d['estado'] ?? 'ERROR' }}</span>
+                    @if (d['estado_dian']) { <span>Canal: {{ d['estado_dian'] }}</span> }
+                    @if (d['firma_factura']) { <span>Firma: {{ d['firma_factura']['motivo'] }}</span> }
+                    @if (d['motivo'] || d['error']) { <span class="fin-mute">{{ d['motivo'] ?? d['error'] }}</span> }
+                  </div>
+                }
+              </td></tr>
+            }
+          }
+        </tbody>
+      </table></div>
+    }
+  </section>
+</div>

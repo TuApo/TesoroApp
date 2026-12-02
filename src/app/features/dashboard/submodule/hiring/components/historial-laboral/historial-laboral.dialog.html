@@ -1,0 +1,140 @@
+<header class="hl-cab">
+  <span class="hl-icono" aria-hidden="true"><mat-icon>work_history</mat-icon></span>
+  <div class="hl-cab-txt">
+    <h2 class="hl-titulo" mat-dialog-title>Historial laboral</h2>
+    <p class="hl-sub">
+      @if (data.nombre) { <strong>{{ data.nombre }}</strong> · }
+      <span class="hl-doc">{{ data.documento }}</span>
+    </p>
+  </div>
+  <button type="button" class="hl-cerrar" matTooltip="Cerrar" aria-label="Cerrar" (click)="cerrar()">
+    <mat-icon>close</mat-icon>
+  </button>
+</header>
+
+<div class="hl-cuerpo">
+  @if (cargando()) {
+    <div class="hl-cargando" role="status">
+      <mat-spinner diameter="32" />
+      <span>Cargando procesos, contratos y bloqueos…</span>
+    </div>
+  } @else if (error(); as e) {
+    <div class="hl-aviso hl-aviso-error" role="alert">
+      <mat-icon aria-hidden="true">error</mat-icon>
+      <span>{{ e }}</span>
+      <button mat-stroked-button type="button" (click)="cargar()">Reintentar</button>
+    </div>
+  } @else {
+    <!-- ── Bloqueos: lo primero que hay que ver ─────────────────────────── -->
+    <section class="hl-bloqueos" aria-label="Bloqueos">
+      <app-no-aplica-bloqueo [documento]="data.documento" />
+
+      @if (vetosError(); as ve) {
+        <div class="hl-aviso hl-aviso-ambar" role="alert">
+          <mat-icon aria-hidden="true">warning</mat-icon>
+          <span>{{ ve }}</span>
+        </div>
+      } @else if (vetosBloqueo().length) {
+        <div class="hl-veto" role="alert">
+          <mat-icon aria-hidden="true">block</mat-icon>
+          <div class="hl-veto-txt">
+            <strong>Reportada en el Reporte 901 (vetados) · {{ vetosBloqueo().length }}
+              {{ vetosBloqueo().length === 1 ? 'reporte' : 'reportes' }}</strong>
+            @for (v of vetosBloqueo(); track v.id) {
+              <div class="hl-veto-reg">
+                <span class="hl-veto-cat">{{ v.categoria }}</span>
+                @if (v.alcance) { <span class="hl-chip" [class.hl-chip-def]="v.alcance === 'Bloqueo Definitivo'">{{ v.alcance }}</span> }
+                @if (v.observacion) { <span class="hl-veto-obs">«{{ v.observacion }}»</span> }
+                <span class="hl-tenue">
+                  @if (v.sede) { {{ v.sede }} · }
+                  @if (v.fecha) { {{ v.fecha | date:'dd/MM/yyyy' }} · }
+                  {{ v.estado === 'REVISADO' ? 'Revisado' : 'Reportado' }}@if (v.reportadoPor) { por {{ v.reportadoPor }}}
+                  @if (v.autorizadoPor) { · autorizó {{ v.autorizadoPor }} }
+                </span>
+              </div>
+            }
+            <div class="hl-tenue hl-veto-pie">
+              «Veto en la finca» marca, en las vacantes y los contratos, la finca que nombra el reporte.
+            </div>
+          </div>
+        </div>
+      } @else if (!vetosReservados()) {
+        <div class="hl-ok">
+          <mat-icon aria-hidden="true">verified</mat-icon>
+          Sin reportes en el Reporte 901 (vetados).
+        </div>
+      }
+
+      @if (vetosReservados()) {
+        <div class="hl-aviso hl-aviso-gris" role="note">
+          <mat-icon aria-hidden="true">lock</mat-icon>
+          <span>
+            {{ vetosReservados() === 1 ? 'Hay 1 reporte reservado' : 'Hay ' + vetosReservados() + ' reportes reservados' }}
+            por un dato de salud o personal: no se muestra el motivo ni cuenta como bloqueo, porque vetar por eso
+            es discriminación. Si necesita saber más, consulte con Gestión Humana.
+          </span>
+        </div>
+      }
+    </section>
+
+    <!-- ── Dos vistas: vacantes y contratos ──────────────────────────────── -->
+    <mat-tab-group class="hl-tabs" animationDuration="0ms" mat-stretch-tabs="false" mat-align-tabs="start">
+      <mat-tab>
+        <ng-template mat-tab-label>
+          <mat-icon class="hl-tab-icono">assignment_ind</mat-icon>
+          Vacantes ({{ filasVac().length }})
+          @if (noAplicaEnVacantes()) { <span class="hl-tab-alerta">{{ noAplicaEnVacantes() }} NO APLICA</span> }
+        </ng-template>
+        <ng-template matTabContent>
+          <p class="hl-nota">
+            Una fila por proceso: la vacante a la que aspiró, el concepto de la evaluación y hasta dónde llegó.
+            @if (vacantesSinDatos()) {
+              <span class="hl-nota-ambar">No se pudieron traer los datos de las vacantes: empresa y finca salen del contrato.</span>
+            }
+          </p>
+          <app-standard-filter-table
+            [data]="filasVac()"
+            [columnDefinitions]="columnasVacantesConAcciones"
+            [tableTitle]="'Historial laboral - vacantes ' + data.documento"
+            [defaultPageSize]="12"
+            [pageSizeOptions]="[12, 24, 36]">
+            @if (data.onEliminar) {
+              <ng-template #actionsTemplate let-row>
+                <button mat-icon-button class="hl-borrar" type="button"
+                  matTooltip="Eliminar este proceso (entrevista, contrato y antecedentes). NO borra el candidato ni su formulario."
+                  [disabled]="borrando() != null"
+                  (click)="$event.stopPropagation(); eliminar(row)">
+                  <mat-icon>delete_forever</mat-icon>
+                </button>
+              </ng-template>
+            }
+          </app-standard-filter-table>
+        </ng-template>
+      </mat-tab>
+
+      <mat-tab>
+        <ng-template mat-tab-label>
+          <mat-icon class="hl-tab-icono">badge</mat-icon>
+          Contratos ({{ filasCon().length }})
+        </ng-template>
+        <ng-template matTabContent>
+          <p class="hl-nota">
+            Una fila por contrato que existió, el ingreso más reciente primero. Solo uno puede estar vigente.
+            @if (contratosSinRetiro()) {
+              <span class="hl-nota-ambar">
+                {{ contratosSinRetiro() === 1 ? '1 contrato terminado no tiene' : contratosSinRetiro() + ' contratos terminados no tienen' }}
+                fecha o motivo de retiro registrados (en su mayoría, traídos del sistema anterior).
+              </span>
+            }
+          </p>
+          <app-standard-filter-table
+            [data]="filasCon()"
+            [columnDefinitions]="columnasContratos"
+            [tableTitle]="'Historial laboral - contratos ' + data.documento"
+            [defaultPageSize]="12"
+            [pageSizeOptions]="[12, 24, 36]" />
+        </ng-template>
+      </mat-tab>
+    </mat-tab-group>
+  }
+</div>

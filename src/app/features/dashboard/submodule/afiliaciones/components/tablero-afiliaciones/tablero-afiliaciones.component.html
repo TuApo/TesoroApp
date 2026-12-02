@@ -1,0 +1,296 @@
+<section class="tablero" aria-labelledby="tablero-titulo">
+  <!-- Cabecera + filtros propios del tablero -->
+  <header class="cabecera">
+    <div class="titulo">
+      <mat-icon>health_and_safety</mat-icon>
+      <div>
+        <h2 id="tablero-titulo">Afiliaciones</h2>
+        <p class="sub">
+          Contratos con {{ filtro().base === 'ingreso' ? 'ingreso' : 'firma' }} del {{ filtro().desde }} al {{ filtro().hasta }}.
+          Toque cualquier cifra para abrir la lista filtrada.
+        </p>
+      </div>
+    </div>
+    <div class="filtros">
+      <mat-button-toggle-group [value]="rango()" (change)="setRango($event.value)" aria-label="Rango">
+        <mat-button-toggle value="7">7 días</mat-button-toggle>
+        <mat-button-toggle value="30">30 días</mat-button-toggle>
+        <mat-button-toggle value="90">90 días</mat-button-toggle>
+        <mat-button-toggle value="mes">Este mes</mat-button-toggle>
+        <mat-button-toggle value="mesAnterior">Mes anterior</mat-button-toggle>
+      </mat-button-toggle-group>
+      <mat-button-toggle-group [value]="filtro().base" (change)="setBase($event.value)" aria-label="Fecha base">
+        <mat-button-toggle value="ingreso">Por ingreso</mat-button-toggle>
+        <mat-button-toggle value="firma">Por firma</mat-button-toggle>
+      </mat-button-toggle-group>
+      <mat-button-toggle-group [value]="filtro().empresa" (change)="setEmpresa($event.value)" aria-label="Temporal">
+        <mat-button-toggle value="">Todas</mat-button-toggle>
+        <mat-button-toggle value="APOYO_LABORAL">Apoyo Laboral</mat-button-toggle>
+        <mat-button-toggle value="TU_ALIANZA">Tu Alianza</mat-button-toggle>
+      </mat-button-toggle-group>
+    </div>
+  </header>
+
+  @if (filtro().empresaUsuaria || filtro().oficina) {
+    <div class="chips">
+      @if (filtro().empresaUsuaria) {
+        <button class="chip" type="button" (click)="quitarEmpresaUsuaria()">
+          Empresa usuaria: {{ filtro().empresaUsuariaEtiqueta || filtro().empresaUsuaria }} <mat-icon>close</mat-icon>
+        </button>
+      }
+      @if (filtro().oficina) {
+        <button class="chip" type="button" (click)="quitarOficina()">
+          Oficina: {{ filtro().oficina }} <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
+  }
+
+  @if (cargando()) { <mat-progress-bar mode="indeterminate"></mat-progress-bar> }
+
+  @if (error(); as e) {
+    <div class="aviso aviso--error"><mat-icon>error_outline</mat-icon> {{ e }}
+      <button type="button" class="link" (click)="recargar()">Reintentar</button></div>
+  }
+
+  @if (datos(); as d) {
+    @for (a of d.avisos; track a) { <div class="aviso"><mat-icon>info</mat-icon> {{ a }}</div> }
+
+    <!-- ── KPIs principales ─────────────────────────────────────────── -->
+    <div class="kpis">
+      <button type="button" class="kpi" (click)="ir(todo())" matTooltip="Ver todos los contratos del rango">
+        <span class="kpi-label">Contratos en el rango</span>
+        <span class="kpi-valor">{{ d.kpis.total | number }}</span>
+        <span class="kpi-pie">{{ d.kpis.porIngresar | number }} con ingreso futuro</span>
+      </button>
+      <button type="button" class="kpi kpi--alerta" (click)="ir(porConfirmar())" matTooltip="Ya ingresaron y Afiliaciones no ha confirmado">
+        <span class="kpi-label">Por confirmar</span>
+        <span class="kpi-valor">{{ d.kpis.porConfirmar | number }}</span>
+        <span class="kpi-pie">{{ pct(d.kpis.porConfirmar, d.kpis.total) }} % del rango</span>
+      </button>
+      <button type="button" class="kpi" (click)="ir(validador('AFILIACIONES', true))">
+        <span class="kpi-label">Confirmados</span>
+        <span class="kpi-valor">{{ d.kpis.confirmados | number }}</span>
+        <span class="kpi-pie">{{ d.kpis.validacionCompleta | number }} con los 4 validadores</span>
+      </button>
+      <button type="button" class="kpi kpi--ok" (click)="ir(seguimiento('CONFIRMADA'))" matTooltip="Trámites EPS con afiliación confirmada">
+        <span class="kpi-label">Afiliados EPS</span>
+        <span class="kpi-valor">{{ d.kpis.afiliados | number }}</span>
+        <span class="kpi-pie">{{ d.kpis.avanceAfiliacion }} % de avance</span>
+      </button>
+      <button type="button" class="kpi" (click)="ir(seguimiento('RADICADA'))" matTooltip="Remitidos o con respuesta, esperando a la EPS">
+        <span class="kpi-label">Esperando a la EPS</span>
+        <span class="kpi-valor">{{ (d.etapas['RADICADA'] || 0) + (d.etapas['CON_RESPUESTA'] || 0) | number }}</span>
+        <span class="kpi-pie">{{ d.etapas['CON_RESPUESTA'] || 0 | number }} ya con respuesta</span>
+      </button>
+      <button type="button" class="kpi kpi--peligro" (click)="ir(seguimiento('RECHAZADA'))">
+        <span class="kpi-label">Rechazados EPS</span>
+        <span class="kpi-valor">{{ d.etapas['RECHAZADA'] || 0 | number }}</span>
+        <span class="kpi-pie">a corregir y reenviar</span>
+      </button>
+      <button type="button" class="kpi" (click)="ir(seguimiento('POR_ENVIAR'))" matTooltip="Trámites con formato listo, sin remitir">
+        <span class="kpi-label">Envíos pendientes</span>
+        <span class="kpi-valor">{{ d.envios.porEnviar | number }}</span>
+        <span class="kpi-pie">{{ d.envios.lotes | number }} lotes en el rango · {{ d.envios.lotesFallidos | number }} fallidos</span>
+      </button>
+      <button type="button" class="kpi kpi--alerta" (click)="ir(plantillas())" matTooltip="Contratos cuya EPS no tiene plantilla de formato activa">
+        <span class="kpi-label">Sin plantilla EPS</span>
+        <span class="kpi-valor">{{ d.eps.sinPlantilla | number }}</span>
+        <span class="kpi-pie">{{ d.eps.epsSinPlantilla.length }} EPS · {{ d.eps.sinEps | number }} sin EPS legible</span>
+      </button>
+    </div>
+
+    <div class="grid-2">
+      <!-- ── Etapas del trámite EPS ──────────────────────────────────── -->
+      <article class="tarjeta">
+        <h3>Etapa del trámite EPS</h3>
+        <p class="tarjeta-sub">Remisión → respuesta de la EPS → afiliado. «Sin trámite» = aún no se abrió.</p>
+        <div class="embudo" role="list">
+          @for (e of etapas(); track e.clave) {
+            <button type="button" class="embudo-seg seg-{{ e.clave }}" role="listitem" [style.flex-grow]="e.total || 0.0001"
+              [matTooltip]="e.etiqueta + ': ' + e.total" (click)="ir(etapa(e.clave))"></button>
+          }
+        </div>
+        <ul class="leyenda">
+          @for (e of etapas(); track e.clave) {
+            <li>
+              <button type="button" class="fila-link" (click)="ir(etapa(e.clave))">
+                <span class="punto seg-{{ e.clave }}"></span>
+                <span class="leyenda-label">{{ e.etiqueta }}</span>
+                <strong>{{ e.total | number }}</strong>
+                <span class="faint">{{ e.pct | number:'1.0-1' }} %</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </article>
+
+      <!-- ── Validadores + ADRES ─────────────────────────────────────── -->
+      <article class="tarjeta">
+        <h3>Validadores de ingreso</h3>
+        <p class="tarjeta-sub">Confirmados / pendientes de cada uno de los 4 validadores.</p>
+        @for (v of d.validadores; track v.clave) {
+          <div class="validador">
+            <span class="validador-label">{{ v.etiqueta }}</span>
+            <div class="barra-doble">
+              <button type="button" class="ok" [style.flex-grow]="v.confirmados || 0.0001"
+                [matTooltip]="v.confirmados + ' confirmados'" (click)="ir(validador(v.clave, true))"></button>
+              <button type="button" class="pend" [style.flex-grow]="v.pendientes || 0.0001"
+                [matTooltip]="v.pendientes + ' pendientes'" (click)="ir(validador(v.clave, false))"></button>
+            </div>
+            <button type="button" class="num ok-t" (click)="ir(validador(v.clave, true))">{{ v.confirmados | number }}</button>
+            <button type="button" class="num warn-t" (click)="ir(validador(v.clave, false))">{{ v.pendientes | number }}</button>
+          </div>
+        }
+
+        <h3 class="mt">ADRES</h3>
+        <div class="adres">
+          <button type="button" class="pill pill-ok" (click)="ir(adres('ACTIVO'))">Activo <strong>{{ d.adres.activo | number }}</strong></button>
+          <button type="button" class="pill pill-danger" (click)="ir(adres('NO_ACTIVO'))">No activo <strong>{{ d.adres.noActivo | number }}</strong></button>
+          <button type="button" class="pill pill-warn" (click)="ir(adres('SIN_CONSULTAR'))">Sin consultar <strong>{{ d.adres.sinConsultar | number }}</strong></button>
+          <button type="button" class="pill pill-info" (click)="ir(adres('SUBSIDIADO'))"
+            matTooltip="ADRES los muestra en régimen subsidiado: requieren movilidad o traslado">Subsidiado <strong>{{ d.adres.subsidiado | number }}</strong></button>
+          <button type="button" class="pill pill-info" (click)="ir(adres('EPS_DISTINTA'))"
+            matTooltip="Aproximado: la EPS de ADRES no coincide con la del contrato (posible traslado)">EPS distinta <strong>{{ d.adres.epsDistinta | number }}</strong></button>
+        </div>
+      </article>
+    </div>
+
+    <!-- ── Qué hace falta ──────────────────────────────────────────── -->
+    <article class="tarjeta">
+      <h3>Qué hace falta</h3>
+      <p class="tarjeta-sub">Cuellos de botella del rango, de mayor a menor, con la antigüedad de lo pendiente.</p>
+      @if (pendientes().length === 0) {
+        <div class="vacio"><mat-icon>task_alt</mat-icon> Nada pendiente en este rango.</div>
+      } @else {
+        <div class="leyenda-antig">
+          <span><i class="a0"></i> 0-2 días</span><span><i class="a1"></i> 3-7</span>
+          <span><i class="a2"></i> 8-15</span><span><i class="a3"></i> 16 o más</span>
+        </div>
+        <ul class="pendientes">
+          @for (p of pendientes(); track p.clave) {
+            <li class="pendiente tono-{{ tono(p) }}">
+              <button type="button" class="pendiente-btn" (click)="ir(destinoPendiente(p))">
+                <div class="pendiente-txt">
+                  <span class="pendiente-titulo">{{ p.titulo }}</span>
+                  <span class="faint">{{ p.detalle }}</span>
+                </div>
+                <div class="pendiente-barra" [style.width.%]="ancho(p.total, maxPendiente())"
+                  [matTooltip]="'0-2 d: ' + p.d0a2 + ' · 3-7 d: ' + p.d3a7 + ' · 8-15 d: ' + p.d8a15 + ' · 16+ d: ' + p.d16mas">
+                  <span class="a0" [style.flex-grow]="p.d0a2"></span>
+                  <span class="a1" [style.flex-grow]="p.d3a7"></span>
+                  <span class="a2" [style.flex-grow]="p.d8a15"></span>
+                  <span class="a3" [style.flex-grow]="p.d16mas"></span>
+                </div>
+                <div class="pendiente-num">
+                  <strong>{{ p.total | number }}</strong>
+                  <span class="faint">más antiguo: {{ p.masAntiguoDias }} d desde {{ p.medidoDesde }}</span>
+                </div>
+                <mat-icon class="flecha">chevron_right</mat-icon>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (d.eps.epsSinPlantilla.length || d.eps.epsSinCanal.length) {
+          <div class="config-eps">
+            @if (d.eps.epsSinPlantilla.length) {
+              <div>
+                <strong>EPS sin plantilla:</strong>
+                @for (c of d.eps.epsSinPlantilla; track c.clave) {
+                  <button type="button" class="tag" (click)="ir(plantillas(c.clave))">{{ c.etiqueta }} ({{ c.total }})</button>
+                }
+              </div>
+            }
+            @if (d.eps.epsSinCanal.length) {
+              <div>
+                <strong>EPS sin canal de envío:</strong>
+                @for (c of d.eps.epsSinCanal; track c.clave) {
+                  <button type="button" class="tag" (click)="ir(parametrizacion())">{{ c.etiqueta }} ({{ c.total }})</button>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </article>
+
+    <!-- ── Tendencia ───────────────────────────────────────────────── -->
+    <article class="tarjeta">
+      <h3>Tendencia por {{ d.rango.gran === 'semana' ? 'semana' : 'día' }} de {{ d.rango.base === 'ingreso' ? 'ingreso' : 'firma' }}</h3>
+      <p class="tarjeta-sub">Toque una barra para ver ese {{ d.rango.gran === 'semana' ? 'periodo' : 'día' }} en Gestión de afiliaciones.</p>
+      @if (grafica(); as g) {
+        <div echarts class="grafica" [options]="g" (chartClick)="clicTendencia($event)"></div>
+      } @else {
+        <div class="vacio"><mat-icon>timeline</mat-icon> Sin contratos en el rango.</div>
+      }
+    </article>
+
+    <!-- ── Desgloses ───────────────────────────────────────────────── -->
+    <article class="tarjeta">
+      <h3>Por EPS</h3>
+      <p class="tarjeta-sub">Las cifras abren el seguimiento de esa EPS; «sin plantilla» y «sin canal» bloquean el envío.</p>
+      <div class="tabla-scroll">
+        <table class="desglose">
+          <thead><tr>
+            <th>EPS</th><th>Total</th><th>Por confirmar</th><th>Sin trámite</th><th>Por remitir</th>
+            <th>En la EPS</th><th>Afiliados</th><th>Rechazados</th><th>Config.</th>
+          </tr></thead>
+          <tbody>
+            @for (g of d.porEps; track g.clave) {
+              <tr>
+                <td class="nombre">{{ g.etiqueta }}</td>
+                <td><button type="button" class="num" (click)="ir(seguimiento(null, g.clave || null))">{{ g.total | number }}</button></td>
+                <td><button type="button" class="num warn-t" [disabled]="!g.porConfirmar" (click)="ir(porConfirmar({ eps: g.clave }))">{{ g.porConfirmar | number }}</button></td>
+                <td><button type="button" class="num" [disabled]="!g.sinTramite" (click)="ir(bandeja())">{{ g.sinTramite | number }}</button></td>
+                <td><button type="button" class="num" [disabled]="!g.porEnviar" (click)="ir(seguimiento('POR_ENVIAR', g.clave))">{{ g.porEnviar | number }}</button></td>
+                <td><button type="button" class="num" [disabled]="!g.enEps" (click)="ir(seguimiento('RADICADA', g.clave))">{{ g.enEps | number }}</button></td>
+                <td><button type="button" class="num ok-t" [disabled]="!g.afiliados" (click)="ir(seguimiento('CONFIRMADA', g.clave))">{{ g.afiliados | number }}</button></td>
+                <td><button type="button" class="num danger-t" [disabled]="!g.rechazados" (click)="ir(seguimiento('RECHAZADA', g.clave))">{{ g.rechazados | number }}</button></td>
+                <td class="config">
+                  @if (g.clave) {
+                    @if (g.conPlantilla === false) { <button type="button" class="tag tag-warn" (click)="ir(plantillas(g.clave))">sin plantilla</button> }
+                    @if (!g.canal) { <button type="button" class="tag tag-warn" (click)="ir(parametrizacion())">sin canal</button> }
+                    @else if (g.canal === 'INACTIVA') { <span class="tag">inactiva</span> }
+                    @else { <span class="tag tag-ok">{{ g.canal | lowercase }}</span> }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <div class="grid-2">
+      @for (bloque of [
+        { titulo: 'Por empresa usuaria', filas: d.porEmpresaUsuaria, tipo: 'eu' },
+        { titulo: 'Por oficina', filas: d.porOficina, tipo: 'of' }
+      ]; track bloque.tipo) {
+        <article class="tarjeta">
+          <h3>{{ bloque.titulo }}</h3>
+          <p class="tarjeta-sub">El nombre filtra este tablero; las cifras abren Gestión de afiliaciones.</p>
+          <div class="tabla-scroll">
+            <table class="desglose">
+              <thead><tr><th></th><th>Total</th><th>Por confirmar</th><th>Confirmados</th><th>Afiliados</th><th>ADRES no activo</th></tr></thead>
+              <tbody>
+                @for (g of bloque.filas; track g.clave) {
+                  <tr>
+                    <td class="nombre">
+                      <button type="button" class="link" [disabled]="!g.clave"
+                        (click)="bloque.tipo === 'eu' ? filtrarEmpresaUsuaria(g) : filtrarOficina(g)">{{ g.etiqueta }}</button>
+                    </td>
+                    <td><button type="button" class="num" [disabled]="!g.clave" (click)="ir(todo(bloque.tipo === 'eu' ? { empresa_usuaria: g.clave } : { oficina: g.clave }))">{{ g.total | number }}</button></td>
+                    <td><button type="button" class="num warn-t" [disabled]="!g.clave || !g.porConfirmar" (click)="ir(porConfirmar(bloque.tipo === 'eu' ? { empresa_usuaria: g.clave } : { oficina: g.clave }))">{{ g.porConfirmar | number }}</button></td>
+                    <td><button type="button" class="num" [disabled]="!g.clave || !g.confirmados" (click)="ir(todo(bloque.tipo === 'eu' ? { empresa_usuaria: g.clave, validador: 'AFILIACIONES', validado: 'si' } : { oficina: g.clave, validador: 'AFILIACIONES', validado: 'si' }))">{{ g.confirmados | number }}</button></td>
+                    <td class="ok-t">{{ g.afiliados | number }} <span class="faint">({{ pct(g.afiliados, g.total) }} %)</span></td>
+                    <td><button type="button" class="num danger-t" [disabled]="!g.clave || !g.adresNoActivo" (click)="ir(todo(bloque.tipo === 'eu' ? { empresa_usuaria: g.clave, adres: 'NO_ACTIVO' } : { oficina: g.clave, adres: 'NO_ACTIVO' }))">{{ g.adresNoActivo | number }}</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </article>
+      }
+    </div>
+  }
+</section>

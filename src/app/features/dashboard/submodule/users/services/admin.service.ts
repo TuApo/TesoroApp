@@ -5,6 +5,20 @@ import { firstValueFrom, Observable, throwError } from 'rxjs';
 import { catchError, shareReplay } from 'rxjs/operators';
 import { environment } from '@/environments/environment';
 
+/** Firma digital propia (Cuenta > Perfil). */
+export interface MiFirma {
+  firma: string | null;
+  origen: 'DIBUJO' | 'IMAGEN' | null;
+  actualizado_en: string | null;
+}
+
+export interface MiFirmaGuardada {
+  ok: boolean;
+  tiene_firma: boolean;
+  origen: 'DIBUJO' | 'IMAGEN' | null;
+  actualizado_en: string | null;
+}
+
 /** Asignación de rol (multi-rol V40). `vigente_hasta` null = indefinido. */
 export interface RolAsignado {
   id: string;
@@ -93,6 +107,41 @@ export interface EliminarUsuarioResponse {
 export interface EstadoUsuarioResponse {
   ok: boolean;
   estado_solicitudes: boolean;
+}
+
+/**
+ * Persona bloqueada por intentos fallidos (ms-auth-admin, 2026-11-11). Dos bloqueos, ambos en
+ * memoria del servidor: el login (5 fallos → 15 min) y la recuperación por código (10 códigos
+ * errados → 24 h).
+ */
+export interface BloqueoLogin {
+  usuario_id: string;
+  correo_electronico: string | null;
+  numero_de_documento: string | null;
+  nombre: string | null;
+  login_bloqueado: boolean;
+  bloqueado_hasta: string | null;
+  minutos_restantes: number;
+  intentos: number;
+  /** Con qué se intentó entrar (correo, documento o correo adicional), en minúsculas. */
+  claves: string[];
+  recuperacion_bloqueada: boolean;
+}
+
+export interface BloqueosLoginResponse {
+  bloqueados: BloqueoLogin[];
+  /** Claves bloqueadas que no llevan a ninguna cuenta (alguien probando correos inexistentes). */
+  claves_sin_usuario: number;
+  claves_sin_revisar?: number;
+}
+
+export interface DesbloqueoLoginResponse {
+  ok: boolean;
+  desbloqueado: boolean;
+  login_bloqueado: boolean;
+  recuperacion_bloqueada: boolean;
+  claves_limpiadas: number;
+  message: string;
 }
 
 @Injectable({
@@ -190,11 +239,33 @@ export class AdminService {
     );
   }
 
+  /** Firma digital del usuario logueado (siempre la propia: el backend usa el sub del JWT). */
+  obtenerMiFirma(): Observable<MiFirma> {
+    return this.http.get<MiFirma>(`${this.apiUrl}/gestion_admin/usuarios/me/firma/`);
+  }
+
+  /** `firma` = data-URL PNG con fondo transparente; null la quita. */
+  guardarMiFirma(firma: string | null, origen: 'DIBUJO' | 'IMAGEN' = 'DIBUJO'): Observable<MiFirmaGuardada> {
+    return this.http.put<MiFirmaGuardada>(`${this.apiUrl}/gestion_admin/usuarios/me/firma/`, { firma, origen });
+  }
+
   /** Baja/alta reversible: conserva la fila y su historial, solo conmuta estado_solicitudes. */
   setActivo(id: string, activo: boolean): Observable<EstadoUsuarioResponse> {
     return this.http.post<EstadoUsuarioResponse>(
       `${this.apiUrl}/gestion_admin/usuarios/${id}/inactivar/`,
       { activo }
+    );
+  }
+
+  /** Quién está bloqueado ahora por intentos fallidos. Exige ADMIN o Usuarios:ACTUALIZAR (si no, 403). */
+  bloqueosLogin(): Observable<BloqueosLoginResponse> {
+    return this.http.get<BloqueosLoginResponse>(`${this.apiUrl}/gestion_admin/usuarios/bloqueos_login/`);
+  }
+
+  /** Quita el bloqueo por intentos fallidos (login y recuperación por código). No cambia la contraseña. */
+  desbloquearLogin(id: string): Observable<DesbloqueoLoginResponse> {
+    return this.http.post<DesbloqueoLoginResponse>(
+      `${this.apiUrl}/gestion_admin/usuarios/${id}/desbloquear_login/`, {}
     );
   }
 

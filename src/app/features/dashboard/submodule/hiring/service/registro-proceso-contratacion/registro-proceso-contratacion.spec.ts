@@ -162,6 +162,15 @@ describe('RegistroProcesoContratacion · el upsert no puede vaciar lo que no edi
     }));
   });
 
+  it('con un grado de colegio el título lo pone el grado (11-28); si estudia hoy, lo que escribió', () => {
+    const a = enviar({ ...base, nivel: '4', estudiaActualmente: false, tituloObtenido: 'BACHILLER ACADEMICO' });
+    expect(a.formaciones[0].titulo_obtenido).toBe('TRANSICION');
+    const b = enviar({ ...base, nivel: '11', estudiaActualmente: false, tituloObtenido: '' });
+    expect(b.formaciones[0].titulo_obtenido).toBe('PRIMARIA');
+    const c = enviar({ ...base, nivel: '8', estudiaActualmente: true, tituloObtenido: 'NOVENO GRADO' });
+    expect(c.formaciones[0].titulo_obtenido).toBe('NOVENO GRADO');
+  });
+
   it('un año vacío no viaja como 0 ni como NaN', () => {
     const body = enviar({ ...base, nivel: '11', anioFinalizacion: '' });
     expect(body.formaciones[0].anio_finalizacion).toBeNull();
@@ -206,6 +215,11 @@ describe('RegistroProcesoContratacion · el upsert no puede vaciar lo que no edi
     const body = enviar({ ...base, experienciaLaboral: 'SI', experienciaFlores: 'No' });
     expect(body.experiencia_resumen.tiene_experiencia).toBeTrue();
     expect(body.entrevistas[0].cuenta_experiencia_flores).toBe('NO');
+  });
+
+  it('flores sin responder no se guarda como NO', () => {
+    const body = enviar({ ...base, experienciaLaboral: 'SI', experienciaFlores: '' });
+    expect(body.entrevistas?.[0]?.cuenta_experiencia_flores).toBeUndefined();
   });
 
   it('el tipo de experiencia en flores va a su columna, no a la de áreas', () => {

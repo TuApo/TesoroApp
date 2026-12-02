@@ -1,0 +1,74 @@
+<!-- Misma forma y diseño que la cámara del formulario de vacantes (Tu-Apo-Web). -->
+<div class="camara">
+  <video #video playsinline muted autoplay [class.espejo]="espejo()" [class.oculto]="paso() === 'revisar'"></video>
+
+  @if (paso() === 'voltear') {
+    <!-- Pausa entre caras: que no pase desapercibido el cambio al reverso. -->
+    <section class="voltear" aria-live="assertive">
+      <div class="voltear-caja">
+        <span class="voltear-ok" aria-hidden="true">✓</span>
+        <h2>Frente listo</h2>
+        @if (fotos().frente) { <img [src]="fotos().frente" alt="Frente tomado" /> }
+        <p>Ahora <b>voltee {{ elDoc() }}</b> y muestre el <b>REVERSO</b><br /><span>{{ contrasena() ? '(el lado del código QR y las fechas).' : '(el lado de las huellas y la fecha de expedición).' }}</span></p>
+        <div class="voltear-botones">
+          <button type="button" class="btn btn-atras" (click)="repetirFrente()">Repetir frente</button>
+          <button type="button" class="btn btn-sigue" (click)="continuarReverso()">Tomar el reverso</button>
+        </div>
+      </div>
+    </section>
+  } @else if (paso() !== 'revisar') {
+    <!-- El marco no es decorativo: es la región que se guarda (+10 %). -->
+    <div #guia class="camara-guia doc" [class.ok]="encuadreOk()" [class.contrasena]="contrasena()"></div>
+
+    <div class="camara-cabecera">
+      @if (puedeElegir()) {
+        <!-- Pedido 2026-11-27: quien no tiene la cédula todavía trae la CONTRASEÑA (hoja cuadrada). -->
+        <div class="camara-tipo" role="radiogroup" aria-label="Qué documento trae">
+          <button type="button" role="radio" [attr.aria-checked]="!contrasena()"
+                  [class.activo]="!contrasena()" (click)="elegir(false)">Cédula</button>
+          <button type="button" role="radio" [attr.aria-checked]="contrasena()"
+                  [class.activo]="contrasena()" (click)="elegir(true)">Contraseña</button>
+        </div>
+      }
+      <span class="camara-paso">{{ titulo() }}</span>
+      <p class="camara-ayuda">{{ ayuda() }}</p>
+    </div>
+
+    @if (errorCamara()) {
+      <p class="camara-encuadre error" role="alert">{{ errorCamara() }}</p>
+    } @else if (avisoError()) {
+      <p class="camara-encuadre error" role="alert">{{ avisoError() }}</p>
+    } @else if (avisoEncuadre()) {
+      <p class="camara-encuadre" [class.ok]="encuadreOk()" aria-live="polite">{{ avisoEncuadre() }}</p>
+    }
+
+    <div class="camara-botones">
+      <button type="button" class="btn btn-atras" (click)="cancelar()">Cancelar</button>
+      <button type="button" class="btn btn-sigue" (click)="capturar()"
+              [disabled]="!encuadreOk() || procesando() || !!errorCamara()">Capturar</button>
+    </div>
+  } @else {
+    <section class="revision" aria-label="Revise las dos fotos">
+      <h2>{{ titulo() }}</h2>
+      <p class="revision-ayuda">{{ ayudaRevision() }}</p>
+      <div class="revision-caras">
+        @for (cara of ['frente', 'reverso']; track cara) {
+          <figure class="revision-cara">
+            <img [src]="cara === 'frente' ? fotos().frente : fotos().reverso" [alt]="cara === 'frente' ? 'Frente' : 'Reverso'" />
+            <figcaption>
+              <span>{{ cara === 'frente' ? 'Frente' : 'Reverso' }}</span>
+              <button type="button" class="btn-repetir" (click)="repetir($any(cara))">
+                <mat-icon aria-hidden="true">photo_camera</mat-icon> Volver a tomar
+              </button>
+            </figcaption>
+          </figure>
+        }
+      </div>
+      @if (errorUsar()) { <p class="revision-error" role="alert">{{ errorUsar() }}</p> }
+      <div class="camara-botones estatico">
+        <button type="button" class="btn btn-atras" (click)="cancelar()">Cancelar</button>
+        <button type="button" class="btn btn-sigue" (click)="usar()">Usar estas fotos</button>
+      </div>
+    </section>
+  }
+</div>

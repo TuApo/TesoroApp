@@ -1,0 +1,100 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>key</mat-icon> Operación · Facturación electrónica</div>
+      <h1>Certificados y habilitación</h1>
+      <p>El certificado de firma vive como secreto del entorno; aquí solo quedan sus datos, quién lo activó y cada vez que se usó. Un certificado vencido detiene la facturación.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+  <app-fe-navegacion activa="facturacion/certificados" />
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>cell_tower</mat-icon> Habilitación y canal</h2></div>
+    <div class="fe-fila-datos">
+      <span><strong>{{ canal()['modo'] }}</strong> · {{ canal()['ambiente'] }}</span>
+      @if (canal()['disponible']) { <span class="fin-chip fin-chip--ok">Canal disponible</span> } @else { <span class="fin-chip fin-chip--danger">Canal no disponible</span> }
+      @if (canal()['motivo']) { <span class="fin-mute">{{ canal()['motivo'] }}</span> }
+      <span [class]="'fin-chip fin-chip--' + (canal()['politica_firma_confirmada'] ? 'ok' : 'warn')">Política de firma {{ canal()['politica_firma_confirmada'] ? 'confirmada' : 'pendiente de validación' }}</span>
+      <span [class]="'fin-chip fin-chip--' + (canal()['protocolo_confirmado'] ? 'ok' : 'warn')">Protocolo DIAN {{ canal()['protocolo_confirmado'] ? 'confirmado' : 'no confirmado' }}</span>
+    </div>
+    <div class="fe-acciones">
+      <button type="button" class="fin-btn" (click)="consultarRangos()" [disabled]="ocupado()"><mat-icon>format_list_numbered</mat-icon> Consultar rangos de numeración</button>
+      <button type="button" class="fin-btn" (click)="actualizarBuzones()" [disabled]="ocupado()"
+              matTooltip="GetExchangeEmails: correos de recepción que los facturadores registraron ante la DIAN. Se guardan solo los de sus terceros y alimentan el destinatario de la entrega"><mat-icon>contact_mail</mat-icon> Consultar buzones de recepción</button>
+    </div>
+    <div class="fe-fila-datos">
+      <span>Buzones de recepción de terceros vigentes: <strong>{{ buzones()['vigentes'] ?? 0 }}</strong></span>
+      @if (buzones()['consultado_en']) {
+        <span [class]="'fin-chip fin-chip--' + (buzones()['resultado'] === 'ACEPTADO' ? 'ok' : 'warn')">Última consulta {{ buzones()['resultado'] }}</span>
+        <span class="fin-mute">{{ fechaHora(buzones()['consultado_en']) }}{{ buzones()['mensaje'] ? ' · ' + buzones()['mensaje'] : '' }}</span>
+      } @else { <span class="fin-mute">Aún no se ha consultado: la consulta diaria corre a las 05:50</span> }
+    </div>
+    @if (rangos(); as r) {
+      @if (!r['rangos']?.length) { <p class="fin-vacio">{{ r['estado'] }}: {{ (r['mensajes'] ?? []).join(' · ') }}</p> } @else {
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Resolución</th><th>Prefijo</th><th>Desde</th><th>Hasta</th><th>Vigencia</th><th>Clave técnica</th></tr></thead>
+          <tbody>@for (x of r['rangos']; track $index) {
+            <tr><td class="fin-mono">{{ x.ResolutionNumber }}</td><td>{{ x.Prefix }}</td><td class="fe-num">{{ x.FromNumber }}</td><td class="fe-num">{{ x.ToNumber }}</td>
+              <td>{{ x.ValidDateFrom }} → {{ x.ValidDateTo }}</td><td class="fin-mute">{{ x.TechnicalKey ?? '—' }}</td></tr>
+          }</tbody>
+        </table></div>
+      }
+    }
+  </section>
+
+  <section class="fin-card">
+    <div class="fin-card__cab"><h2><mat-icon>workspace_premium</mat-icon> Certificados de firma</h2></div>
+    @if (!certificados().length) { <p class="fin-vacio">No hay certificados registrados.</p> } @else {
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Titular</th><th>Emisor</th><th>Ambiente</th><th>Vence</th><th>Estado</th><th class="fe-num">Usos</th><th></th></tr></thead>
+        <tbody>
+          @for (c of certificados(); track c.id) {
+            <tr>
+              <td class="fe-corta">{{ c.sujeto }}</td>
+              <td class="fe-corta fin-mute">{{ c.emisor }}</td>
+              <td>{{ c.ambiente }}</td>
+              <td><span [class]="'fin-chip fin-chip--' + tonoDias(c.dias_para_vencer)">{{ fechaHora(c.vigente_hasta) }} ({{ c.dias_para_vencer }} d)</span></td>
+              <td><span [class]="'fin-chip fin-chip--' + tonoEstado(c.estado)">{{ c.estado }}</span></td>
+              <td class="fe-num">{{ c.usos }}</td>
+              <td>
+                @if (c.estado === 'PENDIENTE_ACTIVACION') { <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="activar(c)" matTooltip="Debe hacerlo una persona distinta de quien lo registró">Activar</button> }
+                @if (c.estado === 'ACTIVO' || c.estado === 'PENDIENTE_ACTIVACION') { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="retirar(c)">Retirar</button> }
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verUsos(c)" [attr.aria-expanded]="usos()?.id === c.id">Registro de uso</button>
+              </td>
+            </tr>
+            @if (usos()?.id === c.id) {
+              <tr><td colspan="7">
+                @if (!usos()!.filas.length) { <span class="fin-mute">Sin usos registrados.</span> }
+                @for (u of usos()!.filas; track $index) {
+                  <div class="fe-fila-datos"><span>{{ fechaHora(u['en']) }}</span><strong>{{ u['operacion'] }}</strong><span class="fin-mono fin-mute">{{ u['objeto_tipo'] }} {{ u['objeto_id'] }}</span><span>{{ u['actor'] }}</span></div>
+                }
+              </td></tr>
+            }
+          }
+        </tbody>
+      </table></div>
+    }
+    <h3 class="fe-sub">Registrar un certificado</h3>
+    <div class="fe-form">
+      <label class="fin-campo"><span>Ambiente</span>
+        <select class="fin-select" (change)="poner('ambiente', $any($event.target).value)">
+          <option value="HABILITACION">Habilitación</option><option value="PRODUCCION">Producción</option>
+        </select></label>
+      <label class="fin-campo"><span>Referencia del .p12</span>
+        <input class="fin-input fin-mono" placeholder="env:FINCORE_CERT_P12 o archivo:/run/secrets/firma.p12" [value]="form()['p12Ref']"
+               (input)="poner('p12Ref', $any($event.target).value)" autocomplete="off" [class.fin-input--error]="form()['p12Ref'] && !referenciaValida(form()['p12Ref'])" /></label>
+      <label class="fin-campo"><span>Referencia de la clave</span>
+        <input class="fin-input fin-mono" placeholder="env:FINCORE_CERT_CLAVE" [value]="form()['claveRef']" (input)="poner('claveRef', $any($event.target).value)"
+               autocomplete="off" [class.fin-input--error]="form()['claveRef'] && !referenciaValida(form()['claveRef'])" /></label>
+      <label class="fin-campo"><span>Notas</span><input class="fin-input" [value]="form()['notas']" (input)="poner('notas', $any($event.target).value)" /></label>
+    </div>
+    <p class="fin-ayuda">Nunca suba el archivo ni escriba la clave: el servidor lee el secreto una vez para tomar serial, emisor, vigencia y huella, y lo vuelve a leer solo al firmar.</p>
+    <div class="fe-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="registrar()" [disabled]="ocupado()"><mat-icon>add_moderator</mat-icon> Registrar</button></div>
+  </section>
+</div>

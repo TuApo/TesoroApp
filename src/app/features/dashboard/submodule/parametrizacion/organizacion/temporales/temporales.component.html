@@ -1,0 +1,45 @@
+<app-pagina-parametrizacion titulo="Temporales" descripcion="Empresas temporales que contratan." icono="domain">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false">
+    <mat-tab label="Temporales">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Quién contrata (Apoyo Laboral, Tu Alianza…). El <strong>nombre para
+            documentos</strong> es el que se imprime en contratos y formularios. La
+            <strong>clave</strong> no se puede cambiar después de crearla.
+            El listado muestra solo las <strong>activas</strong>: es lo que devuelve el
+            endpoint que ya existía, por eso aquí no se ofrece dar de baja.
+          </span>
+          <mat-slide-toggle [checked]="verTemporalesInactivas()"
+                            (change)="alternarTemporalesInactivas($event.checked)">
+            Ver retiradas
+          </mat-slide-toggle>
+          <button mat-flat-button class="btn-managerial" (click)="nuevaTemporal()">
+            <mat-icon>add</mat-icon><span>Nueva temporal</span>
+          </button>
+        </div>
+
+        <app-standard-filter-table
+          [data]="temporales()" [columnDefinitions]="colTemporales"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Temporales"
+          storageKey="param-vacantes-temporales">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarTemporal(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activa !== false"
+                                (change)="toggleTemporal(row)"
+                                [matTooltip]="row.activa !== false ? 'Retirar del catálogo' : 'Devolver al catálogo'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

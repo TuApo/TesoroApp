@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -6,8 +6,21 @@ const https = require('https');
 const http = require('http');
 const { execFile } = require('child_process');
 const log = require('electron-log');
-const { initDatabase, closeDatabase } = require('./electron-db');
-const { initEndpointAgent, isActive: endpointActivo } = require('./endpoint-agent');
+// sqlite3 es un binario nativo: si no carga (antivirus, instalación a medias) el require lanza. Sin
+// este try el proceso moría antes de abrir ventana y la persona no veía nada. Se abre igual y se
+// avisa: con red trabaja, y el envío sin red da error en vez de guardarse en falso (I2).
+let moduloBd;
+let errorBd = null;
+try {
+  moduloBd = require('./electron-db');
+} catch (e) {
+  errorBd = e;
+  log.error('[electron-db] No se pudo cargar:', e);
+  moduloBd = { initDatabase() {}, closeDatabase: async () => {}, contarPendientes: async () => 0 };
+}
+const { initDatabase, closeDatabase, contarPendientes } = moduloBd;
+const { initEndpointAgent, isActive: endpointActivo, stop: detenerEndpointAgent } = require('./endpoint-agent');
+const { registrarSync } = require('./electron-sync');
 const {
   isSafeExternalUrl,
   openExternalIfSafe,
@@ -37,6 +50,10 @@ if (!gotTheLock) {
 }
 
 let mainWindow = null;
+// Nodo de Oficina (electron-nodo.js). null si no se pudo registrar: la app funciona sin él.
+let nodoOficina = null;
+// true desde before-quit: a partir de ahí cerrar la ventana la destruye en vez de esconderla.
+let saliendo = false;
 
 // Utilidad: enviar al renderer solo si la ventana sigue viva.
 function sendToRenderer(channel, payload) {
@@ -166,10 +183,31 @@ function createWindow() {
     }
   });
 
+  // Con el agente activo, cerrar la ventana la esconde en la bandeja en vez de destruirla: Angular
+  // sigue vivo y su ciclo de sincronización (offline-sync.service) sube la cola y descarga registros
+  // aunque nadie la tenga abierta. Al salir de verdad (bandeja → Salir, actualización, apagado de
+  // Windows) `saliendo` ya está en true y cierra normal.
+  mainWindow.on('close', (event) => {
+    let agente = false;
+    try { agente = endpointActivo(); } catch { /* noop */ }
+    if (!saliendo && agente) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  // Windows cerrando sesión o apagándose: no retener la ventana o el apagado se queda esperando.
+  mainWindow.on('session-end', () => { saliendo = true; });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 
+  comprobarActualizaciones();
+}
+
+// Aparte de createWindow: un mini PC que arranca en modo pantalla no abre la ventana principal y
+// también tiene que actualizarse.
+function comprobarActualizaciones() {
   if (!isDev) {
     // checkForUpdates (sin notify) para no disparar el toast nativo de Windows
     // cuando no hay release disponible. Los errores ya se silencian arriba.
@@ -213,8 +251,45 @@ ipcMain.handle('env:get', (event) => {
 });
 
 ipcMain.on('restart-app', () => {
-  getAutoUpdater().quitAndInstall();
+  void instalarYSalir(getAutoUpdater());
 });
+
+// Cierra la BD ANTES de lanzar el instalador: quitAndInstall sale enseguida.
+async function instalarYSalir(au) {
+  await liberarRecursos();
+  bdCerrada = true;
+  // Silencioso y relanzando la app al terminar: sin ventana del instalador ni avisos que esperen al usuario.
+  try { au.quitAndInstall(true, true); } catch (e) { console.error('quitAndInstall:', e); }
+}
+
+// Con envíos por subir no se reinicia a nadie: se reintenta cada 5 min y, si la persona sale antes,
+// autoInstallOnAppQuit instala al cerrar. Si no se puede contar, se trata como si los hubiera.
+// La fila que espera a otro usuario del equipo también aplaza: en ese caso se instala al cerrar.
+const ESPERA_COLA_MS = 5 * 60 * 1000;
+async function instalarSiLaColaEstaVacia(au) {
+  if (saliendo) return;
+  let pendientes = 1;
+  try { pendientes = await contarPendientes(); } catch (e) { log.warn('contarPendientes: ' + e.message); }
+  if (pendientes > 0) {
+    log.warn(`Actualización aplazada: ${pendientes} envío(s) sin subir.`);
+    // Cierra el aviso de descarga: el de 'update-downloaded' bloquea la pantalla hasta reiniciar.
+    sendToRenderer('update-not-available');
+    setTimeout(() => { void instalarSiLaColaEstaVacia(au); }, ESPERA_COLA_MS);
+    return;
+  }
+  sendToRenderer('update-downloaded');
+  setTimeout(() => { void instalarYSalir(au); }, 3000);
+}
+
+// Capturas de huella en curso. Si la app se cerraba a mitad de una, el ejecutable del lector quedaba
+// huérfano con resources\csharp en uso y el instalador no podía reemplazar la carpeta.
+const procesosHuella = new Set();
+function terminarProcesosHuella() {
+  for (const p of procesosHuella) {
+    try { p.kill(); } catch { /* ya terminó */ }
+  }
+  procesosHuella.clear();
+}
 
 ipcMain.handle('fingerprint:get', async (event) => {
   assertAllowedIpcSender(event);
@@ -230,7 +305,8 @@ ipcMain.handle('fingerprint:get', async (event) => {
       return;
     }
 
-    execFile(csharpAppPath, (error, stdout, stderr) => {
+    const hijo = execFile(csharpAppPath, (error, stdout, stderr) => {
+      procesosHuella.delete(hijo);
       if (error) {
         reject({ error: stderr || error.message });
         return;
@@ -242,6 +318,7 @@ ipcMain.handle('fingerprint:get', async (event) => {
         reject({ error: 'No se recibió una imagen en Base64.' });
       }
     });
+    procesosHuella.add(hijo);
   });
 });
 
@@ -261,17 +338,7 @@ function registerAutoUpdaterListeners() {
   au.on('update-available', (info) => sendToRenderer('update-available', info));
   au.on('update-not-available', () => sendToRenderer('update-not-available'));
   au.on('download-progress', (progressObj) => sendToRenderer('update-progress', progressObj));
-  au.on('update-downloaded', () => {
-    sendToRenderer('update-downloaded');
-    setTimeout(() => {
-      // Libera handles antes de que NSIS reemplace el exe: si Acrobat tiene el
-      // PDF temporal abierto, el watcher lo mantiene bloqueado y el update falla.
-      try { cleanupPdfContext(); } catch (e) { console.error('cleanupPdfContext:', e); }
-      try { cleanupViewerWindows(); } catch (e) { console.error('cleanupViewerWindows:', e); }
-      try { closeDatabase(); } catch (e) { console.error('closeDatabase:', e); }
-      try { au.quitAndInstall(); } catch (e) { console.error('quitAndInstall:', e); }
-    }, 3000);
-  });
+  au.on('update-downloaded', () => { void instalarSiLaColaEstaVacia(au); });
   au.on('error', (error) => {
     const msg = error ? (error.message || String(error)) : 'unknown';
     console.error('[autoUpdater]', msg);
@@ -621,11 +688,26 @@ function cleanupViewerWindows() {
 }
 
 // ─── Lifecycle ────────────────────────────────────────────────────────────
-app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+// Trae la ventana al frente, o la recrea si se cerró y la app quedó viva en la bandeja (agente activo).
+function mostrarVentana() {
+  // En modo pantalla/kiosco no se le abre la app encima (segunda instancia, bandeja).
+  const ventanaModo = nodoOficina && nodoOficina.ventanaModo();
+  if (ventanaModo && !ventanaModo.isDestroyed()) {
+    ventanaModo.focus();
+    return;
   }
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+// Abrir el acceso directo con la app en la bandeja cae aquí: sin recrear la ventana no pasaba nada.
+app.on('second-instance', () => {
+  mostrarVentana();
 });
 
 // Al arrancar limpiamos los directorios temporales de PDFs. Si la app se cerró
@@ -648,12 +730,37 @@ function cleanupStaleTempDirs() {
 
 app.whenReady().then(() => {
   cleanupStaleTempDirs();
-  initDatabase();
+  try {
+    initDatabase();
+  } catch (e) {
+    errorBd = errorBd || e;
+    log.error('[electron-db] No se pudo iniciar:', e);
+  }
+  if (errorBd) {
+    dialog.showErrorBox(
+      'Base de datos local no disponible',
+      'La aplicación abrirá, pero no podrá guardar nada sin internet ni leer lo descargado. '
+      + 'Los envíos que ya estaban pendientes siguen en este equipo. Reinstala la aplicación o avisa a soporte.\n\n'
+      + `Detalle: ${errorBd.message || errorBd}`,
+    );
+  }
   if (!isDev) registerAutoUpdaterListeners();
   // Agente de monitoreo de endpoints: vive en la bandeja aunque se cierre la ventana. No debe tumbar
   // la app si falla (su init ya atrapa todo), pero lo envolvemos por si acaso.
-  try { initEndpointAgent({ app, ipcMain, logger: log, assertSender: assertAllowedIpcSender }); } catch (e) { log.warn('endpoint-agent: ' + e.message); }
-  createWindow();
+  try { registrarSync({ app, ipcMain, logger: log, assertSender: assertAllowedIpcSender }); } catch (e) { log.error('electron-sync: ' + e.message); }
+  try { initEndpointAgent({ app, ipcMain, logger: log, assertSender: assertAllowedIpcSender, abrirVentana: mostrarVentana }); } catch (e) { log.warn('endpoint-agent: ' + e.message); }
+  let abrioModo = false;
+  try {
+    nodoOficina = require('./electron-nodo').registrarNodo({
+      app, ipcMain, logger: log, assertSender: assertAllowedIpcSender, isDev,
+      mostrarVentana, ventanaPrincipal: () => mainWindow,
+    });
+    abrioModo = nodoOficina.abrirVentanaGuardada();
+  } catch (e) {
+    log.error('electron-nodo: ' + e.message);
+  }
+  if (abrioModo) comprobarActualizaciones();
+  else createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -669,10 +776,34 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !agente) app.quit();
 });
 
-app.on('before-quit', () => {
-  cleanupPdfContext();
-  cleanupViewerWindows();
-  closeDatabase();
+// Suelta todo lo que puede dejar ficheros de la instalación en uso: se llama al salir y antes de que
+// NSIS reemplace la app en una actualización. Si Acrobat tiene el PDF temporal abierto, el watcher lo
+// mantiene bloqueado; un lector de huella a medias bloquea resources\csharp.
+// La promesa termina con la BD cerrada: espera las escrituras en vuelo, con tope.
+async function liberarRecursos() {
+  try { cleanupPdfContext(); } catch (e) { console.error('cleanupPdfContext:', e); }
+  try { cleanupViewerWindows(); } catch (e) { console.error('cleanupViewerWindows:', e); }
+  try { terminarProcesosHuella(); } catch (e) { console.error('terminarProcesosHuella:', e); }
+  try { if (nodoOficina) await nodoOficina.detener(); } catch (e) { console.error('nodo:', e); }
+  try { await closeDatabase(); } catch (e) { console.error('closeDatabase:', e); }
+}
+
+// La primera vez se detiene la salida hasta que la BD cierre; el segundo app.quit ya pasa.
+let bdCerrada = false;
+app.on('before-quit', (event) => {
+  saliendo = true;
+  if (bdCerrada) return;
+  event.preventDefault();
+  liberarRecursos().finally(() => {
+    bdCerrada = true;
+    app.quit();
+  });
+});
+
+// Sin app.exit(): app.quit() ya termina el proceso al cerrar las ventanas, y exit() se saltaría
+// before-quit/will-quit, que es justo donde se libera todo esto.
+app.on('will-quit', () => {
+  try { detenerEndpointAgent(); } catch (e) { log.warn('endpoint-agent stop: ' + e.message); }
 });
 
 // Endurece TODOS los webContents creados (incluye ventanas hijas del visor).

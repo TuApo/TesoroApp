@@ -1,0 +1,99 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>dataset</mat-icon> Configuración · catálogos oficiales</div>
+      <h1>Catálogos</h1>
+      <p>Tablas oficiales versionadas que usan los formularios y los motores (DIVIPOLA, DIAN, UBL, bancos…). Lo que la semilla no pudo confirmar llega como <strong>pendiente de validación</strong> y se puede usar marcado como tal.</p>
+    </div>
+    <div class="cat-totales">
+      <span><strong>{{ totales().catalogos }}</strong> catálogos</span>
+      <span><strong>{{ totales().items }}</strong> ítems</span>
+      @if (totales().pendientes) { <span class="cat-totales__warn"><strong>{{ totales().pendientes }}</strong> por validar</span> }
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  <div class="cat-cuerpo">
+    <nav class="fin-card cat-lista" aria-label="Catálogos">
+      @if (cargando() && !resumen().length) {
+        <div class="cat-esqueleto">@for (i of [1, 2, 3, 4, 5]; track i) { <div class="fin-esqueleto"></div> }</div>
+      }
+      @for (c of resumen(); track c.catalogo) {
+        <button type="button" class="cat-item" [class.activo]="c.catalogo === elegido()" [attr.aria-current]="c.catalogo === elegido() ? 'true' : null" (click)="elegir(c.catalogo)">
+          <mat-icon class="cat-item__icono">{{ info(c.catalogo).icono }}</mat-icon>
+          <span class="cat-item__txt">
+            <span class="cat-item__nombre">{{ info(c.catalogo).nombre }}</span>
+            <span class="cat-item__meta"><span class="fin-mono">{{ c.catalogo }}</span> · v{{ c.version }}</span>
+          </span>
+          <span class="cat-item__n">
+            <strong>{{ c.items }}</strong>
+            @if (c.pendientes) { <span class="fin-chip fin-chip--warn" [matTooltip]="c.pendientes + ' ítems pendientes de validación'">{{ c.pendientes }}</span> }
+          </span>
+        </button>
+      } @empty {
+        @if (!cargando()) { <div class="fin-vacio"><mat-icon>dataset</mat-icon><span>No hay catálogos cargados.</span></div> }
+      }
+    </nav>
+
+    <section class="cat-items">
+      @if (elegido(); as c) {
+        <div class="cat-titulo">
+          <div>
+            <h2><mat-icon>{{ info(c).icono }}</mat-icon> {{ info(c).nombre }}</h2>
+            @if (info(c).descripcion) { <p class="fin-ayuda">{{ info(c).descripcion }}</p> }
+          </div>
+          <label class="fin-check"><input type="checkbox" [checked]="soloPendientes()" (change)="soloPendientes.set($any($event.target).checked)" /> Solo pendientes de validación</label>
+        </div>
+        @if (errorItems()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorItems() }}</span></div> }
+
+        <app-tabla-estandar
+          id="fincore-catalogo-items"
+          [titulo]="info(c).nombre"
+          modulo="Contabilidad"
+          entidad="catalogo"
+          [datos]="visibles()"
+          [columnas]="columnas()"
+          [filaId]="idFila"
+          [filaClase]="claseFila"
+          [cargando]="cargandoItems()"
+          [seleccionable]="false"
+          [filasPorPagina]="100"
+          textoDetalle="Detalle"
+          [vacio]="soloPendientes() ? 'Ningún ítem de este catálogo está pendiente de validación.' : 'Este catálogo no tiene ítems.'"
+          (filaClick)="verDetalle($event)">
+          <ng-template tablaCelda="codigo" let-i><span class="fin-mono cat-codigo">{{ i.codigo }}</span></ng-template>
+          <ng-template tablaCelda="extra" let-i>
+            @if (i.extra) { <button type="button" class="fin-enlace fin-mono cat-extra" (click)="verDetalle(i)" matTooltip="Ver completo">{{ extraBonito(i) }}</button> }
+          </ng-template>
+        </app-tabla-estandar>
+
+        @if (detalle(); as d) {
+          <article id="cat-detalle" class="fin-card">
+            <div class="fin-card__cab">
+              <h3><mat-icon>info</mat-icon> <span class="fin-mono">{{ d.codigo }}</span> · {{ d.nombre }}</h3>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="detalle.set(null)" aria-label="Cerrar detalle"><mat-icon>close</mat-icon></button>
+            </div>
+            <div class="fin-card__cuerpo cat-detalle">
+              <dl>
+                <div><dt>Estado</dt><dd><span [class]="d.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ d.estado === 'VIGENTE' ? 'Vigente' : 'Pendiente de validación' }}</span></dd></div>
+                <div><dt>Fuente</dt><dd>{{ d.fuente ?? 'Sin fuente registrada' }}</dd></div>
+                @if (d.padre) { <div><dt>Padre</dt><dd class="fin-mono">{{ d.padre }}</dd></div> }
+                @if (d.version) { <div><dt>Versión</dt><dd>{{ d.version }}</dd></div> }
+              </dl>
+              @if (d.extra) {
+                <span class="cat-detalle__t">Datos adicionales</span>
+                <pre class="fin-mono cat-json">{{ extraBonito(d) }}</pre>
+              }
+              @if (prefijo(d); as p) {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="irAParametros(p)"><mat-icon>tune</mat-icon> Ver sus parámetros ({{ p }}.*)</button>
+              }
+            </div>
+          </article>
+        }
+      } @else if (!cargando()) {
+        <div class="fin-card"><div class="fin-vacio"><mat-icon>dataset</mat-icon><h3>Elija un catálogo</h3></div></div>
+      }
+    </section>
+  </div>
+</div>

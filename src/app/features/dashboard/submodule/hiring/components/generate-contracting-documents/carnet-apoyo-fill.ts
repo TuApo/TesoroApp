@@ -1,5 +1,12 @@
 /**
- * Carnet de Apoyo Laboral TS — 2 páginas CARTA HORIZONTAL, una por cara.
+ * Carnet de Apoyo Laboral TS — 2 páginas CARTA VERTICAL, una por cara.
+ *
+ * (2026-11-06) Antes la hoja era carta horizontal y la impresora, que entra la
+ * carta en vertical, la encogía. Ahora usa la MISMA hoja y las MISMAS 9 celdas
+ * que el carnet de Tu Alianza, con el carnet girado 90° dentro de cada celda
+ * (ver `origenCelda` / `dibujarGirado`). Lo de abajo sobre "horizontal" y
+ * "lado corto" es historia: el volteo de libro ahora se llama "lado LARGO",
+ * igual que en Tu Alianza.
  *
  * La hoja se reparte en una grilla de 3x3 (9 carnets tamaño CR80), pero esa
  * grilla NO se dibuja: solo sirve para posicionar. Se imprime únicamente el
@@ -28,6 +35,7 @@ import {
   ConfigImpresionCarnet,
   dibujarCaraReverso,
   normalizarImpresion,
+  normalizarPorHoja,
 } from './carnet-impresion';
 
 /** Tamaño del carnet en mm (CR80, el estándar). */
@@ -42,7 +50,10 @@ export const CARNET_FILAS = 3;
 export const ARL_FIJA = 'SURA';
 export const CCF_FIJA = 'COMPENSAR';
 
-/** Teléfono del coordinador impreso en el reverso. */
+/**
+ * Teléfono del coordinador impreso en el reverso cuando no se pudo resolver el
+ * del gestor del centro de costo (ver `DatosCarnet.telefonoCoordinador`).
+ */
 export const TELEFONO_COORDINADOR = '3102518013';
 
 export interface DatosCarnet {
@@ -58,6 +69,12 @@ export interface DatosCarnet {
   afp: string;
   emergenciaNombre: string;
   emergenciaTelefono: string;
+  /**
+   * "Contacto Coordinador de la Temporal": el teléfono del GESTOR del centro de
+   * costo al que aspira la persona (`centros_costos.telefono_gestor`). Si no se
+   * pudo resolver, se imprime el fijo `TELEFONO_COORDINADOR`.
+   */
+  telefonoCoordinador?: string | null;
   /** DataURL del logo y de la foto; si faltan, se omiten sin romper. */
   logoDataUrl?: string | null;
   fotoDataUrl?: string | null;
@@ -109,18 +126,69 @@ function dibujarCode39(
   }
 }
 
-/** Origen (esquina superior izquierda) de una celda de la grilla, en mm. */
-function origenCelda(doc: jsPDF, fila: number, columna: number): { ox: number; oy: number } {
-  const hojaW = doc.internal.pageSize.getWidth();
-  const hojaH = doc.internal.pageSize.getHeight();
-  const gridW = CARNET_ANCHO * CARNET_COLUMNAS;
-  const gridH = CARNET_ALTO * CARNET_FILAS;
+/**
+ * Celdas de la hoja: las MISMAS del carnet de Tu Alianza (carta vertical, 3x3,
+ * margen 18 pt y separación 12 pt; ver `carnet-masivo-fill.ts`), para que las
+ * dos temporales usen la misma hoja y el mismo recorte. El carnet de Apoyo es
+ * horizontal (85,6 x 54 mm), así que entra GIRADO 90° y centrado en la celda
+ * (64,9 x 86,1 mm).
+ */
+const PT = 72 / 25.4;                 // mm → pt
+const HOJA_W_PT = 612;                // carta vertical
+const HOJA_H_PT = 792;
+const MARGEN_PT = 18;
+const SEPARACION_PT = 12;
+const CELDA_W_PT = Math.floor((HOJA_W_PT - 2 * MARGEN_PT - 2 * SEPARACION_PT) / 3);
+const CELDA_H_PT = Math.floor((HOJA_H_PT - 2 * MARGEN_PT - 2 * SEPARACION_PT) / 3);
+
+/**
+ * Esquina superior izquierda (en mm, desde arriba) del carnet ya girado dentro
+ * de la celda: ocupa 54 de ancho por 85,6 de alto.
+ */
+function origenCelda(fila: number, columna: number): { ox: number; oy: number } {
+  const celdaX = (MARGEN_PT + columna * (CELDA_W_PT + SEPARACION_PT)) / PT;
+  const celdaY = (MARGEN_PT + fila * (CELDA_H_PT + SEPARACION_PT)) / PT;
   return {
-    ox: (hojaW - gridW) / 2 + columna * CARNET_ANCHO,
-    oy: (hojaH - gridH) / 2 + fila * CARNET_ALTO,
+    ox: celdaX + (CELDA_W_PT / PT - CARNET_ALTO) / 2,
+    oy: celdaY + (CELDA_H_PT / PT - CARNET_ANCHO) / 2,
   };
 }
 
+/**
+ * Dibuja una cara del carnet girada 90° dentro de la celda (ox, oy).
+ *
+ * `dibujar` pinta el carnet derecho en (0, 0) con sus coordenadas de siempre;
+ * la matriz `cm` lo lleva a la celda girado. El frente gira en sentido horario
+ * (el borde superior del carnet queda a la derecha) y el reverso en sentido
+ * antihorario: con la columna espejada, eso es exactamente lo que queda detrás
+ * del frente al voltear la hoja de izquierda a derecha, y la tarjeta recortada
+ * se lee al derecho volteándola de izquierda a derecha, igual que antes.
+ *
+ * Cuentas (pt, PDF con la Y hacia arriba; jsPDF pone y_pdf = H - y·k):
+ *   frente:  X = y + (ox+54)·k - H,   Y = H - oy·k - x      → [0 -1 1 0 e f]
+ *   reverso: X = ox·k + H - y,        Y = x + H - (oy+85,6)·k → [0 1 -1 0 e f]
+ */
+function dibujarGirado(
+  doc: jsPDF, cara: 'frente' | 'reverso', ox: number, oy: number, dibujar: () => void,
+): void {
+  const interno = doc.internal as unknown as { write: (...p: string[]) => void };
+  const H = HOJA_H_PT;
+  const n = (v: number) => v.toFixed(3);
+  const matriz = cara === 'frente'
+    ? `0 -1 1 0 ${n((ox + CARNET_ALTO) * PT - H)} ${n(H - oy * PT)}`
+    : `0 1 -1 0 ${n(ox * PT + H)} ${n(H - (oy + CARNET_ANCHO) * PT)}`;
+  interno.write('q', `${matriz} cm`);
+  try {
+    dibujar();
+  } finally {
+    interno.write('Q');
+  }
+}
+
+/** Hoja nueva del carnet de Apoyo: carta vertical, como la de Tu Alianza. */
+function nuevaHoja(): jsPDF {
+  return new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter', compress: true });
+}
 
 /** Marcas de corte en las 4 esquinas de una celda, para recortar sin adivinar. */
 function marcasDeCorte(doc: jsPDF, ox: number, oy: number): void {
@@ -272,7 +340,7 @@ function dibujarReverso(doc: jsPDF, d: DatosCarnet, ox: number, oy: number): voi
   doc.rect(X(3), Y(y2 - 2.8), W - 6, 4.2);
   doc.setFont('helvetica', 'bold').setFontSize(6);
   doc.text(
-    `Contacto Coordinador de la Temporal  ${TELEFONO_COORDINADOR}`,
+    `Contacto Coordinador de la Temporal  ${s(d.telefonoCoordinador) || TELEFONO_COORDINADOR}`,
     X(W / 2), Y(y2), { align: 'center' },
   );
 }
@@ -281,7 +349,10 @@ function dibujarReverso(doc: jsPDF, d: DatosCarnet, ox: number, oy: number): voi
 export const CARNETS_POR_HOJA = CARNET_FILAS * CARNET_COLUMNAS;
 
 /**
- * Lote: llena las 9 celdas de cada hoja y agrega hojas mientras haya gente.
+ * Lote: llena `porHoja` celdas de cada hoja (1..9, por defecto las 9) y agrega
+ * hojas mientras haya gente. Las celdas se ocupan en orden de lectura sobre la
+ * MISMA grilla de 3x3, así que con cualquier cantidad el carnet queda en su
+ * sitio de siempre y no hay forma de que se salga de la hoja.
  *
  * El reverso se dibuja en la columna espejada (col → COLUMNAS-1-col) por la
  * misma razón que el carnet individual: es lo que pide el volteo sobre el eje
@@ -292,36 +363,38 @@ export const CARNETS_POR_HOJA = CARNET_FILAS * CARNET_COLUMNAS;
  */
 export function buildCarnetApoyoLotePdf(
   lista: readonly DatosCarnet[], impresion?: Partial<ConfigImpresionCarnet> | null,
+  porHoja: number = CARNETS_POR_HOJA,
 ): Blob {
   const gente = (lista ?? []).filter(Boolean);
   const cfg = normalizarImpresion(impresion);
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter', compress: true });
+  const cupo = normalizarPorHoja(porHoja, CARNETS_POR_HOJA);
+  const doc = nuevaHoja();
   doc.setProperties({ title: `Carnets_lote_${gente.length}` });
 
-  const hojas = Math.max(1, Math.ceil(gente.length / CARNETS_POR_HOJA));
+  const hojas = Math.max(1, Math.ceil(gente.length / cupo));
   let primeraPagina = true;
 
   for (let hoja = 0; hoja < hojas; hoja++) {
-    const tanda = gente.slice(hoja * CARNETS_POR_HOJA, (hoja + 1) * CARNETS_POR_HOJA);
+    const tanda = gente.slice(hoja * cupo, (hoja + 1) * cupo);
 
     // Cara 1 (frentes) de la hoja.
-    if (!primeraPagina) doc.addPage('letter', 'landscape');
+    if (!primeraPagina) doc.addPage('letter', 'portrait');
     primeraPagina = false;
     tanda.forEach((d, i) => {
       const fila = Math.floor(i / CARNET_COLUMNAS);
       const col = i % CARNET_COLUMNAS;
-      const { ox, oy } = origenCelda(doc, fila, col);
-      dibujarFrente(doc, d, ox, oy);
+      const { ox, oy } = origenCelda(fila, col);
+      dibujarGirado(doc, 'frente', ox, oy, () => dibujarFrente(doc, d, 0, 0));
     });
 
     // Cara 2 (reversos) de la MISMA hoja, en columna espejada.
-    doc.addPage('letter', 'landscape');
+    doc.addPage('letter', 'portrait');
     dibujarCaraReverso(doc, cfg, () => {
       tanda.forEach((d, i) => {
         const fila = Math.floor(i / CARNET_COLUMNAS);
         const col = i % CARNET_COLUMNAS;
-        const { ox, oy } = origenCelda(doc, fila, CARNET_COLUMNAS - 1 - col);
-        dibujarReverso(doc, d, ox, oy);
+        const { ox, oy } = origenCelda(fila, CARNET_COLUMNAS - 1 - col);
+        dibujarGirado(doc, 'reverso', ox, oy, () => dibujarReverso(doc, d, 0, 0));
       });
     });
   }
@@ -345,7 +418,7 @@ export function buildCarnetApoyoPdf(
   d: DatosCarnet, posicion = 0, impresion?: Partial<ConfigImpresionCarnet> | null,
 ): Blob {
   const cfg = normalizarImpresion(impresion);
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter', compress: true });
+  const doc = nuevaHoja();
   doc.setProperties({ title: `Carnet_${d.cedula}` });
 
   const celda = Math.min(Math.max(Math.trunc(posicion) || 0, 0), CARNETS_POR_HOJA - 1);
@@ -353,18 +426,18 @@ export function buildCarnetApoyoPdf(
   const columna = celda % CARNET_COLUMNAS;
 
   // ─────────────────────── CARA 1 (frente) ───────────────────────
-  const frente = origenCelda(doc, fila, columna);
-  dibujarFrente(doc, d, frente.ox, frente.oy);
+  const frente = origenCelda(fila, columna);
+  dibujarGirado(doc, 'frente', frente.ox, frente.oy, () => dibujarFrente(doc, d, 0, 0));
 
   // ─────────────────────── CARA 2 (reverso) ───────────────────────
   // Espejo horizontal de la celda del frente: misma fila, columna opuesta. Con
   // el volteo de izquierda a derecha, esta celda cae exactamente detrás de la
   // otra; si la hoja se voltea de arriba a abajo, `dibujarCaraReverso` gira la
   // página completa y el resultado físico es el mismo.
-  doc.addPage('letter', 'landscape');
+  doc.addPage('letter', 'portrait');
   dibujarCaraReverso(doc, cfg, () => {
-    const reverso = origenCelda(doc, fila, CARNET_COLUMNAS - 1 - columna);
-    dibujarReverso(doc, d, reverso.ox, reverso.oy);
+    const reverso = origenCelda(fila, CARNET_COLUMNAS - 1 - columna);
+    dibujarGirado(doc, 'reverso', reverso.ox, reverso.oy, () => dibujarReverso(doc, d, 0, 0));
   });
 
   return doc.output('blob');

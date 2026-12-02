@@ -1,0 +1,276 @@
+<div class="fin-pagina cd">
+  @if (cargando() && !comp()) {
+    <div class="fin-card cd-cargando" aria-busy="true">
+      <div class="fin-esqueleto" style="width: 30%; height: 22px"></div>
+      <div class="fin-esqueleto" style="width: 60%"></div>
+      <div class="fin-esqueleto"></div>
+      <div class="fin-esqueleto" style="width: 80%"></div>
+    </div>
+  } @else if (error()) {
+    <div class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>receipt_long</mat-icon>
+        <h3>{{ error() }}</h3>
+        <p>Puede que el comprobante sea de otra empresa o que el enlace esté incompleto.</p>
+        <div class="cd-fila-botones">
+          <button type="button" class="fin-btn" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/comprobantes">Ir a comprobantes</a>
+        </div>
+      </div>
+    </div>
+  } @else if (comp(); as c) {
+    <!-- ── Encabezado ──────────────────────────────────────────────────── -->
+    <header class="fin-encabezado cd-no-imprimir">
+      <div class="cd-titulo">
+        <div class="fin-miga">
+          <a class="cd-miga" routerLink="/dashboard/contabilidad/comprobantes">Comprobantes</a>
+          <mat-icon>chevron_right</mat-icon> {{ c.tipo }}
+        </div>
+        <h1>
+          <span class="fin-mono cd-numero">{{ c.numero ?? 'Borrador' }}</span>
+          <span [class]="chipEstado(c.estado)">{{ textoEstado(c.estado) }}</span>
+          @if (c.hash) {
+            <span class="fin-chip fin-chip--info" matTooltip="Encadenado por hash con el comprobante anterior de la empresa"><mat-icon>link</mat-icon> Sellado</span>
+          }
+        </h1>
+        <p>{{ c.descripcion }}</p>
+      </div>
+      <div class="fin-encabezado__acciones">
+        @if (c.estado === 'BORRADOR') {
+          <button type="button" class="fin-btn fin-btn--peligro" (click)="descartar()" [disabled]="ocupado()"><mat-icon>delete_outline</mat-icon> Descartar</button>
+          <button type="button" class="fin-btn" (click)="editar()" [disabled]="ocupado()"><mat-icon>edit</mat-icon> Editar</button>
+          <button type="button" class="fin-btn fin-btn--exito" (click)="contabilizar()" [disabled]="ocupado()"><mat-icon>task_alt</mat-icon> Contabilizar</button>
+        }
+        @if (c.estado === 'CONTABILIZADO') {
+          <button type="button" class="fin-btn fin-btn--peligro" (click)="reversar()" [disabled]="ocupado()"><mat-icon>undo</mat-icon> Reversar</button>
+          <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'La contabiliza el trabajo diario en la fecha elegida'">
+            <button type="button" class="fin-btn" (click)="programarReversa()" [disabled]="ocupado() || soloLectura()"><mat-icon>schedule</mat-icon> Programar reversa</button>
+          </span>
+        }
+        <button type="button" class="fin-btn" (click)="duplicar()" matTooltip="Crea un borrador nuevo con las mismas líneas">
+          <mat-icon>content_copy</mat-icon> Duplicar
+        </button>
+        <button type="button" class="fin-btn fin-btn--icono" (click)="imprimir()" matTooltip="Imprimir" aria-label="Imprimir"><mat-icon>print</mat-icon></button>
+      </div>
+    </header>
+
+    <!-- ── Encabezado impreso ──────────────────────────────────────────── -->
+    <div class="cd-solo-imprimir cd-membrete">
+      @if (ctx.empresa(); as e) {
+        <div>
+          <strong>{{ e.razon_social }}</strong>
+          <span>NIT {{ nit(e.nit, e.dv) }}</span>
+        </div>
+      }
+      <div class="cd-membrete__doc">
+        <strong>{{ tipoNombre() }}</strong>
+        <span class="fin-mono">{{ c.numero ?? 'BORRADOR' }}</span>
+        <span>{{ textoEstado(c.estado) }}</span>
+      </div>
+    </div>
+
+    @if (reversaProgramada(); as rp) {
+      @if (rp.entry === c.id) {
+        <div class="fin-aviso fin-aviso--info cd-no-imprimir">
+          <mat-icon>schedule</mat-icon>
+          <span style="flex:1">Reversa programada para {{ fecha(rp.fecha) }}.@if (rp.estado === 'BANDEJA') { No se pudo contabilizar: {{ rp.error }} }</span>
+          @if (rp.estado !== 'EJECUTANDO') {
+            <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="cancelarReversaProgramada()" [disabled]="ocupado() || soloLectura()">Cancelar la reversa</button>
+            </span>
+          }
+        </div>
+      }
+    }
+
+    @if (c.reversal_of) {
+      <div class="fin-aviso fin-aviso--info cd-no-imprimir">
+        <mat-icon>undo</mat-icon>
+        <span>Este comprobante reversa a otro. <button type="button" class="fin-enlace" (click)="irA(c.reversal_of)">Ver el original</button></span>
+      </div>
+    }
+    @if (c.reversed_by) {
+      <div class="fin-aviso fin-aviso--warn cd-no-imprimir">
+        <mat-icon>history</mat-icon>
+        <span>Fue reversado: sus efectos se anulan con otro comprobante. <button type="button" class="fin-enlace" (click)="irA(c.reversed_by)">Ver la reversión</button></span>
+      </div>
+    }
+
+    <div class="cd-cuerpo">
+      <div class="cd-principal">
+        <!-- ── Datos ─────────────────────────────────────────────────────── -->
+        <section class="fin-card cd-datos">
+          <dl class="cd-dl">
+            <div><dt>Fecha</dt><dd>{{ fecha(c.fecha) }}</dd></div>
+            <div><dt>Período</dt><dd>{{ meses[c.periodo - 1] }} {{ c.anio }}</dd></div>
+            <div><dt>Tipo</dt><dd>{{ c.tipo }} · {{ tipoNombre() }}</dd></div>
+            <div><dt>Origen</dt><dd>{{ textoOrigen(c.origen) }}</dd></div>
+            <div><dt>Total</dt><dd class="fin-cifra cd-dl__total">{{ pesos(c.total_debito, { decimales: true }) }}</dd></div>
+            <div><dt>Registró</dt><dd>{{ c.creado_por ?? '—' }}<small>{{ fechaHora(c.creado_en) }}</small></dd></div>
+            @if (c.contabilizado_en) {
+              <div><dt>Contabilizó</dt><dd>{{ c.contabilizado_por ?? '—' }}<small>{{ fechaHora(c.contabilizado_en) }}</small></dd></div>
+            }
+            @if (c.hash) {
+              <div class="cd-dl__hash">
+                <dt>Sello (hash)</dt>
+                <dd>
+                  <span class="fin-mono cd-hash" [title]="c.hash">{{ hashCorto(c.hash) }}</span>
+                  <button type="button" class="cd-mini cd-no-imprimir" (click)="copiarHash(c.hash)" [matTooltip]="copiado() ? '¡Copiado!' : 'Copiar el hash completo'"
+                          aria-label="Copiar el hash"><mat-icon>{{ copiado() ? 'check' : 'content_copy' }}</mat-icon></button>
+                  <span class="cd-solo-imprimir fin-mono cd-hash-completo">{{ c.hash }}</span>
+                </dd>
+              </div>
+            }
+          </dl>
+          @if (c.nota) {
+            <p class="cd-nota"><mat-icon>sticky_note_2</mat-icon><span>{{ c.nota }}</span></p>
+          }
+        </section>
+
+        <!-- ── Líneas ────────────────────────────────────────────────────── -->
+        <section class="fin-card cd-lineas">
+          <div class="fin-card__cab cd-no-imprimir">
+            <h2><mat-icon>view_list</mat-icon> Líneas <span class="fin-chip">{{ lineas().length }}</span></h2>
+            <span class="fin-ayuda">Clic en una cuenta o tercero para ver su detalle.</span>
+          </div>
+          <div class="fin-tabla-envoltura">
+            <table class="fin-tabla cd-tabla">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Cuenta</th>
+                  <th>Tercero</th>
+                  @if (conCc()) { <th>C. costo</th> }
+                  @if (conDoc()) { <th>Documento</th> }
+                  <th>Descripción</th>
+                  @if (conBase()) { <th class="fin-cifra">Base</th> }
+                  <th class="fin-cifra">Débito</th>
+                  <th class="fin-cifra">Crédito</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (l of lineas(); track l.id) {
+                  <tr>
+                    <td class="fin-mute">{{ l.linea }}</td>
+                    <td class="cd-cuenta">
+                      <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(l.cuenta)" matTooltip="Ver la cuenta y su auxiliar">{{ l.cuenta }}</button>
+                      <button type="button" class="cd-mini cd-no-imprimir" (click)="verMovimientos(l.cuenta)" matTooltip="Movimientos del período"
+                              [attr.aria-label]="'Movimientos de ' + l.cuenta"><mat-icon>list_alt</mat-icon></button>
+                      <div class="cd-sub">{{ l.cuenta_nombre }}</div>
+                    </td>
+                    <td>
+                      @if (l.tercero_id) {
+                        <button type="button" class="fin-enlace" (click)="verTercero(l.tercero_id, l.tercero_nombre)">{{ l.tercero_nombre }}</button>
+                        <div class="cd-sub fin-mono">{{ l.tercero_documento }}</div>
+                      } @else { <span class="fin-mute">—</span> }
+                    </td>
+                    @if (conCc()) { <td>{{ l.cc ?? '' }}</td> }
+                    @if (conDoc()) { <td class="fin-mono">{{ l.documento_ref ?? '' }}</td> }
+                    <td class="cd-desc">{{ l.descripcion ?? '' }}</td>
+                    @if (conBase()) { <td class="fin-cifra">{{ cifra(l.base_impuesto, true) }}</td> }
+                    <td class="fin-cifra">{{ cifra(l.debito, true) }}</td>
+                    <td class="fin-cifra">{{ cifra(l.credito, true) }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td [attr.colspan]="6 + (conCc() ? 1 : 0) + (conDoc() ? 1 : 0) + (conBase() ? 1 : 0)" class="fin-mute cd-vacio">Este comprobante no tiene líneas.</td></tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td [attr.colspan]="4 + (conCc() ? 1 : 0) + (conDoc() ? 1 : 0) + (conBase() ? 1 : 0)">
+                    @if (cuadra()) { Sumas iguales } @else { <span class="fin-neg">No cuadra · diferencia {{ cifra(totalDebito() - totalCredito()) }}</span> }
+                  </td>
+                  <td class="fin-cifra">{{ cifra(totalDebito()) }}</td>
+                  <td class="fin-cifra">{{ cifra(totalCredito()) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+
+        <!-- Firmas: solo en la hoja impresa -->
+        <div class="cd-solo-imprimir cd-firmas">
+          <div><span></span>Elaboró</div>
+          <div><span></span>Revisó</div>
+          <div><span></span>Aprobó</div>
+        </div>
+      </div>
+
+      <!-- ── Linaje ───────────────────────────────────────────────────────── -->
+      <aside class="fin-card cd-linaje cd-no-imprimir" aria-label="Linaje del comprobante">
+        <div class="fin-card__cab">
+          <h2><mat-icon>account_tree</mat-icon> Linaje</h2>
+          @if (cargando()) { <span class="fin-chip">Actualizando…</span> }
+        </div>
+        <ol class="cd-linea">
+          <li>
+            <span class="cd-linea__punto"><mat-icon>input</mat-icon></span>
+            <div class="cd-linea__cont">
+              <!-- Origen y soporte: documento o archivo de origen, regla aplicada y aprobaciones -->
+              <app-fin-origen-soporte [comprobante]="c" [linaje]="linaje()" />
+              @if (origen().length) {
+                <details class="cd-tecnico">
+                  <summary>Datos técnicos del origen ({{ textoOrigen(c.origen) }})</summary>
+                  <dl class="cd-kv">
+                    @for (o of origen(); track o.etiqueta) { <div><dt>{{ o.etiqueta }}</dt><dd class="fin-mono">{{ o.valor }}</dd></div> }
+                  </dl>
+                </details>
+              }
+            </div>
+          </li>
+
+          <li>
+            <span class="cd-linea__punto" [class.cd-linea__punto--ok]="linaje()?.integridad_hash === true"
+                  [class.cd-linea__punto--mal]="linaje()?.integridad_hash === false"><mat-icon>receipt_long</mat-icon></span>
+            <div class="cd-linea__cont">
+              <strong>Comprobante {{ c.numero ?? '(borrador)' }}</strong>
+              <p class="cd-linea__meta">{{ pesos(c.total_debito) }} · {{ lineas().length }} líneas</p>
+              @switch (linaje()?.integridad_hash) {
+                @case (true) { <span class="fin-chip fin-chip--ok"><mat-icon>verified</mat-icon> Hash íntegro</span> }
+                @case (false) { <span class="fin-chip fin-chip--danger"><mat-icon>gpp_bad</mat-icon> El hash NO coincide</span> }
+                @default { <span class="fin-chip">Sin sellar (borrador)</span> }
+              }
+              @if (c.hash) {
+                <dl class="cd-kv">
+                  <div><dt>Hash</dt><dd class="fin-mono cd-hash" [title]="c.hash">{{ hashCorto(c.hash) }}</dd></div>
+                  <div><dt>Anterior</dt><dd class="fin-mono cd-hash" [title]="c.hash_prev ?? ''">{{ hashCorto(c.hash_prev) }}</dd></div>
+                </dl>
+              }
+            </div>
+          </li>
+
+          <li>
+            <span class="cd-linea__punto"><mat-icon>history</mat-icon></span>
+            <div class="cd-linea__cont">
+              <strong>Bitácora</strong>
+              @for (b of bitacora(); track b.seq) {
+                <div class="cd-bit">
+                  <div class="cd-bit__cab"><b>{{ b.etiqueta }}</b><span class="fin-mute">#{{ b.seq }}</span></div>
+                  <div class="cd-bit__res">{{ b.resumen }}</div>
+                  <div class="cd-bit__pie">{{ b.actor }} · {{ fechaHora(b.occurred_at) }}</div>
+                </div>
+              } @empty {
+                <p class="fin-ayuda">Sin eventos en la bitácora todavía (se registra al contabilizar, reversar o descartar).</p>
+              }
+            </div>
+          </li>
+
+          @if (relacionados().length) {
+            <li>
+              <span class="cd-linea__punto"><mat-icon>link</mat-icon></span>
+              <div class="cd-linea__cont">
+                <strong>Relacionados</strong>
+                @for (r of relacionados(); track r.id) {
+                  <button type="button" class="fin-btn fin-btn--sm cd-rel" (click)="irA(r.id)">
+                    <mat-icon>{{ r.relacion === 'reversa_de' ? 'undo' : 'redo' }}</mat-icon>
+                    {{ r.relacion === 'reversa_de' ? 'Reversa de…' : 'Reversado por…' }}
+                  </button>
+                }
+              </div>
+            </li>
+          }
+        </ol>
+      </aside>
+    </div>
+  }
+</div>

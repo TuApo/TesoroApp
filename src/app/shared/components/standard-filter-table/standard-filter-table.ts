@@ -260,8 +260,8 @@ export class StandardFilterTable implements OnChanges, DoCheck, AfterContentInit
     return {
       id: nombre,
       header: def.header,
-      valor: (row) => this.valorPlano(row?.[nombre], def),
-      formato: (row) => this.formatear(row?.[nombre], def),
+      valor: (row) => (def.text ? def.text(row?.[nombre], row) : this.valorPlano(row?.[nombre], def)),
+      formato: (row) => (def.text ? def.text(row?.[nombre], row) : this.formatear(row?.[nombre], def)),
       badge: conPlantilla || esPdf ? undefined : (row) => this.badge(row?.[nombre], def),
       align: def.align ?? (def.type === 'number' ? 'right' : undefined),
       ancho: def.width,

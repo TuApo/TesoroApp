@@ -1,0 +1,349 @@
+<section class="gen" aria-labelledby="asp-general-titulo">
+  <header class="gen__cab">
+    <h2 [id]="idTitulo" class="gen__titulo" tabindex="-1">General</h2>
+    <p class="gen__desc">
+      @if (personal()) {
+        Resumen del formulario de inscripción del aspirante: cuánto lleva, qué le falta y por dónde seguir.
+      } @else {
+        Resumen de su formulario de inscripción: cuánto lleva, qué le falta y por dónde seguir.
+      }
+    </p>
+  </header>
+
+  @if (avisoFinal(); as af) {
+    <!-- Tras «Guardar» en el último paso (modo propio): terminó, o qué falta y en qué pasos. -->
+    <div class="gen__final" role="status" [attr.data-tono]="af.tono">
+      <mat-icon aria-hidden="true">
+        {{ af.tono === 'ok' ? 'task_alt' : af.tono === 'pendiente' ? 'schedule' : af.tono === 'falta' ? 'flag' : 'info' }}
+      </mat-icon>
+      <div class="gen__final-texto">
+        <p class="gen__final-titulo">{{ af.titulo }}</p>
+        @if (af.detalle) {
+          <p class="gen__final-detalle">{{ af.detalle }}</p>
+        }
+        @if (af.pasos.length) {
+          <ul class="gen__final-pasos">
+            @for (p of af.pasos; track p.slug) {
+              <li>
+                <a class="gen__final-paso" [routerLink]="[ruta, p.slug]" [queryParams]="store.queryParams()">
+                  {{ p.menu }} <span class="gen__final-faltan">· {{ textoFaltan(p.faltan) }}</span>
+                </a>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    </div>
+  }
+
+  @if (store.requiereSeleccion()) {
+    <!-- El shell ya muestra el buscador en este caso; queda aquí por si la vista se usa sola. -->
+    <app-aspirante-selector />
+  } @else if (!store.respuesta()) {
+    @if (store.error(); as e) {
+      <div class="gen__card gen__estado" data-tono="error" role="alert">
+        <mat-icon aria-hidden="true">error_outline</mat-icon>
+        <div class="gen__estado-texto">
+          <p class="gen__estado-titulo">No se pudo cargar la ficha</p>
+          <p class="gen__estado-desc">{{ e.mensaje }}</p>
+        </div>
+        <div class="gen__estado-acciones">
+          <button mat-flat-button color="primary" type="button" (click)="recargar()" [disabled]="store.cargando()">
+            <mat-icon aria-hidden="true">refresh</mat-icon>
+            Reintentar
+          </button>
+          @if (personal()) {
+            <button mat-stroked-button type="button" (click)="buscarOtro()">
+              <mat-icon aria-hidden="true">person_search</mat-icon>
+              Buscar otro aspirante
+            </button>
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="gen__cargando" role="status" aria-live="polite">
+        <span class="gen__sr">Cargando la ficha…</span>
+        <div class="gen__card gen__esqueleto gen__esqueleto--alto" aria-hidden="true"></div>
+        <div class="gen__rejilla" aria-hidden="true">
+          <div class="gen__card gen__esqueleto"></div>
+          <div class="gen__card gen__esqueleto"></div>
+        </div>
+        <div class="gen__card gen__esqueleto gen__esqueleto--alto" aria-hidden="true"></div>
+      </div>
+    }
+  } @else {
+    <!-- 1. Avance del formulario (el del backend = el del pipeline) y «Continuar» -->
+    <section class="gen__card gen__avance" aria-labelledby="asp-general-avance">
+      @if (!store.existe()) {
+        <div class="gen__inicio">
+          <mat-icon class="gen__inicio-icono" aria-hidden="true">assignment_ind</mat-icon>
+          <div class="gen__inicio-texto">
+            <h3 id="asp-general-avance" class="gen__sub">
+              @if (personal()) {
+                Este aspirante todavía no tiene ficha
+              } @else {
+                Todavía no tiene ficha de inscripción
+              }
+            </h3>
+            <p class="gen__parrafo">
+              Empiece por <strong>«{{ menuQueCrea }}»</strong>: al guardarla se crea la ficha y después se pueden
+              llenar las demás secciones.
+            </p>
+          </div>
+          @if (continuar(); as c) {
+            <a mat-flat-button color="primary" class="gen__continuar" [routerLink]="[ruta, c.slug]"
+              [queryParams]="store.queryParams()" (click)="ir($event, c.destinos)">
+              Empezar por «{{ c.menu }}»
+              <mat-icon iconPositionEnd aria-hidden="true">arrow_forward</mat-icon>
+            </a>
+          }
+        </div>
+      } @else if (global(); as g) {
+        <div class="gen__global">
+          <div class="gen__global-cifra">
+            <h3 id="asp-general-avance" class="gen__sub">Avance del formulario</h3>
+            <p class="gen__pct" [attr.data-completa]="resumen().completo">
+              {{ g.porcentaje }}<span class="gen__pct-signo">%</span>
+            </p>
+            <div class="gen__barra gen__barra--grande" role="progressbar" aria-labelledby="asp-general-avance"
+              [attr.aria-valuenow]="g.porcentaje" aria-valuemin="0" aria-valuemax="100"
+              [attr.aria-valuetext]="g.porcentaje + ' %, ' + g.llenos + ' de ' + g.aplican + ' preguntas contestadas'">
+              <span class="gen__barra-relleno" [style.width.%]="g.porcentaje"
+                [attr.data-estado]="resumen().completo ? 'completa' : 'parcial'"></span>
+            </div>
+            <p class="gen__cuenta">
+              <span>{{ g.llenos }} de {{ g.aplican }} {{ g.aplican === 1 ? 'pregunta contestada' : 'preguntas contestadas' }}</span>
+              @if (g.faltan > 0) {
+                <span class="gen__cuenta-falta">· {{ textoFaltan(g.faltan) }}</span>
+              }
+            </p>
+            <p class="gen__parrafo gen__parrafo--suave">
+              @if (personal()) {
+                Es el mismo «Formulario %» de la cabecera del proceso y de Estado de candidatos › Inscritos.
+              } @else {
+                Cuenta todas las preguntas que el formulario de inscripción le hace.
+              }
+            </p>
+          </div>
+
+          <div class="gen__global-accion">
+            @if (continuar(); as c) {
+              <a mat-flat-button color="primary" class="gen__continuar" [routerLink]="[ruta, c.slug]"
+                [queryParams]="store.queryParams()" (click)="ir($event, c.destinos)">
+                Continuar
+                <mat-icon iconPositionEnd aria-hidden="true">arrow_forward</mat-icon>
+              </a>
+              <p class="gen__sigue">
+                Sigue: <strong>«{{ c.menu }}»</strong>
+                @if (c.detalle) {
+                  <span class="gen__sigue-detalle">· {{ c.detalle }}</span>
+                }
+              </p>
+            } @else if (resumen().completo) {
+              <p class="gen__listo">
+                <mat-icon aria-hidden="true">task_alt</mat-icon>
+                <span>Todas las preguntas del formulario están contestadas.</span>
+              </p>
+            }
+          </div>
+        </div>
+      } @else {
+        <div class="gen__sin-avance">
+          <mat-icon aria-hidden="true">insights</mat-icon>
+          <div class="gen__inicio-texto">
+            <h3 id="asp-general-avance" class="gen__sub">El avance no está disponible</h3>
+            <p class="gen__parrafo">
+              En este momento no se pudo calcular cuánto lleva el formulario, así que aquí no se muestra ningún número.
+              Dentro de cada sección, las preguntas sin contestar se siguen viendo en rojo.
+            </p>
+          </div>
+          <button mat-stroked-button type="button" (click)="recargar()" [disabled]="store.cargando()">
+            <mat-icon aria-hidden="true">refresh</mat-icon>
+            Volver a cargar
+          </button>
+        </div>
+      }
+
+      @if (store.pendienteRevision()) {
+        <p class="gen__aviso" data-tono="pendiente">
+          <mat-icon aria-hidden="true">schedule</mat-icon>
+          <span>
+            @if (personal()) {
+              Hay cambios del aspirante esperando la revisión de contratación.
+            } @else {
+              Tiene cambios enviados que la oficina todavía no ha revisado.
+            }
+            El avance cuenta lo que ya está en la ficha; lo que está en revisión se sumará cuando lo aprueben.
+          </span>
+        </p>
+      }
+    </section>
+
+    <div class="gen__rejilla">
+      <!-- 2. Datos de la persona -->
+      <section class="gen__card" aria-labelledby="asp-general-persona">
+        <h3 id="asp-general-persona" class="gen__sub">
+          {{ personal() ? 'Datos del aspirante' : 'Sus datos' }}
+        </h3>
+        <dl class="gen__datos">
+          @for (d of persona(); track d.clave) {
+            <div class="gen__dato">
+              <dt>
+                <mat-icon aria-hidden="true">{{ d.icono }}</mat-icon>
+                {{ d.etiqueta }}
+              </dt>
+              <dd [class.gen__dato--vacio]="!d.valor" [attr.data-clave]="d.clave">{{ d.valor || d.siVacio }}</dd>
+            </div>
+          }
+        </dl>
+        @if (!store.existe()) {
+          <p class="gen__parrafo gen__parrafo--suave">
+            Son los datos de la cuenta: se guardan en la ficha con «{{ menuQueCrea }}».
+          </p>
+        }
+      </section>
+
+      <!-- 3. Documentos (solo estado) -->
+      <section class="gen__card" aria-labelledby="asp-general-documentos">
+        <h3 id="asp-general-documentos" class="gen__sub">Documentos</h3>
+        <p class="gen__parrafo gen__parrafo--suave">
+          Aquí solo se ve si ya están cargados. La foto y las dos caras del documento cuentan en el avance; la hoja
+          de vida y los soportes de los hijos, no.
+        </p>
+        @if (store.existe()) {
+          <p class="gen__conteo">
+            <span data-tono="ok">{{ adjuntos().cargados }} {{ adjuntos().cargados === 1 ? 'cargado' : 'cargados' }}</span>
+            @if (adjuntos().faltan) {
+              <span [attr.data-tono]="adjuntos().enRojo ? 'rojo' : 'falta'">
+                {{ adjuntos().faltan }} {{ adjuntos().faltan === 1 ? 'falta' : 'faltan' }}
+              </span>
+            }
+            @if (adjuntos().sinDato) {
+              <span data-tono="neutro">{{ adjuntos().sinDato }} sin dato</span>
+            }
+          </p>
+          <ul class="gen__chips">
+            @for (a of adjuntos().principales; track a.clave) {
+              <li>
+                <a class="gen__chip-enlace" [routerLink]="[ruta, a.slug]" [queryParams]="store.queryParams()"
+                  (click)="ir($event, destinosDe(a))" [attr.aria-label]="a.etiqueta + ': ver en ' + menuDe(a.slug)">
+                  <app-aspirante-estado-adjunto [etiqueta]="a.etiqueta" [estado]="a.estado" [ayuda]="a.ayuda" [enRojo]="a.enRojo" />
+                </a>
+              </li>
+            }
+          </ul>
+          @if (adjuntos().hijos.length) {
+            <h4 class="gen__sub-menor">Soportes de los hijos</h4>
+            <ul class="gen__chips">
+              @for (a of adjuntos().hijos; track a.clave) {
+                <li>
+                  <a class="gen__chip-enlace" [routerLink]="[ruta, a.slug]" [queryParams]="store.queryParams()"
+                    (click)="ir($event, destinosDe(a))" [attr.aria-label]="a.etiqueta + ': ver en ' + menuDe(a.slug)">
+                    <app-aspirante-estado-adjunto [etiqueta]="a.etiqueta" [estado]="a.estado" [ayuda]="a.ayuda" />
+                  </a>
+                </li>
+              }
+            </ul>
+          }
+          @if (adjuntos().enRojo) {
+            <p class="gen__nota-roja">
+              <mat-icon aria-hidden="true">info</mat-icon>
+              <span>{{ ayudaAdjuntoFalta }}</span>
+            </p>
+          }
+        } @else {
+          <p class="gen__parrafo gen__parrafo--suave">El estado de los documentos se verá cuando exista la ficha.</p>
+        }
+      </section>
+    </div>
+
+    <!-- 4. Avance por sección y lo que falta (del backend) -->
+    <section class="gen__card" aria-labelledby="asp-general-secciones">
+      <h3 id="asp-general-secciones" class="gen__sub">Avance por sección</h3>
+      @if (!store.existe()) {
+        <p class="gen__parrafo gen__parrafo--suave">
+          Primero se guarda «{{ menuQueCrea }}»; con la ficha creada se ve aquí qué falta en cada sección.
+        </p>
+      } @else if (!resumen().disponible) {
+        <p class="gen__parrafo gen__parrafo--suave">
+          Sin el avance del formulario no se puede decir qué le falta a cada sección. Ábrala para ver en rojo lo que falta.
+        </p>
+      }
+      <ol class="gen__secciones">
+        @for (g of resumen().grupos; track g.slug) {
+          <li class="gen__sec" [attr.data-estado]="g.estado">
+            <div class="gen__sec-cab">
+              <a class="gen__sec-enlace" [routerLink]="[ruta, g.slug]" [queryParams]="store.queryParams()"
+                (click)="ir($event, g.destinos)">
+                <span class="gen__sec-num" aria-hidden="true">{{ g.orden }}</span>
+                <span class="gen__sec-nombres">
+                  <span class="gen__sec-menu">{{ g.menu }}</span>
+                  <span class="gen__sec-contenido">{{ g.contenido }}</span>
+                </span>
+              </a>
+              @if (g.faltan !== null) {
+                <span class="gen__chip" [attr.data-estado]="g.estado">{{ textoFaltan(g.faltan) }}</span>
+              }
+            </div>
+
+            @if (g.porcentaje !== null) {
+              <div class="gen__barra" role="progressbar" [attr.aria-label]="'Avance de ' + g.menu"
+                [attr.aria-valuenow]="g.porcentaje" aria-valuemin="0" aria-valuemax="100">
+                <span class="gen__barra-relleno" [style.width.%]="g.porcentaje"
+                  [attr.data-estado]="g.estado === 'completa' ? 'completa' : 'parcial'"></span>
+              </div>
+            }
+
+            @if (g.estado === 'falta' && g.faltantes.length) {
+              <div class="gen__faltan" [id]="idFaltan(g.slug)">
+                @for (s of seccionesVisibles(g); track s.clave) {
+                  <div class="gen__faltan-sec">
+                    <p class="gen__faltan-titulo">
+                      {{ s.etiqueta }}
+                      @if (s.faltan) {
+                        <span class="gen__faltan-cuenta">· {{ textoFaltan(s.faltan) }}</span>
+                      }
+                    </p>
+                    <ul class="gen__faltan-lista">
+                      @for (f of s.faltantes; track $index) {
+                        <li>
+                          <a class="gen__faltante" [routerLink]="[ruta, f.slug]" [queryParams]="store.queryParams()"
+                            (click)="ir($event, f.destinos)" [attr.title]="f.adjunto ? ayudaAdjuntoFalta : null"
+                            [attr.aria-label]="'Falta: ' + f.etiqueta + '. Ir a ' + g.menu">
+                            <mat-icon aria-hidden="true">{{ f.adjunto ? 'attach_file' : 'edit_note' }}</mat-icon>
+                            <span class="gen__faltante-etiqueta">{{ f.etiqueta }}</span>
+                          </a>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
+              </div>
+              @if (g.faltantes.length > limite) {
+                <button mat-button type="button" class="gen__ver-mas" (click)="alternar(g.slug)"
+                  [attr.aria-expanded]="estaAbierta(g.slug)" [attr.aria-controls]="idFaltan(g.slug)">
+                  @if (estaAbierta(g.slug)) {
+                    Ver menos
+                  } @else {
+                    Ver todas ({{ g.faltantes.length }})
+                  }
+                </button>
+              }
+            }
+          </li>
+        }
+      </ol>
+
+      @if (resumen().otras.length) {
+        <div class="gen__otras">
+          <p class="gen__faltan-titulo">Otras preguntas sin contestar</p>
+          <ul class="gen__faltan-lista">
+            @for (o of resumen().otras; track $index) {
+              <li><span class="gen__faltante gen__faltante--suelto">{{ o }}</span></li>
+            }
+          </ul>
+        </div>
+      }
+    </section>
+  }
+</section>

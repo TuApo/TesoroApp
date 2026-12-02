@@ -1,0 +1,565 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>tune</mat-icon> Configuración · parametrización universal</div>
+      <h1>Parámetros</h1>
+      <p>Toda tarifa, base, umbral o política vive aquí con su vigencia, alcance (global, grupo o empresa), norma de soporte y aprobación. Nada se sobrescribe: cada cambio es una versión nueva.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="cargarBandeja()" [disabled]="cargandoBandeja()"><mat-icon>refresh</mat-icon> Actualizar</button>
+    </div>
+  </header>
+
+  <div class="par-pestanas" role="tablist" aria-label="Vistas de parámetros">
+    <button type="button" role="tab" class="par-pestana" [class.activa]="vista() === 'catalogo'" [attr.aria-selected]="vista() === 'catalogo'" (click)="verCatalogo()">
+      <mat-icon>list_alt</mat-icon> Parámetros <span class="par-pestana__n">{{ filas().length }}</span>
+      @if (totalPendientes()) { <span class="par-pestana__n par-pestana__n--warn" matTooltip="Pendientes de validación o sin valor a la fecha">{{ totalPendientes() }}</span> }
+    </button>
+    <button type="button" role="tab" class="par-pestana" [class.activa]="vista() === 'bandeja'" [attr.aria-selected]="vista() === 'bandeja'" (click)="verBandeja()">
+      <mat-icon>inbox</mat-icon> Bandeja de aprobación <span class="par-pestana__n" [class.par-pestana__n--warn]="totalBandeja() > 0">{{ totalBandeja() }}</span>
+    </button>
+  </div>
+
+  @if (vista() === 'catalogo') {
+    <!-- ── Barra de consulta ────────────────────────────────────────────── -->
+    <section class="fin-card par-barra">
+      <label class="par-buscar">
+        <mat-icon>search</mat-icon>
+        <input id="par-filtro" type="search" class="fin-input" placeholder="Buscar por nombre, clave o norma…" autocomplete="off"
+               [value]="filtro()" (input)="filtro.set($any($event.target).value)" aria-label="Filtrar parámetros" />
+        <kbd>/</kbd>
+      </label>
+      <div class="par-fecha" role="group" aria-label="Valores a la fecha de">
+        <span class="par-fecha__txt">A la fecha de</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--icono" (click)="moverAsOf(-1)" matTooltip="Un mes antes" aria-label="Un mes antes"><mat-icon>chevron_left</mat-icon></button>
+        <input type="date" class="fin-input par-fecha__input" [value]="asOf()" (change)="cambiarAsOf($any($event.target).value)" aria-label="Fecha de consulta" />
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--icono" (click)="moverAsOf(1)" matTooltip="Un mes después" aria-label="Un mes después"><mat-icon>chevron_right</mat-icon></button>
+        @if (asOf() !== hoy) { <button type="button" class="fin-btn fin-btn--sm" (click)="asOf.set(hoy)">Hoy</button> }
+      </div>
+      <label class="fin-check"><input type="checkbox" [checked]="soloPendientes()" (change)="soloPendientes.set($any($event.target).checked)" /> Solo pendientes o sin valor</label>
+      <span class="fin-ayuda par-barra__conteo">{{ totalVisibles() }} de {{ filas().length }}</span>
+    </section>
+
+    @if (asOf() !== hoy) {
+      <div class="fin-aviso fin-aviso--info">
+        <mat-icon>history</mat-icon>
+        <span>Está viendo los valores que aplicaban el <strong>{{ fecha(asOf()) }}</strong>, no los de hoy. <button type="button" class="fin-enlace" (click)="asOf.set(hoy)">Volver a hoy</button></span>
+      </div>
+    }
+    @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+    <div class="par-cuerpo" [class.par-cuerpo--detalle]="!!claveSel()">
+      <!-- ── Lista agrupada por módulo ─────────────────────────────────── -->
+      <nav class="fin-card par-lista" aria-label="Lista de parámetros">
+        @if (cargando() && !filas().length) {
+          <div class="par-esqueleto">@for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="fin-esqueleto"></div> }</div>
+        }
+        @for (g of grupos(); track g.modulo) {
+          <div class="par-grupo">
+            <div class="par-grupo__cab">
+              <span>{{ g.nombre }}</span><span class="fin-mute">{{ g.filas.length }}</span>
+              @if (g.pendientes) { <span class="fin-chip fin-chip--warn">{{ g.pendientes }} pend.</span> }
+            </div>
+            @for (f of g.filas; track f.definicion.clave) {
+              <button type="button" class="par-item" [class.activo]="f.definicion.clave === claveSel()" [attr.aria-current]="f.definicion.clave === claveSel() ? 'true' : null"
+                      (click)="elegir(f.definicion.clave)" [matTooltip]="'Clave técnica: ' + f.definicion.clave" matTooltipPosition="right" [matTooltipShowDelay]="400">
+                <span class="par-item__txt">
+                  <span class="par-item__nombre">{{ f.definicion.nombre }}</span>
+                  <!-- La clave técnica sigue en el texto (búsqueda, lectores de pantalla) pero discreta: se ve completa en el tooltip y en el detalle. -->
+                  <span class="par-item__clave fin-mono">{{ f.definicion.clave }}</span>
+                  <span class="par-item__origen">{{ origenLegible(f) }}</span>
+                </span>
+                <span class="par-item__valor">
+                  @if (f.efectivo.pendiente) {
+                    <span class="fin-chip fin-chip--warn"><mat-icon>pending</mat-icon> Pendiente</span>
+                    @if (f.efectivo.valor_propuesto !== null && f.efectivo.valor_propuesto !== undefined) {
+                      <span class="par-item__prop">prop. {{ valor(f.efectivo.valor_propuesto, f.definicion.unidad) }}</span>
+                    }
+                  } @else if (!f.efectivo.version_id) {
+                    <span class="fin-chip">Sin valor</span>
+                  } @else {
+                    <strong class="par-item__cifra">{{ valor(f.efectivo.valor, f.definicion.unidad) }}</strong>
+                  }
+                  <span class="par-item__tags">
+                    @if (f.definicion.critico) { <span class="par-tag par-tag--critico" matTooltip="Crítico: doble aprobación">crítico</span> }
+                    @if (f.definicion.bloqueado_en) { <span class="par-tag" [matTooltip]="'Solo se define en el alcance ' + f.definicion.bloqueado_en">solo {{ f.definicion.bloqueado_en.toLowerCase() }}</span> }
+                  </span>
+                </span>
+              </button>
+            }
+          </div>
+        } @empty {
+          @if (!cargando()) {
+            <div class="fin-vacio"><mat-icon>search_off</mat-icon><h3>Sin coincidencias</h3><span>Quite el filtro o la marca de «solo pendientes».</span></div>
+          }
+        }
+      </nav>
+
+      <!-- ── Detalle ───────────────────────────────────────────────────── -->
+      <section class="par-detalle" aria-live="polite">
+        @if (!claveSel()) {
+          <div class="fin-card">
+            <div class="fin-vacio">
+              <mat-icon>tune</mat-icon>
+              <h3>Elija un parámetro de la lista</h3>
+              <span>Verá su valor a la fecha, de dónde sale (global, grupo o empresa), la línea de tiempo de sus vigencias y el historial con quién propuso y quién aprobó cada cambio.</span>
+            </div>
+          </div>
+        } @else {
+          @if (errorDetalle()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div> }
+          @if (cargandoDetalle() && !detalle()) {
+            <div class="fin-card fin-card__cuerpo par-esqueleto"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+          }
+          @if (detalle(); as d) {
+            @let u = d.definicion.unidad;
+            <!-- Cabecera y valor efectivo -->
+            <article class="fin-card">
+              <div class="fin-card__cuerpo par-hero">
+                <div class="par-hero__fila">
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma par-volver" (click)="cerrarDetalle()"><mat-icon>arrow_back</mat-icon> Lista</button>
+                  <span class="fin-mono par-hero__clave">{{ d.definicion.clave }}</span>
+                  @if (d.definicion.critico) { <span class="fin-chip fin-chip--danger"><mat-icon>gpp_maybe</mat-icon> Crítico · doble aprobación</span> }
+                  @if (d.definicion.bloqueado_en) { <span class="fin-chip"><mat-icon>lock</mat-icon> Solo {{ d.definicion.bloqueado_en }}</span> }
+                  <span class="fin-chip">{{ d.definicion.tipo_dato }}{{ u ? ' · ' + u : '' }}</span>
+                </div>
+                <h2>{{ d.definicion.nombre }}</h2>
+                @if (d.definicion.descripcion) { <p class="fin-ayuda par-hero__desc">{{ d.definicion.descripcion }}</p> }
+
+                <div class="par-valor" [class.par-valor--pendiente]="d.efectivo.pendiente">
+                  <div class="par-valor__cifra">
+                    <span class="par-valor__etq">Valor al {{ fecha(d.efectivo.as_of) }}</span>
+                    @if (d.efectivo.pendiente) {
+                      <strong><mat-icon>pending</mat-icon> Pendiente de validación</strong>
+                      @if (d.efectivo.valor_propuesto !== null && d.efectivo.valor_propuesto !== undefined) {
+                        <span class="fin-ayuda">Propuesto: {{ valor(d.efectivo.valor_propuesto, u) }} — los cálculos que lo usan se detienen hasta validarlo.</span>
+                      }
+                    } @else if (!d.efectivo.version_id) {
+                      <strong class="fin-mute">Sin valor para esta fecha</strong>
+                    } @else {
+                      <strong>{{ valor(d.efectivo.valor, u) }}</strong>
+                    }
+                  </div>
+                  <dl class="par-valor__datos">
+                    <div><dt>Origen</dt><dd>{{ origenLegible(d) }}</dd></div>
+                    <div><dt>Vigencia</dt><dd>{{ d.efectivo.valid_from ? fecha(d.efectivo.valid_from) : '—' }} → {{ d.efectivo.valid_to ? fecha(d.efectivo.valid_to) : (d.efectivo.valid_from ? 'sin fin' : '—') }}</dd></div>
+                    <div class="par-valor__norma"><dt>Norma</dt><dd>{{ d.efectivo.norma ?? 'Sin norma registrada' }}</dd></div>
+                    <div><dt>Búsqueda</dt><dd class="par-recorrido">
+                      @for (r of d.efectivo.recorrido; track $index; let ultimo = $last) {
+                        <span class="fin-mono">{{ r.split(':')[0] }}</span>@if (!ultimo) { <mat-icon>chevron_right</mat-icon> }
+                      }
+                    </dd></div>
+                  </dl>
+                </div>
+
+                <div class="par-hero__acciones">
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="abrirForm()" [disabled]="formAbierto()"><mat-icon>add</mat-icon> Nueva versión</button>
+                  <button type="button" class="fin-btn" (click)="verEnPanel(d.definicion.clave)"><mat-icon>right_panel_open</mat-icon> Vista previa</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Resultado de crear/restaurar -->
+            @if (borrador(); as b) {
+              @if (b.estado === 'BORRADOR') {
+                <div class="fin-aviso fin-aviso--ok par-resultado">
+                  <mat-icon>task_alt</mat-icon>
+                  <span>Borrador <strong>v{{ b.version_num }}</strong> creado: {{ valor(b.valor, u) }} desde el {{ fecha(b.valid_from) }} ({{ nombreAlcance(b.alcance, b.alcance_ref) }}).
+                    Aún no rige: envíelo a aprobación.</span>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="enviarBorrador()" [disabled]="enviando()"><mat-icon>send</mat-icon> Enviar a aprobación</button>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="borrador.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+                </div>
+              } @else {
+                <div class="fin-aviso fin-aviso--info par-resultado">
+                  <mat-icon>how_to_reg</mat-icon>
+                  <span>La <strong>v{{ b.version_num }}</strong> está {{ nombreEstado(b.estado).toLowerCase() }}. Debe aprobarla otra persona (autor ≠ aprobador){{ d.definicion.critico ? '; por ser crítico necesita dos aprobaciones de personas distintas' : '' }}.</span>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="verBandeja()"><mat-icon>inbox</mat-icon> Ir a la bandeja</button>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="borrador.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+                </div>
+              }
+            }
+
+            <!-- Nueva versión -->
+            @if (formAbierto()) {
+              <section class="fin-card par-form">
+                <div class="fin-card__cab">
+                  <h3><mat-icon>add_circle</mat-icon> Nueva versión de {{ d.definicion.clave }}</h3>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formAbierto.set(false)" aria-label="Cerrar formulario"><mat-icon>close</mat-icon></button>
+                </div>
+                <div class="fin-card__cuerpo par-form__cuerpo">
+                  <div class="par-form__rejilla">
+                    <label class="fin-campo"><span>Alcance</span>
+                      <select class="fin-select" [ngModel]="form().alcance" (ngModelChange)="campo('alcance', $event)">
+                        @for (a of alcancesPermitidos(); track a) { <option [value]="a">{{ a === 'EMPRESA' ? 'Empresa · ' + (ctx.empresa()?.nombre_corto ?? '') : a === 'GRUPO' ? 'Grupo (todas las empresas)' : 'Global' }}</option> }
+                      </select>
+                    </label>
+                    <label class="fin-campo"><span>Rige desde *</span>
+                      <input type="date" class="fin-input" [ngModel]="form().valid_from" (ngModelChange)="campo('valid_from', $event)" /></label>
+                    <label class="fin-campo"><span>Hasta (opcional)</span>
+                      <input type="date" class="fin-input" [ngModel]="form().valid_to" (ngModelChange)="campo('valid_to', $event)" /></label>
+
+                    <div class="fin-campo par-form__valor">
+                      @if (d.definicion.tipo_dato !== 'JSON') { <span>Valor *</span> }
+                      @switch (d.definicion.tipo_dato) {
+                        @case ('BOOLEANO') {
+                          <div class="par-segmento" role="radiogroup" aria-label="Valor">
+                            <button type="button" role="radio" [attr.aria-checked]="form().valorBool" [class.activo]="form().valorBool" (click)="campo('valorBool', true)">Sí</button>
+                            <button type="button" role="radio" [attr.aria-checked]="!form().valorBool" [class.activo]="!form().valorBool" (click)="campo('valorBool', false)">No</button>
+                          </div>
+                        }
+                        @case ('JSON') {
+                          <app-fin-editor-parametro [clave]="d.definicion.clave" [texto]="form().valor" [propuesto]="d.efectivo.valor_propuesto"
+                            (textoChange)="campo('valor', $event)" (erroresChange)="erroresEditor.set($event)" />
+                        }
+                        @case ('FECHA') {
+                          <input id="par-nv-valor" type="date" class="fin-input" [ngModel]="form().valor" (ngModelChange)="campo('valor', $event)" />
+                        }
+                        @default {
+                          <div class="par-unidad">
+                            <input id="par-nv-valor" class="fin-input fin-input--num" autocomplete="off" [ngModel]="form().valor" (ngModelChange)="campo('valor', $event)"
+                                   [class.fin-input--error]="!!form().valor && !!errorValorNuevo()" />
+                            @if (u) { <span class="par-unidad__txt">{{ u }}</span> }
+                          </div>
+                        }
+                      }
+                      @if (d.definicion.tipo_dato !== 'JSON') {
+                        @if (previaValorNuevo(); as p) { <small class="fin-ayuda">Se guardará: <strong>{{ p }}</strong></small> }
+                        @else if (errorValorNuevo() && form().valor) { <small class="par-error">{{ errorValorNuevo() }}</small> }
+                      }
+                    </div>
+
+                    <label class="fin-campo"><span>Norma de soporte</span>
+                      <input class="fin-input" [ngModel]="form().norma" (ngModelChange)="campo('norma', $event)" placeholder="Decreto, resolución, artículo del E.T.…" /></label>
+                    <label class="fin-campo"><span>Artículo</span>
+                      <input class="fin-input" [ngModel]="form().articulo" (ngModelChange)="campo('articulo', $event)" /></label>
+                    <label class="fin-campo"><span>Enlace a la norma</span>
+                      <input class="fin-input" type="url" [ngModel]="form().url_norma" (ngModelChange)="campo('url_norma', $event)" placeholder="https://…" /></label>
+                    <label class="fin-campo par-form__motivo"><span>Motivo del cambio</span>
+                      <textarea class="fin-textarea" rows="2" [ngModel]="form().motivo" (ngModelChange)="campo('motivo', $event)" placeholder="Qué cambió y por qué (queda en el historial)"></textarea></label>
+                  </div>
+
+                  @if (solapes().length) {
+                    <div class="fin-aviso fin-aviso--info">
+                      <mat-icon>content_cut</mat-icon>
+                      <div>Al publicarse recortará estas vigencias del mismo alcance (no se borran, quedan como reemplazadas):
+                        <ul class="par-solapes">
+                          @for (s of solapes(); track s.v.id) {
+                            <li><strong>v{{ s.v.version_num }}</strong> {{ fecha(s.v.valid_from) }} → {{ s.v.valid_to ? fecha(s.v.valid_to) : 'sin fin' }} ({{ s.v.estado === 'PENDIENTE_VALIDACION' ? 'pendiente' : valor(s.v.valor, u) }}): {{ s.queda }}</li>
+                          }
+                        </ul>
+                      </div>
+                    </div>
+                  }
+                  @if (form().alcance !== 'EMPRESA') {
+                    <div class="fin-aviso fin-aviso--warn"><mat-icon>public</mat-icon><span>El alcance {{ form().alcance === 'GLOBAL' ? 'global' : 'de grupo' }} afecta a todas las empresas y solo lo puede proponer un administrador de Contabilidad.</span></div>
+                  }
+                  <p class="fin-ayuda par-form__regla"><mat-icon>verified_user</mat-icon> Se crea como <strong>borrador</strong>; al enviarlo a aprobación debe aprobarlo otra persona{{ d.definicion.critico ? ' y, por ser crítico, dos personas distintas' : '' }}. Solo entonces rige.</p>
+                  @if (errorForm()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+                </div>
+                <div class="fin-card__pie">
+                  <span class="fin-ayuda par-form__atajo"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+                  <button type="button" class="fin-btn" (click)="formAbierto.set(false)">Cancelar</button>
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="crearVersion()"
+                          [disabled]="!valorNuevo().ok || !form().valid_from || creando() || (d.definicion.tipo_dato === 'JSON' && erroresEditor().length > 0)">
+                    <mat-icon>{{ creando() ? 'hourglass_top' : 'save' }}</mat-icon> Crear borrador
+                  </button>
+                </div>
+              </section>
+            }
+
+            <!-- Línea de tiempo -->
+            <section class="fin-card">
+              <div class="fin-card__cab">
+                <h3><mat-icon>timeline</mat-icon> Línea de tiempo de vigencias</h3>
+                <label class="fin-check"><input type="checkbox" [checked]="verReemplazadas()" (change)="verReemplazadas.set($any($event.target).checked)" /> Reemplazadas</label>
+              </div>
+              <div class="fin-card__cuerpo">
+                @if (lineaTiempo(); as lt) {
+                  <div class="lt" role="img" [attr.aria-label]="'Vigencias de ' + d.definicion.clave">
+                    <div class="lt-fila lt-fila--eje">
+                      <div class="lt-nombre"></div>
+                      <div class="lt-pistas lt-eje">
+                        @for (m of lt.marcas; track m.izq) { <span class="lt-marca" [style.left.%]="m.izq">{{ m.texto }}</span> }
+                      </div>
+                    </div>
+                    @for (c of lt.carriles; track c.id) {
+                      <div class="lt-fila" [class.lt-fila--otra]="!c.actual">
+                        <div class="lt-nombre" [matTooltip]="c.etiqueta">{{ c.etiqueta }}</div>
+                        <div class="lt-pistas">
+                          @for (m of lt.marcas; track m.izq) { <span class="lt-guia" [style.left.%]="m.izq"></span> }
+                          <span class="lt-linea lt-linea--asof" [style.left.%]="lt.asOf"></span>
+                          @for (f of c.filas; track $index) {
+                            <div class="lt-pista" [attr.data-tipo]="f.tipo">
+                              @for (b of f.barras; track b.v.id) {
+                                <button type="button" class="lt-barra" [attr.data-tipo]="b.tipo" [class.lt-barra--abierta]="b.abiertaFin" [class.lt-barra--sel]="comparar().includes(b.v.id)"
+                                        [style.left.%]="b.izq" [style.width.%]="b.ancho" [matTooltip]="b.titulo" [attr.aria-label]="b.titulo" (click)="elegirBarra(b)">
+                                  @if (b.ancho >= 9) { <span>{{ b.etiqueta }}</span> }
+                                </button>
+                              }
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                  <div class="lt-leyenda">
+                    <span><i class="lt-muestra" data-tipo="vigente"></i> Vigente</span>
+                    <span><i class="lt-muestra" data-tipo="pendiente"></i> Pendiente de validación</span>
+                    <span><i class="lt-muestra" data-tipo="tramite"></i> Borrador / en aprobación</span>
+                    <span><i class="lt-muestra" data-tipo="reemplazada"></i> Reemplazada</span>
+                    <span><i class="lt-muestra lt-muestra--linea"></i> {{ asOf() === hoy ? 'Hoy' : 'Fecha consultada' }}</span>
+                    <span class="fin-ayuda">Clic en una barra para compararla.</span>
+                  </div>
+                } @else {
+                  <p class="fin-ayuda">Este parámetro aún no tiene versiones. Cree la primera con «Nueva versión».</p>
+                }
+              </div>
+            </section>
+
+            <!-- Historial y diff -->
+            <section class="fin-card">
+              <div class="fin-card__cab">
+                <h3><mat-icon>history</mat-icon> Historial <span class="fin-mute">({{ versiones().length }})</span></h3>
+                <div class="par-comparar">
+                  <span class="fin-ayuda">{{ comparar().length }} de 2 para comparar</span>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="compararVersiones()" [disabled]="comparar().length !== 2"><mat-icon>difference</mat-icon> Comparar</button>
+                </div>
+              </div>
+              @if (diferencia(); as df) {
+                <div class="par-diff">
+                  <div class="par-diff__cab">
+                    <strong>v{{ df.a.version }}</strong> <span class="fin-mute">({{ nombreEstado(df.a.estado) }})</span>
+                    <mat-icon>arrow_forward</mat-icon>
+                    <strong>v{{ df.b.version }}</strong> <span class="fin-mute">({{ nombreEstado(df.b.estado) }})</span>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="diferencia.set(null)" aria-label="Cerrar comparación"><mat-icon>close</mat-icon></button>
+                  </div>
+                  @for (c of df.cambios; track c.campo) {
+                    <div class="par-diff__fila">
+                      <span class="par-diff__campo">{{ c.campo }}</span>
+                      <span class="par-diff__antes">{{ valorDiff(c.campo, c.antes) }}</span>
+                      <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+                      <span class="par-diff__despues">{{ valorDiff(c.campo, c.despues) }}</span>
+                    </div>
+                  } @empty { <p class="fin-ayuda">Sin diferencias en valor, vigencia ni norma.</p> }
+                </div>
+              }
+              @if (errorDiff()) { <div class="fin-aviso fin-aviso--error par-margen"><mat-icon>error</mat-icon><span>{{ errorDiff() }}</span></div> }
+              <div class="fin-tabla-envoltura par-historial">
+                <table class="fin-tabla">
+                  <thead>
+                    <tr>
+                      <th><span class="par-oculto">Comparar</span></th><th>Versión</th><th>Alcance</th><th>Vigencia</th><th class="fin-cifra">Valor</th><th>Estado</th>
+                      <th>Norma y motivo</th><th>Propuso · aprobó</th><th><span class="par-oculto">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (v of historial(); track v.id) {
+                      <tr [id]="'par-v-' + v.id" [class.fin-fila--sel]="comparar().includes(v.id)" [class.par-vieja]="!!v.superseded_at || v.estado === 'RECHAZADO'">
+                        <td><input type="checkbox" [checked]="comparar().includes(v.id)" (change)="alternarComparar(v.id)" [attr.aria-label]="'Comparar la v' + v.version_num" /></td>
+                        <td class="fin-mono">v{{ v.version_num }}
+                          @if (v.origen_paquete) { <div class="par-sub" [matTooltip]="'Sembrada por el paquete ' + v.origen_paquete">semilla</div> }
+                          @if (v.restaura_version_id) { <div class="par-sub">restauración</div> }
+                        </td>
+                        <td>{{ nombreAlcance(v.alcance, v.alcance_ref) }}</td>
+                        <td class="fin-mono par-nowrap">{{ fecha(v.valid_from) }} → {{ v.valid_to ? fecha(v.valid_to) : 'sin fin' }}</td>
+                        <td class="fin-cifra"><strong>{{ v.estado === 'PENDIENTE_VALIDACION' ? '¿' + valor(v.valor_propuesto, u) + '?' : valor(v.valor, u) }}</strong></td>
+                        <td><span [class]="claseEstado(v.estado)">{{ nombreEstado(v.estado) }}</span></td>
+                        <td class="par-norma">
+                          {{ v.norma ?? '—' }}{{ v.articulo ? ' · ' + v.articulo : '' }}
+                          @if (v.url_norma) { <a class="fin-enlace" [href]="v.url_norma" target="_blank" rel="noopener" aria-label="Abrir la norma"><mat-icon class="par-icono-sm">open_in_new</mat-icon></a> }
+                          @if (v.motivo) { <div class="par-sub">{{ v.motivo }}</div> }
+                        </td>
+                        <td class="par-quien">
+                          <div>{{ v.autor ?? '—' }}</div>
+                          @if (v.aprobador) { <div class="par-sub"><mat-icon class="par-icono-sm">check</mat-icon>{{ v.aprobador }}</div> }
+                          @if (v.aprobador2) { <div class="par-sub"><mat-icon class="par-icono-sm">done_all</mat-icon>{{ v.aprobador2 }}</div> }
+                          <div class="par-sub">{{ fechaHora(v.recorded_at) }}</div>
+                        </td>
+                        <td class="par-acciones">
+                          @if (!v.superseded_at && v.estado === 'BORRADOR') {
+                            <button type="button" class="fin-btn fin-btn--sm" (click)="enviar(v)" [disabled]="ocupado() === v.id"><mat-icon>send</mat-icon> Enviar</button>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="rechazar(v)" matTooltip="Descartar" aria-label="Descartar borrador"><mat-icon>delete_outline</mat-icon></button>
+                          } @else if (!v.superseded_at && v.estado === 'EN_APROBACION') {
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="simularImpacto(v)" [disabled]="ocupado() === v.id" matTooltip="Recalcular contra el histórico, sin guardar nada"><mat-icon>query_stats</mat-icon> Impacto</button>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobar(v)" [disabled]="ocupado() === v.id"><mat-icon>check</mat-icon> Aprobar</button>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="rechazar(v)" matTooltip="Rechazar" aria-label="Rechazar"><mat-icon>block</mat-icon></button>
+                          } @else if (v.valor !== null && v.valor !== undefined && (!!v.superseded_at || v.estado === 'RECHAZADO')) {
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="restaurar(v)" matTooltip="Crear un borrador con este valor (rollback)"><mat-icon>restore</mat-icon> Restaurar</button>
+                          }
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="9"><div class="fin-vacio"><span>Sin versiones.</span></div></td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          }
+        }
+      </section>
+    </div>
+  } @else {
+    <!-- ══ Bandeja ═══════════════════════════════════════════════════════ -->
+    <section class="fin-card par-barra">
+      <label class="par-buscar">
+        <mat-icon>search</mat-icon>
+        <input id="par-filtro-bandeja" type="search" class="fin-input" placeholder="Filtrar por clave, nombre, norma o autor…" autocomplete="off"
+               [value]="filtroBandeja()" (input)="filtroBandeja.set($any($event.target).value)" aria-label="Filtrar la bandeja" />
+        <kbd>/</kbd>
+      </label>
+      <div class="par-reglas">
+        <span class="fin-chip fin-chip--info"><mat-icon>person_off</mat-icon> Autor ≠ aprobador</span>
+        <span class="fin-chip fin-chip--danger"><mat-icon>group</mat-icon> Críticos: 2 aprobadores distintos</span>
+        <span class="fin-chip fin-chip--warn"><mat-icon>fact_check</mat-icon> Validar también pasa por aprobación</span>
+      </div>
+    </section>
+    @if (errorBandeja()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorBandeja() }}</span></div> }
+    @if (cargandoBandeja() && !bandeja().length) {
+      <div class="fin-card fin-card__cuerpo par-esqueleto"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+    }
+
+    @for (s of seccionesBandeja(); track s.estado) {
+      @if (s.items.length || s.estado !== 'BORRADOR') {
+        <section class="par-seccion">
+          <header class="par-seccion__cab">
+            <h2><mat-icon>{{ s.icono }}</mat-icon> {{ s.titulo }} <span class="par-pestana__n" [class.par-pestana__n--warn]="s.items.length > 0">{{ s.items.length }}</span></h2>
+            <p class="fin-ayuda">{{ s.ayuda }}</p>
+          </header>
+          <div class="par-tarjetas">
+            @for (v of s.items; track v.id) {
+              @let u = unidadDe(v.clave);
+              <article class="fin-card par-tarjeta" [attr.data-estado]="v.estado">
+                <div class="par-tarjeta__cab">
+                  <button type="button" class="fin-enlace fin-mono par-tarjeta__clave" (click)="elegir(v.clave)" matTooltip="Ver el parámetro con su línea de tiempo">{{ v.clave }}</button>
+                  @if (esCritico(v.clave)) { <span class="fin-chip fin-chip--danger">Crítico</span> }
+                  <span class="fin-mono fin-mute">v{{ v.version_num }}</span>
+                </div>
+                <strong class="par-tarjeta__nombre">{{ nombreDe(v.clave) }}</strong>
+                <dl class="par-tarjeta__datos">
+                  <div><dt>{{ v.estado === 'PENDIENTE_VALIDACION' ? 'Valor propuesto' : 'Valor' }}</dt>
+                    <dd class="par-tarjeta__valor">{{ v.estado === 'PENDIENTE_VALIDACION' ? valor(v.valor_propuesto, u) : valor(v.valor, u) }}</dd></div>
+                  <div><dt>Vigencia</dt><dd class="fin-mono">{{ fecha(v.valid_from) }} → {{ v.valid_to ? fecha(v.valid_to) : 'sin fin' }}</dd></div>
+                  <div><dt>Alcance</dt><dd>{{ nombreAlcance(v.alcance, v.alcance_ref) }}</dd></div>
+                  <div class="par-tarjeta__ancho"><dt>Norma</dt><dd>{{ v.norma ?? 'Sin norma registrada' }}{{ v.articulo ? ' · ' + v.articulo : '' }}</dd></div>
+                  <!-- Quien firma un valor normativo ve de dónde sale y cuándo se consultó la fuente. -->
+                  <div class="par-tarjeta__ancho par-fuente"><dt>Fuente</dt>
+                    <dd>
+                      @if (v.url_norma) { <a class="fin-enlace par-fuente__url" [href]="v.url_norma" target="_blank" rel="noopener noreferrer">{{ v.url_norma }}</a> }
+                      @else { <span class="fin-mute">Sin enlace a la fuente</span> }
+                      <span class="par-fuente__fecha">{{ v.fecha_consulta ? 'Consultada el ' + fecha(v.fecha_consulta) : 'Sin fecha de consulta' }}</span>
+                      @if (v.url_original) { <span class="par-fuente__extra">Original: <a class="fin-enlace" [href]="v.url_original" target="_blank" rel="noopener noreferrer">{{ v.url_original }}</a></span> }
+                      @if (v.nota_fuente) { <span class="par-fuente__extra">Nota: {{ v.nota_fuente }}</span> }
+                      @if (v.fuentes_adicionales?.length) {
+                        <details class="par-fuente__mas"><summary>{{ v.fuentes_adicionales!.length }} fuente(s) adicional(es)</summary>
+                          <ul>
+                            @for (f of v.fuentes_adicionales!; track $index) {
+                              <li>{{ f.documento ?? 'Documento' }}
+                                @if (f.url) { · <a class="fin-enlace" [href]="f.url" target="_blank" rel="noopener noreferrer">{{ f.url }}</a> }
+                                @if (f.fecha_consulta) { · consultada el {{ fecha(f.fecha_consulta) }} }
+                              </li>
+                            }
+                          </ul>
+                        </details>
+                      }
+                    </dd>
+                  </div>
+                  @if (v.motivo) { <div class="par-tarjeta__ancho"><dt>Motivo</dt><dd>{{ v.motivo }}</dd></div> }
+                  <div class="par-tarjeta__ancho"><dt>Propuso</dt><dd>{{ v.autor ?? '—' }} · {{ fechaHora(v.recorded_at) }}</dd></div>
+                </dl>
+
+                @if (v.estado === 'EN_APROBACION') {
+                  <div class="par-aprob">
+                    @if (esCritico(v.clave)) {
+                      <span class="par-aprob__punto" [class.si]="!!v.aprobador"></span><span class="par-aprob__punto"></span>
+                      <span>{{ v.aprobador ? '1.ª aprobación: ' + v.aprobador + ' · falta una de otra persona' : 'Necesita dos aprobaciones de personas distintas' }}</span>
+                    } @else {
+                      <span class="par-aprob__punto"></span><span>Necesita una aprobación de alguien distinto de {{ v.autor ?? 'quien la propuso' }}</span>
+                    }
+                  </div>
+                }
+
+                @if (erroresTarjeta()[v.id]; as err) {
+                  <div class="fin-aviso fin-aviso--error"><mat-icon>block</mat-icon><span>{{ err }}</span></div>
+                }
+
+                @if (otroValor(); as o) {
+                  @if (o.id === v.id) {
+                    <div class="par-otro">
+                      <div class="fin-campo"><span>Valor validado</span>
+                        @switch (tipoDatoDe(v.clave)) {
+                          @case ('BOOLEANO') {
+                            <div class="par-segmento">
+                              <button type="button" [class.activo]="o.valorBool" (click)="campoOtro('valorBool', true)">Sí</button>
+                              <button type="button" [class.activo]="!o.valorBool" (click)="campoOtro('valorBool', false)">No</button>
+                            </div>
+                          }
+                          @case ('JSON') {
+                            <app-fin-editor-parametro [clave]="v.clave" [texto]="o.valor" [propuesto]="v.valor_propuesto"
+                              (textoChange)="campoOtro('valor', $event)" (erroresChange)="erroresEditorOtro.set($event)" />
+                          }
+                          @case ('FECHA') { <input type="date" class="fin-input" [ngModel]="o.valor" (ngModelChange)="campoOtro('valor', $event)" /> }
+                          @default {
+                            <div class="par-unidad">
+                              <input class="fin-input fin-input--num" [ngModel]="o.valor" (ngModelChange)="campoOtro('valor', $event)" />
+                              @if (u) { <span class="par-unidad__txt">{{ u }}</span> }
+                            </div>
+                          }
+                        }
+                      </div>
+                      @if (tipoDatoDe(v.clave) !== 'JSON') {
+                        @if (previaOtro(v); as p) { <small class="fin-ayuda">Se validará: <strong>{{ p }}</strong></small> }
+                        @else if (errorOtro(v); as er) { <small class="par-error">{{ er }}</small> }
+                      }
+                      <label class="fin-campo"><span>Norma</span><input class="fin-input" [ngModel]="o.norma" (ngModelChange)="campoOtro('norma', $event)" /></label>
+                      <!-- La fuente del paquete respalda el propuesto, no este valor: quien valida da la suya. -->
+                      <label class="fin-campo"><span>Enlace a la fuente de este valor</span>
+                        <input class="fin-input" type="url" [ngModel]="o.url" (ngModelChange)="campoOtro('url', $event)" placeholder="https://…" /></label>
+                      <label class="fin-campo"><span>Fecha de consulta</span>
+                        <input class="fin-input" type="date" [ngModel]="o.fecha" (ngModelChange)="campoOtro('fecha', $event)" /></label>
+                      <label class="fin-campo"><span>Motivo</span><input class="fin-input" [ngModel]="o.motivo" (ngModelChange)="campoOtro('motivo', $event)" placeholder="Soporte revisado" /></label>
+                      <div class="par-otro__acciones">
+                        <button type="button" class="fin-btn fin-btn--sm" (click)="otroValor.set(null)">Cancelar</button>
+                        <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="validarOtro(v)" [disabled]="!!errorOtro(v) || ocupado() === v.id || (tipoDatoDe(v.clave) === 'JSON' && erroresEditorOtro().length > 0)"><mat-icon>fact_check</mat-icon> Validar con este valor</button>
+                      </div>
+                    </div>
+                  }
+                }
+
+                <div class="par-tarjeta__acciones">
+                  @switch (v.estado) {
+                    @case ('EN_APROBACION') {
+                      @if (v.valor === null || v.valor === undefined) {
+                        <!-- Llegó de un paquete sin valor confirmado (se cruzó con una versión ya firmada): aprobar siempre falla. -->
+                        <span class="fin-ayuda">Llegó de un paquete sin valor confirmado: recházela y, si hace falta, registre el valor como versión nueva.</span>
+                      } @else {
+                        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="simularImpacto(v)" [disabled]="ocupado() === v.id" matTooltip="Recalcular contra el histórico, sin guardar nada"><mat-icon>query_stats</mat-icon> Impacto</button>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobar(v)" [disabled]="ocupado() === v.id"><mat-icon>check</mat-icon> Aprobar</button>
+                      }
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="rechazar(v)" [disabled]="ocupado() === v.id"><mat-icon>block</mat-icon> Rechazar</button>
+                    }
+                    @case ('PENDIENTE_VALIDACION') {
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="validarPropuesto(v)" [disabled]="ocupado() === v.id || v.valor_propuesto === null || v.valor_propuesto === undefined"
+                              [matTooltip]="v.valor_propuesto === null || v.valor_propuesto === undefined ? 'No hay valor propuesto: valide con otro valor' : ''">
+                        <mat-icon>fact_check</mat-icon> Validar con el propuesto
+                      </button>
+                      @if (otroValor()?.id !== v.id) {
+                        <button type="button" class="fin-btn fin-btn--sm" (click)="abrirOtroValor(v)"><mat-icon>edit</mat-icon> Otro valor…</button>
+                      }
+                    }
+                    @case ('BORRADOR') {
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="enviar(v)" [disabled]="ocupado() === v.id"><mat-icon>send</mat-icon> Enviar a aprobación</button>
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="rechazar(v)" [disabled]="ocupado() === v.id"><mat-icon>delete_outline</mat-icon> Descartar</button>
+                    }
+                  }
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma par-tarjeta__ver" (click)="verEnPanel(v.clave)" matTooltip="Vista previa del parámetro" aria-label="Vista previa del parámetro"><mat-icon>right_panel_open</mat-icon></button>
+                </div>
+              </article>
+            } @empty {
+              <div class="par-vacio"><mat-icon>done_all</mat-icon><span>{{ filtroBandeja() ? 'Nada coincide con el filtro.' : 'Nada pendiente aquí.' }}</span></div>
+            }
+          </div>
+        </section>
+      }
+    }
+  }
+</div>

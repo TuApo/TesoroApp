@@ -1,0 +1,129 @@
+/* Certificados de retención · solo tokens del tema (claro/oscuro); la hoja se imprime en blanco y negro. */
+
+/* ── Barra ──────────────────────────────────────────────────────────────── */
+.ce-barra { padding: 10px 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.ce-tipos { display: inline-flex; padding: 3px; gap: 3px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); max-width: 100%; }
+.ce-tipos button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--text-2); font: 600 13px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.ce-tipos button mat-icon { font-size: 17px; width: 17px; height: 17px; color: var(--muted); }
+.ce-tipos button.activo { background: var(--surface); color: var(--link); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.ce-tipos button.activo mat-icon { color: var(--primary); }
+.ce-tipos button:focus-visible { outline: none; box-shadow: var(--ring); }
+.ce-anio { display: inline-flex; align-items: center; gap: 8px; }
+.ce-anio span { font: 700 11.5px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ce-anio .fin-select { width: 110px; }
+
+/* ── KPI ────────────────────────────────────────────────────────────────── */
+.ce-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ce-kpi { cursor: default; min-width: 0; }
+.ce-kpi:hover { transform: none; }
+.ce-kpi .fin-kpi__nombre mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--muted); }
+.ce-kpi .fin-kpi__valor { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-kpi .fin-kpi__valor small { font-size: 15px; color: var(--muted); font-weight: 700; }
+.ce-kpi--ok { border-color: var(--ok-border); }
+.ce-kpi--ok .fin-kpi__valor { color: var(--ok-fg); }
+.ce-kpi--warn { border-color: var(--warn-border); }
+.ce-kpi--warn .fin-kpi__valor { color: var(--warn-fg); }
+
+/* ── Pestañas y tablas ──────────────────────────────────────────────────── */
+.ce-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.ce-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--muted); font: 600 13.5px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.ce-tabs button mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.ce-tabs button.activo { color: var(--link); border-bottom-color: var(--primary); }
+.ce-tabs button:focus-visible { outline: none; box-shadow: var(--ring); }
+.ce-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font: 700 11px var(--font-sans); }
+.ce-ayuda { margin: 0; }
+.ce-tercero { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ce-tercero small { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ce-emitido { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ce-emitido small { margin-left: 4px; }
+.ce-nowrap { white-space: nowrap; }
+
+/* ── Cajón del certificado (debajo del panel lateral del módulo) ─────────── */
+.ce-velo { position: fixed; inset: 0; z-index: 895; background: var(--overlay, rgba(15, 23, 42, .25)); }
+.ce-drill { position: fixed; top: 0; right: 0; bottom: 0; z-index: 896; width: min(900px, 100vw); display: flex; flex-direction: column; background: var(--surface-2);
+  border-left: 1px solid var(--border); box-shadow: var(--shadow-lg, -12px 0 40px rgb(0 0 0 / .2)); }
+.ce-drill__cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.ce-drill__tit { min-width: 0; }
+.ce-drill__cab small { font: 700 11px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ce-drill__cab h2 { margin: 2px 0 0; font: 800 18px/1.25 var(--font-sans); color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.ce-drill__acciones { display: flex; gap: 6px; align-items: center; flex: none; }
+.ce-drill__cuerpo { flex: 1; overflow-y: auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.ce-barra-vista { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ce-hueco { flex: 1; }
+.ce-esq { display: flex; flex-direction: column; gap: 10px; padding: 8px 0; }
+
+/* ── Hoja del certificado ───────────────────────────────────────────────── */
+.ce-hoja { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 28px 32px; display: flex; flex-direction: column;
+  gap: 18px; box-shadow: 0 1px 3px rgba(15, 23, 42, .06); font-size: 13.5px; }
+.ce-hoja--previa { background-image: repeating-linear-gradient(-45deg, transparent 0 22px, var(--surface-2) 22px 24px); }
+.ce-hoja__cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 14px; border-bottom: 2px solid var(--text); }
+.ce-hoja__cab h3 { margin: 0; font: 800 20px/1.2 var(--font-sans); color: var(--text); }
+.ce-hoja__cab p { margin: 4px 0 0; color: var(--text-2); }
+.ce-hoja__num { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; flex: none; }
+.ce-hoja__num strong { font-size: 16px; color: var(--text); }
+.ce-hoja__num span { font-size: 12px; color: var(--muted); }
+.ce-hash { font-size: 11px !important; }
+.ce-partes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ce-parte { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.ce-parte h4 { margin: 0 0 4px; font: 700 11px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ce-parte strong { font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
+.ce-parte span { color: var(--text-2); overflow-wrap: anywhere; }
+.ce-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ce-tabla th { text-align: left; font: 700 11px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 8px 8px; border-bottom: 1px solid var(--border-strong); }
+.ce-tabla th.fin-cifra { text-align: right; }
+.ce-tabla td { padding: 8px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.ce-tabla td small { display: block; font-size: 11px; color: var(--muted); }
+.ce-tabla tfoot td { font-weight: 800; border-top: 2px solid var(--text); border-bottom: 0; }
+.ce-meses summary { cursor: pointer; font: 700 12.5px var(--font-sans); color: var(--text-2); margin-bottom: 6px; }
+.ce-tabla--meses { font-size: 12.5px; }
+.ce-tabla--meses td { padding: 5px 8px; }
+.ce-hoja__pie { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--text-2); }
+.ce-hoja__pie p { margin: 0; }
+.ce-norma { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--warn-fg); margin-top: 4px !important; }
+.ce-norma mat-icon { font-size: 15px; width: 15px; height: 15px; flex: none; }
+
+/* ── Adaptación ─────────────────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .ce-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .ce-kpis { gap: 8px; }
+  .ce-kpi { padding: 12px; }
+  .ce-kpi .fin-kpi__valor { font-size: 19px; }
+  .ce-kpi .fin-kpi__nombre { font-size: 11px; }
+  .ce-tipos { width: 100%; }
+  .ce-tipos button { flex: 1; justify-content: center; padding: 0 8px; font-size: 12.5px; }
+  .ce-anio { width: 100%; justify-content: space-between; }
+  .fin-encabezado__acciones { width: 100%; }
+  .fin-encabezado__acciones .fin-btn:not(.fin-btn--icono) { flex: 1; }
+  .ce-drill__cuerpo { padding: 12px 10px 20px; }
+  .ce-hoja { padding: 16px 14px; }
+  .ce-hoja__cab { flex-direction: column; }
+  .ce-hoja__num { align-items: flex-start; text-align: left; }
+  .ce-partes { grid-template-columns: minmax(0, 1fr); }
+  .ce-tabla th, .ce-tabla td { padding: 6px 4px; }
+  .ce-drill__cab h2 { font-size: 16px; }
+}
+
+/*
+ * Impresión: la hoja se copia directo en <body> (clase .cert-impresion) y todo lo demás se oculta. La copia
+ * conserva los atributos de encapsulación, así que estas reglas le aplican; el blanco y negro es fijo.
+ */
+@media print {
+  ::ng-deep body.cert-imprimiendo > *:not(.cert-impresion) { display: none !important; }
+  ::ng-deep body.cert-imprimiendo { background: #fff !important; margin: 0; }
+  .ce-hoja.cert-impresion { display: flex; border: 0; box-shadow: none; border-radius: 0; padding: 4mm 6mm; margin: 0; background: #fff !important; color: #000;
+    font-size: 11pt; gap: 14pt; }
+  .cert-impresion .ce-hoja__cab { border-bottom-color: #000; }
+  .cert-impresion h3, .cert-impresion strong, .cert-impresion td, .cert-impresion th, .cert-impresion span, .cert-impresion p { color: #000 !important; }
+  .cert-impresion .ce-parte { border-color: #999; break-inside: avoid; }
+  .cert-impresion .ce-tabla th { border-bottom-color: #000; }
+  .cert-impresion .ce-tabla td { border-bottom-color: #bbb; }
+  .cert-impresion .ce-tabla tfoot td { border-top-color: #000; }
+  .cert-impresion .ce-meses summary { list-style: none; }
+  .cert-impresion .ce-meses summary::-webkit-details-marker { display: none; }
+  .cert-impresion .ce-norma { color: #333 !important; }
+  .cert-impresion tr { break-inside: avoid; }
+}

@@ -1,0 +1,106 @@
+<section class="os" aria-label="Origen y soporte del comprobante">
+  <header class="os__cab">
+    <h3><mat-icon>fact_check</mat-icon> Origen y soporte</h3>
+    <span class="os__sistema">{{ sistema() }}</span>
+  </header>
+
+  @if (cargando()) {
+    <div class="os__esq"><div class="fin-esqueleto" style="width: 60%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 80%"></div></div>
+  } @else if (error()) {
+    <div class="fin-aviso fin-aviso--warn"><mat-icon>link_off</mat-icon><span>{{ error() }} El comprobante sigue siendo válido; revise el origen más tarde.</span></div>
+  } @else {
+    @for (s of soportes(); track $index) {
+      <article class="os__tarjeta">
+        @if (s.heredado) { <p class="fin-aviso fin-aviso--info os__heredado"><mat-icon>history</mat-icon><span>Soporte heredado del comprobante original</span></p> }
+        <div class="os__doc">
+          <span class="os__ico" aria-hidden="true"><mat-icon>{{ s.icono }}</mat-icon></span>
+          <div class="os__doc-txt">
+            <strong>{{ s.titulo }}</strong>
+            @if (s.subtitulo) { <small>{{ s.subtitulo }}</small> }
+          </div>
+          @if (s.abrir) {
+            <button type="button" class="fin-btn fin-btn--sm os__abrir" (click)="abrir(s)">
+              <mat-icon>open_in_new</mat-icon> {{ s.abrir.etiqueta }}
+            </button>
+          }
+        </div>
+
+        @if (s.datos.length) {
+          <dl class="os__datos">
+            @for (d of s.datos; track d.etiqueta) {
+              <div><dt>{{ d.etiqueta }}</dt><dd [class.fin-mono]="d.mono" [attr.title]="d.completo ?? null">{{ d.valor }}</dd></div>
+            }
+          </dl>
+        }
+
+        @if (s.archivo; as a) {
+          <div class="os__archivo">
+            <mat-icon aria-hidden="true">description</mat-icon>
+            <div class="os__archivo-txt">
+              <span class="os__archivo-nom">{{ a.nombre }}@if (tamano(a.tamano); as t) { <small class="fin-mute"> · {{ t }}</small> }</span>
+              @if (a.sha256) {
+                <button type="button" class="os__sha fin-mono" (click)="copiar(a.sha256)" [matTooltip]="'SHA-256 ' + a.sha256 + ' · clic para copiar'"
+                        [attr.aria-label]="'Copiar la huella SHA-256 ' + a.sha256">sha256 {{ corto(a.sha256) }} <mat-icon>content_copy</mat-icon></button>
+              } @else {
+                <small class="fin-mute">sin huella registrada</small>
+              }
+            </div>
+            @if (a.descargar) {
+              <button type="button" class="fin-btn fin-btn--sm" (click)="a.descargar()"><mat-icon>download</mat-icon> Descargar</button>
+            } @else {
+              <small class="fin-mute os__sin-descarga">sin descarga en Contabilidad</small>
+            }
+          </div>
+        }
+
+        @if (s.aprobaciones; as ap) {
+          <div class="os__bloque">
+            <span class="os__etq">Aprobaciones</span>
+            @if (ap.requeridas !== null) {
+              <span class="fin-chip" [class.fin-chip--ok]="ap.hechas.length >= ap.requeridas" [class.fin-chip--warn]="ap.hechas.length < ap.requeridas">
+                {{ ap.hechas.length }} de {{ ap.requeridas }}
+              </span>
+            }
+            <ul class="os__lista">
+              @for (h of ap.hechas; track $index) {
+                <li><mat-icon>how_to_reg</mat-icon> {{ h.quien }}@if (h.accion) { <span> · {{ h.accion }}</span> }@if (h.cuando) { <span class="fin-mute"> · {{ fechaHora(h.cuando) }}</span> }</li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (s.nota) { <p class="fin-ayuda os__nota"><mat-icon>info</mat-icon> {{ s.nota }}</p> }
+      </article>
+    }
+  }
+
+  @if (reglaVersion() || parametros().length || reglas().length) {
+    <div class="os__bloque">
+      <span class="os__etq">Regla y parámetros aplicados</span>
+      @if (reglaVersion(); as rv) { <span class="fin-mono os__rv" [attr.title]="rv">versión {{ corto(rv) }}</span> }
+      @if (reglas().length) {
+        <p class="os__reglas">{{ reglas().length }} {{ reglas().length === 1 ? 'regla de contabilización' : 'reglas de contabilización' }} (concepto · tipo · personal)
+          <button type="button" class="fin-enlace" (click)="verReglas.set(!verReglas())" [attr.aria-expanded]="verReglas()">{{ verReglas() ? 'ocultar' : 'ver' }}</button></p>
+        @if (verReglas()) {
+          <ul class="os__lista os__lista--reglas">@for (r of reglas(); track r) { <li class="fin-mono">{{ r }}</li> }</ul>
+        }
+      }
+      @for (p of parametros(); track p.clave) {
+        <div class="os__param">
+          <button type="button" class="fin-enlace fin-mono" (click)="verParametro(p.clave)" [matTooltip]="'Ver el parámetro ' + p.clave">{{ p.clave }}</button>
+          <span>= {{ p.valor }}</span>
+          @if (p.norma) { <small class="fin-mute">{{ p.norma }}</small> }
+        </div>
+      }
+    </div>
+  }
+
+  @if (aprobacionesBitacora().length) {
+    <div class="os__bloque">
+      <span class="os__etq">Aprobaciones del comprobante</span>
+      <ul class="os__lista">
+        @for (b of aprobacionesBitacora(); track $index) { <li><mat-icon>how_to_reg</mat-icon> {{ b.actor }} <span class="fin-mute">· {{ fechaHora(b.occurred_at) }}</span></li> }
+      </ul>
+    </div>
+  }
+</section>

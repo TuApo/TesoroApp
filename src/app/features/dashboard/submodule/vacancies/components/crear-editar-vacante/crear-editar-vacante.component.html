@@ -35,7 +35,32 @@
     (que es el que TRAE empresa, dirección y temporal), luego la vacante, la
     vinculación, el reparto por municipio y por último las oficinas.
   -->
-  <form [formGroup]="vacanteForm" class="vac-form">
+  <!-- Aviso de obligatorios. Sale al pulsar Guardar con algo pendiente, se queda
+       pegado arriba mientras se baja por el formulario y se va vaciando a medida
+       que se llena. Cada ítem lleva al campo. -->
+  @if (intentoGuardar() && faltantes().length) {
+    <div class="vac-faltan" role="alert" aria-live="polite">
+      <div class="vac-faltan-head">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <strong>
+            {{ faltantes().length === 1 ? 'Falta 1 campo obligatorio' : 'Faltan ' + faltantes().length + ' campos obligatorios' }}
+          </strong>
+          <span>Están marcados en rojo. Pulsa uno para ir a él.</span>
+        </div>
+      </div>
+      <div class="vac-faltan-lista">
+        @for (f of faltantes(); track $index) {
+          <button type="button" class="vac-faltan-item" (click)="irAFaltante(f)">
+            @if (f.seccion) { <span class="vac-faltan-sec">{{ f.seccion }}</span> }
+            {{ f.etiqueta }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <form [formGroup]="vacanteForm" class="vac-form" [class.vac-intento]="intentoGuardar()">
 
     <!-- ══════════ 1 · Origen: temporal, empresa y centro de costo ══════════ -->
     <!--
@@ -230,11 +255,11 @@
           }
 
           <app-smart-select
-            label="Perfil vacante" icono="local_florist" [requerido]="true" [multiple]="true"
+            label="Producto finca" icono="local_florist" [multiple]="true"
             formControlName="area"
             [opciones]="areas"
-            placeholderBuscar="Buscar perfil…"
-            ayuda="Puedes elegir varios.">
+            placeholderBuscar="Buscar producto…"
+            ayuda="Opcional. Puedes elegir varios; si no aplica, deja «No aplica».">
           </app-smart-select>
 
           <mat-form-field>
@@ -353,8 +378,54 @@
             label="Tipo de contrato" icono="assignment" [requerido]="true"
             formControlName="tipo_contratacion"
             [opciones]="OPC_TIPO_CONTRATACION"
-            [ayuda]="rolSoloObraLabor ? 'Tu rol publica por Obra Labor.' : undefined">
+            [ayuda]="rolSoloObraLabor ? 'Tu rol publica por Obra Labor. Solo Gerencia y Administración cambian el tipo.' : undefined">
           </app-smart-select>
+
+          <!-- CONTRATACIÓN EXCEPCIONAL (V19_2): sin exámenes de ingreso ni ARL en
+               Selección. Exige la clase de riesgo ARL; el % es la tarifa inicial
+               del Decreto 1772/1994 y lo fija el backend desde la clase. -->
+          <div class="vac-excepcional" [class.vac-excepcional--activa]="esContratacionExcepcional">
+            <mat-checkbox formControlName="contratacion_excepcional" color="primary">
+              Contratación excepcional
+            </mat-checkbox>
+            <span class="vac-excepcional__ayuda">
+              Contrata sin los pasos de Exámenes de ingreso y ARL de Selección.
+            </span>
+            @if (esContratacionExcepcional) {
+              <mat-form-field class="vac-excepcional__clase">
+                <mat-label>Clase de riesgo ARL</mat-label>
+                <mat-icon matPrefix class="vac-icono">health_and_safety</mat-icon>
+                <mat-select formControlName="clase_riesgo_arl" required>
+                  @for (c of CLASES_RIESGO_ARL; track c.clase) {
+                    <mat-option [value]="c.clase">
+                      Clase {{ c.romano }} · Riesgo {{ c.riesgo }} · {{ c.porcentaje | number: '1.3-3' }} %
+                    </mat-option>
+                  }
+                </mat-select>
+                @if (porcentajeArlExcepcional !== null) {
+                  <mat-hint>Cotización ARL: {{ porcentajeArlExcepcional | number: '1.3-3' }} % (tarifa inicial)</mat-hint>
+                }
+                <mat-error>Elige la clase de riesgo ARL (1 a 5).</mat-error>
+              </mat-form-field>
+            }
+          </div>
+
+          <!-- SALARIO — obligatorio. Arranca en el mínimo del año (Parametrización
+               de vacantes › Salario mínimo) o en el del centro si su ficha trae uno, y
+               se puede cambiar: es el salario ACORDADO que la remisión pone en el
+               proceso y que imprimen el contrato y las fichas (número y letras). El
+               control guarda un entero limpio; el input solo lo muestra con puntos. -->
+          <mat-form-field>
+            <mat-label>Salario</mat-label>
+            <mat-icon matPrefix class="vac-icono">payments</mat-icon>
+            <input matInput type="text" inputmode="numeric" formControlName="salario" required
+                   (input)="formatSalary($event)" (blur)="onBlur($event)">
+            @if (vacanteForm.get('salario')?.hasError('required') || vacanteForm.get('salario')?.hasError('min')) {
+              <mat-error>El salario es obligatorio.</mat-error>
+            } @else {
+              <mat-hint>Mínimo {{ anioMinimo }}: {{ minimoSugeridoTexto }}. Editable si la vacante paga otro valor.</mat-hint>
+            }
+          </mat-form-field>
 
           <app-smart-select
             label="Requiere Experiencia" icono="workspace_premium" [requerido]="true"
@@ -642,27 +713,25 @@
                cargo + mes), así que va en solo lectura: se puede leer y copiar,
                pero editarlo aquí rompería su traza.
 
-               Va en UNA LÍNEA y a lo ancho de la fila, no en un textarea: es un
-               dato resuelto, no algo que se redacte, y un recuadro de dos líneas
-               lo hacía parecer editable y descuadraba la altura del resto de la
-               rejilla. Lo que no quepa se lee en el tooltip. -->
+               Se lee como una frase, «Descripción de la labor: …», con el rótulo
+               DELANTE del texto (pedido del 29-oct-2026). Como campo de Material el
+               rótulo flotaba montado sobre el borde y la nota del mes quedaba debajo;
+               es un dato resuelto, no algo que se redacte, así que no necesita
+               recuadro. El texto se parte en renglones en vez de cortarse, y el mes
+               de ingreso del que sale queda en el tooltip. -->
           @if (hayFechaIngreso) {
-            <mat-form-field class="vac-col-full">
-              <mat-label>Descripción de la labor</mat-label>
-              <mat-icon matPrefix class="vac-icono">assignment_turned_in</mat-icon>
-              <input matInput readonly
-                     formControlName="labor_descripcion_snapshot"
-                     [title]="laborResuelta"
-                     [placeholder]="avisoLabor ?? ''">
-              @if (avisoLabor) {
-                <mat-hint>{{ avisoLabor }}</mat-hint>
-              } @else {
-                <!-- El mes se nombra a propósito: es la respuesta a «¿de dónde
-                     sale este texto?» y deja ver de un vistazo que sigue a la
-                     fecha de ingreso y no a la de hoy. -->
-                <mat-hint>Labor de {{ mesIngreso }}, por la fecha de ingreso ({{ textoFechaIngreso }}).</mat-hint>
-              }
-            </mat-form-field>
+            <p class="vac-labor-linea vac-col-full"
+               [title]="laborResuelta ? 'Labor de ' + mesIngreso + ', por la fecha de ingreso (' + textoFechaIngreso + ').' : ''">
+              <mat-icon class="vac-icono">assignment_turned_in</mat-icon>
+              <span>
+                <strong class="vac-labor-rotulo">Descripción de la labor:</strong>
+                @if (laborResuelta) {
+                  {{ laborResuelta }}
+                } @else {
+                  <span class="vac-labor-pendiente">{{ avisoLabor }}</span>
+                }
+              </span>
+            </p>
           }
         </div>
       }

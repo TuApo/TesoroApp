@@ -1,0 +1,225 @@
+<div class="kiosco">
+  @if (previa) { <div class="banda-previa" role="status">Vista previa: no entrega turnos</div> }
+
+  <header class="cab">
+    <!-- Gesto de salida: sin apariencia de botón a propósito. -->
+    <div class="cab__logo" (pointerdown)="toqueLogo()">
+      @if (!logoRoto()) {
+        <img [src]="config()?.logo_url || 'logos/logo_alianza.svg'" alt="" draggable="false" (error)="logoRoto.set(true)">
+      } @else {
+        <span class="cab__logo-texto">TuApo</span>
+      }
+    </div>
+    <span class="cab__oficina">{{ config()?.oficina_nombre }}</span>
+  </header>
+
+  @switch (estadoCarga()) {
+    @case ('cargando') {
+      <main class="aviso"><h1 class="k-titulo">Un momento, por favor</h1></main>
+    }
+    @case ('recepcion') {
+      <main class="aviso"><h1 class="k-titulo">Pida su turno en recepción</h1></main>
+    }
+    @case ('inactivo') {
+      <main class="aviso">
+        <h1 class="k-titulo">Este kiosco no está activo. Pida su turno en recepción</h1>
+      </main>
+    }
+    @default {
+      @switch (paso()) {
+        @case ('sin_tramites') {
+          <main class="aviso">
+            <h1 class="k-titulo">Pida su turno en recepción</h1>
+            <p class="texto">En este momento no hay trámites aquí.</p>
+          </main>
+        }
+        @case ('bienvenida') {
+          <main class="aviso">
+            <h1 class="k-titulo">{{ config()?.mensaje_bienvenida || 'Bienvenido' }}</h1>
+            <button type="button" class="k-boton k-boton--primario k-boton--ancho" (click)="empezarBienvenida()">Tomar turno</button>
+          </main>
+        }
+        @case ('area') {
+          <main class="pregunta">
+            <ng-container [ngTemplateOutlet]="encabezado" [ngTemplateOutletContext]="{ $implicit: '¿A qué área viene?' }" />
+            <div class="tarjetas" [style.--columnas]="reparto().columnas">
+              @for (g of gruposVisibles(); track g.area.id) {
+                <button type="button" class="tarjeta" (click)="elegirArea(g)">
+                  <span class="tarjeta__barra" [style.background]="g.area.color || 'transparent'"></span>
+                  <span class="tarjeta__texto">
+                    <strong>{{ g.area.nombre }}</strong>
+                    @if (g.area.referencia) { <span>{{ g.area.referencia }}</span> }
+                  </span>
+                </button>
+              }
+            </div>
+          </main>
+        }
+        @case ('servicio') {
+          <main class="pregunta">
+            <ng-container [ngTemplateOutlet]="encabezado" [ngTemplateOutletContext]="{ $implicit: '¿Qué trámite?' }" />
+            <div class="tarjetas" [style.--columnas]="reparto().columnas">
+              @for (s of serviciosVisibles(); track s.id) {
+                <button type="button" class="tarjeta" (click)="elegirServicio(s)">
+                  <span class="tarjeta__barra" [style.background]="s.color || 'transparent'"></span>
+                  <span class="tarjeta__texto">
+                    <strong>{{ s.nombre }}</strong>
+                    @if (s.descripcion) { <span>{{ s.descripcion }}</span> }
+                  </span>
+                </button>
+              }
+            </div>
+          </main>
+        }
+        @case ('documento') {
+          <main class="con-teclado">
+            <div class="con-teclado__lado">
+              <ng-container [ngTemplateOutlet]="encabezado" [ngTemplateOutletContext]="{ $implicit: 'Digite su documento' }" />
+              <output class="pantallita" [class.pantallita--vacia]="!documento()">{{ documento() || 'Solo números' }}</output>
+              <div class="acciones">
+                <button type="button" class="k-boton k-boton--primario" [disabled]="!docCompleto()" (click)="continuarDocumento()">Continuar</button>
+                @if (!docObligatorio()) {
+                  <button type="button" class="k-boton" (click)="continuarSinDocumento()">Continuar sin documento</button>
+                }
+              </div>
+            </div>
+            <ng-container [ngTemplateOutlet]="teclado" />
+          </main>
+        }
+        @case ('preferencial') {
+          <main class="pregunta">
+            <ng-container [ngTemplateOutlet]="encabezado" [ngTemplateOutletContext]="{ $implicit: '¿Tiene atención preferencial?' }" />
+            <p class="texto">Personas mayores, con discapacidad, embarazadas o con niños de brazos.</p>
+            <div class="si-no">
+              <button type="button" class="k-boton k-boton--enorme" [disabled]="enviando()" (click)="responderPreferencial(true)">Sí</button>
+              <button type="button" class="k-boton k-boton--enorme" [disabled]="enviando()" (click)="responderPreferencial(false)">No</button>
+            </div>
+          </main>
+        }
+        @case ('enviando') {
+          <main class="aviso"><h1 class="k-titulo">Un momento, por favor</h1></main>
+        }
+        @case ('fallo') {
+          <main class="aviso">
+            <h1 class="k-titulo">Pida su turno en recepción</h1>
+            <p class="texto">No se pudo entregar su turno en este momento.</p>
+            <div class="acciones acciones--fila">
+              <button type="button" class="k-boton k-boton--primario" [disabled]="enviando()" (click)="reintentar()">Reintentar</button>
+              <button type="button" class="k-boton" (click)="reiniciar()">Volver al inicio</button>
+            </div>
+          </main>
+        }
+        @case ('rechazo') {
+          <main class="aviso">
+            <h1 class="k-titulo">No se pudo entregar el turno</h1>
+            <p class="texto">{{ rechazo() }}</p>
+            <div class="acciones acciones--fila">
+              <button type="button" class="k-boton k-boton--primario" (click)="elegirOtro()">{{ hayOtroTramite() ? 'Elegir otro trámite' : 'Volver' }}</button>
+              <button type="button" class="k-boton" (click)="reiniciar()">Empezar de nuevo</button>
+            </div>
+          </main>
+        }
+        @case ('tiquete') {
+          @if (tiquete(); as t) {
+            <main class="salida">
+              <div class="salida__ranura" aria-hidden="true"></div>
+              <div class="salida__ventana">
+                <article class="papel" [style.--largo]="t.codigo.length">
+                  @if (impresion() === 'previa') { <p class="papel__ejemplo">Ejemplo: no es un turno</p> }
+                  <p class="papel__oficina">{{ t.oficina_nombre }}</p>
+                  <p class="papel__codigo">{{ t.codigo }}</p>
+                  @if (areaTexto()) { <p class="papel__area">{{ areaTexto() }}</p> }
+                  <p class="papel__dato">{{ t.servicio_nombre }}</p>
+                  <p class="papel__dato">{{ delanteTexto() }}</p>
+                  @if (t.prioridad === 'PREFERENCIAL') { <p class="papel__dato">Atención preferencial</p> }
+                </article>
+              </div>
+              <div class="salida__pie">
+                @switch (impresion()) {
+                  @case ('imprimiendo') { <p class="salida__mensaje">Imprimiendo su turno</p> }
+                  @case ('impresa') { <p class="salida__mensaje">Tome su tiquete</p> }
+                  @case ('sin_impresion') {
+                    <p class="salida__mensaje salida__mensaje--anote">Anote su turno</p>
+                    <button type="button" class="k-boton k-boton--primario k-boton--ancho" (click)="reiniciar()">Listo</button>
+                  }
+                  @case ('previa') {
+                    <button type="button" class="k-boton k-boton--primario k-boton--ancho" (click)="reiniciar()">Listo</button>
+                  }
+                }
+              </div>
+            </main>
+          }
+        }
+      }
+
+      @if (esPregunta()) {
+        <nav class="pie">
+          @if (puedeAtras()) { <button type="button" class="k-boton" (click)="atras()">Atrás</button> }
+          @if (paginas() > 1) {
+            <button type="button" class="k-boton k-boton--primario pie__mas" (click)="verMas()">
+              {{ ultimaPagina() ? 'Volver a los primeros' : 'Ver más' }}
+            </button>
+          }
+          @if (!enInicio()) { <button type="button" class="k-boton pie__nuevo" (click)="reiniciar()">Empezar de nuevo</button> }
+        </nav>
+      }
+    }
+  }
+
+  @if (pinAbierto()) {
+    <div class="capa con-teclado" role="dialog" aria-modal="true" aria-label="Salida del kiosco">
+      <div class="con-teclado__lado">
+        <h1 class="k-titulo">Digite el PIN</h1>
+        <output class="pantallita pantallita--pin">{{ '•'.repeat(pin().length) }}</output>
+        @if (pinBloqueado()) {
+          <p class="texto" role="alert">Demasiados intentos. Espere {{ bloqueoRestante() }} s.</p>
+        } @else if (pinMensaje()) {
+          <p class="texto" role="alert">{{ pinMensaje() }}</p>
+        }
+        <div class="acciones">
+          <button type="button" class="k-boton k-boton--primario" [disabled]="!pin() || validandoPin() || pinBloqueado()" (click)="validarPin()">Entrar</button>
+          <button type="button" class="k-boton" (click)="cerrarPin()">Cancelar</button>
+        </div>
+      </div>
+      <ng-container [ngTemplateOutlet]="teclado" />
+    </div>
+  }
+
+  @if (avisoInactividad()) {
+    <div class="capa capa--aviso" role="alertdialog" aria-live="assertive">
+      <p class="capa__titulo">¿Sigue ahí? Toque la pantalla</p>
+      <p class="capa__cuenta">{{ restante() }}</p>
+    </div>
+  }
+
+  <!-- Solo existe para @media print: lo demás se oculta al imprimir. Nunca lleva el documento. -->
+  @if (tiquete(); as t) {
+    <div class="hoja">
+      <p class="hoja__oficina">{{ t.oficina_nombre }}</p>
+      <p class="hoja__codigo">{{ t.codigo }}</p>
+      @if (areaTexto()) { <p>{{ areaTexto() }}</p> }
+      <p>{{ t.servicio_nombre }}</p>
+      <p>{{ delanteTexto() }}</p>
+      <p class="hoja__hora">{{ horaImpresion() }}</p>
+    </div>
+  }
+</div>
+
+<ng-template #encabezado let-titulo>
+  <div class="encabezado">
+    @if (textoPaso(); as p) { <p class="encabezado__paso">{{ p }}</p> }
+    <h1 class="k-titulo">{{ titulo }}</h1>
+    @if (paso() === pasos()[0] && config()?.mensaje_bienvenida) { <p class="texto">{{ config()?.mensaje_bienvenida }}</p> }
+  </div>
+</ng-template>
+
+<ng-template #teclado>
+  <div class="teclado" role="group" aria-label="Teclado numérico">
+    @for (d of teclas; track d) {
+      <button type="button" class="tecla" (click)="tecla(d)">{{ d }}</button>
+    }
+    <button type="button" class="tecla tecla--accion" (click)="borrar()">Borrar</button>
+    <button type="button" class="tecla" (click)="tecla('0')">0</button>
+    <button type="button" class="tecla tecla--accion" (click)="limpiar()">Limpiar</button>
+  </div>
+</ng-template>

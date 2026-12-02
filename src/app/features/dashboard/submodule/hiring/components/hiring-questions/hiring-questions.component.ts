@@ -1,18 +1,25 @@
-import {  Component, OnInit, input, output, effect, inject, DestroyRef , ChangeDetectionStrategy, computed, signal } from '@angular/core';
+import { quedoEnEquipo } from '@/app/core/sync/contratacion/contratacion-offline.service';
+import {  Component, OnInit, input, output, effect, inject, DestroyRef , ChangeDetectionStrategy, computed, signal, untracked, ElementRef, ChangeDetectorRef } from '@angular/core';
 import { centroDeCostosDe } from '../../shared/contrato-campos';
-import { ParametrizacionVacantesService } from '../../../users/services/parametrizacion-vacantes/parametrizacion-vacantes.service';
+import { fondoCesantiasInicial, opcionesFondoCesantias } from '../../shared/fondo-cesantias';
 import {
-  EstadoCampo, estadoDeControl, esImporteValido, esPorcentajeValido,
+  EstadoCampo, estadoDeControl, esImporteValido, esPorcentajeValido, obligatorioVacio,
 } from '../../shared/completitud.util';
-import { AbstractControl, FormBuilder, FormGroup, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
+import { FormBuilder, FormGroup, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { firstValueFrom, merge, Observable } from 'rxjs';
+import { environment } from '@/environments/environment';
+import { firstValueFrom, merge, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { take } from 'rxjs/operators';
-import { startWith, map } from 'rxjs/operators';
+import { startWith } from 'rxjs/operators';
 import { SharedModule } from '@/app/shared/shared.module';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatDialog } from '@angular/material/dialog';
 import Swal from 'sweetalert2';
+import { esBloqueoExamen } from '../../pages/recruitment-pipeline/examen-medico.rules';
+import { validarVigencia } from '../../pages/recruitment-pipeline/examen-validacion.rules';
+import { esBloqueoArl, fechaCorta, fechasCoinciden, inicioArlCertificado, isoDia } from '../../pages/recruitment-pipeline/arl.rules';
+import { cursoDeDocumentos, esContratoHistorico, filtroOtroContrato } from '../../pages/recruitment-pipeline/contrato.rules';
 import { mensajeDeErrorLog } from '@/app/shared/utils/mensaje-error';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import type jsPDF from 'jspdf';
@@ -33,12 +40,12 @@ import { GestionDocumentalService } from '../../service/gestion-documental/gesti
 import { FarmsService } from '../../../farms/services/farms/farms.service';
 import { VacantesService } from '../../service/vacantes/vacantes.service';
 import {
+  CotejoHuellaCedula,
   ProcesoUpdateByDocumentRequest,
   RegistroProcesoContratacion,
 } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { SeleccionEstadoService } from '../../service/seleccion/seleccion-estado.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { TarjetasService } from '../../service/tarjetas.service';
 import { PositionsService } from '../../../positions/services/positions/positions.service';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
 import { DocumentosPaqueteComponent } from '../documentos-paquete/documentos-paquete.component';
@@ -47,12 +54,23 @@ import { FirmaDialogComponent } from '../firma/firma.dialog';
 import {
   VisorDocumentoComponent, VisorDocumentoData,
 } from '../../../nomina/components/visor-documento/visor-documento.component';
-import { avanceDeBanderas, avanceDeForm } from '../../shared/progreso.util';
-import { AutoGuardado } from '../../shared/auto-guardado';
+import { avanceDeBanderas, avanceDeForm } from '../../shared/progreso.util';import { AutoGuardado } from '../../shared/auto-guardado';
+import { SalarioMinimoService } from '../../service/salario-minimo/salario-minimo.service';
+import { SalarioMinimoVigencia, salarioAcordado } from '../generate-contracting-documents/salario.util';
+import {
+  anioAuxilio, auxilioGuardado, auxilioParaGuardar, auxilioTransporteDelAnio, esSi, textoAuxilio,
+} from './auxilio-transporte.util';
+import { avisoCcostosOtraTemporal, codigoTemporal, elegirFilaCentroCosto } from './centro-costo-temporal.util';
+import {
+  arlAlContratar, exencionArl, htmlArlAlContratar, htmlArlTrasCambioIngreso, llaveAvisoArl,
+} from './arl-fecha-ingreso.util';
 import { AutoGuardadoEstadoComponent } from '../auto-guardado-estado/auto-guardado-estado.component';
 import { HuellaCapturaService } from '../../service/huella/huella-captura.service';
 import { ArchivosBackendService } from '../../service/archivos/archivos-backend.service';
-import { HuellaError, OrigenHuella } from '../../service/huella/huella.model';
+import { HuellaError, MotivoNoDisponible, OrigenHuella } from '../../service/huella/huella.model';
+import { CedulaCamaraComponent } from '../cedula-camara/cedula-camara.component';
+import { CedulaCamaraService } from '../cedula-camara/cedula-camara.service';
+import { CedulaArmada, motivosNoValido } from '../cedula-camara/cedula-camara.util';
 
 type LocalFile = { file: File | string; fileName: string };
 type ServerDocInfo = {
@@ -71,7 +89,7 @@ type ServerDocInfo = {
   selector: 'app-hiring-questions',
   standalone: true,
   imports: [SharedModule, MatTabsModule, DocumentosPaqueteComponent, EmpalmeDocumentosComponent,
-    AutoGuardadoEstadoComponent],
+    AutoGuardadoEstadoComponent, CedulaCamaraComponent],
   templateUrl: './hiring-questions.component.html',
   styleUrls: ['./hiring-questions.component.css'],
 } )
@@ -96,9 +114,20 @@ export class HiringQuestionsComponent implements OnInit {
 
   /** La cédula ya está en el expediente (tipo 29, CEDULA). */
   readonly cedulaSubida = signal<boolean>(false);
+  /**
+   * Cédula para la que ya respondió el servidor (la de la cédula subida y la
+   * del mapa de huellas). Mientras no coincidan con la persona en pantalla, el
+   * bloqueo de la Entrevista no se decide: se está preguntando.
+   */
+  private readonly cedulaConsultada = signal<string | null>(null);
+  private readonly huellasConsultadas = signal<string | null>(null);
   /** Id del documento vigente en el tipo 29, para previsualizarlo. */
   readonly cedulaDocumentoId = signal<number | null>(null);
+  /** Miniatura pintable del documento de identidad (imagen o 1ª página del PDF). */
+  readonly cedulaMiniatura = signal<string | null>(null);
   readonly subiendoCedula = signal<boolean>(false);
+  /** Botón "Tomar con cámara": sube frente y reverso y el servidor arma la hoja al 150 %. */
+  private readonly cedulaCamara = inject(CedulaCamaraService);
   // ───────── Input con signals ─────────
   candidatoSeleccionado = input<any>(null);
   /**
@@ -126,6 +155,10 @@ export class HiringQuestionsComponent implements OnInit {
    * delante. El pipeline sabe con qué documento se buscó y lo baja aquí.
    */
   documentoBuscado = input<string | null>(null);
+
+  /** Tipo de documento de la ficha: con el número forma la identidad (ADR-010). */
+  readonly tipoDocDocs = computed<string | null>(() =>
+    String(this.candidatoSeleccionado()?.tipo_doc || '').trim() || null);
 
   /** La cédula con la que trabajan los dos sub-módulos de Documentos. */
   readonly cedulaDocs = computed<string>(() => {
@@ -179,10 +212,6 @@ export class HiringQuestionsComponent implements OnInit {
     traslado: 18,
     laboral1: 86, laboral2: 86,
   };
-
-  // Lista de tarjetas disponibles (objetos completos)
-  tarjetasDisponibles: any[] = [];
-  filteredTarjetas!: Observable<any[]>;
 
   // PDFs por empresa
   private readonly DOCS: Record<string, string> = {
@@ -247,16 +276,13 @@ export class HiringQuestionsComponent implements OnInit {
   private readonly vacantesService = inject(VacantesService);
   private readonly farmsService = inject(FarmsService);
   private readonly procesosService = inject(RegistroProcesoContratacion);
-  private readonly tarjetasService = inject(TarjetasService);
   private readonly positionsService = inject(PositionsService);
-  // Seguros funerarios por centro de costo. El servicio ya existía para el
-  // parametrizador; aquí solo se LEE (`segurosDeCentro`).
-  private readonly parametrizacion = inject(ParametrizacionVacantesService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly seleccionEstado = inject(SeleccionEstadoService);
   private readonly utilService = inject(UtilityServiceService);
   private readonly huellaSvc = inject(HuellaCapturaService);
+  private readonly cdr = inject(ChangeDetectorRef);
   /**
    * La ruta del archivo biometrico va por el gateway y EXIGE token: un
    * `<img src>` directo recibe 401 y la tarjeta se queda en blanco, que es
@@ -264,6 +290,57 @@ export class HiringQuestionsComponent implements OnInit {
    * cabecera y devuelve algo pintable.
    */
   private readonly archivos = inject(ArchivosBackendService);
+  private readonly salarioMinimoService = inject(SalarioMinimoService);
+  /** Para llevar el foco a la fecha de ingreso desde el "Corregir" de la ARL. */
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  // ───────── Auxilio de transporte y ruta: valor INFORMATIVO (2026-10-14) ─────────
+  /**
+   * Salario mínimo y auxilio por año (`db_admin.salario_minimo_vigencia`). `null` mientras
+   * carga; si falla, lista vacía y la pantalla dice "Sin configurar".
+   */
+  readonly vigenciasSalario = signal<SalarioMinimoVigencia[] | null>(null);
+
+  /**
+   * SI/NO del auxilio elegido A MANO en esta pantalla, por proceso. La vacante solo lo
+   * propone. Desde el 2026-11-09 la elección se GUARDA en el contrato
+   * (`ContratoCandidato.auxilio_transporte`, ms-hr V80_3) y lo guardado manda al cargar;
+   * esto queda de respaldo mientras el contrato siga en NULL (p. ej. si el guardado
+   * automático falló o está bloqueado).
+   */
+  private readonly auxilioElegido = new Map<string | number, string>();
+
+  /**
+   * Procesos cuya vacante cambió EN ESTA SESIÓN (Remisión): el SI/NO guardado era para la
+   * vacante anterior, así que se ignora y la nueva vuelve a proponer el suyo (ver `loadData`).
+   */
+  private readonly auxilioDeOtraVacante = new Set<string | number>();
+
+  /** El usuario cambió el SI/NO del auxilio: manda sobre la vacante para este proceso. */
+  elegirAuxilio(valor: string | null): void {
+    const id = this.procesoActual()?.id;
+    if (id != null && valor != null) {
+      this.auxilioElegido.set(id, valor);
+      // Lo que se guarde ahora ya es de la vacante actual.
+      this.auxilioDeOtraVacante.delete(id);
+    }
+  }
+
+  /** Auxilio de transporte mensual del año del contrato (o del actual), o `null`. */
+  get valorAuxilioMensual(): number | null {
+    const f = this.pagoTransporteForm;
+    const anio = anioAuxilio(f?.get('fechaContrato')?.value, f?.get('fechaIngreso')?.value);
+    return auxilioTransporteDelAnio(this.vigenciasSalario(), anio);
+  }
+
+  /** "$ 249.095" o "Sin configurar". */
+  get textoValorAuxilio(): string {
+    return textoAuxilio(this.valorAuxilioMensual);
+  }
+
+  get muestraValorAuxilio(): boolean {
+    return esSi(this.pagoTransporteForm?.get('auxilio_transporte')?.value);
+  }
 
   /**
    * El candidato quedó EN ESPERA de vacante o marcado NO APLICA (observación del
@@ -282,6 +359,34 @@ export class HiringQuestionsComponent implements OnInit {
 
     // Va aquí y no en `ngOnInit`: `effect()` exige contexto de inyección.
     this.vigilarIdentidad();
+
+    // Cada vez que cambia el documento vigente (otra persona, reemplazo, hoja
+    // ampliada recién armada) se rehace su miniatura.
+    effect(() => {
+      const id = this.cedulaDocumentoId();
+      untracked(() => { void this.cargarMiniaturaCedula(id); });
+    });
+    this.destroyRef.onDestroy(() => this.soltarMiniaturaCedula());
+
+    // ¿El correo de la persona rebotó? Se consulta cada vez que cambia la
+    // dirección: aquí es donde se comprueba el correo, y un "Comprobar correo"
+    // que nunca llega se explica con el rebote.
+    effect(() => {
+      const correo = this.correoDe();
+      untracked(() => this.consultarRebote(correo));
+    });
+
+    // Hoja al 150 % armada con la cámara desde OTRO sitio (p. ej. la ficha en
+    // Selección): sin esto la tarjeta seguía en "Sin subir" porque la cédula ya
+    // estaba "revisada". Se ignora lo anunciado antes de abrir esta pestaña.
+    const armadaAlAbrir = this.cedulaCamara.ultimaArmada();
+    effect(() => {
+      const a = this.cedulaCamara.ultimaArmada();
+      if (!a || a === armadaAlAbrir) return;
+      untracked(() => {
+        if (a.cedula === (this.cedulaDe() ?? '')) this.marcarCedula(a.id);
+      });
+    });
   }
 
   /**
@@ -294,38 +399,249 @@ export class HiringQuestionsComponent implements OnInit {
     () => `${this.cedulaDocs()}|${this.procesoId() ?? ''}`,
   );
 
+  /** Proceso de la última entrevista: el mismo que escribe `cargarPagoTransporte`. */
+  private readonly procesoActual = computed<any>(() => {
+    const cand = this.candidatoSeleccionado();
+    const ent0 = Array.isArray(cand?.entrevistas) ? cand.entrevistas[0] : null;
+    return ent0?.proceso ?? null;
+  });
+
+  /** Vacante del grupo de pago F (foráneos): solo se exige la firma de sus documentos (ms-hr). */
+  readonly esGrupoForaneos = computed<boolean>(() => this.procesoActual()?.examen_bloqueo?.grupo_foraneos === true);
+
+  /** Ya se pulsó "Contratar" (o se contrató antes): el botón da paso al estado. */
+  readonly yaContratado = computed<boolean>(() => this.procesoActual()?.contratado === true);
+
+  readonly codigoContratoActual = computed<string>(() => {
+    const p = this.procesoActual();
+    return String(p?.contrato_codigo ?? p?.contrato?.codigo_contrato ?? '').trim();
+  });
+
+  readonly contratando = signal(false);
+
+  /** Nombre visible de los obligatorios de "Pago y Transporte", para decir qué falta. */
+  private static readonly ETIQUETA_CAMPO: Record<string, string> = {
+    fechaIngreso: 'Fecha de ingreso',
+    horasExtras: 'Horas extras',
+    Ccostos: 'Ccostos',
+    subCentroCostos: 'Sub centro de costos',
+    grupo: 'Grupo (viene de la requisición: complétalo editando la vacante)',
+    categoria: 'Clasificador 2 · Categoría',
+    operacion: 'Clasificador 3 · Operación',
+    sublabor: 'Clasificador 4 · Sublabor',
+    auxilio_transporte: 'Auxilio de transporte',
+    usaRuta: '¿Usa ruta?',
+    cesantias: 'Fondo de cesantías (AFC)',
+  };
+
+  /**
+   * Obligatorios de "Pago y Transporte" sin responder (o con un valor inválido), más las
+   * preguntas al usuario de la Remisión: se miran en el contrato GUARDADO porque aquí ya
+   * no tienen casilla. Los Exámenes de ingreso ya las exigen, pero a quien llegó a
+   * Contratación antes del 29-oct se le pueden haber quedado sin responder.
+   */
+  camposFaltantes(): string[] {
+    // Grupo F (foráneos, 2026-11-30): «solo requieren la firma de sus documentos». Lo que se haya
+    // llenado se guarda igual; para contratar no se exige nada más (lo dice ms-hr en examen_bloqueo).
+    if (this.esGrupoForaneos()) return [];
+    const controles = this.pagoTransporteForm?.controls ?? {};
+    const faltan = Object.keys(controles)
+      .filter(k => controles[k].enabled && controles[k].invalid)
+      .map(k => HiringQuestionsComponent.ETIQUETA_CAMPO[k] ?? k);
+    const contr = this.procesoActual()?.contrato;
+    const hay = (x: unknown) => String(x ?? '').trim() !== '';
+    const enRemision = (dato: string) => `${dato} (en Selección › Remisión)`;
+    if (!hay(contr?.forma_de_pago)) faltan.push(enRemision('Forma de pago'));
+    if (!hay(contr?.numero_para_pagos)) faltan.push(enRemision('Número de cuenta / tarjeta'));
+    if (typeof contr?.seguro_funerario !== 'boolean') faltan.push(enRemision('Seguro funerario'));
+    return faltan;
+  }
+
+  /**
+   * Botón "Contratar": lo ÚNICO que marca a la persona como contratada.
+   *
+   * El guardado automático va guardando cada respuesta, pero contratar es una
+   * decisión: antes bastaba con que el formulario quedara válido para que un
+   * guardado automático contratara con media ficha sin llenar. Ahora se exige el
+   * formulario completo y una confirmación, y recién ahí se marca contratado y se
+   * pide el código de contrato.
+   */
+  async contratar(): Promise<void> {
+    if (this.contratando() || this.yaContratado()) return;
+    if (this.bloqueadoPorEspera()) return;
+
+    const faltan = this.camposFaltantes();
+    if (faltan.length) {
+      this.pagoTransporteForm.markAllAsTouched();
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Faltan datos para contratar',
+        html: `<ul style="text-align:left;margin:0;padding-left:20px">${
+          faltan.map(f => `<li>${escaparHtml(f)}</li>`).join('')}</ul>`,
+        confirmButtonText: 'Ok',
+      });
+      return;
+    }
+
+    const cand = this.candidatoSeleccionado();
+    const nombre = [cand?.primer_nombre, cand?.segundo_nombre, cand?.primer_apellido, cand?.segundo_apellido]
+      .map(x => String(x ?? '').trim()).filter(Boolean).join(' ');
+    const fi = this.pagoTransporteForm.get('fechaIngreso')?.value;
+    const fechaIngreso = fi ? new Date(fi).toISOString().split('T')[0] : '';
+    // ARL (novedad 8, 2026-11-10): la fecha de ingreso y la de inicio de la ARL, lado a
+    // lado. Se compara la MISMA fecha que se manda (`contrato_detalle.fecha_ingreso`), que
+    // es la que mira ms-hr. Distintas en un proceso al que la regla aplica sin salto =
+    // ms-hr respondería 409 ARL_REQUERIDA: no se ofrece contratar, solo "Corregir". Si el
+    // proceso está exento (excepcional, anterior al corte o salto de un ADMIN) se avisa y
+    // se deja seguir. Sin ARL solo se avisa: ese bloqueo, si aplica, lo da ms-hr.
+    const proc = this.procesoActual();
+    const arl = arlAlContratar(proc, fechaIngreso);
+    const contratable = !arl.bloquea;
+    const noCoincide = arl.estado === 'no_coincide';
+    // Vigencia del examen médico (novedad 2026-11-11): más de 14 días entre el examen y
+    // esta fecha de ingreso, antes o después, es alarma. No bloquea: se ve aquí y en Exámenes.
+    const vigencia = validarVigencia(proc?.examen_medico?.fecha_examen, fechaIngreso ? { fecha: fechaIngreso, origen: 'CONTRATO' } : null);
+    const alarmaExamen = vigencia.nivel === 'ALERTA';
+    // El nombre y el documento se muestran para que quien contrata se los pregunte a la
+    // persona y confirme que es ella antes de marcarla como contratada.
+    const r = await Swal.fire({
+      icon: arl.bloquea ? 'error' : (noCoincide || arl.estado === 'sin_arl' || alarmaExamen) ? 'warning' : 'question',
+      title: arl.bloquea ? 'No se puede contratar todavía' : 'Preguntar los siguientes datos',
+      html: `<p style="margin:0 0 6px">Nombre: <b>${escaparHtml(nombre || 'Sin nombre')}</b></p>`
+        + `<p style="margin:0 0 6px">Número de documento: <b>${escaparHtml(String(cand?.tipo_doc || 'CC'))}`
+        + ` ${escaparHtml(String(cand?.numero_documento ?? ''))}</b></p>`
+        + htmlArlAlContratar(arl, proc)
+        + (alarmaExamen
+          ? `<p style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600">`
+            + `⏰ Examen médico: ${escaparHtml(vigencia.texto)}</p>`
+          : '')
+        + (contratable
+          ? `<p style="margin:10px 0 0;font-size:.9em;opacity:.8">Queda marcada como contratada y se le asigna el código de contrato.</p>`
+          : ''),
+      // Bloqueado: el único botón es "Corregir" (contratar acabaría en el 409).
+      showConfirmButton: contratable,
+      showCancelButton: true,
+      confirmButtonText: noCoincide ? 'Contratar de todas formas' : 'Sí, contratar',
+      cancelButtonText: noCoincide ? 'Corregir' : 'Cancelar',
+      reverseButtons: true,
+      focusCancel: true,
+      // "Corregir" lleva el foco a la fecha de ingreso: que Swal no lo devuelva al botón.
+      returnFocus: !noCoincide,
+    });
+    if (!r.isConfirmed || !contratable) {
+      if (noCoincide && r.dismiss === Swal.DismissReason.cancel) this.irAFechaIngreso();
+      return;
+    }
+
+    // Lo pendiente del guardado automático va incluido en esta escritura, y la
+    // que esté en vuelo se deja terminar para no cruzar dos PATCH del mismo proceso.
+    this.autoPago.cancelar();
+    this.contratando.set(true);
+    try {
+      await this.autoPago.esperar();
+      await this.cargarPagoTransporte();
+    } finally {
+      this.contratando.set(false);
+    }
+  }
+
+  /** "Corregir" de la ARL: lleva a la fecha de ingreso (misma pestaña que "Contratar"). */
+  private irAFechaIngreso(): void {
+    this.pagoTransporteForm.get('fechaIngreso')?.markAsTouched();
+    const input = this.host.nativeElement.querySelector<HTMLInputElement>('input[formcontrolname="fechaIngreso"]');
+    input?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    input?.focus();
+  }
+
+  /** Último aviso de "no coincide con la ARL" (ver `llaveAvisoArl`): uno por cambio. */
+  private ultimoAvisoArl: string | null = null;
+
+  /**
+   * Fecha de ingreso cambiada A MANO: `(dateChange)` del calendario, que sale al elegir
+   * un día o al salir del campo (o Enter) tras escribirla. No cuelga de `valueChanges`:
+   * escribiendo, cada tecla emite una fecha a medias ("1" ya es una fecha para el
+   * navegador) y salía un aviso por tecla; y los parches del código no son un cambio.
+   *
+   * ARL (V74): la fecha de ingreso debe ser la de inicio de afiliación.
+   *  - Sin contratar: aviso corto. Al contratar lo repite la confirmación y, si la regla
+   *    aplica, ms-hr lo bloquea con 409 ARL_REQUERIDA.
+   *  - Ya contratada (novedad 8, 2026-11-10): ms-hr solo compara al PASAR a contratado,
+   *    así que la nueva fecha se guarda sin mirar la ARL. Se avisa con un modal, con las
+   *    dos fechas, que hay que volver a cargar la ARL con la nueva.
+   * Una vez por cambio: la misma fecha otra vez (o la recarga del guardado automático)
+   * no repite el aviso.
+   */
+  alCambiarFechaIngreso(): void {
+    const proc = this.procesoActual();
+    // Solo con certificado cargado: desde el 2026-11-11 no es obligatorio.
+    const inicio = inicioArlCertificado(proc);
+    const ingreso = this.pagoTransporteForm.get('fechaIngreso')?.value;
+    const llave = llaveAvisoArl(proc?.id, inicio, ingreso);
+    if (!llave) { this.ultimoAvisoArl = null; return; }
+    if (llave === this.ultimoAvisoArl) return;
+    this.ultimoAvisoArl = llave;
+
+    if (this.yaContratado()) {
+      void Swal.fire({
+        icon: 'warning',
+        title: 'La ARL ya no coincide con la fecha de ingreso',
+        html: htmlArlTrasCambioIngreso(ingreso, inicio),
+        confirmButtonText: 'Entendido',
+      });
+      return;
+    }
+    const exencion = exencionArl(proc);
+    const exento = exencion !== null && exencion !== 'ninguna';
+    void Swal.fire({
+      icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 7000,
+      title: 'No coincide con la ARL',
+      text: `La fecha de ingreso (${fechaCorta(isoDia(ingreso))}) no es la de inicio de afiliación a la ARL `
+        + `(${fechaCorta(inicio)}). ${exento ? 'Revísala antes de contratar.' : 'No se podrá contratar así.'}`,
+    });
+  }
+
+  /** Inicio de la ARL ('DD/MM/AAAA') si no coincide con la fecha de ingreso en pantalla; si no, null. */
+  inicioArlDistinto(): string | null {
+    const inicio = inicioArlCertificado(this.procesoActual());
+    const ingreso = this.pagoTransporteForm?.get('fechaIngreso')?.value;
+    return fechasCoinciden(inicio, ingreso) === false ? fechaCorta(inicio) : null;
+  }
+
   // ───────── Ciclo de vida ─────────
   // ── Grupo de pago: lo trae la REQUISICIÓN ─────────────────────────────────
   // Antes se elegía aquí (y antes de eso era texto libre prellenado con `centros_costos.grupo`,
   // donde 826 de 1.041 centros dicen "GRUPO 1"). Ahora manda la vacante: de su grupo salen las
   // fechas de pago y el casino que imprime el contrato, así que este campo solo lo muestra.
   //
-  // Ya no se pide el catálogo de grupos: sin desplegable no hay nada que llenar con él.
+  // Aquí NO se elige nunca (el usuario, 2026-10-29: "el grupo viene acorde a la requisición
+  // que se selecciona en la remisión"). Si la requisición no lo trae —las de Tu Alianza
+  // hasta el 29-oct, que Crear Vacante publicaba sin grupo— se completa EDITANDO la vacante,
+  // y al recargar llega aquí.
 
-  grupoVacante = '';
+  /** Grupo que trae la vacante. Signal: la ayuda depende de él y la ficha es OnPush. */
+  readonly grupoVacante = signal('');
 
   /**
    * Ayuda bajo el campo: de dónde sale el valor.
    *
    * El grupo decide las fechas de pago y el casino que imprime el contrato, y los dos textos
    * los congela la VACANTE. Por eso aquí no se elige: se muestra.
-   *
-   * Cuando la vacante no trae grupo —las de antes de esta parametrización, y todas mientras
-   * ms-automation no guarde el suyo— se dice, en vez de dejar un hueco sin explicación. Si
-   * hay algo guardado de antes, se conserva y se avisa de que no viene de la requisición.
    */
   get ayudaGrupo(): string {
+    const deVacante = this.grupoVacante();
+    if (deVacante) return `Viene de la requisición (${deVacante}).`;
     const actual = String(this.pagoTransporteForm?.get('grupo')?.value ?? '').trim();
-    if (this.grupoVacante) return `Viene de la requisición (${this.grupoVacante}).`;
-    if (actual) return 'Guardado antes; la requisición todavía no trae grupo.';
-    return 'Lo define la requisición: se llena solo cuando la vacante lleva su grupo.';
+    if (actual) return 'Guardado antes; la requisición no trae grupo.';
+    return 'La requisición no trae grupo: agrégalo editando la vacante.';
   }
 
   ngOnInit(): void {
     this.initForms();
     this.autoPago.vigilar(this.pagoTransporteForm, this.destroyRef);
-    this.setupFormaPagoValidation(); // ← aplica validación dinámica CO
-    this.loadTarjetas();
+    // Valor informativo del auxilio (y de la ruta). Si no carga, "Sin configurar".
+    this.salarioMinimoService.vigencias()
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(v => this.vigenciasSalario.set(Array.isArray(v) ? v : []));
     // Consentimiento: autocompletar UserAgent
     this.huellaForm.patchValue({ userAgent: navigator.userAgent });
 
@@ -333,21 +649,20 @@ export class HiringQuestionsComponent implements OnInit {
     // de fallar al pulsarlo. No bloquea el arranque de la pantalla.
     void this.refrescarFormaCaptura();
 
-    this.filteredTarjetas = this.pagoTransporteForm.get('numeroIdentificacion')!.valueChanges.pipe(
-      startWith(''),
-      map(value => this._filterTarjetas(value || '')),
-    );
-
     // La labor de la base cambia con el MES de ingreso, así que si se corrige
     // la fecha hay que reproponerla.
     this.pagoTransporteForm.get('fechaIngreso')?.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.sugerirDescripcionObra());
 
+    // ARL (V74): si quien contrata cambia la fecha de ingreso y deja de coincidir con
+    // la de inicio de afiliación, se avisa en el acto. Ya no cuelga de aquí: lo hace
+    // `alCambiarFechaIngreso`, desde el `(dateChange)` del campo (un aviso por cambio,
+    // no uno por tecla).
+
     // Avance de los cinco sub-pasos para el rail del pipeline. Se escucha
-    // también `statusChanges`: los obligatorios de Pago y Transporte cambian
-    // con la forma de pago (Daviplata no pide tarjeta ni contraseña), y eso
-    // mueve el denominador, no solo el numerador.
+    // también `statusChanges`: un obligatorio puede pasar a válido sin que cambie
+    // su valor, y eso mueve el numerador.
     merge(
       this.pagoTransporteForm.valueChanges, this.pagoTransporteForm.statusChanges,
       this.datosObraForm.valueChanges,
@@ -383,6 +698,14 @@ export class HiringQuestionsComponent implements OnInit {
     return HiringQuestionsComponent.NOMBRE_DOCUMENTO[tipo] ?? `Documento de identidad (${tipo})`;
   });
 
+  /**
+   * "Tomar con cámara" pide frente y reverso de una tarjeta (cédula, CE, PPT…) y
+   * las pone al 150 % en carta. El pasaporte es una libreta de otro tamaño: para
+   * él solo queda subir el archivo.
+   */
+  readonly cedulaConCamara = computed<boolean>(() =>
+    String(this.candidatoSeleccionado()?.tipo_doc || 'CC').trim().toUpperCase() !== 'PA');
+
   /** Última cédula para la que se miró el expediente, para no repetir. */
   private cedulaRevisada: string | null = null;
 
@@ -398,6 +721,9 @@ export class HiringQuestionsComponent implements OnInit {
       const cand = this.candidatoSeleccionado();
       this.nav.biometria();
       this.cedulaSubida();
+      this.huellasGuardadas();
+      this.cedulaConsultada();
+      this.huellasConsultadas();
       this.publicarAvances();
 
       // ¿La cédula ya está en el expediente? Sin preguntarlo, la tarjeta decía
@@ -407,18 +733,22 @@ export class HiringQuestionsComponent implements OnInit {
       this.cedulaRevisada = ced;
       this.cedulaSubida.set(false);
       this.cedulaDocumentoId.set(null);
-      this.docSvc.getDocuments(ced, HiringQuestionsComponent.TIPO_CEDULA)
+      // Pareja (tipo, número) de la ficha (ADR-010): no se mezcla con otra persona del mismo número.
+      const tipoDoc = String(cand?.tipo_doc || '').trim() || null;
+      this.docSvc.getDocuments(ced, HiringQuestionsComponent.TIPO_CEDULA, undefined, undefined, tipoDoc)
         .pipe(take(1), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (r: any) => {
             const lista = Array.isArray(r) ? r : (r?.results ?? []);
             if (lista.length > 0) this.marcarCedula(lista[0]?.id);
+            this.cedulaConsultada.set(ced);
             // Se pregunta SIEMPRE, no solo con el tipo vacío: si las caras del
             // formulario son más nuevas que lo que hay, el backend lo rehace; si
             // no, devuelve el vigente sin tocar nada.
-            this.armarCedulaAmpliada(ced);
+            this.armarCedulaAmpliada(ced, tipoDoc);
           },
-          error: () => { /* si falla, se queda en "sin subir": no se inventa */ },
+          // Si falla, se queda en "sin subir": no se inventa.
+          error: () => this.cedulaConsultada.set(ced),
         });
     });
   }
@@ -428,8 +758,8 @@ export class HiringQuestionsComponent implements OnInit {
    * ampliada al 150% y la deja en el tipo 29. Cubre a quien llenó el formulario
    * antes de que se armara sola, o a quien tenía un documento más viejo.
    */
-  private armarCedulaAmpliada(ced: string): void {
-    this.docSvc.armarCedulaAmpliada(ced)
+  private armarCedulaAmpliada(ced: string, tipoDoc: string | null): void {
+    this.docSvc.armarCedulaAmpliada(ced, tipoDoc)
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
@@ -447,6 +777,69 @@ export class HiringQuestionsComponent implements OnInit {
     this.cedulaSubida.set(true);
   }
 
+  /** `blob:` de la miniatura vigente, para liberarlo al cambiarla. */
+  private miniaturaBlobUrl: string | null = null;
+
+  private soltarMiniaturaCedula(): void {
+    if (this.miniaturaBlobUrl) URL.revokeObjectURL(this.miniaturaBlobUrl);
+    this.miniaturaBlobUrl = null;
+    this.cedulaMiniatura.set(null);
+  }
+
+  /**
+   * Miniatura del documento de identidad: la imagen tal cual o la primera
+   * página del PDF (la hoja con las dos caras). Si no se puede pintar, la
+   * tarjeta se queda con el recuadro "Ver documento" de siempre.
+   */
+  private async cargarMiniaturaCedula(id: number | null): Promise<void> {
+    this.soltarMiniaturaCedula();
+    if (id == null || typeof document === 'undefined') return;
+    const r = await this.archivos.resolverBlob(`/api/v1/documents/${id}/download`);
+    if (!r) return;
+    // Otra persona u otro documento mientras llegaba: esta ya no aplica.
+    if (this.cedulaDocumentoId() !== id) { URL.revokeObjectURL(r.url); return; }
+
+    const cabecera = new Uint8Array(await r.blob.slice(0, 4).arrayBuffer());
+    const esPdf = r.blob.type === 'application/pdf'
+      || String.fromCharCode(...cabecera) === '%PDF';
+    if (!esPdf) {
+      this.miniaturaBlobUrl = r.url;
+      this.cedulaMiniatura.set(r.url);
+      return;
+    }
+    URL.revokeObjectURL(r.url);
+    try {
+      const png = await this.primeraPaginaPdf(r.blob);
+      if (this.cedulaDocumentoId() === id) this.cedulaMiniatura.set(png);
+    } catch {
+      /* PDF que pdf.js no abre: queda el recuadro "Ver documento" */
+    }
+  }
+
+  private async primeraPaginaPdf(blob: Blob): Promise<string> {
+    const pdfjs = await import('pdfjs-dist');
+    if (!pdfjs.GlobalWorkerOptions.workerPort) {
+      pdfjs.GlobalWorkerOptions.workerPort = new Worker(
+        // Ruta relativa: el bundler de workers no resuelve especificadores de paquete.
+        new URL('../../../../../../../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
+          import.meta.url), { type: 'module' });
+    }
+    const tarea = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+    try {
+      const pdf = await tarea.promise;
+      const page = await pdf.getPage(1);
+      const ancho = page.getViewport({ scale: 1 }).width;
+      const viewport = page.getViewport({ scale: 520 / ancho });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvas, viewport }).promise;
+      return canvas.toDataURL('image/png');
+    } finally {
+      void tarea.destroy();
+    }
+  }
+
   /** Abre el documento de identidad del expediente sin salir de Contratación. */
   verDocumentoIdentidad(): void {
     const id = this.cedulaDocumentoId();
@@ -458,6 +851,26 @@ export class HiringQuestionsComponent implements OnInit {
         documentId: id,
         titulo: ced ? `${this.nombreDocumento()} · ${ced}` : this.nombreDocumento(),
         nombreArchivo: `documento_identidad_${ced || id}.pdf`,
+      },
+    });
+  }
+
+  /**
+   * Abre la foto de perfil en grande, en el mismo visor que el documento de
+   * identidad. La URL es la que ya pinta la tarjeta (`blob:` del pipeline o
+   * de la cámara): el visor la usa tal cual y no la libera.
+   */
+  verFoto(): void {
+    const url = this.nav.biometria().foto;
+    if (!url) return;
+    const ced = this.cedulaDe() ?? '';
+    this.dialog.open<VisorDocumentoComponent, VisorDocumentoData>(VisorDocumentoComponent, {
+      width: '720px', maxWidth: '96vw', autoFocus: false,
+      data: {
+        url,
+        esImagen: true,
+        titulo: ced ? `Foto de perfil · ${ced}` : 'Foto de perfil',
+        nombreArchivo: `foto_perfil_${ced || 'candidato'}.jpg`,
       },
     });
   }
@@ -483,8 +896,9 @@ export class HiringQuestionsComponent implements OnInit {
       .subscribe((file: File | undefined) => {
         if (!file) return;
         this.procesosService.uploadFirma(cedula, file).pipe(take(1)).subscribe({
-          next: () => {
-            this.alert('success', 'Firma registrada', 'Quedó guardada en el expediente.');
+          next: (r: unknown) => {
+            if (quedoEnEquipo(r)) this.alert('info', 'Firma guardada en el equipo', 'Falta subirla: se enviará cuando vuelva la red.');
+            else this.alert('success', 'Firma registrada', 'Quedó guardada en el expediente.');
             // El pipeline es quien lee la biometría: sin este aviso la tarjeta
             // seguía diciendo "Sin registrar" con la firma ya guardada.
             this.nav.pedirRefrescoBiometria();
@@ -510,16 +924,40 @@ export class HiringQuestionsComponent implements OnInit {
       return;
     }
 
+    const tipoDoc = String(this.candidatoSeleccionado()?.tipo_doc || '').trim() || undefined;
     this.subiendoCedula.set(true);
+    // Primero la IA revisa la hoja (al 150 %, frente arriba y reverso abajo, legible y con sus
+    // campos visibles). Si no sirve, no se sube nada y se dice por qué. Cualquier otro fallo de la
+    // revisión (sin red, servidor viejo) no bloquea: se sube como siempre.
+    this.docSvc.validarHojaCedula(cedula, file, tipoDoc).pipe(take(1)).subscribe({
+      next: (r) => this.guardarHojaCedula(cedula, file, tipoDoc, r?.aviso),
+      error: (e: unknown) => {
+        const motivos = motivosNoValido(e);
+        if (!motivos) { this.guardarHojaCedula(cedula, file, tipoDoc); return; }
+        this.subiendoCedula.set(false);
+        const esc = (t: string) => t.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+        void Swal.fire({
+          icon: 'warning',
+          title: 'La hoja no sirve',
+          html: `<ul style="text-align:left;margin:0;padding-left:20px">${motivos.map(m => `<li>${esc(m)}</li>`).join('')}</ul>`
+            + '<p style="margin-top:10px;font-size:13px">Debe ser el documento escaneado al 150 %: '
+            + 'el <b>frente arriba</b> y el <b>reverso abajo</b>, en la misma hoja, sin nada cortado ni tapado.</p>',
+          confirmButtonText: 'Entendido',
+        });
+      },
+    });
+  }
+
+  /** Sube la hoja ya revisada por el camino de siempre (ms-templates → tipo 29). */
+  private guardarHojaCedula(cedula: string, file: File, tipoDoc: string | undefined, aviso?: string): void {
     this.docSvc
-      .guardarDocumento('Cedula', cedula, HiringQuestionsComponent.TIPO_CEDULA, file,
-        undefined, String(this.candidatoSeleccionado()?.tipo_doc || '').trim() || undefined)
+      .guardarDocumento('Cedula', cedula, HiringQuestionsComponent.TIPO_CEDULA, file, undefined, tipoDoc)
       .pipe(take(1))
       .subscribe({
         next: (r: any) => {
           this.subiendoCedula.set(false);
           this.marcarCedula(r?.id);
-          this.alert('success', `${this.nombreDocumento()} subido`, 'Quedó en el expediente.');
+          this.alert('success', `${this.nombreDocumento()} subido`, aviso ? `Quedó en el expediente. ${aviso}` : 'Quedó en el expediente.');
           this.guardado.emit();
         },
         error: (e: any) => {
@@ -530,15 +968,128 @@ export class HiringQuestionsComponent implements OnInit {
       });
   }
 
+  /**
+   * "Tomar con cámara" terminó: las dos caras están arriba y el servidor dejó la
+   * hoja carta al 150 % en el tipo 29. Mismo cierre que `subirCedula`: se marca,
+   * se refresca la miniatura (efecto de `cedulaDocumentoId`) y se avisa al pipeline.
+   */
+  alTomarCedulaConCamara(r: CedulaArmada): void {
+    // Si mientras subía se abrió a otra persona, la hoja es de la de la foto: no
+    // se pinta en esta tarjeta.
+    if (r.cedula === (this.cedulaDe() ?? '')) this.marcarCedula(r.id);
+    this.alert('success', `${this.nombreDocumento()} cargado`,
+      'Quedó en el expediente: frente y reverso en una hoja carta al 150 %.');
+    this.guardado.emit();
+  }
+
   /** Contacto de la persona, para decir a qué correo / número se está enviando. */
   correoDe(): string | null {
     const c = this.candidatoSeleccionado()?.contacto ?? {};
     return (c.email ?? c.correo_electronico ?? '').toString().trim() || null;
   }
 
+  /** Guardando el correo corregido: apaga el botón mientras tanto. */
+  readonly guardandoCorreo = signal<boolean>(false);
+
+  /**
+   * Corregir el correo desde Cédula & Huella.
+   *
+   * El correo se edita en la Entrevista (sección Contacto), que está cerrada
+   * hasta comprobarlo: con un correo mal escrito no había forma de salir de ahí.
+   * Un correo nuevo vuelve a quedar SIN comprobar, porque lo comprobado era el
+   * anterior; al guardar se ofrece enviarle el código de una vez.
+   */
+  async editarCorreo(): Promise<void> {
+    const cand = this.candidatoSeleccionado();
+    const doc = cand?.numero_documento ? String(cand.numero_documento).trim() : '';
+    if (!cand?.id || !doc) return;
+    const actual = this.correoDe() ?? '';
+
+    const { value, isConfirmed } = await Swal.fire({
+      title: actual ? 'Corregir el correo' : 'Registrar el correo',
+      input: 'email',
+      inputValue: actual,
+      inputPlaceholder: 'correo@ejemplo.com',
+      inputLabel: 'Correo de la persona',
+      validationMessage: 'Escribe un correo válido',
+      showCancelButton: true,
+      confirmButtonText: 'Guardar',
+      cancelButtonText: 'Cancelar',
+    });
+    const nuevo = String(value ?? '').trim().toLowerCase();
+    if (!isConfirmed || !nuevo || nuevo === actual.toLowerCase()) return;
+
+    this.guardandoCorreo.set(true);
+    try {
+      await firstValueFrom(this.procesosService.upsertCandidatoByDocumento({
+        tipo_doc: cand.tipo_doc || 'CC',
+        numero_documento: doc,
+        contacto: { email: nuevo },
+      }));
+      // El backend no reinicia la comprobación al cambiar la dirección.
+      if (this.correoConfirmado()) {
+        await firstValueFrom(this.procesosService.confirmarContacto(cand.id, { correo_confirmado: false }));
+      }
+    } catch (err: any) {
+      this.alert('error', 'No se guardó el correo', err?.error?.error || err?.error?.detail || 'Inténtalo de nuevo.');
+      return;
+    } finally {
+      this.guardandoCorreo.set(false);
+    }
+    // El pipeline relee a la persona: la tarjeta y el formulario de la
+    // Entrevista quedan con el correo nuevo (si no, su autoguardado lo pisaría).
+    this.guardado.emit();
+
+    const { isConfirmed: enviar } = await Swal.fire({
+      icon: 'success',
+      title: 'Correo guardado',
+      text: `Queda sin comprobar. ¿Enviar ya el código a ${nuevo}?`,
+      showCancelButton: true,
+      confirmButtonText: 'Enviar código',
+      cancelButtonText: 'Después',
+    });
+    if (enviar) this.nav.pedirComprobarCorreo();
+  }
+
   whatsappDe(): string | null {
     const c = this.candidatoSeleccionado()?.contacto ?? {};
     return (c.whatsapp ?? c.celular ?? '').toString().trim() || null;
+  }
+
+  /**
+   * Último rebote conocido del correo de la persona (ms-auth-admin lee el buzón
+   * de rebotes cada 10 min). null = nunca rebotó o no se pudo consultar: la
+   * consulta es informativa y jamás frena el paso.
+   */
+  readonly correoRebote = signal<CorreoRebote | null>(null);
+  private consultaReboteSeq = 0;
+
+  private consultarRebote(correo: string | null): void {
+    const seq = ++this.consultaReboteSeq;
+    this.correoRebote.set(null);
+    if (!correo) return;
+    this.http.get<CorreoRebote>(`${environment.apiUrl}/api/v1/admin/correos/rebotes/direccion`,
+      { params: { direccion: correo } })
+      .pipe(catchError(() => of(null)))
+      .subscribe((r) => {
+        if (seq !== this.consultaReboteSeq) return;
+        this.correoRebote.set(r && (r.invalida || r.ultimo_tipo) ? r : null);
+      });
+  }
+
+  /** Texto del aviso de rebote para la tarjeta Correo. */
+  textoRebote(): string | null {
+    const r = this.correoRebote();
+    if (!r) return null;
+    const cuando = r.ultimo_rebote ? ' el ' + new Date(r.ultimo_rebote).toLocaleDateString('es-CO') : '';
+    switch (r.ultimo_tipo) {
+      case 'DURO': return `Rebotó${cuando}: la dirección no existe. Pide el correo de nuevo.`;
+      case 'BLANDO': return r.invalida
+        ? `Rebotó${cuando}: buzón lleno (${r.rebotes_blandos} avisos). Pide otro correo.`
+        : `Aviso${cuando}: buzón lleno. Puede que no le lleguen los correos.`;
+      case 'OTRO': return `El servidor de destino devolvió el correo${cuando}.`;
+      default: return r.invalida ? `Rebotó${cuando}.` : null;
+    }
   }
 
   correoConfirmado(): boolean {
@@ -565,8 +1116,7 @@ export class HiringQuestionsComponent implements OnInit {
    * Cuánto lleva llenado cada sub-paso de Contratación.
    *
    * Pago y Datos de obra se miden solos desde su formulario. Cédula & Huella no:
-   * no es un campo sino dos capturas del lector, la foto, la firma y que el
-   * correo y el WhatsApp existan.
+   * no es un campo sino la cédula, el correo comprobado, la huella y la foto.
    */
   private publicarAvances(): void {
     // `vigilarIdentidad` puede dispararlo antes de `initForms()` si algún día
@@ -578,76 +1128,45 @@ export class HiringQuestionsComponent implements OnInit {
     // se publican porque nadie los agrega. Sus formularios siguen vivos y se
     // siguen guardando; lo que se quitó es su peso en el porcentaje del paso.
 
-    // Todo lo que identifica a la persona y permite avisarle: las dos huellas,
-    // la foto, la firma, la cédula y que el correo y el WhatsApp EXISTAN. Un
-    // contrato con un correo que no existe es un contrato sin forma de avisarle
-    // nada a la persona, así que cuenta como pendiente igual que una huella.
-    this.nav.publicar('huella', avanceDeBanderas([
-      !!this.fingerprintImageApoyo,
-      !!this.fingerprintImageTuAlianza,
-      !!this.nav.biometria().foto,
-      !!this.nav.biometria().firma,
-      this.cedulaSubida(),
-      this.correoConfirmado(),
-      this.whatsappConfirmado(),
-    ]));
-  }
+    // El 100 % del paso son los tres requisitos de la Entrevista: cédula,
+    // correo comprobado y foto. Huella (desde 2026-10-26), firma y WhatsApp
+    // siguen en pantalla pero son opcionales: no suman ni bloquean.
+    const requisitos = this.requisitosEntrevista();
+    this.nav.publicar('huella', avanceDeBanderas(requisitos.map((r) => r.ok)));
 
-  /** Último motivo de "sin código de contrato" ya avisado en el guardado automático. */
-  private avisoSinCodigo = '';
-
-  /** True cuando la lista de tarjetas YA respondió (aunque venga vacía). */
-  private tarjetasCargadas = false;
-
-  private loadTarjetas() {
-    this.tarjetasService.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (res: any) => {
-        const items = Array.isArray(res) ? res : (res.results || []);
-        this.tarjetasDisponibles = items;
-        this.tarjetasCargadas = true;
-        // El patch inicial del contrato pudo correr ANTES de que llegara esta
-        // lista y quedarse sin validar: re-verificar con la lista real.
-        this.verificarTarjeta();
-      },
-      error: (err) => {
-        console.error('[loadTarjetas] Error:', err);
-        Swal.fire({ icon: 'warning', title: 'Aviso', text: 'No se pudieron cargar las tarjetas. El campo de tarjeta podría no funcionar correctamente.', confirmButtonText: 'Ok' });
-      }
+    const ced = this.candidatoSeleccionado()?.numero_documento;
+    const cedula = ced ? String(ced) : null;
+    this.nav.requisitosIdentidad.set({
+      resuelto: !!cedula
+        && this.cedulaConsultada() === cedula
+        && this.huellasConsultadas() === cedula,
+      faltantes: requisitos.filter((r) => !r.ok).map((r) => r.etiqueta),
     });
   }
 
-  private _filterTarjetas(value: string | any): any[] {
-    const raw = typeof value === 'string' ? value : (value?.identification_number || '');
-    const filterValue = raw.toLowerCase();
-    
-    // Optimización V8: Limitar a 50 resultados para evitar colapso del DOM (mat-option rendering)
-    // El FOR loop clásico con Break destruye el bottleneck cuando hay miles de tarjetas
-    const matchCount = 50;
-    const result = [];
-    
-    for (const t of this.tarjetasDisponibles) {
-      if ((t.identification_number || '').toLowerCase().includes(filterValue) ||
-          (t.card_number || '').includes(filterValue)) {
-        result.push(t);
-        if (result.length >= matchCount) break;
-      }
-    }
-    
-    return result;
+  /**
+   * Lo que hay que tener antes de entrevistar. Basta UNA huella —la de
+   * cualquiera de las dos temporales, recién capturada o ya guardada—: en
+   * Selección todavía no se sabe por cuál se va a contratar.
+   */
+  private requisitosEntrevista(): { etiqueta: string; ok: boolean }[] {
+    // La huella dejó de ser obligatoria (2026-10-26): se sigue capturando aquí, pero no cierra
+    // la Entrevista. ms-hr (IdentidadRequisitos) tampoco la pide ya.
+    return [
+      { etiqueta: 'Cédula cargada', ok: this.cedulaSubida() },
+      { etiqueta: 'Correo comprobado', ok: this.correoConfirmado() },
+      { etiqueta: 'Foto', ok: !!this.nav.biometria().foto },
+    ];
   }
 
   private initForms(): void {
     this.pagoTransporteForm = this.fb.group(
       {
-        formaPago: ['', Validators.required],
-        otraFormaPago: [''],
-        numeroPagos: ['', []],
-        numeroIdentificacion: ['', []], // Restored field
+        // Forma de pago, cuenta/tarjeta y seguro funerario se preguntan en Selección ›
+        // Remisión desde el 29-oct-2026 (`shared/preguntas-usuario.ts`) y se guardan con
+        // la remisión: aquí no hay controles para ellos, así este guardado no los pisa.
+        // La contraseña sigue: no se ve, y lo guardado se reenvía igual.
         contraseniaAsignada: ['', []],
-        seguroFunerario: [false, Validators.required],
-        // Cuál de los seguros del centro de costo. Obligatorio SOLO cuando el seguro
-        // es "SI" y el centro tiene más de uno; lo gobierna `setupSeguroFunerario`.
-        seguroFunerarioId: [null],
         Ccostos: ['', Validators.required],
         // Centro de costo que se IMPRIME en el carnet. Puede diferir del
         // Ccostos de nomina (p. ej. la finca donde va a estar la persona),
@@ -655,7 +1174,13 @@ export class HiringQuestionsComponent implements OnInit {
         // cae al Ccostos.
         carnetCentroCosto: [null],
         salario: [{ value: null, disabled: true }, Validators.required],
-        auxilio_transporte: [{ value: null, disabled: true }, Validators.required],
+        // SI/NO del auxilio legal de transporte. La vacante lo PROPONE (ver `loadData`) pero
+        // se cambia aquí (pedido 2026-10-14). Obligatorio desde 2026-10-29 (toda la sección
+        // "Centro de costos y transporte" lo es): sin vacante se elige a mano.
+        // Se GUARDA en el contrato desde el 2026-11-09 (`auxilio_transporte`, ms-hr V80_3):
+        // antes no viajaba y la ficha técnica salía con el SI de la vacante aunque aquí se
+        // hubiera elegido NO.
+        auxilio_transporte: [null, Validators.required],
         // Temporal y cargo son datos CANÓNICOS del proceso: la temporal la resuelve el
         // maestro de centros de costo (más fiable que la vacante, ver
         // `prellenarDesdeVacante`) y el cargo es `vacante.cargo`. Se muestran
@@ -671,13 +1196,15 @@ export class HiringQuestionsComponent implements OnInit {
         // (clave `empresa_usuaria`): si este control también la mandara habría dos
         // escritores para el mismo campo y ganaría el último en el objeto literal.
         empresaUsuaria: [{ value: null, disabled: true }],
-        // Ruta y recargo (V57). Ninguno obligatorio: hay 89.982 contratos históricos
-        // sin el dato y volverlos obligatorios bloquearía el guardado de todos ellos.
-        usaRuta: [null],
+        // Ruta y recargo (V57). `usaRuta` es obligatorio para "Contratar" desde 2026-10-29;
+        // no frena el guardado automático, que guarda a medias (ver `cargarPagoTransporte`),
+        // así que los 89.982 contratos históricos sin el dato se siguen pudiendo editar.
+        usaRuta: [null, Validators.required],
         valorTransporte: [null],
         // OJO: NO es `porcentajeARL`. Aquel es riesgo laboral y se sugiere desde el
         // cargo; este es el recargo pactado de horas extras. Campos y columnas
         // distintas a propósito.
+        // Fuera de pantalla (2026-10-06): el control sigue para no pisar lo ya guardado.
         porcentajeHorasExtras: [null],
         // ── Fuera de la ficha de contratación, pero VIVOS ────────────────────
         // Estos ocho salieron de la pantalla (2026-09-08) porque no están en la
@@ -689,27 +1216,31 @@ export class HiringQuestionsComponent implements OnInit {
         // Lo que sí se quita es `Validators.required`: un obligatorio que ya no se
         // ve deja el formulario inválido para siempre y nadie podría guardar.
         porcentajeARL: [null],
-        cesantias: [null],
-        // Sub centro, grupo y los clasificadores 2/3 salen del maestro del
-        // centro de costo; cuando el maestro no los trae hay que poder guardar
-        // igual, así que van sin Validators.required (el backend los acepta
-        // null: `subcentro_de_costos`, `grupo`, `categoria`, `operacion`).
-        subCentroCostos: [null],
+        // AFC: volvió a la pantalla el 2026-10-22 y es obligatoria desde 2026-10-29.
+        cesantias: [null, Validators.required],
+        // Sección "Centro de costos y transporte" (pedido 2026-10-29: TODO obligatorio,
+        // con el amarillo de la entrevista en lo vacío). Sub centro, grupo y los
+        // clasificadores 2/3/4 salen del maestro del centro de costo; si el maestro no
+        // los trae se teclean. El `required` solo frena "Contratar": el guardado
+        // automático guarda a medias (el backend los acepta null).
+        subCentroCostos: [null, Validators.required],
         // Datos de nomina. Se prellenan desde el centro de costo pero quedan
         // editables; no son obligatorios para no bloquear contrataciones viejas.
         empresaGrupoElite: [null],
         codigoCompania: [null],
         sucursal: [null],
         ciudadLabor: [null],
-        sublabor: [null],
-        grupo: [null],
-        categoria: [null],
-        operacion: [null],
-        horasExtras: [false, Validators.required],
+        // Estos cuatro SÍ son obligatorios: son de "Centro de costos y transporte" (ver arriba).
+        sublabor: [null, Validators.required],
+        grupo: [null, Validators.required],
+        categoria: [null, Validators.required],
+        operacion: [null, Validators.required],
+        // Por defecto SI (2026-10-06); un NO guardado se respeta al recargar.
+        horasExtras: [true, Validators.required],
         fechaIngreso: [null, Validators.required],
-        fechaContrato: [null, Validators.required],
+        // 2026-11-25: automática (la pone la firma del contrato); solo se muestra y no se guarda.
+        fechaContrato: [null],
       },
-      // { validators: this.numbersMatch('numeroPagos', 'validacionNumeroCuenta') },
     );
 
     this.referenciasForm = this.fb.group({
@@ -754,122 +1285,6 @@ export class HiringQuestionsComponent implements OnInit {
         { emitEvent: false }));
   }
 
-  // ───────── Seguro funerario ─────────
-  /**
-   * Seguros que aplican al centro de costo actual, ya filtrados por `asignada`.
-   *
-   * `db_admin` los parametriza por centro (`centro_costo_seguro_funerario`): hoy 184
-   * centros tienen uno y 2 tienen los dos, con importes muy distintos (ordinario
-   * $4.750 · especial $13.169). Con uno solo se resuelve solo; con dos NO se puede
-   * elegir por la persona —es plata que se le descuenta— y lo decide quien contrata.
-   */
-  segurosDelCentro: Array<{ id: number; nombre: string; valor: number; periodicidad: string }> = [];
-
-  /** Centro de costo (id numérico) para el que se cargaron los seguros. */
-  private centroCostoIdSeguros: number | null = null;
-
-  /** El centro tiene varios seguros: hay que elegir. */
-  get seguroRequiereEleccion(): boolean {
-    return this.segurosDelCentro.length > 1;
-  }
-
-  /**
-   * Importe guardado en el contrato, si lo hay.
-   *
-   * Manda sobre el del catálogo: el parametrizador puede cambiar el valor de un
-   * seguro y eso afecta a todos los centros, pero lo que se le descuenta a alguien
-   * ya contratado es lo que se firmó, no lo que valga hoy.
-   */
-  private seguroValorGuardado: number | null = null;
-
-  /** Importe a mostrar y a guardar. `null` mientras no haya seguro resuelto. */
-  get valorSeguro(): number | null {
-    const sel = this.seguroSeleccionado;
-    if (sel) return sel.valor;
-    return this.seguroValorGuardado;
-  }
-
-  /** El seguro elegido (o el único que hay). `null` si aún no se resolvió. */
-  get seguroSeleccionado(): { id: number; nombre: string; valor: number; periodicidad: string } | null {
-    if (!this.segurosDelCentro.length) return null;
-    if (this.segurosDelCentro.length === 1) return this.segurosDelCentro[0];
-    const id = this.pagoTransporteForm?.get('seguroFunerarioId')?.value;
-    return this.segurosDelCentro.find(s => s.id === id) ?? null;
-  }
-
-  /** Se muestra el bloque del valor: solo con el seguro en "SI". */
-  get mostrarValorSeguro(): boolean {
-    return this.pagoTransporteForm?.get('seguroFunerario')?.value === true;
-  }
-
-  /**
-   * Carga los seguros del centro de costo y deja el formulario coherente.
-   *
-   * Se llama al resolver el centro (autollenado y prellenado desde la vacante) y al
-   * cambiar el switch del seguro. Es idempotente por `centroCostoId` para no repetir
-   * la consulta en cada ciclo.
-   */
-  private async cargarSegurosDelCentro(centroCostoId: number | null | undefined): Promise<void> {
-    const id = Number(centroCostoId);
-    if (!Number.isFinite(id) || id <= 0) return;
-    if (this.centroCostoIdSeguros === id) return;
-
-    const ctx = this._loadCtx;
-    try {
-      const filas = await firstValueFrom(this.parametrizacion.segurosDeCentro(id));
-      // Llegó tarde: es el centro de costo de otro candidato.
-      if (ctx !== this._loadCtx) return;
-      // El endpoint devuelve TODOS los seguros activos marcando cuáles tiene el
-      // centro; sin filtrar por `asignada` se ofrecerían seguros que no le aplican.
-      this.segurosDelCentro = (filas || [])
-        .filter((f: any) => f?.asignada === true)
-        .map((f: any) => ({
-          id: Number(f.seguro_funerario_id),
-          nombre: String(f.nombre ?? ''),
-          valor: Number(f.valor ?? 0),
-          periodicidad: String(f.periodicidad ?? ''),
-        }));
-      this.centroCostoIdSeguros = id;
-      this.sincronizarSeguroFunerario();
-    } catch (e) {
-      // Es una ayuda: sin seguros parametrizados el campo queda vacío y se sigue
-      // pudiendo guardar. No se bloquea una contratación por esto.
-      console.warn('[seguro funerario] no se pudieron cargar los del centro', e);
-    }
-  }
-
-  /**
-   * Deja `seguroFunerarioId` coherente con lo que hay disponible.
-   *
-   * Con un único seguro se fija solo (no hay nada que elegir). Con varios se respeta
-   * lo ya guardado y solo se limpia si apunta a uno que este centro no tiene —pasa al
-   * cambiar de finca—, porque si no se guardaría el importe de otro centro de costo.
-   */
-  private sincronizarSeguroFunerario(): void {
-    const ctrl = this.pagoTransporteForm?.get('seguroFunerarioId');
-    if (!ctrl) return;
-
-    if (this.segurosDelCentro.length === 1) {
-      ctrl.setValue(this.segurosDelCentro[0].id, { emitEvent: false });
-    } else if (this.segurosDelCentro.length > 1) {
-      const actual = ctrl.value;
-      if (actual != null && !this.segurosDelCentro.some(s => s.id === actual)) {
-        ctrl.setValue(null, { emitEvent: false });
-      }
-    }
-
-    // Obligatorio solo cuando de verdad hay que elegir. Un obligatorio que no se ve
-    // —seguro en "NO", o centro con un único seguro— dejaría el formulario inválido.
-    const exige = this.mostrarValorSeguro && this.seguroRequiereEleccion;
-    ctrl.setValidators(exige ? [Validators.required] : []);
-    ctrl.updateValueAndValidity({ emitEvent: false });
-  }
-
-  /** El switch SI/NO del seguro cambió. */
-  onSeguroFunerarioChange(): void {
-    this.sincronizarSeguroFunerario();
-  }
-
   // ───────── Completitud visual (verde) ─────────
   /**
    * Cuándo APLICA cada campo condicional. Fuera de aquí todos aplican siempre.
@@ -880,14 +1295,7 @@ export class HiringQuestionsComponent implements OnInit {
    * se escriben una sola vez aquí para que no puedan discrepar.
    */
   private aplicaCampo(nombre: string): boolean {
-    const forma = String(this.pagoTransporteForm?.get('formaPago')?.value ?? '').trim();
     switch (nombre) {
-      case 'otraFormaPago':
-        return forma === 'Otra';
-      // Daviplata no pide tarjeta ni contraseña: el HTML los oculta.
-      case 'numeroIdentificacion':
-      case 'contraseniaAsignada':
-        return !!forma && forma !== 'Daviplata';
       // El valor solo tiene sentido si la persona usa la ruta. Con "NO" o sin
       // responder no cuenta como pendiente.
       case 'valorTransporte':
@@ -922,162 +1330,20 @@ export class HiringQuestionsComponent implements OnInit {
     });
   }
 
+  /** Opciones de "Fondo de cesantías (AFC)": el catálogo más lo guardado si no está en él. */
+  opcionesCesantias(): string[] {
+    return opcionesFondoCesantias(this.pagoTransporteForm?.get('cesantias')?.value);
+  }
+
   /** Atajo para la plantilla: `[class.campo-completo]="campoCompleto('grupo')"`. */
   campoCompleto(nombre: string): boolean {
     return this.estadoCampo(nombre) === 'completo';
   }
 
-  // === Validador de coincidencia ===
-  // === Validador de coincidencia (YA NO SE USA, PERO SE DEJA O SE BORRA) ===
-  // numbersMatch(...) { ... }
-
-  // === Reglas dinámicas según forma de pago (CO) ===
-  // === Reglas dinámicas según forma de pago (CO) ===
-  private setupFormaPagoValidation() {
-    const formaCtrl = this.pagoTransporteForm.get('formaPago')!;
-    const numCtrl = this.pagoTransporteForm.get('numeroPagos')!;
-    const idCtrl = this.pagoTransporteForm.get('numeroIdentificacion');
-    const passCtrl = this.pagoTransporteForm.get('contraseniaAsignada');
-
-    // Daviplata: solo obligatorio
-    const phoneCO = /^3\d{9}$/;
-
-    const apply = () => {
-      const forma = formaCtrl.value;
-      numCtrl.clearValidators();
-      if (idCtrl) idCtrl.clearValidators();
-      if (passCtrl) passCtrl.clearValidators();
-
-      if (forma === 'Daviplata') {
-        // Daviplata => "Número de cuenta"
-        numCtrl.setValidators([Validators.required]); // O pattern phoneCO
-      } else if (forma) {
-        // Otros => Tarjeta. Sin `pattern`: el número de cuenta es TEXTO libre.
-        // El patrón de 16-18 dígitos rechazaba cuentas que no son tarjeta (bancos
-        // que no usan ese formato) y era la única razón por la que este campo no
-        // aceptaba texto. La comprobación contra el maestro de tarjetas sigue
-        // viva —`verificarTarjeta`— y es la que de verdad protege el pago.
-        numCtrl.setValidators([Validators.required]);
-        // La identificación de la tarjeta y la contraseña salieron de la pantalla:
-        // exigirlas dejaría el formulario inválido sin casilla donde responder. El
-        // cruce contra el maestro de tarjetas (`verificarTarjeta`) sigue activo para
-        // los contratos que ya las tienen.
-      }
-
-      numCtrl.updateValueAndValidity({ emitEvent: false });
-      if (idCtrl) idCtrl.updateValueAndValidity({ emitEvent: false });
-      if (passCtrl) passCtrl.updateValueAndValidity({ emitEvent: false });
-    };
-
-    apply();
-    formaCtrl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(apply);
-
-    // Validación extra: verificar si la tarjeta existe
-    // Escuchar cambios en numeroPagos + numeroIdentificacion
-    if (idCtrl) {
-      numCtrl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: () => this.verificarTarjeta(),
-        error: (err) => console.error('💥 numCtrl.valueChanges subscription crashed:', err),
-      });
-      idCtrl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: () => this.verificarTarjeta(),
-        error: (err) => console.error('💥 idCtrl.valueChanges subscription crashed:', err),
-      });
-    }
-  }
-
-  // Verificar existencia de tarjeta (local, sin API call)
-  verificarTarjeta() {
-    try {
-      const forma = this.pagoTransporteForm.get('formaPago')?.value;
-      console.log('[verificarTarjeta] forma:', forma);
-      if (forma === 'Daviplata' || !forma) return;
-
-      const numCtrl = this.pagoTransporteForm.get('numeroPagos')!;
-      const numRaw = numCtrl.value;
-      const num = (typeof numRaw === 'string' ? numRaw : '').trim();
-
-      const idRaw = this.pagoTransporteForm.get('numeroIdentificacion')?.value;
-      const id = (typeof idRaw === 'string' ? idRaw : (idRaw?.identification_number || '')).trim();
-
-      // Si faltan datos o no cumplen longitud mínima, limpiamos los errores custom y salimos
-      if (!num || num.length < 16 || !id) {
-        this._clearCustomError(numCtrl, 'tarjetaInexistente');
-        this._clearCustomError(numCtrl, 'noCoincide');
-        return;
-      }
-
-      // Mientras la lista no haya llegado no se puede afirmar que la tarjeta no
-      // exista: el patch del contrato guardado corría antes que la respuesta y
-      // dejaba `tarjetaInexistente` sobre datos correctos, bloqueando el
-      // guardado hasta re-editar el campo a mano. loadTarjetas re-verifica al
-      // llegar la lista.
-      if (!this.tarjetasCargadas) return;
-
-      // Buscar tarjetas que coincidan con la identificación
-      const tarjetasDelId = this.tarjetasDisponibles.filter(
-        t => (t.identification_number || '').trim() === id
-      );
-
-      if (tarjetasDelId.length === 0) {
-        this._setCustomError(numCtrl, 'tarjetaInexistente');
-        this._clearCustomError(numCtrl, 'noCoincide');
-        return;
-      }
-
-      const coincide = tarjetasDelId.some(
-        t => (t.card_number || '').trim() === num
-      );
-
-      if (!coincide) {
-        this._clearCustomError(numCtrl, 'tarjetaInexistente');
-        this._setCustomError(numCtrl, 'noCoincide');
-      } else {
-        this._clearCustomError(numCtrl, 'tarjetaInexistente');
-        this._clearCustomError(numCtrl, 'noCoincide');
-      }
-    } catch (err) {
-      console.error('💥 verificarTarjeta crashed:', err);
-    }
-  }
-
-  /** Cuando el usuario selecciona una tarjeta del autocomplete, verifica que numeroPagos coincida */
-  onTarjetaSelected(tarjeta: any): void {
-    // Guardamos solo el identification_number como valor del control
-    if (tarjeta?.identification_number) {
-      this.pagoTransporteForm.get('numeroIdentificacion')?.setValue(tarjeta.identification_number, { emitEvent: false });
-    }
-    // Disparamos la verificación cruzada con lo que el usuario ya escribió en numeroPagos
-    this.verificarTarjeta();
-  }
-
-  /** displayWith del autocomplete: muestra el identification_number en el input */
-  displayTarjeta(value: any): string {
-    if (!value) return '';
-    return typeof value === 'string' ? value : (value.identification_number || '');
-  }
-
-  // Helpers para manejar errores custom sin borrar los validators nativos (required, pattern)
-  private _setCustomError(ctrl: AbstractControl, errorKey: string): void {
-    const existing = ctrl.errors || {};
-    ctrl.setErrors({ ...existing, [errorKey]: true });
-  }
-
-  private _clearCustomError(ctrl: AbstractControl, errorKey: string): void {
-    if (!ctrl.errors || !ctrl.errors[errorKey]) return;
-    const { [errorKey]: _, ...rest } = ctrl.errors;
-    ctrl.setErrors(Object.keys(rest).length ? rest : null);
-  }
-
-  // (Opcional) Limpia caracteres no numéricos al teclear/pegar
-  digitsOnly(controlName: string, e: Event) {
-    const ctrl = this.pagoTransporteForm.get(controlName);
-    const el = e.target as HTMLInputElement | null;
-    if (!ctrl || !el) return;
-    const cleaned = el.value.replace(/\D+/g, '');
-    if (el.value !== cleaned) {
-      ctrl.setValue(cleaned, { emitEvent: true });
-    }
+  /** Obligatorio sin llenar, en amarillo como en la entrevista: `[class.fe-vacio]="campoVacio('grupo')"`. */
+  campoVacio(nombre: string): boolean {
+    if (!this.pagoTransporteForm) return false;
+    return obligatorioVacio(this.pagoTransporteForm.get(nombre), { aplica: this.aplicaCampo(nombre) });
   }
 
   // ───────── Acciones principales ─────────
@@ -1085,15 +1351,22 @@ export class HiringQuestionsComponent implements OnInit {
    * Guarda "Pago y Transporte".
    *
    * `silencioso` es el guardado automático (sin botón): no abre avisos, lanza
-   * si falla para que el indicador lo muestre, y con el formulario A MEDIAS
-   * guarda lo respondido sin marcar contratado ni pedir código de contrato.
-   * Eso solo pasa cuando está completo, igual que hacía el antiguo "Cargar".
+   * si falla para que el indicador lo muestre y NUNCA contrata, esté el
+   * formulario completo o no. Antes, al quedar válido (bastaban fecha de
+   * contrato, forma de pago y cuenta: el resto se prellena) marcaba contratado
+   * con media ficha sin llenar. La fecha de ingreso SÍ se guarda (la piden los
+   * documentos, que se generan antes de contratar).
+   *
+   * Sin argumento es lo que dispara el botón "Contratar" (`contratar`): exige el
+   * formulario completo, marca contratado y pide el código de contrato.
    */
   async cargarPagoTransporte(opts: { silencioso?: boolean } = {}): Promise<void> {
     const silencioso = !!opts.silencioso;
     if (silencioso ? this.bloqueado() : this.bloqueadoPorEspera()) return;
+
     const completo = this.pagoTransporteForm.valid;
-    if (!completo && !silencioso) {
+    // Grupo F: se contrata con lo que haya (los vacíos viajan en null y no borran nada).
+    if (!completo && !silencioso && !this.esGrupoForaneos()) {
       this.pagoTransporteForm.markAllAsTouched();
       return this.alert('warning', 'Formulario incompleto', 'Revisa los campos obligatorios.');
     }
@@ -1115,7 +1388,7 @@ export class HiringQuestionsComponent implements OnInit {
     const codigoContrato: string | null =
       (proc?.contrato_codigo as string) || (contr?.codigo_contrato as string) || null;
 
-    const v = this.pagoTransporteForm.getRawValue(); // getRawValue incluye disabled fields (salario, auxilio_transporte)
+    const v = this.pagoTransporteForm.getRawValue(); // getRawValue incluye disabled fields (salario)
     // Acepta coma decimal ("0,522"): con Number() a secas daba NaN, que el
     // serializador de HTTP convertía en null y el %ARL se perdía con Swal de
     // éxito incluido.
@@ -1129,15 +1402,7 @@ export class HiringQuestionsComponent implements OnInit {
       contratado?: boolean;
       contrato?: { sede_abbr?: string; generar_codigo: boolean };
       contrato_detalle: {
-        forma_de_pago?: string | null;
-        numero_para_pagos?: string | null;
-        identification_number_tarjeta?: string | null;
         contrasenia_asignada?: string | null;
-        seguro_funerario?: boolean | null;
-        /** Cuál de los seguros del centro se eligió. */
-        seguro_funerario_id?: number | null;
-        /** Importe con el que se firmó, copiado del catálogo (V58). */
-        seguro_funerario_valor?: number | null;
         Ccentro_de_costos?: string | null;
         /** Centro de costo que se imprime en el carnet (puede diferir del de nómina). */
         carnet_centro_costo?: string | null;
@@ -1159,6 +1424,8 @@ export class HiringQuestionsComponent implements OnInit {
         usa_ruta?: boolean | null;
         /** Lo que se reconoce por la ruta. NO es el auxilio legal de transporte. */
         valor_transporte?: number | null;
+        /** SI/NO del auxilio legal de transporte de ESTA persona (V80_3). */
+        auxilio_transporte?: boolean | null;
         /** Recargo de horas extras. Independiente de `porcentaje_arl`. */
         porcentaje_horas_extras?: number | null;
         fecha_ingreso?: string | null;
@@ -1171,29 +1438,18 @@ export class HiringQuestionsComponent implements OnInit {
       };
     } = {
       numero_documento: String(cand.numero_documento),
-      // Completo: contratado + código de contrato. El backend es idempotente:
-      // si ya hay código lo devuelve sin tocarlo (incluida la edición forzada) y
-      // solo genera cuando el contrato está sin código. A medias (guardado
-      // automático) solo se escriben las respuestas.
-      ...(completo ? {
+      // Solo el botón "Contratar": contratado + código de contrato. El backend es
+      // idempotente: si ya hay código lo devuelve sin tocarlo (incluida la edición
+      // forzada) y solo genera cuando el contrato está sin código. El guardado
+      // automático solo escribe las respuestas.
+      ...(!silencioso ? {
         contratado: true,
         contrato: { sede_abbr: ent0?.oficina || undefined, generar_codigo: true },
       } : {}),
       contrato_detalle: {
-        // "Otra" guarda el TEXTO que escribió el usuario (mismo campo del
-        // backend): antes `otraFormaPago` se pedía en pantalla y se descartaba,
-        // quedando solo el literal "Otra" sin saber cuál era.
-        forma_de_pago: v.formaPago === 'Otra' && String(v.otraFormaPago ?? '').trim()
-          ? String(v.otraFormaPago).trim()
-          : (v.formaPago ?? null),
-        numero_para_pagos: v.numeroPagos ?? null,
-        identification_number_tarjeta: v.numeroIdentificacion ?? null,
+        // Sin forma de pago, cuenta ni seguro funerario: los escribe la Remisión
+        // (Preguntas al usuario). Mandarlos desde aquí pisaría lo respondido allá.
         contrasenia_asignada: v.contraseniaAsignada ?? null,
-        seguro_funerario: !!v.seguroFunerario,
-        // Con el seguro en "NO" van los dos en null: dejar el importe de un "SI"
-        // anterior sería seguir descontando algo que ya no aplica.
-        seguro_funerario_id: v.seguroFunerario ? (this.seguroSeleccionado?.id ?? null) : null,
-        seguro_funerario_valor: v.seguroFunerario ? this.valorSeguro : null,
         Ccentro_de_costos: v.Ccostos ?? null,
         carnet_centro_costo: v.carnetCentroCosto ?? null,
         porcentaje_arl: toNum(v.porcentajeARL),
@@ -1219,8 +1475,16 @@ export class HiringQuestionsComponent implements OnInit {
         usa_ruta: v.usaRuta === null || v.usaRuta === undefined || v.usaRuta === '' ? null : !!v.usaRuta,
         valor_transporte: toNum(v.valorTransporte),
         porcentaje_horas_extras: toNum(v.porcentajeHorasExtras),
+        // SI/NO del auxilio (V80_3). Solo con respuesta: el select no tiene "en blanco", y
+        // mandar null mientras carga la vacante borraría lo que ya se había guardado.
+        ...(auxilioParaGuardar(v.auxilio_transporte) != null
+          ? { auxilio_transporte: auxilioParaGuardar(v.auxilio_transporte) } : {}),
+        // Viaja también en el guardado automático: los documentos de contratación
+        // la necesitan y se generan ANTES de "Contratar". Ya no pinta CONTRATADO:
+        // en la plataforma nueva eso lo decide solo `contratado` (ver
+        // `PRIMER_PROCESO_PLATAFORMA_NUEVA` en contrato.rules.ts).
         fecha_ingreso: v.fechaIngreso ? new Date(v.fechaIngreso).toISOString().split('T')[0] : null,
-        fecha_contrato: v.fechaContrato ? new Date(v.fechaContrato).toISOString().split('T')[0] : null,
+        // fecha_contrato NO viaja (2026-11-25): la pone la firma del contrato; ms-hr la ignora si llega.
         // Los datos de obra viajan en el MISMO guardado. Antes solo los
         // persistía el botón aparte de la pestaña "Datos de obra", así que la
         // descripción que se propone sola al fijar la fecha de ingreso se
@@ -1230,25 +1494,12 @@ export class HiringQuestionsComponent implements OnInit {
     };
 
     if (silencioso) {
-      const resp = await firstValueFrom(
+      // El aviso de "sin código de contrato" ya no sale de aquí: el código lo pide
+      // "Contratar", que lo avisa en el camino de abajo.
+      await firstValueFrom(
         this.procesosService.updateProcesoByDocumento(this.conDestino(payload), 'PATCH'),
       );
       this.pagoTransporteForm.markAsPristine();
-      const proc0 = (resp as any)?.proceso;
-      const codigoFinal = String(proc0?.contrato_codigo ?? codigoContrato ?? '').trim();
-      const motivo = String(proc0?.contrato_codigo_motivo ?? '').trim();
-      if (completo && !codigoFinal && motivo && this.avisoSinCodigo !== motivo) {
-        // Una vez por motivo: repetirlo en cada campo sería ruido.
-        this.avisoSinCodigo = motivo;
-        void Swal.fire({
-          icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false,
-          timer: 6000, timerProgressBar: true,
-          title: 'Guardado sin código de contrato',
-          text: motivo === 'rango_agotado'
-            ? 'El rango de números de esta oficina se agotó. Avisa a sistemas.'
-            : 'La oficina no tiene rango de numeración. Avisa a sistemas.',
-        });
-      }
       this.guardado.emit();
       return;
     }
@@ -1265,8 +1516,8 @@ export class HiringQuestionsComponent implements OnInit {
         // vez de dejarlo mudo: 'sin_oficina' = la sede no tiene rango asignado,
         // 'rango_agotado' = se acabaron los 10.000 números de esa oficina.
         // Se ESPERA el Ok antes de emitir: la recarga que dispara `guardado`
-        // abre el Swal de "Cargando…", que reemplazaría este aviso a los
-        // pocos ms y el operador nunca sabría que el contrato quedó sin código.
+        // abría el Swal de "Cargando…", que reemplazaba este aviso a los pocos
+        // ms. Hoy esa recarga es silenciosa, pero esperar sigue siendo lo seguro.
         await Swal.fire({
           icon: 'warning',
           title: 'Guardado sin código de contrato',
@@ -1285,6 +1536,42 @@ export class HiringQuestionsComponent implements OnInit {
       this.guardado.emit();
     } catch (e: any) {
       console.error('[cargarPagoTransporte] Error:', e);
+      // Falta el examen médico (pedido #10, 409 EXAMEN_MEDICO_REQUERIDO): se
+      // dice qué falta, una cosa por línea, en vez del texto genérico.
+      // El certificado de la ARL cargado está incompleto o su fecha no es la de ingreso
+      // (409 ARL_REQUERIDA, V74). Sin certificado ms-hr ya no responde esto (2026-11-11).
+      if (esBloqueoArl(e)) {
+        const faltantes: string[] = Array.isArray(e?.error?.faltantes) ? e.error.faltantes : [];
+        const lista = faltantes
+          .map((f) => `<li>${String(f).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' } as Record<string, string>)[c])}</li>`)
+          .join('');
+        await Swal.fire({
+          icon: 'warning',
+          title: 'Revisa el certificado de la ARL',
+          html: `<p style="margin:0 0 8px">No se puede contratar todavía con el certificado cargado:</p>
+                 <ul style="text-align:left;margin:0;padding-left:18px">${lista}</ul>
+                 <p style="margin:10px 0 0;font-size:13px">Revísalo en <b>Selección → ARL</b> o corrige la fecha de ingreso.</p>`,
+          confirmButtonText: 'Entendido',
+        });
+        return;
+      }
+      if (esBloqueoExamen(e)) {
+        const faltantes: string[] = Array.isArray(e?.error?.faltantes) ? e.error.faltantes : [];
+        const lista = faltantes
+          .map((f) => `<li>${String(f).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' } as Record<string, string>)[c])}</li>`)
+          .join('');
+        await Swal.fire({
+          icon: 'warning',
+          // Desde el 2026-11-11 el examen es opcional: el 409 solo sale con un examen cargado
+          // sin concepto o con un concepto que no deja contratar.
+          title: 'Revisa el examen médico',
+          html: `<p style="margin:0 0 8px">No se puede contratar todavía con el examen cargado:</p>
+                 <ul style="text-align:left;margin:0;padding-left:18px">${lista}</ul>
+                 <p style="margin:10px 0 0;font-size:13px">Complétalo en <b>Selección → Exámenes de ingreso</b>.</p>`,
+          confirmButtonText: 'Entendido',
+        });
+        return;
+      }
       const body = e?.error;
       let msg = '';
       if (body?.detail) {
@@ -1444,8 +1731,12 @@ export class HiringQuestionsComponent implements OnInit {
   /**
    * Prellena los datos de nómina desde el centro de costo digitado.
    *
-   * `CentroCosto` ya guarda empresa, ciudad y sublabor; se copian solo a los
-   * campos vacíos para no pisar un ajuste manual.
+   * Se copian solo a los campos vacíos para no pisar un ajuste manual.
+   *
+   * Desde 2026-11-11 el maestro YA NO llena Empresa grupo, Ciudad, Sucursal, Centro de costo
+   * del carné ni Código de compañía (ver `CAMPOS_CENTRO_A_MANO`): los escribe quien contrata.
+   * Pedido del usuario tras el caso CC 1050456854, contratado en SAGARO con el centro de
+   * FLORES DEL RIO que el maestro había puesto desde la vacante anterior.
    *
    * `GET /gestion_centros_costos/` responde con las claves "tal cual el Excel"
    * ("Ccostos", "Empresa " con espacio, "Categoría" con tilde), no en
@@ -1455,7 +1746,12 @@ export class HiringQuestionsComponent implements OnInit {
    */
   async autollenarDesdeCentroCosto(): Promise<void> {
     const cc = String(this.pagoTransporteForm.get('Ccostos')?.value ?? '').trim();
-    if (!cc) return;
+    // "0" es un valor válido (centro sin código, p. ej. Tu Alianza): no se busca
+    // en el maestro ni cambia ningún otro campo.
+    if (!cc || /^0+$/.test(cc)) {
+      this.avisoCcostos.set('');
+      return;
+    }
 
     const campo = (fila: Record<string, any>, ...claves: string[]): string => {
       for (const k of claves) {
@@ -1478,10 +1774,22 @@ export class HiringQuestionsComponent implements OnInit {
       // El candidato pudo cambiar mientras respondía la finca: escribir acá
       // llenaría el formulario del nuevo con la finca del anterior.
       if (ctx !== this._loadCtx) return;
-      // Coincidencia exacta por Ccostos; si no, la primera del resultado.
-      const norm = (v: any) => String(v ?? '').trim().toUpperCase();
-      const fila = (filas || []).find(f => norm(campo(f, 'Ccostos', 'ccostos')) === norm(cc))
-        ?? (filas || [])[0];
+      // Solo coincidencia exacta por Ccostos y, entre ellas, la de la temporal del PROCESO
+      // (novedad 2026-11-09: en Tu Alianza, cambiar el Ccostos lo pasaba a APOYO LABORAL
+      // porque se tomaba la primera fila fuera de la temporal que fuera). Si el código solo
+      // existe en la otra temporal no se toma nada de esa fila y se avisa.
+      const temporalProceso = this.temporalDelProceso();
+      const { fila, otraTemporal } = elegirFilaCentroCosto(filas || [], cc, temporalProceso);
+      if (otraTemporal) {
+        const aviso = avisoCcostosOtraTemporal(cc, otraTemporal, temporalProceso);
+        this.avisoCcostos.set(aviso);
+        void Swal.fire({
+          icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 8000,
+          title: 'Ccostos de otra temporal', text: aviso,
+        });
+        return;
+      }
+      this.avisoCcostos.set('');
       if (!fila) return;
 
       const poner = (control: string, valor: string) => {
@@ -1495,24 +1803,22 @@ export class HiringQuestionsComponent implements OnInit {
         }
       };
 
-      const empresa = campo(fila, 'Empresa ', 'Empresa', 'empresa');
-      const centroCosto = campo(fila, 'Centro de costo', 'centro_de_costo');
       const temporal = campo(fila, 'Temporal', 'temporal');
 
-      poner('empresaGrupoElite', empresa);
-      poner('ciudadLabor', campo(fila, 'Ciudad', 'ciudad'));
+      // Empresa grupo, ciudad, sucursal, centro del carné y código de compañía NO salen de
+      // aquí (2026-11-11, ver `CAMPOS_CENTRO_A_MANO`).
       poner('sublabor', campo(fila, 'Sublabor', 'sublabor'));
       poner('subCentroCostos', campo(fila, 'Subcentro', 'subcentro'));
-      poner('grupo', campo(fila, 'Grupo', 'grupo'));
+      // Con grupo en la requisición manda ella: el maestro no lo pisa ni al cambiar de finca.
+      if (!this.grupoVacante()) poner('grupo', campo(fila, 'Grupo', 'grupo'));
       poner('categoria', campo(fila, 'Categoría', 'categoria'));
       poner('operacion', campo(fila, 'Operación', 'operacion'));
-      // Sucursal = "Centro de costo Para el Carné" (FICHA V12!I95).
-      poner('sucursal', centroCosto);
-      poner('carnetCentroCosto', centroCosto);
-      poner('codigoCompania', resolverCodigoCompania(empresa));
       // La temporal del maestro, que es la fiable (hay fincas homónimas en dos
-      // temporales: SAN CARLOS está en Apoyo y en Tu Alianza).
-      poner('temporal', temporal);
+      // temporales: SAN CARLOS está en Apoyo y en Tu Alianza). Nunca la pasa de una
+      // temporal a otra (la fila ya es de la del proceso) ni la borra si el maestro no
+      // la trae.
+      const delProceso = codigoTemporal(temporalProceso);
+      if (temporal && (!delProceso || codigoTemporal(temporal) === delProceso)) poner('temporal', temporal);
       // Valor del transporte de ESTA finca. Es un importe, no texto: `campo()` no
       // sirve porque devuelve '' y borraría un 0 legítimo.
       const valorFinca = fila?.['valor_transporte'];
@@ -1532,25 +1838,17 @@ export class HiringQuestionsComponent implements OnInit {
 
       this.ccostosAutollenado = cc.toUpperCase();
 
-      // Los seguros funerarios son del CENTRO, así que se recargan con él. `fila.id`
-      // es el id numérico de `centros_costos`, que es lo que pide la parametrización.
-      if (cambioDeFinca) this.centroCostoIdSeguros = null;   // forzar recarga
-      this.cargarSegurosDelCentro(fila?.['id']).catch(() => { /* ya se avisa dentro */ });
-
-      // Cambiar de finca puede cambiar la empresa usuaria Y la temporal, y con
-      // ellas el juego de labores (Apoyo, Elite Blu y Tu Alianza tienen hojas
-      // distintas), así que la obra se repropone.
+      // Cambiar de finca puede cambiar la temporal, y con ella el juego de labores
+      // (Apoyo, Elite Blu y Tu Alianza tienen hojas distintas), así que la obra se
+      // repropone. La empresa usuaria ya no se toma del maestro (2026-11-11): la
+      // pone la vacante.
       //
       // La temporal hay que releerla del maestro, no dejar la de la vacante:
       // hay fincas con el mismo nombre en las dos temporales (SAN CARLOS está
       // en Apoyo y en Tu Alianza) y sin esto la obra seguía saliendo de la hoja
       // de la finca anterior.
-      if (cambioDeFinca && (empresa || temporal)) {
-        if (empresa) {
-          this.empresaVacante = empresa;
-          this.datosObraForm.get('empresaUsuaria')?.setValue(empresa);
-        }
-        if (temporal) this.temporalVacante = temporal;
+      if (cambioDeFinca && temporal) {
+        this.temporalVacante = temporal;
         this.sugerirDescripcionObra();
       }
     } catch (e) {
@@ -1647,8 +1945,8 @@ export class HiringQuestionsComponent implements OnInit {
       // el expediente del titular CC con el mismo número (owner_id sin "x").
       const tipoDoc = String(this.candidatoSeleccionado()?.tipo_doc || '').trim() || undefined;
       const obs = withContract
-        ? this.docSvc.guardarDocumento(fileName, ced, type, file, cod, tipoDoc)
-        : this.docSvc.guardarDocumento(fileName, ced, type, file, undefined, tipoDoc);
+        ? this.docSvc.guardarDocumento(fileName, ced, type, file, cod, tipoDoc, this.procesoId() ?? null)
+        : this.docSvc.guardarDocumento(fileName, ced, type, file, undefined, tipoDoc, this.procesoId() ?? null);
 
       try {
         const resp: any = await firstValueFrom(obs);
@@ -1687,11 +1985,65 @@ export class HiringQuestionsComponent implements OnInit {
   private ccostosAutollenado = '';
 
   /**
+   * Aviso bajo el Ccostos cuando el código digitado solo existe en el maestro para la OTRA
+   * temporal (ver `autollenarDesdeCentroCosto`). Vacío = nada que avisar.
+   */
+  readonly avisoCcostos = signal('');
+
+  /**
+   * Campos del contrato que el maestro de centros de costo (Administración › Centros de
+   * Costos) ya NO llena, ni al abrir la vacante ni al digitar el Ccostos (pedido del usuario
+   * 2026-11-11: «quita esa unión con la contratación»). Los escribe quien contrata; el código
+   * de compañía sale de la empresa escrita (tabla fija, no del maestro).
+   */
+  static readonly CAMPOS_CENTRO_A_MANO = [
+    'Ccostos', 'empresaGrupoElite', 'ciudadLabor', 'sucursal', 'carnetCentroCosto', 'codigoCompania',
+  ] as const;
+
+  /**
+   * Al salir de "Empresa grupo": el código de compañía es el de esa empresa (FICHA V12!I94,
+   * tabla fija empresa → código). Si la empresa no está en la tabla, el código queda vacío:
+   * dejar el de otra empresa sería peor.
+   */
+  alSalirDeEmpresaGrupo(): void {
+    const empresa = String(this.pagoTransporteForm.get('empresaGrupoElite')?.value ?? '').trim();
+    const ctrl = this.pagoTransporteForm.get('codigoCompania');
+    if (!ctrl) return;
+    const codigo = empresa ? resolverCodigoCompania(empresa) : '';
+    if (codigo !== String(ctrl.value ?? '').trim()) ctrl.setValue(codigo || null);
+  }
+
+  /**
+   * Temporal del proceso para elegir la fila del maestro: la que muestra la pantalla (la
+   * guardada o la de la vacante); sin ella, la de la vacante/maestro y, por último, el código
+   * guardado en el contrato (AL/TA). Vacía = no se sabe, y el Ccostos decide como antes.
+   */
+  private temporalDelProceso(): string {
+    const enPantalla = String(this.pagoTransporteForm.get('temporal')?.value ?? '').trim();
+    if (codigoTemporal(enPantalla)) return enPantalla;
+    if (codigoTemporal(this.temporalVacante)) return this.temporalVacante;
+    const cand: any = this.candidatoSeleccionado();
+    const ent0 = Array.isArray(cand?.entrevistas) ? cand.entrevistas[0] : null;
+    return String(ent0?.proceso?.contrato?.temporal ?? '').trim();
+  }
+
+  /**
    * Fecha de ingreso que propone la vacante (ISO). Se guarda para poder mostrar la
    * traza cuando quien contrata la cambia: la vacante decía una y el contrato quedó
    * con otra, y las dos tienen que poder verse.
    */
   fechaIngresoVacante = '';
+
+  /**
+   * ¿La fecha de ingreso guardada es de OTRO contrato? Lo es si cae antes de que se publicara
+   * la vacante actual: nadie entra a una vacante antes de que exista. Sin fecha de publicación
+   * no se puede saber y se respeta lo guardado.
+   */
+  static esDeOtroContrato(guardada: unknown, publicada: unknown): boolean {
+    const g = isoDia(guardada);
+    const p = isoDia(publicada);
+    return !!g && !!p && g < p;
+  }
 
   /** La fecha del contrato difiere de la que propuso la vacante. */
   fechaIngresoEditada(): boolean {
@@ -1738,25 +2090,17 @@ export class HiringQuestionsComponent implements OnInit {
       if (actual === '' && nuevo !== '') c.setValue(nuevo, { emitEvent: false });
     };
 
-    soloSiVacio('Ccostos', comun.ccostos);
+    // Ccostos, Empresa grupo, Ciudad, Sucursal, Centro de costo del carné y Código de compañía
+    // ya NO se proponen desde el maestro (pedido del usuario 2026-11-11, ver
+    // `CAMPOS_CENTRO_A_MANO`): el cruce es por NOMBRE de finca, y si la remisión cambia de
+    // vacante el contrato se quedaba con el centro de la anterior. Los escribe quien contrata.
     soloSiVacio('subCentroCostos', comun.subcentro);
     // Ultimo recurso: el maestro dice "GRUPO 1" en casi todos los centros, asi que
     // solo entra cuando la vacante no trae grupo y el contrato aun no tiene ninguno.
     soloSiVacio('grupo', comun.grupo);
-    soloSiVacio('empresaGrupoElite', comun.empresa);
-    soloSiVacio('ciudadLabor', comun.ciudad);
     soloSiVacio('sublabor', comun.sublabor);            // clasificador 4
     soloSiVacio('categoria', comun.categoria);          // clasificador 2
     soloSiVacio('operacion', comun.operacion);          // clasificador 3
-
-    // Sucursal y código de compañía salen de FICHA V12 de la base de
-    // contratación, no de una columna propia del maestro:
-    //   Sucursal        = FICHA V12!I95 -> "Centro de costo Para el Carné",
-    //                     que en el maestro es `centro_de_costo`.
-    //   Código Compañía = FICHA V12!I94 -> tabla fija empresa -> código.
-    soloSiVacio('sucursal', comun.centro_de_costo);
-    soloSiVacio('carnetCentroCosto', comun.centro_de_costo);
-    soloSiVacio('codigoCompania', resolverCodigoCompania(comun.empresa));
 
     // Ruta y valor del transporte. NO vienen en `comun`: el backend los deja fuera de
     // `CAMPOS_COMUN` a propósito, así que hay que sacarlos de `opciones` aplicando la
@@ -1776,13 +2120,6 @@ export class HiringQuestionsComponent implements OnInit {
       rutaCtrl.setValue(rutaMaestro, { emitEvent: false });
     }
     soloSiVacio('valorTransporte', unanime('valor_transporte'));
-
-    // Seguros del centro que resolvió el backend. Con varias filas (una finca con
-    // varios subcentros) todas comparten centro, así que basta la primera.
-    const primera: any = Array.isArray(res?.opciones) ? res.opciones[0] : null;
-    if (primera?.id != null) {
-      this.cargarSegurosDelCentro(primera.id).catch(() => { /* ya se avisa dentro */ });
-    }
 
     // La temporal del maestro es más confiable que la de la vacante: en la
     // vacante se escoge a mano de una lista de dos opciones.
@@ -2100,7 +2437,14 @@ export class HiringQuestionsComponent implements OnInit {
   async borrarHuella(empresaSlug: 'apoyo-laboral' | 'tu-alianza'): Promise<void> {
     const recienCapturada = empresaSlug === 'apoyo-laboral'
       ? this.fingerprintImageApoyo : this.fingerprintImageTuAlianza;
-    const guardada = this.huellaGuardadaDe(empresaSlug);
+    // Se mira la RUTA, no la imagen: huellaGuardadaDe() es null mientras el
+    // blob no se ha descargado, y tras capturar nunca se descarga (la tarjeta
+    // pinta la captura local). Eso hacia que la primera X solo descartara lo
+    // local, asomara la guardada y hubiera que pulsar la X otra vez.
+    // Si la captura acaba de subirse, la relectura del mapa puede no haber
+    // llegado aun: se espera antes de decidir.
+    if (recienCapturada && !this.tieneHuellaGuardada(empresaSlug)) await this.cargarHuellasGuardadas();
+    const guardada = this.tieneHuellaGuardada(empresaSlug);
     if (!recienCapturada && !guardada) return;
 
     const cfg = HiringQuestionsComponent.EMPRESAS_HUELLA[empresaSlug];
@@ -2129,6 +2473,8 @@ export class HiringQuestionsComponent implements OnInit {
     if (!cedula) return;
     try {
       await firstValueFrom(this.procesosService.eliminarHuella(cedula, empresaSlug));
+      // El cotejo era de la huella quitada: que no quede pintado sobre la siguiente.
+      this.cotejos.update(m => { const { [empresaSlug]: _, ...resto } = m; return resto; });
       await this.cargarHuellasGuardadas();
       this.nav.pedirRefrescoBiometria();
       this.setMensajeHuella(empresaSlug, 'Huella quitada. Puedes capturar una nueva.');
@@ -2152,26 +2498,185 @@ export class HiringQuestionsComponent implements OnInit {
     return this.archivos.visible(ruta);
   }
 
+  /** La descarga de la huella guardada se dio por perdida tras reintentar. */
+  huellaGuardadaFallida(empresaSlug: string): boolean {
+    return this.archivos.fallida(this.huellasGuardadas()[empresaSlug]);
+  }
+
   /** ¿Hay huella guardada, aunque su imagen aún se esté descargando? */
   tieneHuellaGuardada(empresaSlug: string): boolean {
     return !!this.huellasGuardadas()[empresaSlug];
   }
 
+  // ── Cotejo de la huella con una referencia ──
+  /**
+   * Último cotejo por empresa. Es un AVISO: un resultado bajo casi siempre es la
+   * fotocopia de la cédula (o se capturó otro dedo), así que nunca bloquea nada.
+   *
+   * La referencia la elige el backend: la huella impresa en la cédula si el
+   * recorte es de verdad una huella, o si no la captura de una contratación
+   * anterior. Si no hay ninguna llega `mostrar: false` y la tarjeta no pinta
+   * nada: ni el bloque, ni el mensaje, ni el botón.
+   */
+  readonly cotejos = signal<Record<string, CotejoHuellaCedula>>({});
+  private cedulaDeCotejos: string | null = null;
+  readonly cotejando = signal<Record<string, boolean>>({});
+  /** Leyendo el último cotejo guardado: se pinta "cargando", no el estado vacío. */
+  readonly cargandoCotejo = signal<Record<string, boolean>>({});
+
+  cotejoDe(empresaSlug: string): CotejoHuellaCedula | null {
+    const c = this.cotejos()[empresaSlug];
+    return c && c.mostrar !== false ? c : null;
+  }
+
+  /**
+   * Ya se cotejó y no había contra qué comparar: la tarjeta no muestra nada del cotejo.
+   * Salvo que haya datos nuevos (otra huella u otra cédula): entonces ofrece volver a cotejar.
+   */
+  cotejoOculto(empresaSlug: string): boolean {
+    const c = this.cotejos()[empresaSlug];
+    return c?.mostrar === false && !c.desactualizado;
+  }
+
+  /** Después del cotejo guardado hay otra huella u otra cédula: el resultado puede no valer. */
+  cotejoDesactualizado(empresaSlug: string): boolean {
+    return !!this.cotejos()[empresaSlug]?.desactualizado;
+  }
+
+  estaCargandoCotejo(empresaSlug: string): boolean {
+    return !!this.cargandoCotejo()[empresaSlug];
+  }
+
+  /**
+   * Imagen de la referencia. Recién cotejado viene en la respuesta; al recargar se pide al
+   * backend, que la regenera desde el documento usado (no se guarda: es biométrica).
+   */
+  imagenReferencia(c: CotejoHuellaCedula): string | null {
+    const inline = c.imagen_referencia ?? c.recorte_cedula;
+    if (inline) return inline;
+    const cedula = this.candidatoSeleccionado()?.numero_documento;
+    if (!c.id || !cedula || c.mostrar === false || !c.origen_referencia || c.resultado === 'ERROR') return null;
+    const empresa = c.empresa ? `empresa=${encodeURIComponent(c.empresa)}&` : '';
+    return this.archivos.visible(
+      `/gestion_contratacion/biometria/cotejo-cedula/${encodeURIComponent(String(cedula))}/referencia?${empresa}id=${c.id}`);
+  }
+
+  /** Rótulo de la imagen de la izquierda según contra qué se cotejó. */
+  rotuloReferencia(c: CotejoHuellaCedula): string {
+    if (c.origen_referencia !== 'HUELLA_ANTERIOR') return 'En la cédula';
+    const f = c.referencia_fecha ? new Date(c.referencia_fecha) : null;
+    return f && !isNaN(f.getTime())
+      ? `Contratación anterior — ${f.toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' })}`
+      : 'Contratación anterior';
+  }
+
+  estaCotejando(empresaSlug: string): boolean {
+    return !!this.cotejando()[empresaSlug];
+  }
+
+  /** Huella del lector a mostrar al lado del recorte: la recién capturada o la guardada. */
+  huellaParaCotejo(empresaSlug: string): string | null {
+    const recien = empresaSlug === 'apoyo-laboral' ? this.fingerprintImageApoyo
+      : empresaSlug === 'tu-alianza' ? this.fingerprintImageTuAlianza : null;
+    return recien || this.huellaGuardadaDe(empresaSlug);
+  }
+
+  async cotejarHuella(empresaSlug: string): Promise<void> {
+    const cedula = this.candidatoSeleccionado()?.numero_documento;
+    if (!cedula || this.estaCotejando(empresaSlug)) return;
+    this.cotejando.update(m => ({ ...m, [empresaSlug]: true }));
+    try {
+      const r = await firstValueFrom(this.procesosService.cotejarHuellaCedula(cedula, empresaSlug));
+      // Si mientras tanto se cambió de candidato, el resultado ya no es de esta pantalla.
+      if (this.candidatoSeleccionado()?.numero_documento !== cedula) return;
+      this.cotejos.update(m => ({ ...m, [empresaSlug]: r }));
+    } catch {
+      this.cotejos.update(m => ({ ...m, [empresaSlug]: {
+        ok: false, id: 0, resultado: 'ERROR', coincide: false,
+        mensaje: 'No se pudo hacer el cotejo. Puede volver a intentarlo.',
+        detalle: null, puntaje: null, umbral: null, empresa: empresaSlug, usuario: null, created_at: null,
+      } }));
+    } finally {
+      this.cotejando.update(m => ({ ...m, [empresaSlug]: false }));
+    }
+  }
+
+  /**
+   * Al abrir la vista (F5, volver al paso, otro funcionario): el último cotejo guardado de cada
+   * huella. El backend es la fuente de verdad; aquí solo se lee, nunca se vuelve a cotejar.
+   */
+  private async cargarCotejosGuardados(cedula: string, slugs: string[]): Promise<void> {
+    const marcar = (v: boolean) => this.cargandoCotejo.update(m => {
+      const n = { ...m };
+      for (const slug of slugs) n[slug] = v;
+      return n;
+    });
+    marcar(true);
+    const mapa: Record<string, CotejoHuellaCedula> = {};
+    try {
+      await Promise.all(slugs.map(async slug => {
+        try {
+          mapa[slug] = await firstValueFrom(this.procesosService.ultimoCotejoHuellaCedula(cedula, slug));
+        } catch { /* 404 = nunca se cotejó: la tarjeta ofrece el botón */ }
+      }));
+    } finally {
+      marcar(false);
+    }
+    if (this.candidatoSeleccionado()?.numero_documento !== cedula) return;
+    // No se pisa un cotejo recién hecho en esta pantalla (ese sí trae la imagen).
+    this.cotejos.update(m => ({ ...mapa, ...m }));
+  }
+
+  /** Olvida la huella capturada en pantalla, sus mensajes y sus vistas previas. */
+  private limpiarHuellaLocal(): void {
+    this.fingerprintImageApoyo = null;
+    this.fingerprintImageTuAlianza = null;
+    this.fingerprintImageID = null;
+    this.fingerprintImagePD = null;
+    this.messageApoyo = '';
+    this.messageTuAlianza = '';
+    this.messageID = '';
+    this.messagePD = '';
+    this.huellaDocsList = [];
+    this.currentDocIndex = 0;
+    this.cdr.markForCheck();
+  }
+
   /** Relee del servidor qué huellas hay guardadas para el candidato actual. */
   private async cargarHuellasGuardadas(): Promise<void> {
     const cedula = this.candidatoSeleccionado()?.numero_documento;
-    if (!cedula) { this.huellasGuardadas.set({}); return; }
+    if (cedula !== this.cedulaDeCotejos) {
+      this.cotejos.set({});
+      this.cedulaDeCotejos = cedula ?? null;
+      // Otra persona: la captura local y los mensajes eran de la anterior. Sin
+      // esto la tarjeta, el cotejo y las vistas previas seguían usando su huella.
+      this.limpiarHuellaLocal();
+    }
+    if (!cedula) { this.huellasGuardadas.set({}); this.huellasConsultadas.set(null); return; }
+    // Si mientras llega la respuesta se abre otra persona, esta ya no aplica.
+    const sigueSiendo = () => this.candidatoSeleccionado()?.numero_documento === cedula;
     try {
       const bio: any = await firstValueFrom(this.procesosService.getBiometriaPorCedula(cedula));
+      if (!sigueSiendo()) return;
       const mapa: Record<string, string> = {};
       for (const [slug, info] of Object.entries<any>(bio?.huellas ?? {})) {
-        if (info?.file_url) mapa[slug] = info.file_url;
+        // La ruta es la misma tras recapturar: sin la versión se seguía
+        // pintando el blob de la huella anterior (o su fallo).
+        if (info?.file_url) {
+          mapa[slug] = info.updated_at
+            ? `${info.file_url}${info.file_url.includes('?') ? '&' : '?'}v=${encodeURIComponent(info.updated_at)}`
+            : info.file_url;
+        }
       }
       this.huellasGuardadas.set(mapa);
+      this.huellasConsultadas.set(String(cedula));
+      void this.cargarCotejosGuardados(String(cedula), Object.keys(mapa));
     } catch {
+      if (!sigueSiendo()) return;
       // Que falle la relectura no puede romper la pantalla: como mucho, la
       // tarjeta se queda sin la previa de lo ya guardado.
       this.huellasGuardadas.set({});
+      this.huellasConsultadas.set(String(cedula));
     }
   }
 
@@ -2192,9 +2697,20 @@ export class HiringQuestionsComponent implements OnInit {
     // loopback, lector desconectado) y sin el error concreto no hay forma de
     // saber cuál es sin abrir las herramientas del navegador.
     const detalle = this.huellaSvc.detalleAgente();
-    this.formaCaptura.set(this.enMovil
-      ? 'Sin lector: adjunta la imagen de la huella'
-      : `Sin lector detectado${detalle ? ' — ' + detalle : ''}`);
+    const motivo = this.huellaSvc.motivoAgente();
+    let texto: string;
+    if (this.enMovil) {
+      texto = 'Sin lector: adjunta la imagen de la huella';
+    } else if (this.huellaSvc.esNavegador() && motivo === 'sin-permiso') {
+      texto = 'Chrome bloqueó el acceso al lector de este equipo. Pulsa «Capturar Huella» para ver cómo habilitarlo.';
+    } else if (this.huellaSvc.esNavegador() && motivo === 'sin-agente') {
+      texto = 'El agente del lector no responde. Ábrelo o reinícialo, revisa el USB y pulsa «Reintentar detección».';
+    } else if (motivo === 'sin-lector') {
+      texto = 'El agente del lector funciona, pero no ve ningún lector: revisa el cable USB.';
+    } else {
+      texto = `Sin lector detectado${detalle ? ' — ' + detalle : ''}`;
+    }
+    this.formaCaptura.set(texto);
   }
 
   // ── SHA-256 genérico ──
@@ -2226,13 +2742,17 @@ export class HiringQuestionsComponent implements OnInit {
         <div class="consent-dialog-content">
           <div class="consent-dialog-header">
             <div class="consent-dialog-icon">
-              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#2e7d32" stroke-width="2">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#2e7d32" stroke-width="2">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
               </svg>
             </div>
-            <h2 class="consent-dialog-title">Autorización de Tratamiento de Datos Biométricos — Huella Dactilar</h2>
-            <span class="consent-dialog-badge">Ley 1581 de 2012</span>
-            <span class="consent-dialog-badge" style="background:#e8f5e9;color:#2e7d32">${cfg.nombre}</span>
+            <div class="consent-dialog-heading">
+              <h2 class="consent-dialog-title">Autorización de Tratamiento de Datos Biométricos — Huella Dactilar</h2>
+              <div class="consent-dialog-badges">
+                <span class="consent-dialog-badge">Ley 1581 de 2012</span>
+                <span class="consent-dialog-badge" style="background:#e8f5e9;color:#2e7d32">${cfg.nombre}</span>
+              </div>
+            </div>
           </div>
           <div class="consent-dialog-body-inner">
             <div class="consent-dialog-text">${texto}</div>
@@ -2244,7 +2764,9 @@ export class HiringQuestionsComponent implements OnInit {
           </div>
         </div>
       `,
-      width: '540px',
+      // Más ancho que alto: a 540 px el texto legal hacía la ventana más alta que
+      // la pantalla y los botones quedaban fuera de vista.
+      width: 'min(1000px, 94vw)',
       showCancelButton: true,
       confirmButtonText: '🔒 Autorizar y Capturar',
       cancelButtonText: 'Cancelar',
@@ -2276,6 +2798,11 @@ export class HiringQuestionsComponent implements OnInit {
     /** Forzar una forma concreta. Sin esto se usa la mejor disponible. */
     origen?: OrigenHuella,
   ): Promise<void> {
+    // La persona se fija AL EMPEZAR: la captura dura hasta 25 s y, si en medio
+    // se abre a otra, la huella no puede pintarse ni guardarse en la nueva.
+    const cedulaInicial = this.candidatoSeleccionado()?.numero_documento ?? null;
+    const otraPersona = () => this.candidatoSeleccionado()?.numero_documento !== cedulaInicial;
+
     // Per-company UI state helpers
     const setMsg = (t: string) => {
       if (empresaSlug === 'apoyo-laboral') this.messageApoyo = t;
@@ -2341,11 +2868,19 @@ export class HiringQuestionsComponent implements OnInit {
         }
       };
 
-      Swal.fire({
+      // «Cancelar» deja de esperar al lector sin aguardar la cuenta atrás. El
+      // agente no sabe abortar una captura (es de un solo hilo): la suya sigue
+      // hasta su propio tiempo límite y se descarta; si se reintenta antes,
+      // contesta «Ya hay una captura en curso» y basta con reintentar.
+      let cerradoPorNosotros = false;
+      const cancelada = Swal.fire({
         title: 'Preparando el lector…',
         html: '<p style="margin:0">Espera a que se encienda. <strong>Todavía no apoyes el dedo.</strong></p>',
         allowOutsideClick: false,
+        allowEscapeKey: true,
         showConfirmButton: false,
+        showCancelButton: true,
+        cancelButtonText: 'Cancelar',
         didOpen: () => {
           Swal.showLoading();
           reloj = setInterval(() => {
@@ -2354,10 +2889,13 @@ export class HiringQuestionsComponent implements OnInit {
             if (restantes <= 0 && reloj) { clearInterval(reloj); reloj = null; }
           }, 1000);
         },
+      }).then((r) => {
+        if (cerradoPorNosotros || !r.isDismissed) return new Promise<never>(() => {});
+        throw new HuellaError('Captura cancelada.', forma ?? 'agente-local', true);
       });
 
-      try { return await fn(); }
-      finally { if (reloj) clearInterval(reloj); Swal.close(); }
+      try { return await Promise.race([fn(), cancelada]); }
+      finally { cerradoPorNosotros = true; if (reloj) clearInterval(reloj); Swal.close(); }
     };
 
     /**
@@ -2392,31 +2930,71 @@ export class HiringQuestionsComponent implements OnInit {
     // pasar por el consentimiento ni por el botón.
     let captura;
     let intento = 0;
+    // La forma de captura puede cambiar a mitad del bucle: cuando no hay
+    // lector, cada diálogo ofrece "Adjuntar imagen" y a partir de ahí se
+    // sigue por `archivo`.
+    let forma: OrigenHuella | undefined = origen;
+    // Ya se pulsó "Ya lo habilité, reintentar" y Chrome sigue en bloqueado:
+    // el ajuste del sitio solo entra al recargar, y la segunda vez se ofrece eso.
+    let insistioPermiso = false;
+
+    /** Qué hacer con lo que decidió el diálogo de "no hay lector". */
+    const aplicar = async (decision: 'reintentar' | 'archivo' | 'recargar' | null): Promise<'seguir' | 'salir'> => {
+      if (decision === 'archivo') { forma = 'archivo'; return 'seguir'; }
+      if (decision === 'recargar') { location.reload(); return 'salir'; }
+      if (decision === 'reintentar') {
+        if (this.huellaSvc.motivoAgente() === 'sin-permiso') insistioPermiso = true;
+        this.huellaSvc.olvidarSondeo();
+        return 'seguir';
+      }
+      return 'salir';
+    };
+
     while (true) {
       intento++;
       try {
-        captura = origen
-          ? (origen === 'archivo'
-              ? await this.huellaSvc.capturar(origen)
-              : await conAvisoDeLector(() => this.huellaSvc.capturar(origen)))
-          : (await this.huellaSvc.hayLectorTrasReintento())
-            ? await conAvisoDeLector(() => this.huellaSvc.capturar())
-            : await this.ofrecerAdjuntarHuella(setMsg);
+        if (forma) {
+          captura = forma === 'archivo'
+            ? await this.huellaSvc.capturar(forma)
+            : await conAvisoDeLector(() => this.huellaSvc.capturar(forma));
+        } else if (await this.huellaSvc.hayLectorTrasReintento()) {
+          captura = await conAvisoDeLector(() => this.huellaSvc.capturar());
+        } else {
+          const decision = await this.dialogoSinLector(
+            this.huellaSvc.motivoAgente(), this.huellaSvc.detalleAgente(), insistioPermiso,
+          );
+          if (await aplicar(decision) === 'salir') { setMsg(await this.huellaSvc.motivoSinLector()); return; }
+          continue;
+        }
         if (!captura) return;
       } catch (e) {
         const err = e as HuellaError;
         if (err?.cancelado) { setMsg('Captura cancelada.'); return; }
         const detalle = err?.message || 'No se pudo capturar la huella.';
         setMsg(detalle);
-        const { isConfirmed } = await Swal.fire({
+
+        // Falló HABLAR con el agente (permiso de Chrome, programa cerrado,
+        // USB), no la captura en sí: mismo diálogo que cuando no se detecta,
+        // con los pasos concretos de cada causa.
+        if (err?.motivo && this.huellaSvc.esNavegador()) {
+          const decision = await this.dialogoSinLector(err.motivo, detalle, insistioPermiso);
+          if (await aplicar(decision) === 'salir') return;
+          continue;
+        }
+
+        // Lector presente pero sin captura (dedo ausente, tiempo agotado…).
+        const { isConfirmed, isDenied } = await Swal.fire({
           icon: 'error',
           title: 'No se pudo capturar la huella',
           text: detalle,
+          showDenyButton: true,
           showCancelButton: true,
           confirmButtonText: 'Reintentar',
+          denyButtonText: 'Adjuntar imagen',
           cancelButtonText: 'Cancelar',
         });
         if (isConfirmed) continue;   // fallar no debe costar empezar de cero
+        if (isDenied) { forma = 'archivo'; continue; }
         return;
       }
 
@@ -2430,6 +3008,12 @@ export class HiringQuestionsComponent implements OnInit {
       return;
     }
 
+    if (otraPersona()) {
+      this.alert('warning', 'Se cambió de persona',
+        'La huella se capturó para otra persona y no se guardó. Vuelve a capturarla.');
+      return;
+    }
+
     try {
       const dataUrl = captura.dataUrl;
       setImg(dataUrl);
@@ -2439,7 +3023,7 @@ export class HiringQuestionsComponent implements OnInit {
 
       // Subir automáticamente solo la Índice Derecho
       if (kind === 'ID' && empresaSlug) {
-        const cedula = this.candidatoSeleccionado()?.numero_documento;
+        const cedula = cedulaInicial;
         if (!cedula) {
           this.alert('warning', 'Cédula requerida', 'No hay cédula para asociar la huella.');
           return;
@@ -2475,7 +3059,7 @@ export class HiringQuestionsComponent implements OnInit {
         });
 
         try {
-          await firstValueFrom(
+          const subida = await firstValueFrom(
             this.procesosService.uploadHuella(cedula, file, {
               consentimiento_hash: consentimientoHash,
               consentimiento_version: this.VERSION_CONSENTIMIENTO_HUELLA,
@@ -2496,16 +3080,32 @@ export class HiringQuestionsComponent implements OnInit {
             })
           );
           Swal.close();
+          if (quedoEnEquipo(subida)) {
+            setMsg('Huella guardada en el equipo, falta subir.');
+            this.nav.pedirRefrescoBiometria();
+            this.alert('info', 'Huella guardada en el equipo',
+              `Índice Derecho (${cfg.nombre}). Falta subirla; el servidor la valida al recibirla y, si no sirve, pedirá repetir la captura.`);
+            return;
+          }
           setMsg('Huella capturada y guardada.');
           // Igual que la firma: quien lee la biometría del servidor es el
           // pipeline, y hay que decirle que cambió.
           this.nav.pedirRefrescoBiometria();
           void this.cargarHuellasGuardadas();
           this.alert('success', '¡Listo!', `La huella (Índice Derecho — ${cfg.nombre}) se guardó correctamente.`);
-        } catch (e) {
+          // Cotejo con la cédula del expediente: solo informa, no frena el flujo.
+          if (empresaSlug && !otraPersona()) void this.cotejarHuella(empresaSlug);
+        } catch (e: any) {
           Swal.close();
-          setMsg('Huella capturada, pero no se pudo guardar.');
-          this.alert('error', 'Error al guardar la huella', 'Intenta nuevamente.');
+          // 422 HUELLA_NO_VALIDA: ms-hr miró la imagen y no parece una huella (vacía, en color...).
+          // El motivo dice qué hacer; un "Intenta nuevamente" a secas hacía repetir la misma imagen.
+          if (e?.status === 422 && e?.error?.codigo === 'HUELLA_NO_VALIDA') {
+            setMsg('La imagen no parece una huella: no se guardó.');
+            this.alert('warning', 'Esa imagen no parece una huella', e.error.error || 'Vuelve a capturarla con el lector.');
+          } else {
+            setMsg('Huella capturada, pero no se pudo guardar.');
+            this.alert('error', 'Error al guardar la huella', 'Intenta nuevamente.');
+          }
         }
       }
     } catch {
@@ -2514,23 +3114,131 @@ export class HiringQuestionsComponent implements OnInit {
   }
 
   /**
-   * No hay lector: se le pregunta a quien contrata antes de aceptar una imagen
-   * suelta. Adjuntar es una excepción trazable (queda como origen `archivo`),
-   * no un respaldo que ocurra solo.
+   * No hay lector ahora mismo. Qué hacer depende de POR QUÉ, y las tres
+   * causas se arreglan en sitios distintos, así que no se mezclan en un
+   * "sin lector" genérico:
+   *
+   *   - `sin-permiso`: Chrome tiene bloqueado el acceso de tesoro.tuapo.co a
+   *     la red local (Local Network Access, Chrome 142+). Se arregla en los
+   *     ajustes del sitio y hay que decir exactamente dónde. Si el permiso
+   *     está en `prompt`, basta aceptar el aviso que Chrome muestra al reintentar.
+   *   - `sin-agente`: el navegador no estorba pero nadie contesta en
+   *     127.0.0.1: el programa del lector está cerrado o colgado.
+   *   - `sin-lector`: el agente contesta y no ve el lector: es el USB.
+   *   - cualquier otra cosa (Electron, celular): el texto de siempre.
+   *
+   * En todos los casos se puede adjuntar la imagen. Es una excepción trazable
+   * (queda como origen `archivo`), no un respaldo que ocurra solo.
    */
-  private async ofrecerAdjuntarHuella(setMsg: (t: string) => void) {
-    const motivo = await this.huellaSvc.motivoSinLector();
+  private async dialogoSinLector(
+    motivo: MotivoNoDisponible | undefined,
+    detalle: string | undefined,
+    insistioPermiso: boolean,
+  ): Promise<'reintentar' | 'archivo' | 'recargar' | null> {
+    const tecnico = detalle
+      ? `<p style="margin:10px 0 0;font-size:12px;opacity:.6">${detalle}</p>` : '';
+    const comunes = {
+      showDenyButton: true,
+      showCancelButton: true,
+      denyButtonText: 'Adjuntar imagen',
+      cancelButtonText: 'Cancelar',
+      reverseButtons: true,
+    } as const;
+    const decidir = (r: { isConfirmed: boolean; isDenied: boolean }, confirmar: 'reintentar' | 'recargar') =>
+      r.isConfirmed ? confirmar : (r.isDenied ? 'archivo' : null);
 
+    if (this.huellaSvc.esNavegador() && motivo === 'sin-permiso') {
+      const permiso = await this.huellaSvc.permisoRedLocal();
+
+      if (permiso === 'prompt') {
+        return decidir(await Swal.fire({
+          icon: 'info',
+          title: 'Chrome necesita tu permiso para usar el lector',
+          html: '<p style="margin:0 0 8px">Al reintentar, Chrome mostrará un aviso junto a la barra de '
+            + 'direcciones preguntando si este sitio puede acceder a la red local (o a las aplicaciones '
+            + 'de este equipo).</p><p style="margin:0">Pulsa <strong>Permitir</strong>.</p>',
+          ...comunes,
+          confirmButtonText: 'Reintentar',
+        }), 'reintentar');
+      }
+
+      if (insistioPermiso) {
+        return decidir(await Swal.fire({
+          icon: 'warning',
+          title: 'Chrome sigue mostrando el acceso bloqueado',
+          html: '<p style="margin:0 0 8px">El cambio en la configuración del sitio solo se aplica al '
+            + 'recargar la página. Si ya pusiste <strong>Acceso a la red local</strong> en '
+            + '<strong>Permitir</strong>, recarga y vuelve a capturar.</p>'
+            + '<p style="margin:0;font-size:13px;opacity:.75">Si no encuentras la opción, pide al '
+            + 'administrador que permita <code>https://tesoro.tuapo.co</code> en la política '
+            + '<code>LocalNetworkAccessAllowedForUrls</code> de Chrome.</p>',
+          ...comunes,
+          confirmButtonText: 'Recargar la página',
+        }), 'recargar');
+      }
+
+      return decidir(await Swal.fire({
+        icon: 'warning',
+        title: 'Chrome bloqueó el acceso al lector',
+        html: '<p style="margin:0 0 8px;text-align:left">El navegador tiene bloqueado el acceso de este '
+          + 'sitio a la red local, y por ahí se habla con el lector de huella. Para habilitarlo:</p>'
+          + '<ol style="margin:0;padding-left:22px;text-align:left;line-height:1.5">'
+          + '<li>Haz clic en el <strong>ícono de ajustes</strong> (⚙ o candado) a la izquierda de la '
+          + 'dirección <strong>tesoro.tuapo.co</strong>.</li>'
+          + '<li>Entra en <strong>Configuración del sitio</strong>.</li>'
+          + '<li>Busca <strong>Acceso a la red local</strong> (en Chrome 145 o superior se llama '
+          + '<strong>Aplicaciones en el dispositivo</strong> / «Apps on device») y cámbialo a '
+          + '<strong>Permitir</strong>.</li>'
+          + '<li>Vuelve a esta pestaña y <strong>recárgala</strong> (F5).</li>'
+          + '</ol>' + tecnico,
+        ...comunes,
+        confirmButtonText: 'Ya lo habilité, reintentar',
+      }), 'reintentar');
+    }
+
+    if (this.huellaSvc.esNavegador() && motivo === 'sin-agente') {
+      const permiso = await this.huellaSvc.permisoRedLocal();
+      const aviso = permiso === 'prompt'
+        ? '<p style="margin:8px 0 0;text-align:left">Si al reintentar Chrome muestra un aviso pidiendo '
+          + 'acceso a la red local, pulsa <strong>Permitir</strong>.</p>'
+        : '';
+      return decidir(await Swal.fire({
+        icon: 'warning',
+        title: 'El agente del lector no responde',
+        html: '<p style="margin:0 0 8px;text-align:left">El navegador no está bloqueando nada, pero el '
+          + 'programa del lector no contesta en este equipo.</p>'
+          + '<ol style="margin:0;padding-left:22px;text-align:left;line-height:1.5">'
+          + '<li>Abre el programa <strong>Agente de huella</strong>, o reinícialo si ya está abierto.</li>'
+          + '<li>Revisa que el lector esté conectado por <strong>USB</strong>.</li>'
+          + '<li>Pulsa <strong>Reintentar</strong>.</li>'
+          + '</ol>' + aviso + tecnico,
+        ...comunes,
+        confirmButtonText: 'Reintentar',
+      }), 'reintentar');
+    }
+
+    if (motivo === 'sin-lector') {
+      return decidir(await Swal.fire({
+        icon: 'warning',
+        title: 'Sin lector conectado',
+        text: 'El agente del lector está funcionando, pero no ve ningún lector. '
+          + 'Revisa el cable USB y vuelve a intentar.',
+        ...comunes,
+        confirmButtonText: 'Reintentar',
+      }), 'reintentar');
+    }
+
+    // Electron, celular, o un fallo sin causa conocida: como siempre.
+    const texto = await this.huellaSvc.motivoSinLector();
     const { isConfirmed } = await Swal.fire({
       icon: 'warning',
       title: 'Sin lector de huella',
-      text: `${motivo} ¿Quieres adjuntar una imagen de la huella?`,
+      text: `${texto} ¿Quieres adjuntar una imagen de la huella?`,
       showCancelButton: true,
       confirmButtonText: 'Adjuntar imagen',
       cancelButtonText: 'Cancelar',
     });
-    if (!isConfirmed) { setMsg(motivo); return null; }
-    return this.huellaSvc.capturar('archivo');
+    return isConfirmed ? 'archivo' : null;
   }
 
   // Helper: DataURL → File
@@ -2679,6 +3387,7 @@ export class HiringQuestionsComponent implements OnInit {
       // blur sobre el Ccostos del nuevo evaluaba cambioDeFinca=true y
       // REEMPLAZABA su nómina con datos de la finca del otro.
       this.ccostosAutollenado = '';
+      this.avisoCcostos.set('');
     }
 
     const ent0 = Array.isArray(cand?.entrevistas) ? cand.entrevistas[0] : null;
@@ -2704,11 +3413,26 @@ export class HiringQuestionsComponent implements OnInit {
       + `|${proc.publicacion ?? proc.vacante ?? 'sin-vac'}`
       + `|${proc.vacante_salario ?? ''}#${this.consultaSeq()}`;
     if (cargaKey === this.ultimaCargaKey) {
-      this.llenarDocumentos().catch(console.error);
+      // Recarga interna de la misma persona (cada guardado automático pide una):
+      // sin el diálogo "Cargando…", que parpadeaba con cada campo y se tragaba el
+      // diálogo que hubiera abierto (p. ej. la confirmación de "Contratar").
+      this.llenarDocumentos({ silencioso: true }).catch(console.error);
       return;
     }
     this.ultimaCedulaCargada = cedActual;
     this.ultimaCargaKey = cargaKey;
+
+    // Otra vacante en la remisión: el SI/NO del auxilio elegido a mano (y el guardado en el
+    // contrato, que ms-hr no suelta al cambiar de vacante) era para la anterior, y la nueva
+    // vuelve a proponer el suyo.
+    if (proc.id != null) {
+      const vacante = proc.publicacion ?? null;
+      if (this.vacanteDelProceso.has(proc.id) && this.vacanteDelProceso.get(proc.id) !== vacante) {
+        this.auxilioElegido.delete(proc.id);
+        this.auxilioDeOtraVacante.add(proc.id);
+      }
+      this.vacanteDelProceso.set(proc.id, vacante);
+    }
 
     const contr = proc?.contrato;
     const isEmptyValue = (v: any) => v === null || v === '' || (typeof v === 'boolean' && v === false);
@@ -2720,32 +3444,23 @@ export class HiringQuestionsComponent implements OnInit {
     ];
     const contratoVacio = !contr || CONTR_KEYS.every(k => isEmptyValue((contr as any)?.[k]));
     const toNum = (v: any) => (v === '' || v == null ? null : Number(v));
-
-    // "Otra" forma de pago se guarda como el texto libre que escribió el
-    // usuario; al volver del servidor hay que reconocerlo y reabrir el campo.
-    const FORMAS_CONOCIDAS = ['Daviplata', 'Davivienda cta ahorros', 'Colpatria cta ahorros', 'Bancolombia', 'Otra'];
-    const formaGuardada = String(contr?.forma_de_pago ?? '').trim();
-    const esFormaLibre = !!formaGuardada && !FORMAS_CONOCIDAS.includes(formaGuardada);
+    // SI/NO del auxilio: lo GUARDADO en el contrato manda (V80_3); luego lo elegido a mano en
+    // esta sesión y, solo si no hay ninguno, lo que propone la vacante (más abajo).
+    const auxContrato = proc?.id != null && this.auxilioDeOtraVacante.has(proc.id)
+      ? null : auxilioGuardado((contr as any)?.auxilio_transporte);
+    const auxElegido = proc?.id != null ? (this.auxilioElegido.get(proc.id) ?? null) : null;
 
     // 1) Parche inicial (contrato/proceso)
     this.pagoTransporteForm.patchValue({
-      formaPago: esFormaLibre ? 'Otra' : (contr?.forma_de_pago ?? ''),
-      otraFormaPago: esFormaLibre ? formaGuardada : '',
-      numeroPagos: contr?.numero_para_pagos ?? null,
-      numeroIdentificacion: (contr as any)?.identification_number_tarjeta ?? null,
       contraseniaAsignada: contr?.contrasenia_asignada ?? null,
-      // validacionNumeroCuenta: contr?.numero_para_pagos ?? null, // eliminado
-      seguroFunerario: contr?.seguro_funerario ?? false,
-      // Cuál se eligió. El importe NO se parchea a un control: se muestra desde el
-      // catálogo del centro y, si el contrato trae uno guardado distinto (porque el
-      // parametrizador cambió el valor después), manda el guardado —ver `valorSeguro`.
-      seguroFunerarioId: (contr as any)?.seguro_funerario_id ?? null,
       // Se lee con minúscula aunque se guarde con mayúscula: si no, al reabrir
       // la pestaña la casilla salía vacía y se volvía a teclear lo mismo.
       Ccostos: centroDeCostosDe(contr),
       carnetCentroCosto: (contr as any)?.carnet_centro_costo ?? null,
       porcentajeARL: contr?.porcentaje_arl != null ? toNum(contr.porcentaje_arl) : null,
-      cesantias: contr?.cesantias ?? null,
+      // Lo guardado manda (con el nombre del catálogo); si no hay, PROTECCIÓN (pedido 2026-11-11).
+      // Viaja en el próximo guardado (automático o "Contratar"), que manda el formulario entero.
+      cesantias: fondoCesantiasInicial(contr?.cesantias),
       subCentroCostos: contr?.subcentro_de_costos ?? null,
       empresaGrupoElite: contr?.empresa_grupo_elite ?? null,
       codigoCompania: contr?.codigo_compania ?? null,
@@ -2755,7 +3470,7 @@ export class HiringQuestionsComponent implements OnInit {
       grupo: contr?.grupo ?? null,
       categoria: contr?.categoria ?? null,
       operacion: contr?.operacion ?? null,
-      horasExtras: contr?.horas_extras ?? false,
+      horasExtras: contr?.horas_extras ?? true,
       // Lo GUARDADO manda; si el contrato aún no tiene temporal, la resuelve la vacante
       // o el maestro más abajo (`prellenarDesdeVacante` / `autollenarDesdeCentroCosto`).
       // El backend la guarda como código (AL/TA, VARCHAR(16)); con código se deja vacía
@@ -2767,22 +3482,17 @@ export class HiringQuestionsComponent implements OnInit {
       valorTransporte: (contr as any)?.valor_transporte != null ? toNum((contr as any).valor_transporte) : null,
       porcentajeHorasExtras: (contr as any)?.porcentaje_horas_extras != null
         ? toNum((contr as any).porcentaje_horas_extras) : null,
-      salario: proc?.vacante_salario != null ? toNum(proc.vacante_salario) : null,
-      // Vacío, NO 'No': el auxilio lo dice la vacante y se parchea abajo. Con
-      // 'No' fijo, un proceso sin publicación —o una vacante que no se pudo
-      // traer— mostraba "sin auxilio" como si fuera un dato del contrato.
-      auxilio_transporte: null,
+      // `vacante_salario` es VARCHAR ("1750905", "0.00" o la frase entera de los
+      // migrados): `toNum` lo dejaba en NaN/0 y el campo salía vacío o en 0.
+      salario: salarioAcordado(proc?.vacante_salario),
+      // Lo guardado en el contrato; si no hay, lo elegido a mano en esta sesión; si tampoco,
+      // vacío y NO 'No': entonces lo PROPONE la vacante y se parchea abajo. Con 'No' fijo, un
+      // proceso sin publicación —o una vacante que no se pudo traer— mostraba "sin auxilio"
+      // como si fuera un dato del contrato.
+      auxilio_transporte: auxContrato ?? auxElegido,
       fechaIngreso: contr?.fecha_ingreso ?? null,
       fechaContrato: contr?.fecha_contrato ?? null,
     });
-
-    // Importe del seguro tal como se firmó. Se guarda aparte del catálogo para que
-    // un cambio posterior del parametrizador no reescriba contratos ya hechos.
-    this.seguroValorGuardado = (contr as any)?.seguro_funerario_valor != null
-      ? toNum((contr as any).seguro_funerario_valor) : null;
-    // Al cambiar de candidato hay que releer los seguros: el centro es otro.
-    this.centroCostoIdSeguros = null;
-    this.segurosDelCentro = [];
 
     // Datos de obra/empresa: primero lo que ya esté guardado en el contrato.
     this.datosObraForm.patchValue({
@@ -2798,27 +3508,38 @@ export class HiringQuestionsComponent implements OnInit {
       try {
         // `loadData` corre en cada recarga del candidato (guardar dispara una),
         // pero la vacante no cambia entre guardados: se pide una vez por id.
-        let vac: any = this.vacantePorId.get(proc.publicacion);
-        if (vac === undefined) {
+        // Se pide FRESCA en cada carga real (las recargas internas ya salieron
+        // arriba por `cargaKey`): guardarla para toda la vida del componente hacía
+        // que una vacante editada (salario, fecha, cargo, auxilio) siguiera
+        // mostrándose con los datos viejos hasta recargar la página. La copia
+        // anterior solo se usa si la consulta falla.
+        let vac: any;
+        try {
           vac = await firstValueFrom(this.vacantesService.obtenerVacante(proc.publicacion));
           this.vacantePorId.set(proc.publicacion, vac ?? null);
+        } catch (e) {
+          vac = this.vacantePorId.get(proc.publicacion);
+          if (vac === undefined) throw e;
         }
         // El candidato pudo cambiar mientras respondía la vacante: parchear
         // acá pondría salario/finca/cargo del anterior sobre el nuevo.
         if (ctx !== this._loadCtx) return;
 
-        const salarioFromProc = proc?.vacante_salario != null ? toNum(proc.vacante_salario) : null;
-        const salarioFromVac = vac?.salario != null ? toNum(vac.salario) : null;
 
         const auxFromVac = this.toSiNo(vac?.auxilio_transporte);
 
         this.pagoTransporteForm.patchValue({
-          salario: salarioFromProc ?? salarioFromVac,
-          auxilio_transporte: auxFromVac,
+          // El de la remisión (editable sobre el de la vacante) y, si no es un
+          // monto usable, el de la vacante: un "0.00" o un NaN ya no tapan al otro.
+          salario: salarioAcordado(proc?.vacante_salario, vac?.salario),
           // El cargo SIEMPRE manda desde la vacante: es su fuente canónica y aquí solo
           // se muestra. No se guarda en el contrato para que no puedan divergir.
           cargo: String(vac?.cargo ?? '').trim() || null,
         });
+        // La vacante solo PROPONE el auxilio: si el control ya trae lo guardado en el contrato
+        // o lo elegido a mano (también mientras respondía la vacante), no se toca.
+        const auxCtrl = this.pagoTransporteForm.get('auxilio_transporte');
+        if (auxCtrl && auxilioGuardado(auxCtrl.value) == null) auxCtrl.setValue(auxFromVac);
 
         // GRUPO DE PAGO: manda la vacante.
         //
@@ -2832,9 +3553,9 @@ export class HiringQuestionsComponent implements OnInit {
         // Las vacantes sin grupo —las de antes de esta parametrizacion y las de las
         // temporales que no la tienen— llegan vacias: entonces no se pisa nada y sigue
         // valiendo lo guardado, o el maestro como ultimo recurso.
-        this.grupoVacante = String(vac?.grupo_pago_nombre_snapshot ?? '').trim();
-        if (this.grupoVacante) {
-          this.pagoTransporteForm.get('grupo')?.setValue(this.grupoVacante, { emitEvent: false });
+        this.grupoVacante.set(String(vac?.grupo_pago_nombre_snapshot ?? '').trim());
+        if (this.grupoVacante()) {
+          this.pagoTransporteForm.get('grupo')?.setValue(this.grupoVacante(), { emitEvent: false });
         }
 
         // Fecha de ingreso PROPUESTA por la vacante. Se guarda en el contrato, que es
@@ -2846,6 +3567,24 @@ export class HiringQuestionsComponent implements OnInit {
         const fiCtrl = this.pagoTransporteForm.get('fechaIngreso');
         if (fiCtrl && !fiCtrl.value && this.fechaIngresoVacante) {
           fiCtrl.setValue(this.fechaIngresoVacante);
+        } else if (fiCtrl && this.fechaIngresoVacante && proc?.contratado !== true
+          && HiringQuestionsComponent.esDeOtroContrato(fiCtrl.value, vac?.fecha_publicado ?? vac?.fechaPublicado)) {
+          // La recontratación sobre el MISMO proceso (y los procesos migrados) reactivan el
+          // contrato anterior con SU fecha de ingreso: salía una fecha vieja y no la de esta
+          // vacante (2026-10-26). Una fecha anterior a la publicación de la vacante no puede ser
+          // de esta contratación, así que manda la vacante. Si alguien la ajustó a mano para
+          // ESTA vacante (p. ej. para cuadrar la ARL) es posterior a la publicación y se respeta.
+          const vieja = fiCtrl.value;
+          // dirty ANTES del setValue: el autoguardado (AutoGuardado.vigilar) solo escribe lo
+          // que está dirty cuando llega el valueChanges; así la corrección queda guardada.
+          fiCtrl.markAsDirty();
+          fiCtrl.setValue(this.fechaIngresoVacante);
+          void Swal.fire({
+            icon: 'info', toast: true, position: 'top-end', showConfirmButton: false, timer: 8000,
+            title: 'Fecha de ingreso de la vacante',
+            text: `El contrato traía la fecha de un ingreso anterior (${fechaCorta(isoDia(vieja))}); `
+              + `se tomó la de la vacante (${fechaCorta(this.fechaIngresoVacante)}).`,
+          });
         }
 
         // La temporal solo se propone si el contrato no traía una guardada: lo que ya
@@ -2882,12 +3621,19 @@ export class HiringQuestionsComponent implements OnInit {
 
         this.sugerirDescripcionObra();
 
-        // Autocompletar Porcentaje ARL desde el cargo de la vacante.
-        // Si el contrato YA tenía un porcentaje_arl explícito, lo respetamos
-        // y no lo pisamos (hay casos donde nómina ajustó manualmente).
+        // Porcentaje ARL desde el cargo de la vacante (Parametrización de vacantes).
+        // Pedido 2026-11-11: «debe darse acorde al cargo que se tiene en la remisión».
+        // Mientras la persona no esté contratada manda el cargo, aunque el contrato
+        // traiga otro (de una remisión anterior o de un ingreso viejo); ya contratada
+        // se respeta lo guardado (nómina pudo ajustarlo).
         const cargo_nombre = (vac?.cargo ?? '').toString().trim();
-        if (cargo_nombre) {
-          await this.autollenarPorcentajeArlDesdeCargo(cargo_nombre, contr?.porcentaje_arl);
+        // Contratación excepcional (V19_2): la vacante trae la clase de riesgo y su
+        // tarifa inicial; ese es el % ARL del contrato y manda sobre el del cargo.
+        const pctExcepcional = vac?.contratacion_excepcional === true ? Number(vac?.porcentaje_arl) : NaN;
+        if (Number.isFinite(pctExcepcional) && pctExcepcional > 0) {
+          this.pagoTransporteForm.get('porcentajeARL')?.setValue(pctExcepcional, { emitEvent: false });
+        } else if (cargo_nombre) {
+          await this.autollenarPorcentajeArlDesdeCargo(cargo_nombre, contr?.porcentaje_arl, proc?.contratado !== true);
         }
 
         if (contratoVacio) {
@@ -2903,11 +3649,52 @@ export class HiringQuestionsComponent implements OnInit {
       this.cargoVacante = '';
       this.temporalVacante = '';
       this.empresaVacante = '';
-      this.grupoVacante = '';
+      this.grupoVacante.set('');
     }
 
-    if (ctx === this._loadCtx) void this.sincronizarDatosObra(proc, contr);
+    if (ctx === this._loadCtx) {
+      // El guardado completo ya lleva los datos de obra: no se cruzan dos PATCH del contrato.
+      if (this.contratoSoltoLaVacante(proc, contr)) void this.guardarLoQueTraeLaVacante(ctx);
+      else void this.sincronizarDatosObra(proc, contr);
+    }
     this.llenarDocumentos().catch(console.error);
+  }
+
+  /** Vacante con la que se cargó cada proceso en esta sesión (ver el auxilio en `loadData`). */
+  private readonly vacanteDelProceso = new Map<string | number, unknown>();
+
+  /**
+   * ¿La remisión cambió de vacante y el contrato soltó los datos de la anterior?
+   *
+   * Pedido del 29-oct: "si cambio la remisión debe salirme a la contratación; eso debe ser antes
+   * de que se firme contrato". Al cambiar de vacante, ms-hr vacía en el contrato SIN FIRMAR lo
+   * que salió de la vacante —fecha de ingreso, centro de costo, temporal, % ARL, obra…
+   * (`RemisionContrato`)— y conserva lo que decidió la persona. Esta pestaña ya los vuelve a
+   * proponer desde la nueva; falta guardarlos, porque los documentos leen el contrato.
+   *
+   * Se reconoce por la huella que deja: un contrato con horas extras respondidas (alguien ya
+   * guardó "Pago y Transporte", y ese guardado siempre lleva horas extras y la fecha de ingreso)
+   * pero SIN fecha de ingreso, que la vacante nueva sí propone. Un contrato firmado nunca queda
+   * así: ms-hr no lo vacía. No vale la forma de pago: desde el 29-oct la guarda la Remisión,
+   * antes de que nadie abra Contratación.
+   */
+  private contratoSoltoLaVacante(proc: any, contr: any): boolean {
+    if (!contr || proc?.contratado === true || this.bloqueado()) return false;
+    const hay = (x: unknown) => String(x ?? '').trim() !== '';
+    const yaSeGuardoPagoTransporte = contr.horas_extras === true || contr.horas_extras === false;
+    return yaSeGuardoPagoTransporte && !hay(contr.fecha_ingreso)
+      && hay(this.pagoTransporteForm.get('fechaIngreso')?.value);
+  }
+
+  /**
+   * Guarda "Pago y Transporte" con lo que acaba de proponer la vacante nueva, por el mismo
+   * camino que una respuesta del usuario (`autoPago`): una escritura a la vez y para esta persona.
+   */
+  private async guardarLoQueTraeLaVacante(ctx: number): Promise<void> {
+    // El importe del seguro del centro nuevo ya no sale de aquí: lo manda la Remisión.
+    if (ctx !== this._loadCtx) return;
+    this.pagoTransporteForm.markAsDirty();
+    this.autoPago.cambio();
   }
 
   /** Datos de obra ya escritos por `sincronizarDatosObra`, por proceso. */
@@ -2924,6 +3711,10 @@ export class HiringQuestionsComponent implements OnInit {
    */
   private async sincronizarDatosObra(proc: any, contr: any): Promise<void> {
     if (this.bloqueado()) return;
+    // Un contrato que ya es historia (ingreso hace más de 30 días) no se reescribe solo: al
+    // abrir a alguien que vuelve, su último proceso puede ser el contrato viejo, y este guardado
+    // le ponía la obra de la vacante de entonces y le hacía cambiar el código (CC 1050456854).
+    if (esContratoHistorico(contr)) return;
     const p = this.datosObraPayload();
     const txt = (x: unknown) => String(x ?? '').trim();
     if (!Object.values(p).some(v => txt(v))) return;
@@ -2944,10 +3735,12 @@ export class HiringQuestionsComponent implements OnInit {
 
   /**
    * Obtiene el porcentaje_arl del cargo asociado a la vacante y lo escribe en
-   * el control `porcentajeARL` (editable, sólo se sugiere).
+   * el control `porcentajeARL`.
    *
-   * Si el contrato ya tenía un porcentaje_arl explícito (>0), respeta ese
-   * valor y no lo sobreescribe (nómina pudo ajustar manualmente).
+   * `mandaElCargo` (persona sin contratar): el del cargo pisa lo guardado; si el
+   * cargo no tiene porcentaje (0 = sin cargar) queda lo guardado. Si no (ya
+   * contratada) y el contrato tenía un porcentaje_arl explícito (>0), se respeta
+   * ese valor (nómina pudo ajustarlo).
    *
    * Usa el endpoint LIST con filtro `q=` y filtra exacto en cliente, porque
    * muchos cargos contienen slash literal (ej. "OPERARIO Y/U OFICIOS"), y el
@@ -2956,6 +3749,7 @@ export class HiringQuestionsComponent implements OnInit {
   private async autollenarPorcentajeArlDesdeCargo(
     cargo_nombre: string,
     porcentajeYaGuardado?: number | string | null,
+    mandaElCargo = false,
   ): Promise<void> {
     const ctrl = this.pagoTransporteForm.get('porcentajeARL');
     if (!ctrl) return;
@@ -2967,7 +3761,7 @@ export class HiringQuestionsComponent implements OnInit {
 
     if (yaTiene) {
       ctrl.setValue(Number(porcentajeYaGuardado), { emitEvent: false });
-      return;
+      if (!mandaElCargo) return;
     }
 
     try {
@@ -2985,8 +3779,13 @@ export class HiringQuestionsComponent implements OnInit {
       const target = norm(cargo_nombre);
       const cargo = (lista || []).find(c => norm(c.nombre) === target);
 
-      if (cargo?.porcentaje_arl != null) {
-        ctrl.setValue(Number(cargo.porcentaje_arl), { emitEvent: false });
+      const pctCargo = Number(cargo?.porcentaje_arl);
+      if (cargo && Number.isFinite(pctCargo) && pctCargo > 0) {
+        ctrl.setValue(pctCargo, { emitEvent: false });
+      } else if (cargo) {
+        // 0 es el DEFAULT de tabla_cargos: el cargo no tiene porcentaje cargado.
+        if (!yaTiene) ctrl.setValue(Number.isFinite(pctCargo) ? pctCargo : null, { emitEvent: false });
+        console.warn(`[hiring-questions] El cargo "${cargo_nombre}" no tiene % ARL en la parametrización.`);
       } else {
         console.warn(`[hiring-questions] Cargo "${cargo_nombre}" no encontrado en gestion_cargos.`);
       }
@@ -2995,22 +3794,56 @@ export class HiringQuestionsComponent implements OnInit {
     }
   }
 
-  /** Vacantes ya consultadas por id. Vive lo que vive el componente. */
+  /** Última copia de cada vacante consultada: respaldo si la consulta fresca falla. */
   private readonly vacantePorId = new Map<string | number, any>();
   /** Resultados de gestion_cargos por nombre de cargo consultado. */
   private readonly cargosPorNombre = new Map<string, any[]>();
 
   private _docsCtx = 0;
-  async llenarDocumentos(): Promise<void> {
+
+  /** Marca del diálogo de carga de documentos, para cerrar SOLO ese. */
+  private static readonly CLASE_CARGANDO_DOCS = 'hq-cargando-docs';
+
+  /**
+   * Cierra el "Cargando…" de `llenarDocumentos` si es el que está a la vista.
+   * Antes se cerraba cualquier Swal visible, también uno ajeno que el usuario
+   * tuviera delante (la confirmación de "Contratar", un aviso de faltantes…).
+   */
+  private cerrarCargandoDocs(): void {
+    if (Swal.isVisible()
+        && Swal.getPopup()?.classList.contains(HiringQuestionsComponent.CLASE_CARGANDO_DOCS)) {
+      Swal.close();
+    }
+  }
+
+  /**
+   * Rellena los adjuntos de Referencias y Traslado desde el expediente.
+   *
+   * `silencioso` es la recarga que sigue a cada guardado automático: sin diálogo
+   * de carga ni de error (lo que está en pantalla se queda como estaba si falla).
+   * El diálogo queda para cuando se abre a una persona.
+   */
+  async llenarDocumentos(opts: { silencioso?: boolean } = {}): Promise<void> {
+    const silencioso = !!opts.silencioso;
     const ctx = ++this._docsCtx;
-    Swal.fire({
-      icon: 'info',
-      title: 'Cargando…',
-      text: 'Cargando documentos del candidato…',
-      allowOutsideClick: false,
-      showConfirmButton: false,
-      didOpen: () => Swal.showLoading(),
-    });
+    // Swal muestra UNA ventana a la vez: abrir el "Cargando…" encima de otra la
+    // reemplaza. Al abrir a una persona el buscador ya pudo mostrar "Persona con
+    // reporte" (vetados) o "Tiene un contrato activo", y el "Cargando…" lo tapaba
+    // y se cerraba a los ms: el aviso no se alcanzaba a leer (2026-11-23,
+    // CC 1019132885). Con otra ventana a la vista se carga sin diálogo. Si el
+    // aviso llega DESPUÉS, reemplaza al "Cargando…" y `cerrarCargandoDocs` no lo
+    // cierra porque no lleva su clase.
+    if (!silencioso && !Swal.isVisible()) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Cargando…',
+        text: 'Cargando documentos del candidato…',
+        allowOutsideClick: false,
+        showConfirmButton: false,
+        customClass: { popup: HiringQuestionsComponent.CLASE_CARGANDO_DOCS },
+        didOpen: () => Swal.showLoading(),
+      });
+    }
 
     try {
       // Antes eran cuatro GET al mismo endpoint variando `type` (16, 17, 18 y
@@ -3020,17 +3853,22 @@ export class HiringQuestionsComponent implements OnInit {
       // selección comparten esta misma respuesta. (El `codigo_contrato` que se
       // enviaba antes nunca filtró nada: el GET del backend lo ignora.)
       const ced = this.candidatoSeleccionado()?.numero_documento;
-      const docs = await firstValueFrom(this.docSvc.getDocumentosDeCandidato(ced));
+      const docs = await firstValueFrom(this.docSvc.getDocumentosDeCandidato(ced, {
+        tipoDoc: this.candidatoSeleccionado()?.tipo_doc,
+      }));
       // Orden por id ASCENDENTE: es el mismo criterio con el que "Generar
       // referencia" reparte personal1/personal2. Con el orden por recencia del
       // backend, re-subir el PDF de la persona 2 lo movía al slot 1 y quedaban
       // archivo y datos cruzados.
+      // Las referencias y el traslado del contrato anterior no son los del proceso en curso.
+      const esDeOtroContrato = filtroOtroContrato(cursoDeDocumentos(this.candidatoSeleccionado()), docs);
       const delTipo = (t: number) => (docs ?? [])
-        .filter((d: any) => Number(d?.type) === t)
+        .filter((d: any) => Number(d?.type) === t && !esDeOtroContrato(d))
         .sort((a: any, b: any) => Number(a?.id ?? 0) - Number(b?.id ?? 0));
       const res = { tipo16: delTipo(16), tipo17: delTipo(17), tipo18: delTipo(18), tipo86: delTipo(86) };
 
-      if (ctx !== this._docsCtx) { if (Swal.isVisible()) Swal.close(); return; }
+      // Hay una carga más nueva en curso: el diálogo, si lo hay, lo cierra ella.
+      if (ctx !== this._docsCtx) return;
 
       // Slots derivados del servidor se reconstruyen desde cero; un adjunto
       // LOCAL aún sin guardar (File) se respeta para no perderlo.
@@ -3082,12 +3920,15 @@ export class HiringQuestionsComponent implements OnInit {
       }
     } catch (err: any) {
       console.error('[llenarDocumentos] Error:', err);
-      if (Swal.isVisible()) Swal.close();
+      if (silencioso || ctx !== this._docsCtx) return;
+      this.cerrarCargandoDocs();
       const detail = err?.error?.detail || err?.message || '';
       Swal.fire('Error', detail ? `No se pudieron cargar los documentos: ${detail}` : 'No fue posible cargar los documentos. Verifique su conexión.', 'error');
       return;
     } finally {
-      if (ctx === this._docsCtx && Swal.isVisible()) Swal.close();
+      // También en silencioso: si una carga con diálogo quedó superada por esta,
+      // su "Cargando…" lo cierra la última en terminar.
+      if (ctx === this._docsCtx) this.cerrarCargandoDocs();
     }
   }
 
@@ -3450,4 +4291,25 @@ export class HiringQuestionsComponent implements OnInit {
 
     return doc.output('arraybuffer');
   }
+}
+
+/** Para meter datos de la persona en el `html` de un Swal sin que se interpreten. */
+function escaparHtml(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Respuesta de GET /api/v1/admin/correos/rebotes/direccion (ms-auth-admin, snake_case). */
+interface CorreoRebote {
+  direccion: string;
+  invalida: boolean;
+  ultimo_tipo: 'DURO' | 'BLANDO' | 'POLITICA' | 'OTRO' | 'DEMORADO' | null;
+  ultimo_codigo: string | null;
+  ultimo_detalle: string | null;
+  ultimo_rebote: string | null;
+  rebotes_blandos: number;
 }

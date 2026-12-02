@@ -803,11 +803,6 @@ export class BuscarIncapacidadComponent implements OnInit {
       .join(' ');
   }
 
-  playSound(success: boolean): void {
-    const audio = new Audio(success ? 'Sounds/positivo.mp3' : 'Sounds/negativo.mp3');
-    audio.play();
-  }
-
 
 
   toggleLoader(visible: boolean, showCounter: boolean = false): void {

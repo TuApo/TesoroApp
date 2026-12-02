@@ -1,0 +1,363 @@
+<div class="fin-pagina ef">
+  @if (carga() === 'cargando') {
+    <div class="fin-card ef-cargando" aria-busy="true">
+      <div class="fin-esqueleto" style="width: 30%; height: 22px"></div>
+      <div class="fin-esqueleto" style="width: 60%"></div>
+      <div class="fin-esqueleto"></div>
+      <div class="fin-esqueleto" style="width: 80%"></div>
+    </div>
+  } @else if (carga() === 'error') {
+    <div class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>receipt</mat-icon>
+        <h3>{{ errorCarga() }}</h3>
+        <p>Puede que el documento sea de otra empresa o que el enlace esté incompleto.</p>
+        <div class="ef-fila-botones">
+          <a class="fin-btn" routerLink="/dashboard/contabilidad/facturacion/documentos">Ir a documentos</a>
+          <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/facturacion/nueva">Nueva factura</a>
+        </div>
+      </div>
+    </div>
+  } @else {
+    <!-- ── Encabezado ──────────────────────────────────────────────────── -->
+    <header class="fin-encabezado ef-no-imprimir">
+      <div class="ef-titulo">
+        <div class="fin-miga">
+          <a class="ef-miga" routerLink="/dashboard/contabilidad/facturacion">Facturación electrónica</a>
+          <mat-icon>chevron_right</mat-icon>
+          <a class="ef-miga" routerLink="/dashboard/contabilidad/facturacion/documentos">Documentos</a>
+          <mat-icon>chevron_right</mat-icon> {{ numeroConservado() ? 'Corrección' : id() ? 'Borrador' : 'Nueva' }}
+        </div>
+        <h1>
+          @if (numeroConservado()) { Corregir <span class="fin-mono">{{ numeroConservado() }}</span> }
+          @else { {{ id() ? 'Borrador de ' + tipoInfo().texto.toLowerCase() : 'Nueva ' + tipoInfo().texto.toLowerCase() }} }
+          @if (sucio()) { <span class="fin-chip fin-chip--warn">Sin guardar</span> }
+          @else if (guardadoEn()) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Guardado {{ horaGuardado() }}</span> }
+        </h1>
+        <p>
+          @if (numeroConservado()) { Conserva su número y su tipo: al guardar vuelve a borrador y «Emitir» lo reenvía con el mismo consecutivo. }
+          @else if (copiaDe()) { Copia de {{ copiaDe() }}: revise fechas y valores antes de guardar. }
+          @else if (origenContrato(); as oc) { {{ oc }} }
+          @else { Valide en vivo mientras escribe; el número y el CUFE se asignan solo al emitir. }
+        </p>
+      </div>
+      <div class="fin-encabezado__acciones">
+        @if (id()) {
+          <button type="button" class="fin-btn fin-btn--icono" (click)="nuevo()" matTooltip="Nueva factura" aria-label="Nueva factura"><mat-icon>add</mat-icon></button>
+        }
+        @if (puedeDescartar()) {
+          <button type="button" class="fin-btn fin-btn--icono fin-btn--peligro" (click)="descartar()" [disabled]="ocupado()"
+                  matTooltip="Descartar el borrador (no tiene número)" aria-label="Descartar el borrador"><mat-icon>delete_outline</mat-icon></button>
+        }
+        <button type="button" class="fin-btn fin-btn--icono" (click)="imprimir()" matTooltip="Imprimir la representación gráfica (Ctrl P)" aria-label="Imprimir"><mat-icon>print</mat-icon></button>
+        <button type="button" class="fin-btn" (click)="guardar()" [disabled]="ocupado() || !clienteId()">
+          <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> Guardar <kbd class="ef-kbd-claro">Ctrl S</kbd>
+        </button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="emitir()" [disabled]="ocupado() || errores() > 0"
+                [matTooltip]="errores() > 0 ? 'Corrija los errores para emitir' : 'Guarda, valida y emite (Ctrl Shift Enter)'">
+          <mat-icon>{{ emitiendo() ? 'hourglass_top' : numeroConservado() ? 'replay' : 'send' }}</mat-icon> {{ numeroConservado() ? 'Reenviar' : 'Emitir' }}
+        </button>
+      </div>
+    </header>
+
+    @if (numeroConservado() && motivosRechazo().length) {
+      <div class="fin-aviso fin-aviso--error ef-no-imprimir">
+        <mat-icon>gpp_bad</mat-icon>
+        <div class="ef-rechazo">
+          <strong>{{ numeroConservado() }} fue rechazado. Corrija la causa y reenvíelo:</strong>
+          @for (r of motivosRechazo(); track r.codigo) {
+            <span><code>{{ r.codigo }}</code> {{ r.texto }}@if (r.accion) { <small> → {{ r.accion }}</small> }</span>
+          }
+        </div>
+      </div>
+    }
+    @if (config(); as cfg) {
+      <div class="ef-canal ef-no-imprimir">
+        <mat-icon>{{ cfg.modo === 'SIMULADO' ? 'science' : 'cell_tower' }}</mat-icon>
+        <span>Se emitirá por <strong>{{ textoModo(cfg.modo) }}</strong> · ambiente de {{ textoAmbiente(cfg.ambiente).toLowerCase() }}
+          @if (cfg.modo === 'SIMULADO' || cfg.ambiente !== 'PRODUCCION') { <span class="fin-mute">(sin validez fiscal)</span> }</span>
+        @if (numeroConservado()) {
+          <span class="fin-mute ef-canal__res">Número conservado: <strong class="fin-mono">{{ numeroConservado() }}</strong></span>
+        } @else if (resolucionPrevista(); as r) {
+          <span class="fin-mute ef-canal__res">Siguiente número: <strong class="fin-mono">{{ r.prefijo }}{{ r.siguiente }}</strong> · quedan {{ r.disponibles ?? (r.rango_hasta - r.siguiente + 1) }}</span>
+        }
+      </div>
+    }
+
+    <div class="ef-movil-tabs ef-no-imprimir" role="tablist">
+      <button type="button" role="tab" [class.activo]="vistaMovil() === 'editor'" [attr.aria-selected]="vistaMovil() === 'editor'" (click)="vistaMovil.set('editor')">
+        <mat-icon>edit_note</mat-icon> Editar
+        @if (errores()) { <span class="ef-badge">{{ errores() }}</span> }
+      </button>
+      <button type="button" role="tab" [class.activo]="vistaMovil() === 'previa'" [attr.aria-selected]="vistaMovil() === 'previa'" (click)="vistaMovil.set('previa')">
+        <mat-icon>visibility</mat-icon> Vista previa
+      </button>
+    </div>
+
+    <div class="ef-split">
+      <!-- ══ Editor ══════════════════════════════════════════════════════ -->
+      <div class="ef-editor ef-no-imprimir" [class.ef-oculto-movil]="vistaMovil() === 'previa'">
+        <!-- Cliente y condiciones -->
+        <section class="fin-card">
+          <div class="fin-card__cab"><h2><mat-icon>person</mat-icon> Cliente y condiciones</h2></div>
+          <div class="fin-card__cuerpo ef-cab">
+            <div class="fin-campo ef-cliente">
+              <span>Cliente (adquiriente)</span>
+              @for (k of [reinicio()]; track k) {
+                <app-fin-selector-tercero [terceroId]="clienteId()" [etiqueta]="clienteEtiqueta()" rol="CLIENTE" placeholder="NIT o nombre del cliente"
+                                          [error]="!clienteId() && sucio()" [deshabilitado]="esNota()" (elegido)="elegirCliente($event)" />
+              }
+              @if (cliente(); as c) {
+                <div class="ef-ficha">
+                  <span class="ef-ficha__item">
+                    <strong>{{ tipoDocCliente(c) }}</strong> <span class="fin-mono">{{ nit(c) }}</span>
+                    @if (dvOk(c) === true) { <span class="fin-chip fin-chip--ok">DV válido</span> }
+                    @else if (dvOk(c) === false) { <span class="fin-chip fin-chip--danger">DV no corresponde</span> }
+                  </span>
+                  <span class="ef-ficha__item" [class.ef-falta]="!c.email_facturacion && !c.email">
+                    <mat-icon>mail</mat-icon> {{ c.email_facturacion ?? c.email ?? 'Sin correo' }}
+                  </span>
+                  <span class="ef-ficha__item" [class.ef-falta]="!c.municipio_dane">
+                    <mat-icon>place</mat-icon> {{ c.municipio_dane ? 'DANE ' + c.municipio_dane : 'Sin municipio' }}
+                  </span>
+                  <button type="button" class="fin-enlace ef-ficha__item" (click)="verCliente()">Ver ficha →</button>
+                </div>
+              }
+            </div>
+            <label class="fin-campo">
+              <span>Fecha de emisión</span>
+              <input id="ef-fecha" type="date" class="fin-input" [value]="fechaEmision()" [max]="hoy" (change)="ponerFecha($any($event.target).value)" />
+            </label>
+            <div class="fin-campo">
+              <span>Forma de pago</span>
+              <div class="ef-seg" role="radiogroup" aria-label="Forma de pago">
+                @for (f of formasPago; track f.valor) {
+                  <button type="button" role="radio" [class.activo]="formaPago() === f.valor" [attr.aria-checked]="formaPago() === f.valor" (click)="ponerFormaPago(f.valor)">{{ f.texto }}</button>
+                }
+              </div>
+            </div>
+            @if (formaPago() === '2') {
+              <div class="fin-campo">
+                <span>Vencimiento</span>
+                <input type="date" class="fin-input" [value]="vencimiento()" [min]="fechaEmision()" (change)="poner('vencimiento', $any($event.target).value)" />
+                <span class="ef-plazos">
+                  @for (d of [15, 30, 60, 90]; track d) { <button type="button" class="ef-plazo" (click)="plazo(d)">{{ d }} d</button> }
+                </span>
+              </div>
+            }
+            <label class="fin-campo">
+              <span>Medio de pago</span>
+              <select class="fin-select" (change)="poner('medioPago', $any($event.target).value)">
+                @for (m of mediosPago; track m.valor) { <option [value]="m.valor" [selected]="m.valor === medioPago()">{{ m.texto }}</option> }
+              </select>
+            </label>
+            <label class="fin-campo ef-obs">
+              <span>Observaciones (salen en la factura)</span>
+              <textarea class="fin-textarea" rows="2" [value]="observaciones()" (input)="poner('observaciones', $any($event.target).value)"
+                        placeholder="Ej.: Servicio de vigilancia septiembre 2026 · orden de compra 4512"></textarea>
+            </label>
+          </div>
+        </section>
+
+        <!-- Líneas -->
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>list</mat-icon> Líneas <span class="fin-mute ef-cuenta">{{ usadas().length }}</span></h2>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarLinea()"><mat-icon>add</mat-icon> Agregar línea <kbd>Ctrl ↵</kbd></button>
+          </div>
+          <div class="ef-lineas">
+            <div class="ef-lineas__cab" aria-hidden="true">
+              <span>#</span><span>Producto o servicio</span><span>Descripción</span><span class="ef-der">Cant.</span><span class="ef-der">V. unitario</span>
+              <span class="ef-der">Descuento</span><span>Impuesto</span><span class="ef-der">Total</span><span></span>
+            </div>
+            @for (l of lineas(); track l.clave; let i = $index) {
+              @let c = calculos().get(l.clave)!;
+              @let nivel = nivelLinea(l.clave);
+              <div class="ef-linea" [id]="'ef-linea-' + l.clave" [class.ef-linea--error]="nivel === 'ERROR'" [class.ef-linea--aviso]="nivel === 'AVISO'">
+                <span class="ef-linea__n" [attr.title]="textoLinea(l.clave)">
+                  @if (nivel) { <mat-icon>{{ nivel === 'ERROR' ? 'error' : 'warning' }}</mat-icon> } @else { {{ i + 1 }} }
+                </span>
+                <label class="ef-c ef-c--prod">
+                  <span class="ef-etq">Producto o servicio</span>
+                  <select [id]="'ef-prod-' + l.clave" class="fin-select" (change)="elegirProducto(l.clave, $any($event.target).value)"
+                          [attr.aria-label]="'Producto de la línea ' + (i + 1)">
+                    <option value="" [selected]="!l.productoId">— Libre (sin producto) —</option>
+                    @for (p of productosActivos(); track p.id) {
+                      <option [value]="p.id" [selected]="p.id === l.productoId">{{ p.codigo }} · {{ p.nombre }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="ef-c ef-c--desc">
+                  <span class="ef-etq">Descripción</span>
+                  <input class="fin-input" [value]="l.descripcion" (input)="ponerTexto(l.clave, 'descripcion', $any($event.target).value)"
+                         placeholder="Detalle que verá el cliente" [attr.aria-label]="'Descripción de la línea ' + (i + 1)" />
+                </label>
+                <label class="ef-c ef-c--cant">
+                  <span class="ef-etq">Cantidad</span>
+                  <input class="fin-input fin-input--num" inputmode="decimal" [value]="l.cantidadTxt" [class.fin-input--error]="montoMal(l.cantidadTxt, l.cantidad) || (l.cantidad !== null && l.cantidad <= 0)"
+                         (input)="escribirMonto(l.clave, 'cantidad', $any($event.target).value)" (blur)="salirMonto(l.clave, 'cantidad')" [attr.aria-label]="'Cantidad de la línea ' + (i + 1)" />
+                </label>
+                <label class="ef-c ef-c--precio">
+                  <span class="ef-etq">Valor unitario</span>
+                  <input class="fin-input fin-input--num" inputmode="decimal" [value]="l.precioTxt" [class.fin-input--error]="montoMal(l.precioTxt, l.precio)"
+                         (input)="escribirMonto(l.clave, 'precio', $any($event.target).value)" (blur)="salirMonto(l.clave, 'precio')" placeholder="0" [attr.aria-label]="'Valor unitario de la línea ' + (i + 1)" />
+                </label>
+                <label class="ef-c ef-c--dcto">
+                  <span class="ef-etq">Descuento</span>
+                  <input class="fin-input fin-input--num" inputmode="decimal" [value]="l.descuentoTxt" [class.fin-input--error]="montoMal(l.descuentoTxt, l.descuento) || c.sub < 0"
+                         (input)="escribirMonto(l.clave, 'descuento', $any($event.target).value)" (blur)="salirMonto(l.clave, 'descuento')" placeholder="0" [attr.aria-label]="'Descuento de la línea ' + (i + 1)" />
+                </label>
+                <label class="ef-c ef-c--imp">
+                  <span class="ef-etq">Impuesto</span>
+                  <select class="fin-select" [class.fin-input--error]="c.pendiente" (change)="ponerImpuesto(l.clave, $any($event.target).value)" [attr.aria-label]="'Impuesto de la línea ' + (i + 1)">
+                    @for (t of impuestos; track t.valor) { <option [value]="t.valor" [selected]="t.valor === l.impuesto" [title]="t.texto">{{ opcionImpuesto(t.valor) }}</option> }
+                  </select>
+                </label>
+                <div class="ef-c ef-c--total">
+                  <span class="ef-etq">Total</span>
+                  <strong class="fin-cifra">{{ cifra(c.total) }}</strong>
+                  @if (c.iva) { <small class="fin-mute fin-cifra">IVA {{ cifra(c.iva) }}</small> }
+                </div>
+                <div class="ef-c ef-c--acc">
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="alternarDetalle(l.clave)" [class.activo]="l.abierta"
+                          [matTooltip]="l.abierta ? 'Ocultar cuenta, CC y unidad' : 'Cuenta de ingreso, CC y unidad'" [attr.aria-expanded]="l.abierta" aria-label="Más datos de la línea">
+                    <mat-icon>{{ l.abierta ? 'expand_less' : 'tune' }}</mat-icon></button>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="duplicarLinea(l.clave)" matTooltip="Duplicar línea" aria-label="Duplicar línea"><mat-icon>content_copy</mat-icon></button>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono ef-quitar" (click)="quitarLinea(l.clave)" matTooltip="Quitar línea" aria-label="Quitar línea"><mat-icon>delete_outline</mat-icon></button>
+                </div>
+                @if (l.abierta) {
+                  <div class="ef-linea__mas">
+                    <div class="fin-campo ef-mas-cuenta">
+                      <span>Cuenta de ingreso</span>
+                      <app-fin-selector-cuenta [codigo]="l.cuenta" (codigoChange)="ponerCuenta(l.clave, $event)" (elegida)="elegirCuenta(l.clave, $event)"
+                                               [error]="!l.cuenta || (cuentasCargadas() && !cuentas().has(l.cuenta))" placeholder="4155… o nombre" />
+                    </div>
+                    <label class="fin-campo">
+                      <span>Centro de costo</span>
+                      <select class="fin-select" (change)="ponerTexto(l.clave, 'cc', $any($event.target).value)">
+                        <option value="" [selected]="!l.cc">Sin CC</option>
+                        @for (cc of ccs(); track cc.codigo) { <option [value]="cc.codigo" [selected]="cc.codigo === l.cc">{{ cc.codigo }} · {{ cc.nombre }}</option> }
+                        @if (l.cc && !ccExiste(l.cc)) { <option [value]="l.cc" selected>{{ l.cc }}</option> }
+                      </select>
+                    </label>
+                    <label class="fin-campo">
+                      <span>Unidad (UBL)</span>
+                      <input class="fin-input fin-mono" [value]="l.unidad" (input)="ponerTexto(l.clave, 'unidad', $any($event.target).value)" placeholder="94" maxlength="10" />
+                    </label>
+                    <label class="fin-campo">
+                      <span>Código</span>
+                      <input class="fin-input fin-mono" [value]="l.codigo" (input)="ponerTexto(l.clave, 'codigo', $any($event.target).value)" placeholder="Del producto" />
+                    </label>
+                  </div>
+                } @else if (l.cuenta || l.cc) {
+                  <div class="ef-linea__resumen">
+                    @if (l.cuenta) {
+                      <button type="button" class="ef-cta fin-mono" (click)="verCuenta(l.cuenta)" [matTooltip]="cuentas().get(l.cuenta)?.nombre ?? 'Cuenta de ingreso'">
+                        {{ l.cuenta }}</button>
+                      <span class="fin-mute">{{ cuentas().get(l.cuenta)?.nombre }}</span>
+                    }
+                    @if (l.cc) { <span class="fin-chip">CC {{ l.cc }}</span> }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+          <div class="ef-totales">
+            <div><span>Subtotal</span><strong class="fin-cifra">{{ pesos(totales().subtotal, { decimales: true }) }}</strong></div>
+            @if (totales().descuentos) { <div><span>Descuentos</span><strong class="fin-cifra">{{ pesos(totales().descuentos, { decimales: true }) }}</strong></div> }
+            <div><span>IVA</span><strong class="fin-cifra">{{ pesos(totales().iva, { decimales: true }) }}</strong></div>
+            <div class="ef-totales__total"><span>Total</span><strong class="fin-cifra">{{ pesos(totales().total, { decimales: true }) }}</strong></div>
+          </div>
+        </section>
+
+        <!-- Validación -->
+        <section class="fin-card" aria-live="polite">
+          <div class="fin-card__cab">
+            <h2><mat-icon>fact_check</mat-icon> Validación</h2>
+            <span class="ef-val-estado">
+              @if (validandoServidor()) { <span class="fin-chip fin-chip--info"><mat-icon>sync</mat-icon> Validando en el servidor…</span> }
+              @else if (validadoServidor()) { <span class="fin-chip fin-chip--info" matTooltip="Resultado de la validación del servidor al guardar"><mat-icon>dns</mat-icon> Servidor al día</span> }
+              @else { <span class="fin-chip" matTooltip="Revisión local mientras escribe; al guardar valida el servidor"><mat-icon>bolt</mat-icon> En vivo</span> }
+              @if (errores()) { <span class="fin-chip fin-chip--danger">{{ errores() }} error(es)</span> }
+              @if (avisos()) { <span class="fin-chip fin-chip--warn">{{ avisos() }} aviso(s)</span> }
+            </span>
+          </div>
+          <div class="fin-card__cuerpo">
+            @if (hallazgos().length) {
+              <ul class="ef-hallazgos">
+                @for (x of hallazgos(); track x.codigo + ':' + x.clave + ':' + x.texto) {
+                  <li>
+                    <button type="button" class="ef-hallazgo" [class.ef-hallazgo--error]="x.nivel === 'ERROR'" (click)="irAHallazgo(x)">
+                      <mat-icon>{{ x.nivel === 'ERROR' ? 'error' : 'warning' }}</mat-icon>
+                      <span>@if (x.numero) { <b>Línea {{ x.numero }}:</b> } {{ x.texto }}</span>
+                      @if (x.origen === 'servidor') { <small class="ef-origen">servidor</small> }
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="ef-ok"><mat-icon>task_alt</mat-icon> Sin errores. {{ validadoServidor() ? 'El servidor también la validó: puede emitir.' : 'Guarde para que el servidor la valide.' }}</p>
+            }
+          </div>
+        </section>
+      </div>
+
+      <!-- ══ Vista previa lado a lado ════════════════════════════════════ -->
+      <aside class="ef-previa" [class.ef-oculto-movil]="vistaMovil() === 'editor'" aria-label="Vista previa">
+        <section class="ef-previa__bloque">
+          <h3 class="ef-previa__tit ef-no-imprimir"><mat-icon>description</mat-icon> Representación gráfica
+            <span class="fin-mute">· así la recibe el cliente</span></h3>
+          <app-fin-fe-representacion [vista]="vista()" [empresa]="ctx.empresa()" />
+        </section>
+
+        <section class="fin-card ef-previa__bloque ef-no-imprimir">
+          <div class="fin-card__cab">
+            <h2><mat-icon>receipt_long</mat-icon> Asiento al ser aceptada</h2>
+            @if (asiento().confirmado) { <span class="fin-chip fin-chip--info" matTooltip="Calculado por el servidor con el borrador guardado">Servidor</span> }
+            @else { <span class="fin-chip" matTooltip="Calculado en vivo; se confirma al guardar">Estimado</span> }
+          </div>
+          @if (asiento().lineas.length) {
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla ef-asiento">
+                <thead><tr><th>Cuenta</th><th>Descripción</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  @for (a of asiento().lineas; track $index) {
+                    <tr>
+                      <td>
+                        <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(a.cuenta)" [disabled]="!a.cuenta">{{ a.cuenta || '—' }}</button>
+                        <small class="ef-asiento__nom">{{ a.nombre }}</small>
+                      </td>
+                      <td class="ef-asiento__desc">{{ a.descripcion }}@if (a.cc) { <small class="fin-mute"> · CC {{ a.cc }}</small> }</td>
+                      <td class="fin-cifra">{{ cifra(a.debito, true) }}</td>
+                      <td class="fin-cifra">{{ cifra(a.credito, true) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colspan="2">
+                      @if (asientoTotales().cuadra) { <span class="fin-pos"><mat-icon class="ef-ic">check_circle</mat-icon> Cuadra</span> }
+                      @else { <span class="fin-neg"><mat-icon class="ef-ic">error</mat-icon> No cuadra</span> }
+                    </td>
+                    <td class="fin-cifra">{{ cifra(asientoTotales().debito) }}</td>
+                    <td class="fin-cifra">{{ cifra(asientoTotales().credito) }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          } @else {
+            <p class="fin-mute ef-vacio-asiento">Agregue líneas para ver el asiento: cartera al débito, ingresos e IVA al crédito.</p>
+          }
+        </section>
+      </aside>
+    </div>
+
+    @if (aviso(); as a) {
+      <div [class]="'ef-toast ef-no-imprimir fin-aviso fin-aviso--' + a.tono" role="status">
+        <mat-icon>{{ a.tono === 'ok' ? 'check_circle' : a.tono === 'error' ? 'error' : 'info' }}</mat-icon>
+        <span>{{ a.texto }}</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="aviso.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+      </div>
+    }
+  }
+</div>

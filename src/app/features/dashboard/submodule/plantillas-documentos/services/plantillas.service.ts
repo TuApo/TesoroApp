@@ -163,6 +163,14 @@ export class PlantillasService {
     return this.http.get(`${this.raiz}/${plantillaId}/previsualizar`, { responseType: 'blob' });
   }
 
+  /**
+   * Plantilla HTML de contratación tal como está publicada, pero EN BLANCO:
+   * todos los datos vacíos y ninguna casilla marcada.
+   */
+  plantillaEnBlanco(clave: string): Observable<Blob> {
+    return this.http.get(`${this.raiz}/excel/${encodeURIComponent(clave)}/en-blanco`, { responseType: 'blob' });
+  }
+
   /** PDF de muestra con datos de ejemplo. No guarda nada ni deja rastro. */
   previsualizar(versionId: number): Observable<Blob> {
     return this.http.post(`${this.raiz}/version/${versionId}/previsualizar`, {}, { responseType: 'blob' });

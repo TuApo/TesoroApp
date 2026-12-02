@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { destinoTrasLogin } from '../../../core/guards/acceso-contratacion.guard';
 import { Component, OnInit, ChangeDetectionStrategy, inject, signal } from '@angular/core';
 import {
   AbstractControl, FormBuilder, FormGroup,
@@ -6,11 +8,15 @@ import {
 import { Router } from '@angular/router';
 import Swal from 'sweetalert2';
 import { CLAVE_CAMBIO_PENDIENTE, RUTA_CAMBIO_PASSWORD } from '../../../core/guards/cambio-password.guard';
-import { LoginService } from '../service/login.service';
+import { esModoAspirante } from '../../../core/utils/modo-aspirante';
+import { ErrorLoginSinRed, LoginService, esClaveDeDocumento } from '../service/login.service';
 import { SharedModule } from '../../../shared/shared.module';
 import { LoginEscenaComponent } from './login-escena.component';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { setLocalStorageItem } from '../../../core/utils/safe-storage';
+import { getLocalStorageItem, removeLocalStorageItem, setLocalStorageItem } from '../../../core/utils/safe-storage';
+import { puenteOffline } from '../../../core/offline/puente-offline';
+import { SonidoService } from '../../../core/sonido/sonido.service';
+import { idUsuario } from '../../../core/security/plazo-offline';
 import { OfflineSyncService } from '../../../core/services/offline-sync.service';
 import { CatalogPreloadService } from '../../../core/services/catalog-preload.service';
 import { MatDialog } from '@angular/material/dialog';
@@ -19,6 +25,7 @@ import {
   CredencialesGuardadas, ErrorAccesoRapido, EstadoAccesoRapido, MetodoAcceso,
   QuickAccessService,
 } from '../../../core/security/quick-access.service';
+import { guardarRefresh } from '../../../core/security/renovacion-token';
 import {
   DatosSetupAcceso, QuickAccessSetupComponent, ResultadoSetupAcceso,
 } from '../../../shared/components/quick-access/quick-access-setup.component';
@@ -47,18 +54,9 @@ function emailOrDocValidator(control: AbstractControl): ValidationErrors | null 
   return isEmail || isDoc ? null : { emailOrDoc: true };
 }
 
-function passwordStrengthValidator(control: AbstractControl): ValidationErrors | null {
-  const v: string = control.value || '';
-  if (v.length < 12) return { minLength: true };
-  let hasLower = false, hasUpper = false, hasDigit = false, hasSymbol = false;
-  for (const c of v) {
-    if (c >= 'a' && c <= 'z') hasLower = true;
-    else if (c >= 'A' && c <= 'Z') hasUpper = true;
-    else if (c >= '0' && c <= '9') hasDigit = true;
-    else hasSymbol = true;
-  }
-  const classes = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length;
-  return classes >= 3 ? null : { passwordStrength: true };
+// Desde 2026-10-22 se acepta la clave que cada quien quiera (solo obligatoria).
+function passwordStrengthValidator(_control: AbstractControl): ValidationErrors | null {
+  return null;
 }
 
 /**
@@ -84,6 +82,64 @@ function passwordsMatchValidator(group: AbstractControl): ValidationErrors | nul
   return pass && confirm && pass !== confirm ? { passwordsMismatch: true } : null;
 }
 
+/**
+ * Intentos que admite cada código en ms-auth-admin (RecuperacionClaveFreno.MAX_INTENTOS_CODIGO).
+ * El quinto errado anula el código y verificar-otp sigue respondiendo el mismo 401 genérico: el
+ * backend no dice que se quemó, así que la cuenta la lleva el front.
+ */
+export const MAX_INTENTOS_CODIGO_OTP = 5;
+
+/** Vigencia del código de recuperación en ms-auth-admin (OtpRecoveryService.DURACION_MINUTOS). */
+const VIGENCIA_CODIGO_MS = 15 * 60 * 1000;
+
+/**
+ * Texto con el que el backend niega la recuperación: 429 (bloqueo de 24 h, espera de 15 min,
+ * máximo del día o suspensión global) y 403 (cuenta no activa). Vienen en `message`.
+ */
+function mensajeDelBackend(e: HttpErrorResponse | undefined): string | null {
+  const msg = e?.error?.message;
+  return typeof msg === 'string' && msg.trim() ? msg.trim() : null;
+}
+
+/** Título del aviso según por qué el backend negó la recuperación. */
+function tituloNegativa(status: number | undefined): string {
+  if (status === 429) return 'Recuperación en pausa';
+  if (status === 403) return 'Cuenta no activa';
+  return 'Error';
+}
+
+/**
+ * 2026-11-08: ms-auth-admin ya no da sesión con la clave INICIAL (= número de documento), que la
+ * sabe cualquiera que sepa la cédula. Responde 403 con `codigo: 'CLAVE_INICIAL'` y, en
+ * `login_recuperacion`, el documento con el que se pide el código (sirve aunque la persona haya
+ * escrito un correo adicional). Ver ClaveInicialException en el backend.
+ */
+export const CODIGO_CLAVE_INICIAL = 'CLAVE_INICIAL';
+
+function esClaveInicial(e: HttpErrorResponse | undefined): boolean {
+  return e?.status === 403 && e?.error?.codigo === CODIGO_CLAVE_INICIAL;
+}
+
+/**
+ * 2026-11-27: la persona escribió su número de documento pero YA había creado una clave nueva con
+ * el código. ms-auth-admin responde 401 `{codigo: 'CLAVE_YA_CAMBIADA', message, login_recuperacion}`
+ * en vez del genérico (LoginRescate en el backend). Antes salía «Credenciales inválidas» y volvía a
+ * pedir código en bucle.
+ */
+export const CODIGO_CLAVE_YA_CAMBIADA = 'CLAVE_YA_CAMBIADA';
+
+function esClaveYaCambiada(e: HttpErrorResponse | undefined): boolean {
+  return e?.status === 401 && e?.error?.codigo === CODIGO_CLAVE_YA_CAMBIADA;
+}
+
+const MSG_CLAVE_YA_CAMBIADA = 'Usted ya creó una contraseña nueva, así que su número de documento ya no sirve '
+  + 'para entrar. Escriba la contraseña que creó con el código. Si no la recuerda, le enviamos un código a su '
+  + 'correo para crear otra.';
+
+/** Texto del aviso si el backend no lo manda (el suyo llega en `message`). */
+const MSG_CLAVE_INICIAL = 'Por seguridad, su clave inicial (su número de documento) ya no sirve para entrar. '
+  + 'Le enviaremos un código a su correo para que cree una clave nueva.';
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-login',
@@ -95,6 +151,7 @@ export class LoginComponent implements OnInit {
   private http = inject(HttpClient);
   private readonly dialog = inject(MatDialog);
   private readonly qa = inject(QuickAccessService);
+  private readonly sonido = inject(SonidoService);
 
   // ── Acceso rápido ────────────────────────────────────────────────────────
   /** Registro guardado en ESTE dispositivo, si lo hay. */
@@ -137,6 +194,21 @@ export class LoginComponent implements OnInit {
   private loginGuardado = '';
   /** Token de reset devuelto por verificar-otp */
   private resetToken = '';
+  /** Códigos errados (401) con el código vigente; vuelve a 0 con cada código enviado. */
+  private erradosCodigo = 0;
+  /**
+   * La recuperación arrancó porque entró con la clave inicial (403 CLAVE_INICIAL): cambia los
+   * textos, no deja poner el documento como clave nueva y, al guardarla, entra con ella.
+   */
+  readonly claveInicial = signal(false);
+  /** Documento de la cuenta (`login_recuperacion`) mientras dura ese flujo. */
+  private documentoInicial = '';
+  /**
+   * Último código pedido por el flujo de clave inicial. Volver a entrar con la cédula no pide
+   * otro mientras este siga vivo: cada envío anula el anterior (el del buzón dejaría de servir)
+   * y gasta los topes por cuenta y globales de la recuperación.
+   */
+  private ultimoEnvioInicial: { documento: string; correo: string; en: number } | null = null;
 
   constructor(
     private fb: FormBuilder,
@@ -195,6 +267,12 @@ export class LoginComponent implements OnInit {
       this.accesoRapidoPosible.set(false);
     }
   }
+
+  /**
+   * Dentro de la app instalada desde Google Play no se ofrece descargar el APK ni el .exe:
+   * Play prohíbe que una app se actualice o se reinstale por fuera de la tienda.
+   */
+  readonly enAppNativa = (() => { try { return Capacitor.isNativePlatform(); } catch { return false; } })();
 
   descargarEscritorio(): void {
     const r = this.desktopRelease();
@@ -259,14 +337,25 @@ export class LoginComponent implements OnInit {
     origen: 'formulario' | 'acceso-rapido',
   ): Promise<void> {
     this.loading.set(true);
+    let reintentar = false;
     try {
       const resp = await this.loginS.login(login, password);
       if (!resp?.token || !resp?.user) {
         throw new Error('Respuesta inválida del servidor');
       }
+      const sinRed = resp._sinRed === true;
+      await this.vaciarCacheSiCambioUsuario(resp.user);
       setLocalStorageItem('token', resp.token);
       setLocalStorageItem('user', JSON.stringify(resp.user));
+      // Con JWT_REFRESH_ENABLED el login trae refresh_token: el interceptor lo usa para renovar
+      // el access token (minutos) sin volver a pedir la clave. Sin él se borra el de una sesión anterior.
+      // Entrando sin red no se toca: no vino del servidor, y el que haya guardado es el vigente.
+      if (!sinRed) guardarRefresh((resp as any)?.refresh_token);
       const rolNombre = resp.user?.rol?.nombre ?? '';
+      // Modo aspirante (18-nov-2026): se lee del 'user' que se acaba de guardar arriba (roles
+      // efectivos, no solo el principal). Decide la precarga y si SIN-ASIGNAR puede entrar.
+      const aspirante = esModoAspirante();
+      this.sonido.tocar('ingreso');
 
       // V86: la cuenta sigue con la clave INICIAL con la que se creó desde el formulario
       // público —su número de documento, que se le mostró en pantalla—. Hasta que ponga una
@@ -280,11 +369,12 @@ export class LoginComponent implements OnInit {
       if (debeCambiar) {
         this.offlineSync.syncNow().catch(() => null);
         this.router.navigate([RUTA_CAMBIO_PASSWORD]);
+        // Desde 2026-11-08 la clave = documento ya no llega aquí (403 CLAVE_INICIAL): lo que queda
+        // marcado es una clave temporal que le dio la oficina.
         await Swal.fire({
           icon: 'info',
           title: 'Cree su contraseña',
-          text: 'Entró con la clave que le dimos al registrarse, que es su número de documento. '
-            + 'Como esa clave la puede saber cualquiera, elija una suya para continuar.',
+          text: 'Entró con una clave temporal. Elija una suya para continuar.',
           confirmButtonColor: '#111827',
         });
         return;
@@ -293,25 +383,56 @@ export class LoginComponent implements OnInit {
       this.offlineSync.syncNow().catch(() => null);
       // La parametrización se baja tras entrar (no al arrancar la app): antes
       // del login no hay token y todos los catálogos responderían 401.
-      this.catalogPreload.preload().catch(() => null);
+      // El aspirante no: su formulario pide sus propios catálogos, y la precarga son decenas de
+      // peticiones de parametrización de empleado (roles, empresas, nómina…) que no usa.
+      if (!aspirante) this.catalogPreload.preload().catch(() => null);
 
-      if (origen === 'formulario') {
+      if (origen === 'formulario' && !sinRed) {
         // Se ofrece ANTES de navegar: la contraseña en claro solo existe aquí. No se ofrece
         // guardar una clave que la persona está a punto de cambiar.
         await this.ofrecerAccesoRapido(login, password, resp.user);
       }
 
-      if (rolNombre === 'SIN-ASIGNAR') {
+      // SIN-ASIGNAR que entra como aspirante (a secas: autorregistro anterior al rol ASPIRANTE,
+      // 12-nov-2026) va a su formulario. Con otro rol al lado (p. ej. OPERARIO), como siempre.
+      if (rolNombre === 'SIN-ASIGNAR' && !aspirante) {
         this.router.navigate(['']);
         Swal.fire({ icon: 'info', title: 'Sin asignar', text: 'Tu cuenta no tiene un rol asignado.' });
       } else {
-        this.router.navigate(['/dashboard']);
+        // Si se llegó al login desde un link (p. ej. el Escáner de documento), se vuelve a él.
+        this.router.navigateByUrl(destinoTrasLogin());
       }
     } catch (err) {
       const e = err as HttpErrorResponse;
       const rechazado = e.status === 401 || e.status === 403;
 
-      if (rechazado && origen === 'acceso-rapido') {
+      if (err instanceof ErrorLoginSinRed) {
+        // Sin servidor no se puede saber si la clave cambió: el acceso guardado se conserva.
+        this.sonido.tocar('error');
+        const r = await Swal.fire({
+          icon: 'warning',
+          title: 'Sin comunicación con el servidor',
+          text: err.message,
+          // Con red pero sin credencial local (o la inicial/vencida) reintentar no cambia nada.
+          showCancelButton: err.codigo === 'sin-credencial',
+          confirmButtonText: err.codigo === 'sin-credencial' ? 'Reintentar' : 'Entendido',
+          cancelButtonText: 'Cerrar',
+        });
+        reintentar = err.codigo === 'sin-credencial' && r.isConfirmed;
+      } else if (esClaveInicial(e)) {
+        // La clave era la suya, pero es la inicial: sin token. Un acceso rápido que la guardaba
+        // ya no sirve para nada, se borra. La persona sigue por la recuperación con código.
+        if (origen === 'acceso-rapido') {
+          await this.qa.olvidar();
+          this.accesoRapido.set(null);
+        }
+        const doc = typeof e.error?.login_recuperacion === 'string' && e.error.login_recuperacion.trim()
+          ? e.error.login_recuperacion.trim()
+          : password.trim(); // la clave inicial ES el documento
+        // Lo guardado para entrar sin red es esa misma clave: sin red se entraría con la cédula.
+        await this.loginS.olvidarCredencialSinRed(login, doc);
+        await this.crearClaveDesdeInicial(doc, mensajeDelBackend(e) ?? MSG_CLAVE_INICIAL);
+      } else if (rechazado && origen === 'acceso-rapido') {
         // La contraseña guardada dejó de servir (la cambiaron, o revocaron el
         // usuario). Se borra el registro para no reintentar en bucle.
         await this.qa.olvidar();
@@ -323,13 +444,67 @@ export class LoginComponent implements OnInit {
           text: 'El acceso guardado en este dispositivo ya no es válido. '
             + 'Entra con tu contraseña y vuelve a activarlo.',
         });
+      } else if (esClaveYaCambiada(e)) {
+        // Escribió la cédula, pero ya tiene clave propia: decirlo y ofrecer el código, no el genérico.
+        this.sonido.tocar('error');
+        this.loginForm.patchValue({ login, password: '' });
+        const doc = typeof e.error?.login_recuperacion === 'string' ? e.error.login_recuperacion.trim() : '';
+        const r = await Swal.fire({
+          icon: 'warning',
+          title: 'Use la contraseña que usted creó',
+          text: mensajeDelBackend(e) ?? MSG_CLAVE_YA_CAMBIADA,
+          confirmButtonText: 'Escribir mi contraseña',
+          showDenyButton: !!doc,
+          denyButtonText: 'No la recuerdo: enviarme un código',
+          confirmButtonColor: '#111827',
+        });
+        if (doc && r.isDenied) {
+          await this.crearClaveDesdeInicial(doc, 'Para crear una contraseña nueva le enviamos un código.');
+        }
+      } else if (e.status === 423) {
+        // ms-auth-admin bloquea la cuenta 15 min tras 5 fallos (o la tiene inactiva) y lo dice
+        // en `message`. Antes caía en el aviso genérico de "verifique su conexión" y la persona
+        // seguía intentando con la clave buena. El acceso rápido guardado NO se borra: la clave
+        // puede ser correcta.
+        this.sonido.tocar('error');
+        const msg = mensajeDelBackend(e);
+        const inactivo = !!msg && /inactiv/i.test(msg);
+        await Swal.fire({
+          icon: 'warning',
+          title: inactivo ? 'Usuario inactivo' : 'Cuenta bloqueada temporalmente',
+          text: msg ?? 'Su cuenta está bloqueada por varios intentos fallidos. '
+            + 'Espere unos minutos y vuelva a intentarlo, o use «¿Olvidaste tu contraseña?».',
+        });
       } else if (rechazado) {
+        // El ingreso SÍ llegó al servidor: la diferencia con «sin comunicación» importa (20-nov-2026).
+        // Un 403 que no es CLAVE_INICIAL se trata igual que el 401: no revela si la clave era buena.
+        this.sonido.tocar('error');
         await Swal.fire({
           icon: 'error',
           title: 'Credenciales inválidas',
-          text: 'Correo/documento o contraseña incorrectos.',
+          text: 'El servidor recibió el ingreso, pero el usuario (correo o número de documento) o la '
+            + 'contraseña no coinciden. Revise que esté usando la cuenta correcta: muchas personas tienen '
+            + 'una cuenta personal y otra de la oficina, con claves distintas. Después de 5 intentos '
+            + 'fallidos la cuenta se bloquea unos minutos; si no recuerda la clave use «¿Olvidaste tu contraseña?».',
+        });
+      } else if (e.status === 429) {
+        this.sonido.tocar('error');
+        await Swal.fire({
+          icon: 'warning',
+          title: 'Demasiados intentos',
+          text: mensajeDelBackend(e) ?? 'Se hicieron muchos intentos seguidos desde este equipo. '
+            + 'Espere unos minutos y vuelva a intentarlo.',
+        });
+      } else if (e.status >= 500) {
+        this.sonido.tocar('error');
+        await Swal.fire({
+          icon: 'error',
+          title: 'El servidor no pudo atender el ingreso',
+          text: `El servidor respondió con un error (${e.status}). No es un problema de su usuario ni de su `
+            + 'contraseña. Espere un minuto y vuelva a intentar; si sigue pasando, avise a sistemas.',
         });
       } else {
+        this.sonido.tocar('error');
         await Swal.fire({
           icon: 'error',
           title: 'Error',
@@ -339,6 +514,20 @@ export class LoginComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
+    if (reintentar) await this.autenticar(login, password, origen);
+  }
+
+  /**
+   * Un 401 ya no vacía las lecturas guardadas (solo un refresh rechazado): si ahora entra otra
+   * persona en el equipo, no debe ver las de la anterior. La cola no se toca (I1).
+   */
+  private async vaciarCacheSiCambioUsuario(user: any): Promise<void> {
+    let anterior: string | null = null;
+    try { anterior = idUsuario(JSON.parse(getLocalStorageItem('user') ?? 'null')); } catch { /* sin dato */ }
+    const nuevo = idUsuario(user);
+    if (!anterior || !nuevo || anterior === nuevo) return;
+    removeLocalStorageItem('catalogPreload:lastRun');
+    await puenteOffline()?.db?.clearCache?.().catch(() => null);
   }
 
   // ── Acceso rápido: activar ───────────────────────────────────────────────
@@ -576,6 +765,59 @@ export class LoginComponent implements OnInit {
     this.pestana.set('clave');
   }
 
+  // ── Clave inicial (= documento): recuperación sin pasar por el paso 1 ───────
+
+  /**
+   * El login respondió 403 CLAVE_INICIAL. Pide el código al correo PRINCIPAL de la cuenta con el
+   * documento y deja a la persona en «Ingresa el código». Si el envío se niega (topes del freno,
+   * cuenta no activa, correo que no sale), lo dice y se queda en el login.
+   */
+  private async crearClaveDesdeInicial(documento: string, mensaje: string): Promise<void> {
+    this.loginForm.patchValue({ password: '' });
+    const previo = this.ultimoEnvioInicial;
+    if (previo && previo.documento === documento && Date.now() - previo.en < VIGENCIA_CODIGO_MS) {
+      this.loginGuardado = documento;
+      this.documentoInicial = documento;
+      this.claveInicial.set(true);
+      this.correoEnmascarado.set(previo.correo);
+      this.otpVerifyForm.reset();
+      this.vista.set('verificar-otp');
+      await Swal.fire({
+        icon: 'info',
+        title: 'Revise su correo',
+        text: `Hace poco le enviamos un código a ${previo.correo}: escríbalo aquí. `
+          + 'Si no le llegó, pida otro con «Reenviar código».',
+        confirmButtonColor: '#111827',
+      });
+      return;
+    }
+    try {
+      const resp = await this.loginS.solicitarOtp(documento);
+      this.ultimoEnvioInicial = { documento, correo: resp.correo_enmascarado, en: Date.now() };
+      this.loginGuardado = documento;
+      this.documentoInicial = documento;
+      this.erradosCodigo = 0;
+      this.claveInicial.set(true);
+      this.correoEnmascarado.set(resp.correo_enmascarado);
+      this.otpVerifyForm.reset();
+      this.vista.set('verificar-otp');
+      await Swal.fire({
+        icon: 'info',
+        title: 'Cree una clave nueva',
+        text: `${mensaje} Se lo enviamos a ${resp.correo_enmascarado}. `
+          + 'Si ese correo no es suyo o no le llega, comuníquese con su oficina.',
+        confirmButtonColor: '#111827',
+      });
+    } catch (err) {
+      const e = err as HttpErrorResponse;
+      await Swal.fire({
+        icon: 'error',
+        title: tituloNegativa(e?.status),
+        text: `${mensaje} ${mensajeDelBackend(e) || 'No pudimos enviarle el código. Intente de nuevo en unos minutos.'}`,
+      });
+    }
+  }
+
   // ── OTP: Paso 1 ─ Solicitar código ────────────────────────────────────────
 
   irARecuperarContrasena(): void {
@@ -593,13 +835,14 @@ export class LoginComponent implements OnInit {
     try {
       const resp = await this.loginS.solicitarOtp(login);
       this.loginGuardado = login;
+      this.erradosCodigo = 0;
       this.correoEnmascarado.set(resp.correo_enmascarado);
       this.otpVerifyForm.reset();
       this.vista.set('verificar-otp');
     } catch (err) {
       const e = err as HttpErrorResponse;
-      const msg = e?.error?.message || 'No se pudo enviar el código. Intenta de nuevo.';
-      await Swal.fire({ icon: 'error', title: 'Error', text: msg });
+      const msg = mensajeDelBackend(e) || 'No se pudo enviar el código. Intenta de nuevo.';
+      await Swal.fire({ icon: 'error', title: tituloNegativa(e?.status), text: msg });
     } finally {
       this.otpLoading.set(false);
     }
@@ -621,14 +864,27 @@ export class LoginComponent implements OnInit {
       this.vista.set('nueva-contrasena');
     } catch (err) {
       const e = err as HttpErrorResponse;
-      if (e.status === 401) {
-        await Swal.fire({
-          icon: 'error',
-          title: 'Código incorrecto',
-          text: 'El código ingresado no es válido o ya expiró.',
-        });
+      const negativa = e?.status === 429 || e?.status === 403 ? mensajeDelBackend(e) : null;
+      if (negativa) {
+        await Swal.fire({ icon: 'error', title: tituloNegativa(e.status), text: negativa });
+      } else if (e?.status === 401) {
+        // El 401 es el mismo para un código errado, vencido o anulado: no se promete otro intento.
+        this.erradosCodigo++;
+        await Swal.fire(this.erradosCodigo >= MAX_INTENTOS_CODIGO_OTP
+          ? {
+            icon: 'error',
+            title: 'Código anulado',
+            text: 'Por seguridad este código ya no sirve: se ingresó mal demasiadas veces. '
+              + 'Pide uno nuevo con «Reenviar código».',
+          }
+          : {
+            icon: 'error',
+            title: 'Código incorrecto',
+            text: 'El código no es válido o ya venció. Revísalo en tu correo o pide uno nuevo '
+              + 'con «Reenviar código».',
+          });
       } else {
-        await Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo verificar el código.' });
+        await Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo verificar el código. Intenta de nuevo.' });
       }
     } finally {
       this.otpLoading.set(false);
@@ -640,11 +896,18 @@ export class LoginComponent implements OnInit {
     this.otpLoading.set(true);
     try {
       const resp = await this.loginS.solicitarOtp(this.loginGuardado);
+      this.erradosCodigo = 0;
       this.correoEnmascarado.set(resp.correo_enmascarado);
+      if (this.claveInicial()) {
+        this.ultimoEnvioInicial = { documento: this.loginGuardado, correo: resp.correo_enmascarado, en: Date.now() };
+      }
       this.otpVerifyForm.reset();
       await Swal.fire({ icon: 'success', title: 'Código reenviado', text: 'Revisa tu correo.', timer: 2500, showConfirmButton: false });
-    } catch {
-      await Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo reenviar el código.' });
+    } catch (err) {
+      // Un envío negado no anula el código que la persona ya tiene: el contador no se toca.
+      const e = err as HttpErrorResponse;
+      const msg = mensajeDelBackend(e) || 'No se pudo reenviar el código. Intenta de nuevo.';
+      await Swal.fire({ icon: 'error', title: tituloNegativa(e?.status), text: msg });
     } finally {
       this.otpLoading.set(false);
     }
@@ -657,10 +920,31 @@ export class LoginComponent implements OnInit {
       this.newPasswordForm.markAllAsTouched();
       return;
     }
-    this.otpLoading.set(true);
     const nuevaContrasena = this.newPasswordForm.value.password;
+    if (this.claveInicial() && esClaveDeDocumento(nuevaContrasena, this.documentoInicial)) {
+      // El backend la negaría igual («debe ser diferente a la actual»), pero esto dice por qué.
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Elija otra clave',
+        text: 'La clave nueva no puede ser su número de documento: esa la puede adivinar cualquiera.',
+      });
+      return;
+    }
+    this.otpLoading.set(true);
     try {
       await this.loginS.resetContrasena(this.resetToken, nuevaContrasena);
+      if (this.claveInicial()) {
+        // Venía de entrar: entra ya con la clave nueva, sin volver a teclearla.
+        const doc = this.loginGuardado;
+        this.ultimoEnvioInicial = null;
+        this.volverAlLogin();
+        this.loginForm.patchValue({ login: doc, password: '' });
+        await Swal.fire({
+          icon: 'success', title: '¡Clave creada!', text: 'Entrando…', timer: 1500, showConfirmButton: false,
+        });
+        await this.autenticar(doc, nuevaContrasena, 'formulario');
+        return;
+      }
       await Swal.fire({
         icon: 'success',
         title: '¡Contraseña actualizada!',
@@ -670,8 +954,8 @@ export class LoginComponent implements OnInit {
       this.volverAlLogin();
     } catch (err) {
       const e = err as HttpErrorResponse;
-      const msg = e?.error?.message || 'No se pudo restablecer la contraseña.';
-      await Swal.fire({ icon: 'error', title: 'Error', text: msg });
+      const msg = mensajeDelBackend(e) || 'No se pudo restablecer la contraseña.';
+      await Swal.fire({ icon: 'error', title: tituloNegativa(e?.status), text: msg });
     } finally {
       this.otpLoading.set(false);
     }
@@ -682,6 +966,9 @@ export class LoginComponent implements OnInit {
   volverAlLogin(): void {
     this.loginGuardado = '';
     this.resetToken = '';
+    this.erradosCodigo = 0;
+    this.claveInicial.set(false);
+    this.documentoInicial = '';
     this.vista.set('login');
   }
 }

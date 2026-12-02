@@ -15,8 +15,9 @@ import {
 import type { PersonaCierre } from './cierre-contratacion.service';
 import {
   TIPOS_TODOS_LOS_ARCHIVOS, csvResumen, extension, itemsParaFinca, nombreArchivo, nombrePaquete,
-  nombreZipPersona, sinTildes, type FilaResumen, type ItemFinca,
+  nombrePdfSevenet, nombreZipPersona, sinTildes, type FilaResumen, type ItemFinca,
 } from './cierre-paquete.util';
+import { unirSevenet, type ParteSevenet } from './cierre-paquete.pdf';
 
 interface ArchivoExpediente {
   url: string;
@@ -29,7 +30,8 @@ interface ArchivoExpediente {
  *  - el REPORTE DE CONTRATACIÓN: el mismo Excel de «Estado de candidatos › Contratados» (ms-hr, misma
  *    plantilla y columnas) para ese día y esa oficina;
  *  - un ZIP por persona, «CC1234567.zip», con sus documentos de «Documentos para la finca» como
- *    archivos sueltos numerados en el orden del parametrizador de SU finca (01_…, 02_…);
+ *    archivos sueltos numerados en el orden del parametrizador de SU finca (01_…, 02_…) y, además
+ *    (24-nov-2026), todos unidos en ese orden en un solo PDF «CC1234567SEVENET.pdf»;
  *  - RESUMEN.csv con lo que entró y lo que no está en el expediente.
  *
  * Qué documento entra de cada tipo es la misma regla de la Organización de empalme: el vigente del
@@ -54,7 +56,11 @@ export class CierrePaqueteService {
    */
   async descargar(fecha: string, oficina: string, personas: readonly PersonaCierre[],
                   progreso?: (texto: string) => void): Promise<FilaResumen[]> {
-    const zip = new JSZip();
+    // Todo va dentro de una carpeta con el nombre del paquete (24-nov-2026): al extraer no quedan
+    // archivos sueltos mezclados con lo que ya hubiera en la carpeta de descargas.
+    const paquete = nombrePaquete(oficina, fecha);
+    const archivo = new JSZip();
+    const zip = archivo.folder(paquete.replace(/\.zip$/, ''))!;
     const filas: FilaResumen[] = [];
     const sede = sinTildes(oficina).toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 
@@ -76,7 +82,7 @@ export class CierrePaqueteService {
         zip: nombreZip, cedula: p.cedula, nombre: p.nombre, codigo: p.codigo_contrato, incluidos: 0, faltan: [], error: null,
       };
       try {
-        const zipPersona = await this.zipDePersona(p, fila);
+        const zipPersona = await this.zipDePersona(p, fila, nombreZip.replace(/\.zip$/, ''));
         zip.file(nombreZip, await zipPersona.generateAsync({ type: 'uint8array' }));
       } catch (e: any) {
         fila.error = e?.message ?? 'No se pudo armar el paquete de esta persona.';
@@ -86,23 +92,29 @@ export class CierrePaqueteService {
 
     zip.file('RESUMEN.csv', csvResumen(filas));
     progreso?.('Comprimiendo...');
-    const blob = await zip.generateAsync({ type: 'blob' });
-    saveAs(blob, nombrePaquete(oficina, fecha));
+    const blob = await archivo.generateAsync({ type: 'blob' });
+    saveAs(blob, paquete);
     return filas;
   }
 
-  /** ZIP de una persona: sus documentos de «finca» en orden. Anota en `fila` lo incluido y lo que falta. */
-  private async zipDePersona(p: PersonaCierre, fila: FilaResumen): Promise<JSZip> {
-    const z = new JSZip();
+  /**
+   * ZIP de una persona: sus documentos de «finca» en orden, dentro de la carpeta `carpeta` («CC123»),
+   * para que al extraerlo salga la carpeta y no los archivos sueltos. Anota en `fila` lo incluido y
+   * lo que falta.
+   */
+  private async zipDePersona(p: PersonaCierre, fila: FilaResumen, carpeta: string): Promise<JSZip> {
+    const archivo = new JSZip();
+    const z = archivo.folder(carpeta)!;
     const cand = await firstValueFrom(this.registro.getCandidatoPorDocumento(p.cedula, true, p.tipo_doc));
-    const expediente = await this.expediente(p.cedula, cand);
+    const expediente = await this.expediente(p.cedula, p.tipo_doc, cand);
     const { items, error } = await this.parametrizacion(p.cedula, cand);
     if (error) {
       fila.error = error;
       z.file('SIN_PARAMETRIZACION.txt', error);
-      return z;
+      return archivo;
     }
     let posicion = 0;
+    const partes: ParteSevenet[] = [];
     for (const it of items) {
       const archivos = it.typeId != null ? expediente.get(it.typeId) ?? [] : [];
       if (!archivos.length) {
@@ -115,19 +127,34 @@ export class CierrePaqueteService {
         const blob = await firstValueFrom(this.archivos.blob(a.url));
         const parte = archivos.length > 1 ? k + 1 : undefined;
         z.file(nombreArchivo(posicion, items.length, it.nombre, extension(a.archivo, blob.type), parte), blob);
+        partes.push({ nombre: it.nombre, typeId: it.typeId, blob, archivo: a.archivo });
       }
       fila.incluidos++;
     }
-    return z;
+    if (partes.length) {
+      const nombre = nombrePdfSevenet(p.tipo_doc, p.cedula);
+      try {
+        const r = await unirSevenet(partes, `${nombre.replace(/\.pdf$/, '')} — ${p.nombre}`);
+        if (r.bytes) z.file(nombre, r.bytes);
+        fila.noUnidos = r.noUnidos;
+      } catch {
+        fila.noUnidos = partes.map((x) => x.nombre);
+      }
+    }
+    return archivo;
   }
 
   /**
    * Archivos de cada tipo del contrato en curso: el vigente (el primero que lista gestión documental,
    * que va del más nuevo al más viejo) y, en exámenes, todos en orden de carga. Fuera lo del contrato
    * anterior. Misma regla que la Organización de empalme.
+   *
+   * PPT/PET/CE…: con la cédula sola el ZIP salía sin Policivos, Procuraduría, OFAC… porque los
+   * robots los subían con owner `x<cédula>` (PPT 6047328, 01-dic-2026). `getDocumentosDeCandidato`
+   * pide la pareja (tipo, número) y ms-documents devuelve también lo viejo con x (ADR-010).
    */
-  private async expediente(cedula: string, cand: unknown): Promise<Map<number, ArchivoExpediente[]>> {
-    const r: unknown = await firstValueFrom(this.docsSrv.getDocuments(cedula));
+  private async expediente(cedula: string, tipoDoc: string | null | undefined, cand: unknown): Promise<Map<number, ArchivoExpediente[]>> {
+    const r: unknown = await firstValueFrom(this.docsSrv.getDocumentosDeCandidato(cedula, { tipoDoc, force: true }));
     const lista = (Array.isArray(r) ? r : ((r as Record<string, unknown>)?.['results'] as unknown[]) ?? []) as Array<Record<string, unknown>>;
     const esDeOtroContrato = filtroOtroContrato(contratoEnCurso(cand), lista);
     const porTipo = new Map<number, ArchivoExpediente[]>();

@@ -4,6 +4,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { OverlayModule } from '@angular/cdk/overlay';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { of, timer } from 'rxjs';
@@ -16,6 +17,8 @@ import {
   NIVELES, Prioridad, etiquetaDestino, prioridadDe,
 } from '../../../../core/services/notification-priority';
 import { NotificationTargetService } from '../../../../core/services/notification-target.service';
+import { SonidoService } from '../../../../core/sonido/sonido.service';
+import { AvisoDeModulo, CampanaModulosService, SeccionCampana } from '../../../../core/services/campana-modulos.service';
 
 /** Una notificación con lo ya calculado para pintarla: nivel y módulo. */
 interface Fila extends NotificationItem {
@@ -24,6 +27,21 @@ interface Fila extends NotificationItem {
   cuando: string;
   navegable: boolean;
 }
+
+/**
+ * Aviso de una solicitud de aprobación de Contratación (cambio de remisión, baja de contrato o
+ * levantar un NO APLICA):
+ * su enlace lleva `solicitud=<tipo>-<id>` y al abrirlo se muestra el panel para responder, sin
+ * navegar. Inline (y no importado del servicio de hiring) para no meter ese módulo en el bundle
+ * principal: el panel se carga solo cuando hace falta.
+ */
+function solicitudDelAviso(valor: string | null): { tipo: TipoSolicitudAviso; id: number } | null {
+  const m = /[?&]solicitud=(remision|baja|no-aplica)-(\d+)/.exec(String(valor ?? ''));
+  return m ? { tipo: m[1] as TipoSolicitudAviso, id: Number(m[2]) } : null;
+}
+
+/** `no-aplica` (28-nov-2026): piden a Gestión Humana levantar el NO APLICA de un candidato. */
+type TipoSolicitudAviso = 'remision' | 'baja' | 'no-aplica';
 
 /** Un grupo de la lista: un nivel de prioridad con sus filas. */
 interface Grupo {
@@ -59,10 +77,37 @@ export class NotificationBellComponent implements OnInit {
 
   private readonly centro = inject(NotificationCenterService);
   private readonly destino = inject(NotificationTargetService);
+  private readonly sonido = inject(SonidoService);
   private readonly router = inject(Router);
+  private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
+  /** El primer sondeo solo fija la base: lo que ya estaba sin leer al entrar no suena. */
+  private conBase = false;
+  private readonly modulosCampana = inject(CampanaModulosService);
 
   readonly niveles = NIVELES;
+
+  /** Bloques que aporta el módulo abierto (p. ej. «Mis pendientes» de Contabilidad). */
+  readonly secciones = this.modulosCampana.secciones;
+  private readonly pendientesModulo = computed(() => this.secciones().reduce((n, s) => n + s.total(), 0));
+  private readonly altasModulo = computed(() => this.secciones().reduce((n, s) => n + s.altas(), 0));
+  /** Lo que muestra el globo: notificaciones sin leer + pendientes del módulo abierto. */
+  readonly totalGlobo = computed(() => this.sinLeer() + this.pendientesModulo());
+  readonly hayPendientesModulo = computed(() => this.pendientesModulo() > 0);
+  readonly enAlerta = computed(() => (this.conteos().INMEDIATA > 0 && this.sinLeer() > 0) || this.altasModulo() > 0);
+  /** Para lectores de pantalla: la frase completa, también sin módulo abierto. */
+  readonly etiquetaAria = computed(() => {
+    const partes: string[] = [];
+    if (this.sinLeer() > 0) partes.push(`${this.sinLeer()} notificaciones sin leer`);
+    for (const s of this.secciones()) if (s.total() > 0) partes.push(`${s.total()} en ${s.titulo}`);
+    return partes.length ? partes.join(' · ') : 'Notificaciones';
+  });
+  readonly etiquetaGlobo = computed(() => {
+    const partes: string[] = [];
+    if (this.sinLeer() > 0) partes.push(`${this.sinLeer()} sin leer`);
+    for (const s of this.secciones()) if (s.total() > 0) partes.push(`${s.total()} en ${s.titulo}`);
+    return partes.length ? partes.join(' · ') : 'Notificaciones';
+  });
 
   readonly abierto = signal(false);
   readonly cargando = signal(false);
@@ -141,7 +186,12 @@ export class NotificationBellComponent implements OnInit {
     timer(0, 45_000).pipe(
       switchMap(() => this.centro.unreadCount().pipe(catchError(() => of({ count: this.sinLeer() })))),
       takeUntilDestroyed(this.destroyRef),
-    ).subscribe(r => this.sinLeer.set(r?.count ?? 0));
+    ).subscribe(r => {
+      const total = r?.count ?? 0;
+      if (this.conBase && total > this.sinLeer()) this.sonido.tocar('notificacion');
+      this.conBase = true;
+      this.sinLeer.set(total);
+    });
   }
 
   alternar(): void {
@@ -151,6 +201,7 @@ export class NotificationBellComponent implements OnInit {
   abrir(): void {
     this.abierto.set(true);
     this.cargar();
+    for (const s of this.secciones()) s.alAbrir?.();
   }
 
   cerrar(): void {
@@ -202,8 +253,30 @@ export class NotificationBellComponent implements OnInit {
       this.sinLeer.update(n => Math.max(0, n - 1));
       this.centro.markRead(f.id).subscribe({ next: () => {}, error: () => {} });
     }
+    const solicitud = solicitudDelAviso(f.destino_valor);
+    if (solicitud) {
+      this.cerrar();
+      await this.abrirSolicitud(solicitud, f);
+      return;
+    }
     if (f.navegable) {
       this.cerrar();
+      await this.destino.abrir(f.destino_tipo, f.destino_valor);
+    }
+  }
+
+  /**
+   * Panel de la solicitud (detalle completo + aprobar/rechazar). Si el panel no carga (p. ej.
+   * chunk viejo tras un despliegue), cae a la navegación de siempre: el candidato en el pipeline.
+   */
+  private async abrirSolicitud(s: { tipo: TipoSolicitudAviso; id: number }, f: Fila): Promise<void> {
+    try {
+      const { SolicitudAprobacionDialogComponent } = await import(
+        '../../submodule/hiring/components/solicitud-aprobacion/solicitud-aprobacion.dialog');
+      this.dialog.open(SolicitudAprobacionDialogComponent, {
+        data: s, width: '640px', maxWidth: '96vw', autoFocus: false, panelClass: 'solicitud-aprobacion-panel',
+      });
+    } catch {
       await this.destino.abrir(f.destino_tipo, f.destino_valor);
     }
   }
@@ -220,9 +293,19 @@ export class NotificationBellComponent implements OnInit {
     this.router.navigate(['/dashboard/novedades']);
   }
 
+  abrirAvisoModulo(s: SeccionCampana, a: AvisoDeModulo): void {
+    this.cerrar();
+    s.abrirAviso(a);
+  }
+
+  verTodosModulo(s: SeccionCampana): void {
+    this.cerrar();
+    s.verTodos?.abrir();
+  }
+
   /** Etiqueta de la acción, según a dónde lleve. Se lee antes de hacer clic. */
   accion(f: Fila): string {
-    return etiquetaDestino(f.destino_tipo);
+    return solicitudDelAviso(f.destino_valor) ? 'Ver y responder' : etiquetaDestino(f.destino_tipo);
   }
 
   /** Tiempo relativo corto. Una notificación se lee por lo reciente que es. */

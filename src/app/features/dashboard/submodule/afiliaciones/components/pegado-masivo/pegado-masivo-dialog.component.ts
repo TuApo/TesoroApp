@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, inject } from '@angular/core';
+import { Component, OnDestroy, inject } from '@angular/core';
 import { CommonModule, formatDate } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
@@ -18,8 +18,6 @@ import { BadgeCelda, ColumnaTabla, TABLA_ESTANDAR } from '../../../../../../shar
 import {
   AfiliacionesPegadoService, PegadoItem, ValidadorPegado, CanalPegado, AvanceLote
 } from '../../services/afiliaciones-pegado.service';
-import { AfiliacionesGestionService } from '../../services/afiliaciones-gestion.service';
-import { AfiliacionPdfService } from '../../services/afiliacion-pdf.service';
 
 /** Una fila del preview: lo que devolvió el lookup + si el operador la dejó incluida. */
 interface FilaPreview {
@@ -75,10 +73,6 @@ function aFecha(v: string | null | undefined): Date | null {
 })
 export class PegadoMasivoDialogComponent implements OnDestroy {
   private svc = inject(AfiliacionesPegadoService);
-  private gestion = inject(AfiliacionesGestionService);
-  private pdf = inject(AfiliacionPdfService);
-  /** La app corre zoneless: lo que cambie dentro de una promesa hay que marcarlo a mano. */
-  private cdrPdf = inject(ChangeDetectorRef);
   private snack = inject(MatSnackBar);
   private ref = inject(MatDialogRef<PegadoMasivoDialogComponent>);
 
@@ -399,67 +393,6 @@ export class PegadoMasivoDialogComponent implements OnDestroy {
             ? `Error al confirmar. Se alcanzaron a aplicar ${hechas} de ${ids.length}; revisa antes de reintentar.`
             : 'Error al confirmar',
           'Cerrar', { duration: 8000 });
-      }
-    });
-  }
-
-  // ──────────────────────────────────────────────────────────────────
-  // Formato de afiliación (PDF) del lote pegado
-  // ──────────────────────────────────────────────────────────────────
-
-  pdfGenerando = false;
-
-  /**
-   * Para el PDF sirven TODAS las personas resueltas e incluidas, estén o no confirmadas: el
-   * formato es un documento de la persona, no el resultado del cambio de estado. Por eso no se
-   * reusa `aplicables`, que sí filtra por el efecto de la validación elegida.
-   */
-  get paraPdf(): FilaPreview[] {
-    return this.filas.filter(f => f.item.encontrado && f.incluida && f.item.candidatoId != null);
-  }
-  get totalPdf(): number { return this.paraPdf.length; }
-
-  /**
-   * El lookup solo trae lo justo para el preview (nombre, oficina, banderas), así que las filas
-   * completas se piden aparte — una consulta por persona, de a 6 en paralelo. Es la parte lenta,
-   * y por eso va con su propio indicador.
-   */
-  generarPdf(): void {
-    const filas = this.paraPdf;
-    if (!filas.length || this.pdfGenerando) return;
-
-    const tope = AfiliacionesGestionService.MAX_FILAS_PDF;
-    const ids = filas.map(f => f.item.candidatoId!).slice(0, tope);
-    if (filas.length > tope) {
-      this.snack.open(
-        `Hay ${filas.length} personas incluidas; el PDF se genera con las primeras ${tope}`,
-        'Cerrar', { duration: 6000 });
-    }
-
-    this.pdfGenerando = true;
-    this.gestion.cargarFilas(ids).subscribe({
-      next: rows => {
-        if (!rows.length) {
-          this.pdfGenerando = false;
-          this.cdrPdf.markForCheck();
-          this.snack.open('No se pudo cargar el detalle de ninguna persona', 'Cerrar', { duration: 5000 });
-          return;
-        }
-        this.pdf.generarMasivo(rows, { origen: `Pegado de cédulas · ${rows.length} de ${ids.length} solicitadas` })
-          .then(() => {
-            const faltan = ids.length - rows.length;
-            this.snack.open(
-              `Formato de afiliación generado (${rows.length} personas)`
-              + (faltan > 0 ? ` — ${faltan} sin datos, quedaron fuera` : ''),
-              'Cerrar', { duration: faltan > 0 ? 7000 : 4000 });
-          })
-          .catch(() => this.snack.open('No se pudo generar el PDF', 'Cerrar', { duration: 4000 }))
-          .finally(() => { this.pdfGenerando = false; this.cdrPdf.markForCheck(); });
-      },
-      error: () => {
-        this.pdfGenerando = false;
-        this.cdrPdf.markForCheck();
-        this.snack.open('No se pudieron cargar los datos para el PDF', 'Cerrar', { duration: 5000 });
       }
     });
   }

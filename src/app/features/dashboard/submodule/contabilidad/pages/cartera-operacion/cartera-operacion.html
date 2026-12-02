@@ -1,0 +1,562 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>assignment_turned_in</mat-icon> Operación · Cartera</div>
+      <h1>Operación de cartera</h1>
+      <p>Anticipos y sus cruces, conciliación a tres vías, cobranza, listas restrictivas y lectura del RUT. Cada decisión la toma una persona.</p>
+    </div>
+  </div>
+
+  @if (soloLectura()) {
+    <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>visibility</mat-icon><span>{{ motivoSoloLectura }}: puede consultar, pero las acciones que escriben están deshabilitadas.</span></div>
+  }
+
+  <div class="bk-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'anticipos'" [attr.aria-selected]="pestana() === 'anticipos'" (click)="elegirPestana('anticipos')"><mat-icon>payments</mat-icon> Anticipos</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'tres-vias'" [attr.aria-selected]="pestana() === 'tres-vias'" (click)="elegirPestana('tres-vias')"><mat-icon>call_merge</mat-icon> Tres vías</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'cobranza'" [attr.aria-selected]="pestana() === 'cobranza'" (click)="elegirPestana('cobranza')"><mat-icon>phone_in_talk</mat-icon> Cobranza</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'listas'" [attr.aria-selected]="pestana() === 'listas'" (click)="elegirPestana('listas')"><mat-icon>policy</mat-icon> Listas restrictivas</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'rut'" [attr.aria-selected]="pestana() === 'rut'" (click)="elegirPestana('rut')"><mat-icon>badge</mat-icon> RUT</button>
+  </div>
+
+  <!-- Al cambiar de empresa se recrean los selectores: guardan el texto del tercero elegido por su cuenta. -->
+  @for (empresa of [ctx.empresaId()]; track empresa) {
+
+  <!-- ── Anticipos ──────────────────────────────────────────────────── -->
+  @if (pestana() === 'anticipos') {
+    <div class="co-seccion">
+      <section class="fin-card" aria-label="Nuevo anticipo">
+        <div class="fin-card__cab"><h2><mat-icon>add_card</mat-icon> Nuevo anticipo</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          @let fa = fAnticipo();
+          <div class="co-form">
+            <label class="fin-campo"><span>Tipo</span>
+              <select class="fin-select" (change)="cambiar(fAnticipo, { tipo: $any($event.target).value })">
+                <option value="" [selected]="!fa.tipo">Elija…</option>
+                <option value="PROVEEDOR" [selected]="fa.tipo === 'PROVEEDOR'">Proveedor</option>
+                <option value="CLIENTE" [selected]="fa.tipo === 'CLIENTE'">Cliente</option>
+              </select></label>
+            <label class="fin-campo"><span>Naturaleza</span>
+              <select class="fin-select" (change)="cambiar(fAnticipo, { naturaleza: $any($event.target).value })" matTooltip="Cambia el tratamiento: el sistema no lo presume">
+                <option value="" [selected]="!fa.naturaleza">Elija…</option>
+                <option value="ANTICIPO" [selected]="fa.naturaleza === 'ANTICIPO'">Anticipo</option>
+                <option value="PAGO_ANTICIPADO" [selected]="fa.naturaleza === 'PAGO_ANTICIPADO'">Pago anticipado</option>
+              </select></label>
+            <div class="fin-campo"><span>Tercero</span><app-fin-selector-tercero [terceroId]="fa.terceroId" (terceroIdChange)="cambiar(fAnticipo, { terceroId: $event })" /></div>
+            <label class="fin-campo"><span>Número</span><input class="fin-input fin-mono" maxlength="40" [value]="fa.numero" (input)="cambiar(fAnticipo, { numero: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Contrato de referencia</span><input class="fin-input" maxlength="80" [value]="fa.contrato" (input)="cambiar(fAnticipo, { contrato: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Valor</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="fa.valor" (input)="cambiar(fAnticipo, { valor: $any($event.target).value })" /></label>
+          </div>
+          @if (fa.retenciones.length) {
+            <h3 class="co-subt">Retenciones practicadas</h3>
+            <div class="co-lineas">
+              @for (r of fa.retenciones; track $index; let i = $index) {
+                <div class="co-linea co-linea--ret">
+                  <input class="fin-input fin-mono" maxlength="40" placeholder="Código del impuesto" aria-label="Código del impuesto" [value]="r.concepto" (input)="cambiarRetencion(i, { concepto: $any($event.target).value })" />
+                  <input class="fin-input fin-input--num" inputmode="decimal" placeholder="Base" aria-label="Base retenida" [value]="r.base" (input)="cambiarRetencion(i, { base: $any($event.target).value })" />
+                  <input class="fin-input fin-input--num" inputmode="decimal" placeholder="Valor" aria-label="Valor retenido" [value]="r.valor" (input)="cambiarRetencion(i, { valor: $any($event.target).value })" />
+                  <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="quitarRetencion(i)" aria-label="Quitar la retención"><mat-icon>delete</mat-icon></button>
+                </div>
+              }
+            </div>
+          }
+          <div class="co-acciones">
+            <button type="button" class="fin-btn fin-btn--fantasma" (click)="agregarRetencion()"><mat-icon>add</mat-icon> Retención</button>
+            @if (faltaAnticipo().length) { <span class="fin-ayuda co-falta">Falta {{ faltaAnticipo().join(', ') }}.</span> }
+            <button type="button" class="fin-btn fin-btn--primario" (click)="crearAnticipo()" [disabled]="bloqueado() || faltaAnticipo().length > 0"><mat-icon>{{ trabajando() === 'crear-anticipo' ? 'hourglass_top' : 'save' }}</mat-icon> Crear anticipo</button>
+          </div>
+        </div>
+      </section>
+
+      @if (pagoDe(); as a) {
+        <section class="fin-card co-panel" aria-label="Enlazar el comprobante de pago">
+          <div class="fin-card__cab"><h2><mat-icon>link</mat-icon> Enlazar el pago de {{ a.numero }}</h2>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="pagoDe.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+          <div class="fin-card__cuerpo co-col">
+            <p class="fin-ayuda">Solo comprobantes contabilizados de este tercero. Debe mover en la cuenta {{ a.cuenta_anticipo }} exactamente {{ pesos(num(a.valor), { decimales: true }) }}.</p>
+            <div class="co-form">
+              <label class="fin-campo"><span>Buscar</span><input class="fin-input" type="search" [value]="busquedaComprobante()" (input)="busquedaComprobante.set($any($event.target).value)" (keyup.enter)="buscarComprobantes()" /></label>
+              <label class="fin-campo co-todo"><span>Comprobante</span>
+                <select class="fin-select" [disabled]="buscandoComprobantes() || !comprobantes().length" (change)="comprobanteId.set($any($event.target).value)">
+                  <option value="" [selected]="!comprobanteId()">{{ buscandoComprobantes() ? 'Buscando…' : comprobantes().length ? 'Elija…' : 'Sin comprobantes' }}</option>
+                  @for (c of comprobantes(); track c.id) { <option [value]="c.id" [selected]="c.id === comprobanteId()">{{ c.numero || 'Sin número' }} · {{ dia(c.fecha) }} · {{ c.descripcion }}</option> }
+                </select></label>
+            </div>
+            <div class="co-acciones">
+              <button type="button" class="fin-btn fin-btn--fantasma" (click)="buscarComprobantes()" [disabled]="buscandoComprobantes()"><mat-icon>search</mat-icon> Buscar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="enlazarPago()" [disabled]="bloqueado() || !comprobanteId()"><mat-icon>{{ trabajando() === 'pago' ? 'hourglass_top' : 'link' }}</mat-icon> Enlazar</button>
+            </div>
+          </div>
+        </section>
+      }
+
+      @if (aplicarDe(); as a) {
+        @let fx = fAplicar();
+        <section class="fin-card co-panel" aria-label="Aplicar el anticipo a un documento">
+          <div class="fin-card__cab"><h2><mat-icon>compare_arrows</mat-icon> Cruzar {{ a.numero }}</h2>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="aplicarDe.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+          <div class="fin-card__cuerpo co-col">
+            <div class="co-form">
+              <label class="fin-campo"><span>Documento</span><input class="fin-input fin-mono" [value]="fx.documento" (input)="cambiar(fAplicar, { documento: $any($event.target).value })" /></label>
+              <div class="fin-campo"><span>Cuenta del documento</span><app-fin-selector-cuenta [codigo]="fx.cuenta" (codigoChange)="cambiar(fAplicar, { cuenta: $event })" /></div>
+              <label class="fin-campo"><span>Valor (opcional)</span><input class="fin-input fin-input--num" inputmode="decimal" placeholder="Menor de los saldos" [value]="fx.valor" (input)="cambiar(fAplicar, { valor: $any($event.target).value })" /></label>
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="fx.fecha" (change)="cambiar(fAplicar, { fecha: $any($event.target).value })" /></label>
+            </div>
+            <div class="co-acciones">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="aplicar()" [disabled]="bloqueado() || faltaAplicar()"><mat-icon>{{ trabajando() === 'aplicar' ? 'hourglass_top' : 'compare_arrows' }}</mat-icon> Cruzar</button>
+            </div>
+          </div>
+        </section>
+      }
+
+      @if (crucesDe(); as a) {
+        <section class="fin-card co-panel" aria-label="Cruces del anticipo">
+          <div class="fin-card__cab"><h2><mat-icon>undo</mat-icon> Cruces de {{ a.numero }}</h2>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="crucesDe.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+          @if (cargandoCruces()) {
+            <div class="fin-card__cuerpo"><div class="fin-esqueleto"></div></div>
+          } @else if (cruces().length) {
+            <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+              <table class="fin-tabla">
+                <thead><tr><th>Documento</th><th>Cuándo</th><th class="fin-cifra">Valor</th><th>Estado</th><th></th></tr></thead>
+                <tbody>
+                  @for (x of cruces(); track x.id) {
+                    <tr>
+                      <td class="fin-mono">{{ x.documento_ref }}<span class="bk-sub">{{ x.cuenta_documento }}</span></td>
+                      <td class="bk-nowrap">{{ momento(x.creado_en) }}</td>
+                      <td class="fin-cifra">{{ cifra(num(x.valor)) }}</td>
+                      <td><span [class]="chip(x.estado)">{{ x.estado }}</span></td>
+                      <td>@if (x.estado === 'VIVA') { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversarCruce(x)" [disabled]="bloqueado()"><mat-icon>undo</mat-icon> Reversar</button> }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="fin-card__cuerpo"><p class="fin-mute">Este anticipo no tiene cruces.</p></div>
+          }
+        </section>
+      }
+
+      @if (errorAnticipos()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorAnticipos() }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="cargarAnticipos()">Reintentar</button></div>
+      }
+
+      <section class="fin-card" aria-label="Anticipos">
+        <div class="fin-card__cab"><h2><mat-icon>list_alt</mat-icon> Anticipos</h2>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarAnticipos()" [disabled]="cargandoAnticipos()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button></div>
+        <div class="fin-tabla-envoltura bk-tabla">
+          <table class="fin-tabla">
+            <thead><tr><th>Número</th><th>Tercero</th><th>Naturaleza</th><th>Contrato</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Aplicado</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              @if (cargandoAnticipos() && !anticipos().length) { <tr><td colspan="8"><div class="fin-esqueleto"></div></td></tr> }
+              @for (a of visiblesAnticipos(); track a.id) {
+                <tr>
+                  <td class="fin-mono bk-nowrap">{{ a.numero }}<span class="bk-sub">{{ a.tipo === 'PROVEEDOR' ? 'Proveedor' : 'Cliente' }}</span></td>
+                  <td>{{ nombres()[a.party_id] || '…' }}</td>
+                  <td class="bk-nowrap">{{ a.naturaleza === 'ANTICIPO' ? 'Anticipo' : 'Pago anticipado' }}</td>
+                  <td>{{ a.contrato_ref }}</td>
+                  <td class="fin-cifra">{{ cifra(num(a.valor)) }}</td>
+                  <td class="fin-cifra">{{ cifra(num(a.aplicado)) }}</td>
+                  <td><span [class]="chip(a.estado)">{{ a.estado }}</span></td>
+                  <td><div class="co-acciones-fila">
+                    @if (a.estado === 'BORRADOR') { <button type="button" class="fin-btn fin-btn--sm" (click)="abrirPago(a)" [disabled]="bloqueado()" [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><mat-icon>link</mat-icon> Enlazar pago</button> }
+                    @if (a.estado === 'PAGADO') { <button type="button" class="fin-btn fin-btn--sm" (click)="abrirAplicar(a)" [disabled]="bloqueado()" [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><mat-icon>compare_arrows</mat-icon> Cruzar</button>
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verCruces(a)"><mat-icon>history</mat-icon> Cruces</button> }
+                  </div></td>
+                </tr>
+              } @empty {
+                @if (!cargandoAnticipos() && !errorAnticipos()) { <tr><td colspan="8" class="fin-mute">Aún no hay anticipos en esta empresa.</td></tr> }
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (paginasAnticipos() > 1) {
+          <div class="bk-paginas">
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPaginaAnticipos(-1)" [disabled]="paginaAnticipos() === 0" aria-label="Página anterior"><mat-icon>chevron_left</mat-icon></button>
+            <span>Página {{ paginaAnticipos() + 1 }} de {{ paginasAnticipos() }}</span>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPaginaAnticipos(1)" [disabled]="paginaAnticipos() >= paginasAnticipos() - 1" aria-label="Página siguiente"><mat-icon>chevron_right</mat-icon></button>
+          </div>
+        }
+      </section>
+
+    </div>
+  }
+
+  <!-- ── Tres vías ──────────────────────────────────────────────────── -->
+  @if (pestana() === 'tres-vias') {
+    <div class="co-seccion">
+      <section class="fin-card" aria-label="Orden de compra">
+        <div class="fin-card__cab"><h2><mat-icon>shopping_cart</mat-icon> Orden de compra</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          @let fo = fOrden();
+          <div class="co-form">
+            <div class="fin-campo"><span>Proveedor</span><app-fin-selector-tercero [terceroId]="fo.proveedorId" (terceroIdChange)="cambiar(fOrden, { proveedorId: $event })" /></div>
+            <label class="fin-campo"><span>Número</span><input class="fin-input fin-mono" [value]="fo.numero" (input)="cambiar(fOrden, { numero: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="fo.fecha" (change)="cambiar(fOrden, { fecha: $any($event.target).value })" /></label>
+            <label class="fin-campo"><span>Moneda</span><input class="fin-input" maxlength="3" [value]="fo.moneda" (input)="cambiar(fOrden, { moneda: $any($event.target).value })" /></label>
+          </div>
+          <div class="co-lineas">
+            @for (l of fo.lineas; track $index; let i = $index) {
+              <div class="co-linea">
+                <input class="fin-input" placeholder="Descripción" aria-label="Descripción" [value]="l.descripcion" (input)="cambiarLineaOrden(i, { descripcion: $any($event.target).value })" />
+                <input class="fin-input fin-input--num" inputmode="decimal" placeholder="Cantidad" aria-label="Cantidad" [value]="l.cantidad" (input)="cambiarLineaOrden(i, { cantidad: $any($event.target).value })" />
+                <input class="fin-input fin-input--num" inputmode="decimal" placeholder="Precio" aria-label="Precio unitario" [value]="l.precio" (input)="cambiarLineaOrden(i, { precio: $any($event.target).value })" />
+                <input class="fin-input fin-input--num" inputmode="decimal" placeholder="IVA %" aria-label="IVA porcentaje" [value]="l.iva" (input)="cambiarLineaOrden(i, { iva: $any($event.target).value })" />
+                <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="quitarLineaOrden(i)" [disabled]="fo.lineas.length === 1" aria-label="Quitar la línea"><mat-icon>delete</mat-icon></button>
+              </div>
+            }
+          </div>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn fin-btn--fantasma" (click)="agregarLineaOrden()"><mat-icon>add</mat-icon> Línea</button>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="crearOrden()" [disabled]="bloqueado() || faltaOrden()"><mat-icon>{{ trabajando() === 'orden' ? 'hourglass_top' : 'save' }}</mat-icon> Crear orden</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="fin-card" aria-label="Recepción">
+        <div class="fin-card__cab"><h2><mat-icon>inventory</mat-icon> Recepción</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          @let fr = fRecepcion();
+          <div class="co-form">
+            <div class="fin-campo"><span>Proveedor (filtra las órdenes)</span><app-fin-selector-tercero [terceroId]="proveedorOrdenes()" (terceroIdChange)="filtrarOrdenes($event)" /></div>
+            <label class="fin-campo"><span>Orden de compra</span>
+              <select class="fin-select" [disabled]="cargandoOrdenes() || !ordenes().length" (change)="elegirOrdenRecepcion($any($event.target).value)">
+                <option value="" [selected]="!fr.ordenId">{{ cargandoOrdenes() ? 'Cargando…' : ordenes().length ? 'Elija…' : 'No hay órdenes' }}</option>
+                @for (o of ordenes(); track o.id) { <option [value]="o.id" [selected]="o.id === fr.ordenId">{{ textoOrden(o) }}</option> }
+              </select></label>
+            <label class="fin-campo"><span>Tipo</span>
+              <select class="fin-select" (change)="cambiar(fRecepcion, { tipo: $any($event.target).value })">
+                <option value="" [selected]="!fr.tipo">Elija…</option>
+                <option value="FISICA" [selected]="fr.tipo === 'FISICA'">Física</option>
+                <option value="ACTA" [selected]="fr.tipo === 'ACTA'">Acta de servicio (dos vías)</option>
+              </select></label>
+            <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="fr.fecha" (change)="cambiar(fRecepcion, { fecha: $any($event.target).value })" /></label>
+            <div class="fin-campo"><span>Soporte (opcional)</span><label class="co-archivo"><input type="file" accept="image/*,application/pdf" (change)="cambiar(fRecepcion, { archivo: archivoDe($event) })" /><mat-icon>attach_file</mat-icon><span>{{ fr.archivo?.name ?? 'Adjuntar' }}</span></label></div>
+          </div>
+          <div class="co-lineas">
+            @for (l of fr.lineas; track $index; let i = $index) {
+              <div class="co-linea co-linea--rec">
+                <input class="fin-input fin-input--num" inputmode="numeric" placeholder="Línea" aria-label="Número de línea de la orden" [value]="l.linea" (input)="cambiarLineaRecibida(i, { linea: $any($event.target).value })" />
+                <input class="fin-input fin-input--num" inputmode="decimal" placeholder="Recibido" aria-label="Cantidad recibida" [value]="l.cantidad" (input)="cambiarLineaRecibida(i, { cantidad: $any($event.target).value })" />
+                <span class="co-linea__desc">{{ l.descripcion }}</span>
+                <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="quitarLineaRecibida(i)" aria-label="Quitar la línea"><mat-icon>delete</mat-icon></button>
+              </div>
+            }
+          </div>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn fin-btn--fantasma" (click)="agregarLineaRecibida()"><mat-icon>add</mat-icon> Línea</button>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="registrarRecepcion()" [disabled]="bloqueado() || faltaRecepcion()"><mat-icon>{{ trabajando() === 'recepcion' ? 'hourglass_top' : 'save' }}</mat-icon> Registrar recepción</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="fin-card" aria-label="Evaluar la factura">
+        <div class="fin-card__cab"><h2><mat-icon>rule</mat-icon> Evaluar factura</h2>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarFacturas()" [disabled]="cargandoFacturas()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button></div>
+        <div class="fin-card__cuerpo co-col">
+          <div class="co-form">
+            <label class="fin-campo co-todo"><span>Factura de compra sin causar</span>
+              <select class="fin-select" [disabled]="cargandoFacturas() || !facturas().length" (change)="elegirFactura($any($event.target).value)">
+                <option value="" [selected]="!facturaId()">{{ cargandoFacturas() ? 'Cargando…' : facturas().length ? 'Elija…' : 'No hay facturas sin causar' }}</option>
+                @for (f of facturas(); track f['id']) { <option [value]="f['id']" [selected]="f['id'] === facturaId()">{{ textoFactura(f) }}</option> }
+              </select></label>
+            <label class="fin-campo co-todo"><span>Orden a ligar (opcional si ya está ligada)</span>
+              <select class="fin-select" [disabled]="!facturaId() || !ordenesFactura().length" (change)="ordenLigar.set($any($event.target).value)">
+                <option value="" [selected]="!ordenLigar()">{{ ordenesFactura().length ? 'No cambiar' : 'Sin órdenes de este proveedor' }}</option>
+                @for (o of ordenesFactura(); track o.id) { <option [value]="o.id" [selected]="o.id === ordenLigar()">{{ textoOrden(o) }}</option> }
+              </select></label>
+          </div>
+          <p class="fin-ayuda">Quien evalúa queda como evaluador y ya no puede liberar: para liberar basta con elegir la factura y revisar sus diferencias.</p>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn" (click)="liberar()" [disabled]="bloqueado() || !puedeLiberar()"><mat-icon>{{ trabajando() === 'liberar' ? 'hourglass_top' : 'lock_open' }}</mat-icon> Liberar</button>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="evaluar()" [disabled]="bloqueado() || !facturaId()"><mat-icon>{{ trabajando() === 'evaluar' ? 'hourglass_top' : 'rule' }}</mat-icon> Evaluar</button>
+          </div>
+          @if (cargandoMatch()) { <div class="fin-esqueleto"></div> }
+          @if (match(); as m) {
+            <div class="co-resumen">
+              <span [class]="chip(m.estado)">{{ m.estado }}</span>
+              @if (m.orden_numero) { <span>Orden {{ m.orden_numero }}</span> }
+              @if (m.evaluado_en) { <span class="fin-mute">Evaluada {{ momento(m.evaluado_en) }}</span> }
+              @if (m.motivo) { <span>Motivo: {{ m.motivo }}</span> }
+            </div>
+            @if (diferencias().length) {
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+                <table class="fin-tabla">
+                  <thead><tr><th>Diferencia</th><th>Línea</th><th>Detalle</th></tr></thead>
+                  <tbody>
+                    @for (d of diferencias(); track $index) { <tr><td class="bk-nowrap"><span class="fin-chip fin-chip--danger">{{ d.codigo }}</span></td><td>{{ d.linea || '—' }}</td><td>{{ d.detalle }}</td></tr> }
+                  </tbody>
+                </table>
+              </div>
+            } @else if (m.estado === 'CONFORME') {
+              <div class="fin-aviso fin-aviso--ok"><mat-icon>check_circle</mat-icon><span>Sin diferencias contra la orden y la recepción.</span></div>
+            }
+          }
+        </div>
+      </section>
+    </div>
+  }
+
+  <!-- ── Cobranza ───────────────────────────────────────────────────── -->
+  @if (pestana() === 'cobranza') {
+    <div class="co-seccion">
+      <section class="fin-card" aria-label="Generar tareas">
+        <div class="fin-card__cab"><h2><mat-icon>task</mat-icon> Tareas por corte</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          <div class="co-form">
+            <label class="fin-campo"><span>Corte</span><input class="fin-input" type="date" [value]="corte()" (change)="corte.set($any($event.target).value)" /></label>
+          </div>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn fin-btn--primario" (click)="generarTareas()" [disabled]="bloqueado()"><mat-icon>{{ trabajando() === 'tareas' ? 'hourglass_top' : 'playlist_add' }}</mat-icon> Generar tareas</button>
+          </div>
+          @if (resultadoTareas(); as r) {
+            <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>task_alt</mat-icon><span>{{ r.tareas_creadas }} tarea(s) nueva(s) al corte {{ dia(r.corte) }}.</span></div>
+            @if (r.sin_vencimiento.length) {
+              <div class="fin-aviso fin-aviso--warn"><mat-icon>event_busy</mat-icon><span>{{ r.sin_vencimiento.length }} documento(s) sin fecha de vencimiento no generaron tarea.</span></div>
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+                <table class="fin-tabla">
+                  <thead><tr><th>Documento</th><th>Tercero</th><th>Motivo</th></tr></thead>
+                  <tbody>@for (s of r.sin_vencimiento; track $index) { <tr><td class="fin-mono">{{ s.documento }}</td><td>{{ s.tercero }}</td><td>{{ s.mensaje }}</td></tr> }</tbody>
+                </table>
+              </div>
+            }
+          }
+        </div>
+      </section>
+
+      <section class="fin-card" aria-label="Bitácora">
+        <div class="fin-card__cab"><h2><mat-icon>history</mat-icon> Bitácora</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          <div class="co-form">
+            <div class="fin-campo"><span>Tercero</span><app-fin-selector-tercero [terceroId]="cobTercero()" (terceroIdChange)="cobTercero.set($event)" /></div>
+            <label class="fin-campo"><span>Documento</span><input class="fin-input fin-mono" maxlength="80" [value]="cobDocumento()" (input)="cobDocumento.set($any($event.target).value)" (keyup.enter)="verBitacora()" /></label>
+          </div>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn" (click)="verBitacora()" [disabled]="cargandoBitacora() || !cobTercero() || !cobDocumento().trim()"><mat-icon>search</mat-icon> Ver bitácora</button>
+          </div>
+          @if (errorBitacora()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorBitacora() }}</span></div> }
+
+          @if (bitacora(); as b) {
+            @if (ultimaComunicacion(); as u) {
+              <div class="co-fecha"><span>Fecha mínima de reporte</span><b>{{ dia(u.fecha_minima_reporte) }}</b><small>Según la comunicación del {{ dia(u.fecha) }}.</small></div>
+            } @else {
+              <p class="fin-ayuda">Sin comunicación previa registrada: todavía no hay fecha mínima de reporte.</p>
+            }
+
+            <h3 class="co-subt">Etapas</h3>
+            @if (b.etapas.length) {
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                <thead><tr><th>Etapa</th><th>Vencimiento</th><th>Creada</th></tr></thead>
+                <tbody>@for (x of b.etapas; track x.id) { <tr><td>{{ x.etapa }}</td><td class="bk-nowrap">{{ dia(x.vencimiento) }}</td><td class="bk-nowrap">{{ momento(x.creado_en) }}</td></tr> }</tbody>
+              </table></div>
+            } @else { <p class="fin-mute">Sin etapas.</p> }
+
+            <h3 class="co-subt">Gestiones</h3>
+            @if (b.gestiones.length) {
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                <thead><tr><th>Cuándo</th><th>Tipo</th><th>Resultado</th><th>Nota</th></tr></thead>
+                <tbody>@for (x of b.gestiones; track x.id) { <tr><td class="bk-nowrap">{{ momento(x.creado_en) }}</td><td>{{ x.tipo }}</td><td>{{ x.resultado || '—' }}</td><td>{{ x.nota || '' }}</td></tr> }</tbody>
+              </table></div>
+            } @else { <p class="fin-mute">Sin gestiones.</p> }
+
+            <h3 class="co-subt">Comunicaciones</h3>
+            @if (b.comunicaciones.length) {
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                <thead><tr><th>Fecha</th><th>Mínima de reporte</th><th>Soporte</th></tr></thead>
+                <tbody>@for (x of b.comunicaciones; track x.id) { <tr><td class="bk-nowrap">{{ dia(x.fecha) }}</td><td class="bk-nowrap"><b>{{ dia(x.fecha_minima_reporte) }}</b></td><td>{{ x.archivo_id ? 'Adjunto' : 'Sin soporte' }}</td></tr> }</tbody>
+              </table></div>
+            } @else { <p class="fin-mute">Sin comunicaciones.</p> }
+
+            <div class="fin-grid fin-grid--2">
+              <div class="co-col">
+                <h3 class="co-subt">Registrar gestión</h3>
+                @let fg = fGestion();
+                <div class="co-form">
+                  <label class="fin-campo"><span>Tipo</span><input class="fin-input" maxlength="30" list="co-tipos-gestion" [value]="fg.tipo" (input)="cambiar(fGestion, { tipo: $any($event.target).value })" /></label>
+                  <datalist id="co-tipos-gestion"><option value="LLAMADA"></option><option value="CORREO"></option><option value="VISITA"></option><option value="ACUERDO_PAGO"></option></datalist>
+                  <label class="fin-campo"><span>Resultado</span><input class="fin-input" maxlength="30" [value]="fg.resultado" (input)="cambiar(fGestion, { resultado: $any($event.target).value })" /></label>
+                  <label class="fin-campo co-todo"><span>Nota</span><textarea class="fin-input fin-textarea" maxlength="1000" [value]="fg.nota" (input)="cambiar(fGestion, { nota: $any($event.target).value })"></textarea></label>
+                </div>
+                <div class="co-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="registrarGestion()" [disabled]="bloqueado() || !fg.tipo.trim()"><mat-icon>{{ trabajando() === 'gestion' ? 'hourglass_top' : 'save' }}</mat-icon> Registrar gestión</button></div>
+              </div>
+              <div class="co-col">
+                <h3 class="co-subt">Registrar comunicación previa</h3>
+                @let fc = fComunicacion();
+                <div class="co-form">
+                  <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="fc.fecha" (change)="cambiar(fComunicacion, { fecha: $any($event.target).value })" /></label>
+                  <div class="fin-campo"><span>Soporte (opcional)</span><label class="co-archivo"><input type="file" accept="image/*,application/pdf" (change)="cambiar(fComunicacion, { archivo: archivoDe($event) })" /><mat-icon>attach_file</mat-icon><span>{{ fc.archivo?.name ?? 'Adjuntar' }}</span></label></div>
+                </div>
+                <p class="fin-ayuda">Solo deja constancia y fija la fecha mínima: no se reporta a ninguna central.</p>
+                <div class="co-acciones"><button type="button" class="fin-btn fin-btn--primario" (click)="registrarComunicacion()" [disabled]="bloqueado() || !fc.fecha"><mat-icon>{{ trabajando() === 'comunicacion' ? 'hourglass_top' : 'mail' }}</mat-icon> Registrar comunicación</button></div>
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+  }
+
+  <!-- ── Listas restrictivas ────────────────────────────────────────── -->
+  @if (pestana() === 'listas') {
+    <div class="co-seccion">
+      @if (listasDenegado()) {
+        <div class="fin-aviso fin-aviso--warn" role="alert"><mat-icon>lock</mat-icon><span>{{ mensajeSoloOficial }}</span></div>
+      } @else {
+        <section class="fin-card" aria-label="Cargar lista">
+          <div class="fin-card__cab"><h2><mat-icon>upload_file</mat-icon> Cargar lista</h2></div>
+          <div class="fin-card__cuerpo co-col">
+            @let fl = fCarga();
+            <div class="co-form">
+              <label class="fin-campo"><span>Código de la lista</span><input class="fin-input fin-mono" maxlength="40" [value]="fl.lista" (input)="cambiar(fCarga, { lista: $any($event.target).value })" /></label>
+              <label class="fin-campo"><span>Versión</span><input class="fin-input" maxlength="40" [value]="fl.version" (input)="cambiar(fCarga, { version: $any($event.target).value })" /></label>
+              <div class="fin-campo"><span>Archivo CSV o Excel</span><label class="co-archivo"><input type="file" accept=".csv,.xlsx,.xls" (change)="cambiar(fCarga, { archivo: archivoDe($event) })" /><mat-icon>attach_file</mat-icon><span>{{ fl.archivo?.name ?? 'Elegir' }}</span></label></div>
+            </div>
+            <p class="fin-ayuda">Columnas: numero, nombre, calidad y, si la tiene, tipo_doc. La misma versión con otro contenido se rechaza.</p>
+            <div class="co-acciones">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="cargarLista()" [disabled]="bloqueado() || !fl.lista.trim() || !fl.version.trim() || !fl.archivo"><mat-icon>{{ trabajando() === 'carga' ? 'hourglass_top' : 'upload' }}</mat-icon> Cargar</button>
+            </div>
+            @if (resultadoCarga(); as r) {
+              <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>task_alt</mat-icon><span>{{ r.ya_cargada ? 'Esta versión ya estaba cargada' : 'Lista cargada' }}: {{ r.entradas }} entrada(s).</span></div>
+            }
+          </div>
+        </section>
+
+        <section class="fin-card" aria-label="Cotejo">
+          <div class="fin-card__cab"><h2><mat-icon>manage_search</mat-icon> Cotejar tercero</h2></div>
+          <div class="fin-card__cuerpo co-col">
+            <div class="co-form">
+              <div class="fin-campo"><span>Tercero</span><app-fin-selector-tercero [terceroId]="listaTercero()" (terceroIdChange)="listaTercero.set($event); cotejo.set(null); decision.set(null)" /></div>
+            </div>
+            <div class="co-acciones">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="cotejar()" [disabled]="bloqueado() || !listaTercero()"><mat-icon>{{ trabajando() === 'cotejo' ? 'hourglass_top' : 'manage_search' }}</mat-icon> Cotejar</button>
+            </div>
+            @if (cotejo(); as c) {
+              <div class="co-resumen"><span>Estado del tercero:</span><span [class]="chip(c.listas_estado)">{{ c.listas_estado }}</span>
+                @if (conRetencion()) { <button type="button" class="fin-btn fin-btn--sm" (click)="liberarRetencion()" [disabled]="bloqueado()"><mat-icon>{{ trabajando() === 'liberar-retencion' ? 'hourglass_top' : 'lock_open' }}</mat-icon> Liberar retención</button> }
+              </div>
+              @if (c.coincidencias.length) {
+                <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                  <thead><tr><th>Lista</th><th>Versión</th><th>Dato</th><th class="fin-cifra">Puntaje</th><th>Acción sugerida</th><th></th></tr></thead>
+                  <tbody>
+                    @for (x of c.coincidencias; track $index) {
+                      <tr>
+                        <td class="fin-mono">{{ x.lista }}</td><td>{{ x.version }}</td><td>{{ x.dato }}</td><td class="fin-cifra">{{ x.puntaje ?? '—' }}</td><td>{{ x.accion }}</td>
+                        <td><button type="button" class="fin-btn fin-btn--sm" (click)="abrirDecision(x)" [disabled]="bloqueado()"><mat-icon>gavel</mat-icon> Decidir</button></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table></div>
+              } @else {
+                <div class="fin-aviso fin-aviso--ok"><mat-icon>check_circle</mat-icon><span>Sin coincidencias en las listas cargadas.</span></div>
+              }
+            }
+          </div>
+        </section>
+
+        @if (decision(); as d) {
+          <section class="fin-card co-panel" aria-label="Decisión">
+            <div class="fin-card__cab"><h2><mat-icon>gavel</mat-icon> Decisión sobre {{ d.c.lista }} · {{ d.c.version }}</h2>
+              <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="decision.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+            <div class="fin-card__cuerpo co-col">
+              <div class="co-form">
+                <label class="fin-campo"><span>Dato</span>
+                  <select class="fin-select" (change)="cambiar($any(decision), { dato: $any($event.target).value })">
+                    <option value="DOCUMENTO" [selected]="d.dato === 'DOCUMENTO'">Documento</option>
+                    <option value="NOMBRE" [selected]="d.dato === 'NOMBRE'">Nombre</option>
+                    <option value="IDENTIDAD" [selected]="d.dato === 'IDENTIDAD'">Identidad confirmada</option>
+                  </select></label>
+                <label class="fin-campo"><span>Decisión</span>
+                  <select class="fin-select" (change)="cambiar($any(decision), { accion: $any($event.target).value })">
+                    <option value="" [selected]="!d.accion">Elija…</option>
+                    <option value="BLOQUEO" [selected]="d.accion === 'BLOQUEO'">Bloqueo</option>
+                    <option value="HOLD" [selected]="d.accion === 'HOLD'">Retención (hold)</option>
+                    <option value="REVISAR" [selected]="d.accion === 'REVISAR'">Revisar</option>
+                    <option value="DESCARTAR" [selected]="d.accion === 'DESCARTAR'">Descartar (falso positivo)</option>
+                  </select></label>
+                <label class="fin-campo co-todo"><span>Motivo</span><textarea class="fin-input fin-textarea" [value]="d.motivo" (input)="cambiar($any(decision), { motivo: $any($event.target).value })"></textarea></label>
+              </div>
+              <div class="co-acciones">
+                <button type="button" class="fin-btn fin-btn--primario" (click)="decidir()" [disabled]="bloqueado() || !d.accion || !d.motivo.trim()"><mat-icon>{{ trabajando() === 'decision' ? 'hourglass_top' : 'save' }}</mat-icon> Registrar decisión</button>
+              </div>
+            </div>
+          </section>
+        }
+      }
+    </div>
+  }
+
+  <!-- ── RUT ────────────────────────────────────────────────────────── -->
+  @if (pestana() === 'rut') {
+    <div class="co-seccion">
+      <section class="fin-card" aria-label="Leer RUT">
+        <div class="fin-card__cab"><h2><mat-icon>document_scanner</mat-icon> Leer RUT</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          <div class="co-form">
+            <div class="fin-campo"><span>Tercero</span><app-fin-selector-tercero [terceroId]="rutTercero()" (terceroIdChange)="rutTercero.set($event)" /></div>
+            <div class="fin-campo"><span>RUT (PDF o foto)</span><label class="co-archivo"><input type="file" accept="image/*,application/pdf" (change)="rutArchivo.set(archivoDe($event))" /><mat-icon>attach_file</mat-icon><span>{{ rutArchivo()?.name ?? 'Elegir' }}</span></label></div>
+          </div>
+          <p class="fin-ayuda">La lectura solo propone. Para aplicarla hacen falta dos aprobaciones de personas distintas.</p>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn fin-btn--primario" (click)="leerRut()" [disabled]="bloqueado() || !rutTercero() || !rutArchivo()"><mat-icon>{{ trabajando() === 'rut-leer' ? 'hourglass_top' : 'document_scanner' }}</mat-icon> Leer</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="fin-card" aria-label="Aprobación">
+        <div class="fin-card__cab"><h2><mat-icon>how_to_reg</mat-icon> Aprobar o rechazar</h2></div>
+        <div class="fin-card__cuerpo co-col">
+          <div class="co-form">
+            <label class="fin-campo co-todo"><span>Identificador de la lectura</span><input class="fin-input fin-mono" [value]="lecturaId()" (input)="lecturaId.set($any($event.target).value)" (keyup.enter)="consultarLectura()" /></label>
+          </div>
+          <div class="co-acciones">
+            <button type="button" class="fin-btn" (click)="consultarLectura()" [disabled]="consultandoLectura() || !lecturaId().trim()"><mat-icon>{{ consultandoLectura() ? 'hourglass_top' : 'search' }}</mat-icon> Consultar</button>
+            <button type="button" class="fin-btn fin-btn--peligro" (click)="rechazarRut()" [disabled]="bloqueado() || !lecturaEnPantalla()"><mat-icon>{{ trabajando() === 'rut-rechazar' ? 'hourglass_top' : 'close' }}</mat-icon> Rechazar</button>
+            <button type="button" class="fin-btn fin-btn--exito" (click)="aprobarRut()" [disabled]="bloqueado() || !lecturaEnPantalla()"><mat-icon>{{ trabajando() === 'rut-aprobar' ? 'hourglass_top' : 'check' }}</mat-icon> Aprobar</button>
+          </div>
+
+          @if (lectura(); as l) {
+            <div class="co-resumen">
+              <span [class]="chip(l.estado)">{{ l.estado }}</span>
+              <span class="fin-mono co-id">{{ l.id }}</span>
+              @if (l.modelo) { <span class="fin-mute">{{ l.modelo }}</span> }
+              @if (l.motivo) { <span>Motivo: {{ l.motivo }}</span> }
+            </div>
+
+            @if (hallazgosRut().length) {
+              <ul class="co-hallazgos">
+                @for (h of hallazgosRut(); track $index) {
+                  <li class="fin-aviso" [class.fin-aviso--error]="h.bloquea" [class.fin-aviso--warn]="!h.bloquea"><mat-icon>{{ h.bloquea ? 'block' : 'warning' }}</mat-icon><span>{{ h.mensaje }}</span></li>
+                }
+              </ul>
+            }
+
+            <h3 class="co-subt">Cambio propuesto</h3>
+            @if (diffRut().length) {
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                <thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
+                <tbody>@for (d of diffRut(); track d.campo) { <tr><td class="bk-nowrap">{{ etiquetaCampoRut(d.campo) }}</td><td>{{ d.antes || '—' }}</td><td><b>{{ d.despues || '—' }}</b></td></tr> }</tbody>
+              </table></div>
+            } @else if (l.estado !== 'ERROR') { <p class="fin-mute">La lectura no propone cambios sobre este tercero.</p> }
+
+            @if (l.campos_json) {
+              <h3 class="co-subt">Datos leídos</h3>
+              <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja"><table class="fin-tabla">
+                <tbody>
+                  <tr><td class="bk-nowrap">NIT</td><td class="fin-mono">{{ listaDeCampo(camposRut()['nit']) }}</td></tr>
+                  <tr><td class="bk-nowrap">Razón social</td><td>{{ listaDeCampo(camposRut()['razon_social']) }}</td></tr>
+                  <tr><td class="bk-nowrap">Dirección</td><td>{{ listaDeCampo(camposRut()['direccion']) }}</td></tr>
+                  <tr><td class="bk-nowrap">Municipio</td><td>{{ listaDeCampo(camposRut()['municipio_dane']) }}</td></tr>
+                  <tr><td class="bk-nowrap">Responsabilidades</td><td>{{ listaDeCampo(camposRut()['responsabilidades']) }}</td></tr>
+                  <tr><td class="bk-nowrap">CIIU</td><td>{{ listaDeCampo(camposRut()['ciiu']) }}</td></tr>
+                </tbody>
+              </table></div>
+            }
+          }
+        </div>
+      </section>
+    </div>
+  }
+  }
+</div>

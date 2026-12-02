@@ -1,0 +1,137 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>forum</mat-icon> Contabilidad · Asistente de consultas</div>
+      <h1>Pregúntele a sus libros</h1>
+      <p>Escriba una pregunta en español: la IA la convierte en una consulta de solo lectura sobre los movimientos y las facturas, y usted ve y ajusta cómo la entendió.</p>
+    </div>
+  </div>
+
+  <div class="as-grid">
+    <div class="as-main">
+      <!-- Pregunta -->
+      <section class="fin-card as-pregunta">
+        <textarea class="as-caja" rows="3" [value]="pregunta()" (input)="pregunta.set($any($event.target).value)" (keydown)="entrada($event)"
+          placeholder="¿Cuánto gastamos por centro de costo en agosto de 2026?" aria-label="Pregunta" [disabled]="preguntando()"></textarea>
+        <div class="as-pregunta__pie">
+          <span class="fin-mute as-nota"><kbd>Enter</kbd> para preguntar · <kbd>Shift</kbd>+<kbd>Enter</kbd> nueva línea · cada pregunta usa la IA una vez</span>
+          <span class="as-flex"></span>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="preguntar()" [disabled]="!pregunta().trim() || preguntando()">
+            <mat-icon [class.as-gira]="preguntando()">{{ preguntando() ? 'autorenew' : 'send' }}</mat-icon> {{ preguntando() ? 'Pensando…' : 'Preguntar' }}</button>
+        </div>
+        @if (ejemplos().length) {
+          <div class="as-ejemplos"><span class="fin-mute">Ejemplos:</span>
+            @for (e of ejemplos(); track e) { <button type="button" class="as-chip" (click)="preguntar(e)" [disabled]="preguntando()">{{ e }}</button> }</div>
+        }
+      </section>
+
+      @if (respuesta(); as r) {
+        @if (r.error) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ r.error }}</span></div> }
+        @if (r.no_aplica) {
+          <section class="fin-card as-no">
+            <mat-icon>help_outline</mat-icon>
+            <div class="as-flex"><strong>Esa pregunta no se puede responder con estos datos</strong><p>{{ r.no_aplica }}</p>
+              <p class="fin-mute">Pruebe con algo sobre movimientos contables, facturas de compra o de venta, por ejemplo:</p>
+              <div class="as-ejemplos">@for (e of ejemplos().slice(0, 3); track e) { <button type="button" class="as-chip" (click)="preguntar(e)">{{ e }}</button> }</div></div>
+          </section>
+        }
+        @if (r.consulta && !r.no_aplica) {
+          <section class="fin-card as-resp" [class.as-atenuado]="ejecutando()">
+            <div class="as-resp__cab">
+              <div class="as-flex"><h2>{{ r.titulo || 'Resultado' }}</h2>
+                <p class="as-resumen">{{ r.resumen }}@if (r.editada) { <span class="fin-chip fin-chip--violeta">consulta ajustada</span> }</p></div>
+              <button type="button" class="fin-btn fin-btn--fantasma" (click)="exportar()" [disabled]="!r.filas.length"><mat-icon>download</mat-icon> CSV</button>
+            </div>
+            @if (r.truncado) { <div class="fin-aviso fin-aviso--warn"><mat-icon>unfold_more</mat-icon><span>Hay más filas de las que se muestran ({{ r.filas.length }} de {{ cifra(r.total_filas) }}): suba el límite en «Cómo lo entendí» o afine los filtros.</span></div> }
+
+            @if (grafico(); as g) {
+              <div class="as-graf" role="img" [attr.aria-label]="'Barras de ' + g.medida">
+                <div class="as-graf__t">{{ g.medida }}</div>
+                @for (d of g.datos; track $index) {
+                  <div class="as-barra" (mouseenter)="punto.set(d)" (mouseleave)="punto.set(null)">
+                    <span class="as-barra__e" [title]="d.etiqueta">{{ d.etiqueta }}</span>
+                    <span class="as-barra__pista"><i [style.width.%]="d.ancho" [class.as-neg]="d.valor < 0"></i></span>
+                    <span class="as-barra__v">{{ g.esDinero ? compacto(d.valor) : cifra(d.valor) }}</span>
+                  </div>
+                }
+                @if (g.recortado) { <small class="fin-mute">Se grafican las primeras 16 filas; la tabla las tiene todas.</small> }
+              </div>
+            }
+
+            @if (r.filas.length) {
+              <div class="as-tabla-env">
+                <table class="fin-tabla as-tabla">
+                  <thead><tr>@for (c of columnasVista(r); track c) { <th [class.fin-cifra]="esNumero(c)">{{ titulo(c) }}</th> }@if (r.filas[0]['entry_id']) { <th></th> }</tr></thead>
+                  <tbody>
+                    @for (f of r.filas; track $index) {
+                      <tr>
+                        @for (c of columnasVista(r); track c) {
+                          <td [class.fin-cifra]="esNumero(c)" [class.fin-mono]="c === 'cuenta' || c === 'comprobante' || c.endsWith('documento') || c.endsWith('_nit')">
+                            @if (c === 'comprobante' && f['entry_id']) { <a class="fin-enlace" [routerLink]="[rutaComprobante, f['entry_id']]">{{ f[c] }}</a> } @else { {{ textoCelda(c, f[c]) }} }</td>
+                        }
+                        @if (r.filas[0]['entry_id']) { <td>@if (f['entry_id']) { <a class="fin-btn fin-btn--sm fin-btn--fantasma" [routerLink]="[rutaComprobante, f['entry_id']]" matTooltip="Ver el comprobante"><mat-icon>receipt_long</mat-icon></a> }</td> }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else { <p class="fin-mute as-sin">La consulta no devolvió filas.</p> }
+          </section>
+
+          <!-- Cómo lo entendí -->
+          @if (edicion(); as e) {
+            <section class="fin-card as-entendi">
+              <div class="as-entendi__cab"><mat-icon>psychology</mat-icon><strong>Cómo lo entendí</strong><span class="fin-mute">ajústelo y vuelva a ejecutar: no gasta IA</span></div>
+              <dl class="as-q">
+                <div><dt>Datos</dt><dd><span class="fin-chip fin-chip--info">{{ textoDataset(e.dataset) }}</span></dd></div>
+                <div class="as-q--ancho"><dt>Filtros</dt><dd>
+                  @for (f of e.filtros; track $index; let i = $index) {
+                    <span class="as-filtro"><span>{{ nombreCampo(e.dataset, f.campo) }} <em>{{ opTexto(f.op) }}</em></span>
+                      <input class="as-filtro__v" [value]="valorTexto(f)" (change)="cambiarFiltroValor(i, $any($event.target).value)" [attr.aria-label]="'Valor del filtro ' + f.campo" />
+                      <button type="button" (click)="quitarFiltro(i)" [attr.aria-label]="'Quitar filtro ' + f.campo" matTooltip="Quitar el filtro"><mat-icon>close</mat-icon></button></span>
+                  } @empty { <span class="fin-mute">sin filtros</span> }</dd></div>
+                <div><dt>Agrupar por</dt><dd>
+                  <select class="fin-select" (change)="cambiarAgrupar($any($event.target).value)" aria-label="Agrupar por">
+                    <option value="" [selected]="!e.agrupar.length">— sin agrupar</option>
+                    @for (c of camposDataset(); track c.clave) { @if (c.tipo !== 'numero') { <option [value]="c.clave" [selected]="e.agrupar[0] === c.clave">{{ nombreCampo(e.dataset, c.clave) }}</option> } }
+                  </select></dd></div>
+                <div><dt>Medidas</dt><dd>@for (m of e.medidas; track $index) { <span class="fin-chip">{{ textoMedida(m) }}</span> } @empty { <span class="fin-mute">filas sin sumar</span> }</dd></div>
+                <div><dt>Orden</dt><dd class="as-orden">
+                  <select class="fin-select" (change)="cambiarOrden($any($event.target).value, dirOrden(e))" aria-label="Ordenar por">
+                    <option value="" [selected]="!e.orden.length">—</option>
+                    @for (c of columnasOrden(e); track c) { <option [value]="c" [selected]="campoOrden(e) === c">{{ titulo(c) }}</option> }
+                  </select>
+                  <select class="fin-select" (change)="cambiarOrden(campoOrden(e), $any($event.target).value)" [disabled]="!e.orden.length" aria-label="Dirección">
+                    <option value="desc" [selected]="dirOrden(e) !== 'asc'">mayor a menor</option><option value="asc" [selected]="dirOrden(e) === 'asc'">menor a mayor</option></select></dd></div>
+                <div><dt>Límite</dt><dd><input class="fin-input fin-input--num as-limite" type="number" min="1" max="500" [value]="e.limite" (change)="cambiarLimite($any($event.target).value)" aria-label="Límite de filas" /></dd></div>
+              </dl>
+              <div class="as-acciones">
+                @if (editada()) { <button type="button" class="fin-btn fin-btn--fantasma" (click)="deshacerEdicion()"><mat-icon>undo</mat-icon> Deshacer cambios</button> }
+                <button type="button" class="fin-btn fin-btn--primario" (click)="reejecutar()" [disabled]="!editada() || ejecutando()"><mat-icon>play_arrow</mat-icon> Volver a ejecutar</button>
+              </div>
+            </section>
+          }
+        }
+      } @else if (!preguntando()) {
+        <section class="fin-card as-bienvenida">
+          <mat-icon>forum</mat-icon>
+          <div><strong>Pregunte como le preguntaría a su contador</strong>
+            <p class="fin-mute">Por ejemplo: «¿Cuánto pagamos a proveedores en septiembre?», «Los 10 terceros con más movimientos este año», «¿Cuántas facturas de venta están vencidas?».
+              Solo consulta: no modifica nada.</p></div>
+        </section>
+      }
+      @if (preguntando()) { <div class="fin-card as-esq"><div class="fin-esqueleto" style="height:22px;width:45%"></div><div class="fin-esqueleto" style="height:160px;margin-top:10px"></div></div> }
+    </div>
+
+    <!-- Historial de la sesión -->
+    <aside class="fin-card as-hist">
+      <h3><mat-icon>history</mat-icon> Esta sesión</h3>
+      @for (h of historial(); track $index) {
+        <button type="button" class="as-hist__i" [class.activa]="respuesta() === h" (click)="volverA(h)">
+          <span>{{ h.pregunta }}</span>
+          <small>{{ h.no_aplica ? 'no aplica' : h.error ? 'error' : (h.editada ? 'ajustada · ' : '') + h.resumen }}</small>
+        </button>
+      } @empty { <p class="fin-mute as-nota">Las preguntas que haga quedan aquí mientras esté en la página.</p> }
+    </aside>
+  </div>
+</div>

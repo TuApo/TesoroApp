@@ -1,0 +1,160 @@
+@if (control(); as c) {
+  @if (visible()) {
+    <!-- Misma forma que un campo del formulario público v2: etiqueta (con * si cuenta), ayuda, control y,
+         DEBAJO, el error en rojo. Las clases v2-* están en components/estilo-v2/estilo-v2.css. -->
+    <div class="v2-campo cf" [class.cf--falta]="faltante()">
+      @if (campo().tipo === 'direccion') {
+        <!-- Igual que el formulario público v2: vía + «N1 # N2-N3» + complemento (direccion-guiada). -->
+        <app-aspirante-direccion-guiada [control]="c" [etiqueta]="campo().etiqueta" [idDom]="idDom()"
+          [faltante]="faltante()" [ayuda]="campo().ayuda" [mensaje]="mensaje()" [obligatorio]="obligatorio()" />
+      } @else {
+        <label class="v2-etiqueta" [attr.for]="idDom()" [id]="idDom() + '-etiqueta'">
+          {{ campo().etiqueta }}@if (obligatorio()) {<span class="v2-req" aria-hidden="true"> *</span>}
+        </label>
+        @if (campo().ayuda) {
+          <p class="v2-ayuda" [id]="idAyuda()">{{ campo().ayuda }}</p>
+        }
+
+        @switch (campo().tipo) {
+          @case ('solo-lectura') {
+            <div class="v2-fijo">
+              <input class="v2-control" [id]="idDom()" [value]="textoSoloLectura()" readonly
+                [class.malo]="faltante()" [attr.aria-invalid]="faltante() ? 'true' : null"
+                [attr.aria-describedby]="describePor()" />
+              <mat-icon class="v2-candado" aria-hidden="true">lock</mat-icon>
+            </div>
+          }
+
+          @case ('seleccion-multiple') {
+            <div class="v2-chips" role="group" [attr.aria-labelledby]="idDom() + '-etiqueta'" [class.malo]="enRojo()"
+              [attr.aria-describedby]="describePor()">
+              @for (o of opciones(); track o.valor; let primero = $first) {
+                <button type="button" class="v2-chip" [class.on]="marcado(o)" [attr.aria-pressed]="marcado(o)"
+                  [id]="primero ? idDom() : null" [disabled]="c.disabled" (click)="alternar(o)">
+                  {{ o.etiqueta }}
+                </button>
+              } @empty {
+                <span class="v2-ayuda" [id]="idDom()" tabindex="-1">
+                  {{ cargandoOpciones() ? 'Cargando opciones…' : padresPendientes().length ? 'Elija primero: ' + padresPendientes().join(', ') : 'Sin opciones' }}
+                </span>
+              }
+            </div>
+          }
+
+          @case ('area') {
+            <textarea class="v2-control" [id]="idDom()" [formControl]="c" rows="3"
+              [class.malo]="enRojo()" [class.v2-mayus]="!!campo().mayusculas"
+              [attr.maxlength]="maxLargo()" [placeholder]="campo().placeholder ?? ''"
+              [attr.aria-invalid]="enRojo() ? 'true' : null" [attr.aria-describedby]="describePor()"></textarea>
+          }
+
+          @case ('fecha') {
+            @if (fechaEnTres()) {
+              <div class="v2-trio" role="group" [attr.aria-labelledby]="idDom() + '-etiqueta'" [class.malo]="enRojo()">
+                <select class="v2-control" [id]="idDom()" aria-label="Día" [disabled]="c.disabled"
+                  [value]="partes().d" (change)="alCambiarParte('d', $event)" (blur)="c.markAsTouched()"
+                  [attr.aria-invalid]="enRojo() ? 'true' : null" [attr.aria-describedby]="describePor()">
+                  <option value="">Día</option>
+                  @for (d of dias; track d) {
+                    <option [value]="d" [selected]="partes().d === d">{{ d }}</option>
+                  }
+                </select>
+                <select class="v2-control" aria-label="Mes" [disabled]="c.disabled"
+                  [value]="partes().m" (change)="alCambiarParte('m', $event)" (blur)="c.markAsTouched()"
+                  [attr.aria-invalid]="enRojo() ? 'true' : null">
+                  <option value="">Mes</option>
+                  @for (m of meses; track m; let i = $index) {
+                    <option [value]="'' + (i + 1)" [selected]="partes().m === '' + (i + 1)">{{ m }}</option>
+                  }
+                </select>
+                <select class="v2-control" aria-label="Año" [disabled]="c.disabled"
+                  [value]="partes().a" (change)="alCambiarParte('a', $event)" (blur)="c.markAsTouched()"
+                  [attr.aria-invalid]="enRojo() ? 'true' : null">
+                  <option value="">Año</option>
+                  @for (a of anios(); track a) {
+                    <option [value]="a" [selected]="partes().a === a">{{ a }}</option>
+                  }
+                </select>
+              </div>
+              @if (edad(); as e) {
+                <div class="v2-edad">Tiene <b>{{ e }} años</b>.</div>
+              }
+            } @else {
+              <input class="v2-control" [id]="idDom()" [formControl]="c" type="date"
+                [class.malo]="enRojo()" [attr.max]="maxAtributo()" [attr.min]="minAtributo()"
+                [attr.aria-invalid]="enRojo() ? 'true' : null" [attr.aria-describedby]="describePor()" />
+            }
+          }
+
+          @case ('seleccion') {
+            @if (fijo()) {
+              <!-- La regla pone el valor (título por grado, 11-28): se ve con candado, como lo de solo lectura. -->
+              <div class="v2-fijo">
+                <input class="v2-control" [id]="idDom()" [value]="etiquetaElegida()" readonly
+                  [attr.aria-describedby]="describePor()" />
+                <mat-icon class="v2-candado" aria-hidden="true">lock</mat-icon>
+              </div>
+            } @else {
+              <ng-container *ngTemplateOutlet="lista; context: { $implicit: c }" />
+            }
+          }
+          @case ('si-no') {
+            <ng-container *ngTemplateOutlet="lista; context: { $implicit: c }" />
+          }
+
+          @default {
+            <input class="v2-control" [id]="idDom()" [formControl]="c" [type]="tipoInput()"
+              [class.malo]="enRojo()" [class.v2-mayus]="enMayusculas()"
+              [attr.inputmode]="inputMode()" [attr.maxlength]="maxLargo()" [attr.max]="maxAtributo()"
+              [attr.min]="minAtributo()" [placeholder]="campo().placeholder ?? ''"
+              [attr.autocapitalize]="campo().tipo === 'correo' ? 'off' : null" autocomplete="off"
+              [attr.aria-invalid]="enRojo() ? 'true' : null" [attr.aria-describedby]="describePor()" />
+          }
+        }
+
+        @if (padresPendientes().length && !campo().ayuda && campo().tipo !== 'seleccion' && campo().tipo !== 'si-no') {
+          <p class="v2-ayuda cf__pendiente" [id]="idAyuda()">Elija primero: {{ padresPendientes().join(', ') }}</p>
+        }
+
+        <!-- El detalle va DEBAJO del campo (v2): dice exactamente dónde y por qué. -->
+        @if (enRojo() && mensaje(); as m) {
+          <p class="v2-error-campo" [id]="idError()">{{ m }}</p>
+        }
+      }
+    </div>
+  }
+}
+
+<!-- Lista de una opción con búsqueda (v2: .combo): se escribe para filtrar; la flecha muestra todas. -->
+<ng-template #lista let-c>
+  <div class="v2-combo">
+    <input #entrada class="v2-control v2-combo-inp" [id]="idDom()" type="text" autocomplete="off"
+      role="combobox" aria-autocomplete="list" [attr.aria-expanded]="abierto()" [attr.aria-controls]="idLista()"
+      [attr.aria-activedescendant]="abierto() && activo() >= 0 ? idOpcion(activo()) : null"
+      [class.malo]="enRojo()" [disabled]="c.disabled"
+      [placeholder]="placeholderCombo()" [value]="textoCombo()"
+      [attr.aria-invalid]="enRojo() ? 'true' : null" [attr.aria-describedby]="describePor()"
+      (focus)="abrir()" (click)="abierto() || abrir()" (input)="alEscribir($event)" (blur)="alSalir()"
+      (keydown)="teclaCombo($event)" />
+    <button type="button" class="v2-combo-flecha" tabindex="-1" aria-label="Ver todas las opciones"
+      [disabled]="c.disabled" (mousedown)="alternarLista($event, entrada)">▾</button>
+    @if (abierto()) {
+      <ul class="v2-combo-lista" role="listbox" [id]="idLista()" [attr.aria-label]="campo().etiqueta">
+        @if (etiquetaElegida()) {
+          <li class="v2-combo-item vaciar" role="option" aria-selected="false" (mousedown)="$event.preventDefault(); elegir(null)">
+            — Sin elegir —
+          </li>
+        }
+        @for (o of opcionesFiltradas(); track o.valor; let i = $index) {
+          <li class="v2-combo-item" role="option" [id]="idOpcion(i)" [class.activo]="activo() === i"
+            [class.elegido]="esElegida(o)" [attr.aria-selected]="esElegida(o)"
+            (mousedown)="$event.preventDefault(); elegir(o)">{{ o.etiqueta }}</li>
+        } @empty {
+          <li class="v2-combo-vacio">
+            {{ cargandoOpciones() ? 'Cargando opciones…' : padresPendientes().length ? 'Elija primero: ' + padresPendientes().join(', ') + '.' : 'Sin opciones' }}
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</ng-template>

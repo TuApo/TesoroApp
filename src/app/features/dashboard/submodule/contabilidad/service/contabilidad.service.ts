@@ -160,8 +160,8 @@ export class ContabilidadService {
     );
   }
 
+  /** Sin ruido en consola: cada pantalla muestra un aviso amable si el servicio no responde. */
   private handleError(error: any) {
-    console.error('ContabilidadService error:', error);
     return throwError(() => error);
   }
 }

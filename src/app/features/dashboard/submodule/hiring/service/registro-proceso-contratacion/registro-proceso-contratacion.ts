@@ -1,10 +1,16 @@
-import { Inject, Injectable, PLATFORM_ID } from '@angular/core';
+import { Inject, Injectable, PLATFORM_ID, inject } from '@angular/core';
+import { EstadoFormulario } from './estado-formulario';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, throwError, of } from 'rxjs';
 import { catchError, map, tap } from 'rxjs/operators';
 import { environment } from '@/environments/environment';
 import { isPlatformBrowser } from '@angular/common';
 import { sinTildes, sinTildesDeep } from '../../shared/sin-tildes.helper';
+import { ContratacionOfflineService } from '@/app/core/sync/contratacion/contratacion-offline.service';
+import { SedeScopeService } from '@/app/shared/services/sede-scope/sede-scope.service';
+import { oficinaParaCodigoContrato } from '../../shared/oficina-codigo-contrato';
+import { RemisionCandadoService } from '../remision-candado/remision-candado.service';
+import { tituloParaGuardar } from '../../components/form-entrevista/grado-escolaridad.util';
 
 export interface CandidatoUpsertPayload {
   tipoDoc: string;
@@ -172,6 +178,61 @@ export interface CandidatoUpsertResponse {
 
 
 // ===== Listado y filtros generales =====
+/** Respuesta de /cedula-lectura (ms-hr, contratacion/identidad). Siempre 200: se mira `estado`. */
+export interface LecturaCedula {
+  estado: 'LEIDA' | 'NO_ES_CEDULA' | 'SIN_CEDULA' | 'SIN_IMAGEN' | 'ILEGIBLE' | 'IA_NO_DISPONIBLE';
+  mensaje?: string | null;
+  documento_id?: number | null;
+  version_id?: number | null;
+  modelo_cedula?: 'AMARILLA' | 'DIGITAL' | 'OTRO' | null;
+  confianza?: number | null;
+  observaciones?: string | null;
+  /** Fechas en YYYY-MM-DD; textos en mayúsculas; null = no se ve o no se leyó. */
+  campos?: Partial<Record<
+    'numero_documento' | 'primer_apellido' | 'segundo_apellido' | 'primer_nombre' | 'segundo_nombre'
+    | 'apellidos' | 'nombres' | 'fecha_nacimiento' | 'municipio_nacimiento' | 'departamento_nacimiento'
+    | 'sexo' | 'rh' | 'estatura' | 'fecha_expedicion' | 'municipio_expedicion' | 'departamento_expedicion'
+    | 'fecha_expiracion', string | null>>;
+}
+
+/** Respuesta de /biometria/cotejo-cedula (ms-hr, contratacion/cotejo). */
+export interface CotejoHuellaCedula {
+  ok: boolean;
+  id: number;
+  /** SIN_REFERENCIA (y, en filas viejas, SIN_HUELLA_EN_CEDULA / SIN_CEDULA) llegan con `mostrar: false`. */
+  resultado: 'COINCIDE' | 'NO_CONFIRMADO' | 'SIN_HUELLA_LECTOR' | 'ERROR'
+    | 'SIN_REFERENCIA' | 'SIN_HUELLA_EN_CEDULA' | 'SIN_CEDULA';
+  coincide: boolean;
+  /**
+   * Lo decide el backend: false cuando no hubo contra qué comparar (ni cédula con huella ni
+   * huella de una contratación anterior). Entonces la tarjeta no pinta nada.
+   * Ausente en un backend anterior: se trata como true.
+   */
+  mostrar?: boolean;
+  /** Contra qué se cotejó: la cédula o la huella de una contratación anterior. */
+  origen_referencia?: 'CEDULA' | 'HUELLA_ANTERIOR' | 'NINGUNA' | null;
+  /** Con HUELLA_ANTERIOR: cuándo se tomó esa huella. */
+  referencia_fecha?: string | null;
+  /** Empresa de la huella de referencia; hoy el backend no la conoce y llega null. */
+  referencia_empresa?: string | null;
+  /**
+   * Solo en el GET: después de este cotejo se capturó otra huella para esa empresa o se cargó
+   * otra cédula. Se muestra el resultado con el aviso de volver a cotejar; no se coteja solo.
+   */
+  desactualizado?: boolean;
+  mensaje: string;
+  detalle: string | null;
+  puntaje: number | null;
+  umbral: number | null;
+  empresa: string | null;
+  usuario: string | null;
+  created_at: string | null;
+  /** data:image/png;base64 de la referencia (recorte de la cédula o huella anterior); solo en el POST. */
+  imagen_referencia?: string | null;
+  /** Nombre antiguo: el recorte, solo cuando la referencia es la cédula. */
+  recorte_cedula?: string | null;
+}
+
 export interface ListOptions {
   page?: number;
   page_size?: number;
@@ -254,6 +315,8 @@ export interface ProcesoUpdateByDocumentRequest {
   vacante_fecha_prueba?: string | null;
   /** Dirección donde se cita a la persona. Se guarda en el proceso (V55). */
   vacante_direccion?: string | null;
+  /** Detalle del cargo de la vacante al que entra la persona. Informativo (V61). */
+  vacante_detalle_cargo?: string | null;
 
   // ✅ nuevos
   contratado?: boolean;
@@ -401,6 +464,14 @@ export interface CandidatoRecienteItem {
   // 0 = sin iniciar, 1 = guardó datos básicos, 5 = envió formulario completo.
   formulario_paso?: number;
   formulario_completo?: boolean;
+  // Estado del registro calculado por ms-hr (2026-11-04): ver estado-formulario.ts.
+  estado_formulario?: EstadoFormulario['estado_formulario'];
+  estado_formulario_etiqueta?: string;
+  formulario_paso_actual?: number | null;
+  formulario_total_pasos?: number;
+  secciones_pendientes?: string[];
+  formulario_enviado_at?: string | null;
+  estado_formulario_fuente?: EstadoFormulario['estado_formulario_fuente'];
   // Atendido por el evaluador en TesoroApp:
   atendido_at?: string | null;  // ISO; null si nunca lo han atendido
   atendido_hoy?: boolean;       // true si atendido_at cae dentro del día local actual
@@ -414,9 +485,40 @@ export interface CandidatoRecienteItem {
 export type RangoFechas = { start: string | Date; end: string | Date };
 
 /**
+ * Una persona de la vacante con detalle del cargo elegido (respuesta de
+ * /procesos/detalle-cargo-conteo/): alimenta el contador "va N de M" de la remisión.
+ * `descartado` = rechazado o no pasó / no se presentó a prueba o examen.
+ */
+export interface DetalleCargoConteoItem {
+  numero_documento: string | null;
+  vacante_detalle_cargo: string | null;
+  descartado: boolean;
+}
+
+/**
  * Candidato asignado a una vacante (respuesta de
  * /procesos/candidatos-por-vacante/). snake_case tal cual lo sirve el backend.
  */
+/**
+ * Un testigo del contrato, sellado por ms-hr (V64_3) al poner APLICA (seleccion) o al dar
+ * "Contratar" (contratacion): nombre, documento y la firma de SU cuenta (data URL o null).
+ */
+export interface TestigoContrato {
+  usuario_id: string;
+  nombre: string | null;
+  tipo_documento: string | null;
+  documento: string | null;
+  firma: string | null;
+  fecha: string | null;
+}
+
+/** GET /gestion_contratacion/procesos/{id}/testigos/. Null = nadie quedo sellado. */
+export interface TestigosContrato {
+  proceso_id: number;
+  seleccion: TestigoContrato | null;
+  contratacion: TestigoContrato | null;
+}
+
 export interface CandidatoPorVacanteItem {
   proceso_id: number;
   tipo_doc: string | null;
@@ -484,6 +586,10 @@ export interface CandidatoPorVacanteItem {
 export class RegistroProcesoContratacion {
   private apiUrl = (environment.apiUrl || '').replace(/\/$/, '');
   private base = `${this.apiUrl}/gestion_contratacion`;
+  private remisionCandado = inject(RemisionCandadoService);
+
+  private readonly offline = inject(ContratacionOfflineService);
+  private readonly sedeScope = inject(SedeScopeService);
 
   constructor(private http: HttpClient, @Inject(PLATFORM_ID) private platformId: Object) { }
 
@@ -562,6 +668,18 @@ export class RegistroProcesoContratacion {
     }
     return this.http.get<CandidatoRecienteItem[]>(this.url('candidatos/recientes'), { params })
       .pipe(this.handle$());
+  }
+
+  /**
+   * GET /gestion_contratacion/candidatos/estado-formulario/{doc}?tipo_doc=CC
+   * Estado del registro (solo registro / a medias paso X de 22 / completo) con las
+   * secciones que le faltan. Lo calcula ms-hr igual que en la cola del día.
+   */
+  getEstadoFormulario(numeroDocumento: string, tipoDoc?: string | null): Observable<EstadoFormulario> {
+    let params = new HttpParams();
+    if (tipoDoc && String(tipoDoc).trim()) params = params.set('tipo_doc', String(tipoDoc).trim());
+    const doc = encodeURIComponent(String(numeroDocumento ?? '').trim());
+    return this.http.get<EstadoFormulario>(this.url(`candidatos/estado-formulario/${doc}`), { params });
   }
 
   /**
@@ -855,7 +973,8 @@ export class RegistroProcesoContratacion {
 
   upsertCandidatoByDocumento(data: any): Observable<any> {
     const upper = this.uppercaseDeepExcept(data, new Set(['email', 'correo_electronico', 'password']));
-    return this.http.patch(this.url('candidatos/by-document-upsert'), upper).pipe(this.handle$());
+    return this.offline.candidato(upper, (context) =>
+      this.http.patch(this.url('candidatos/by-document-upsert'), upper, { context })).pipe(this.handle$());
   }
 
   /**
@@ -869,7 +988,9 @@ export class RegistroProcesoContratacion {
     const payload = this.buildCandidatoPayload(form, proceso);
     const upper = this.uppercaseDeepExcept(payload, new Set(['email', 'correo_electronico', 'password']));
     // El override conserva su casing (nombre del usuario) pero también va sin tildes.
-    return this.http.patch(this.url('candidatos/by-document-upsert'), { ...upper, ...sinTildesDeep(override || {}) }).pipe(this.handle$());
+    const cuerpo = { ...upper, ...sinTildesDeep(override || {}) };
+    return this.offline.candidato(cuerpo, (context) =>
+      this.http.patch(this.url('candidatos/by-document-upsert'), cuerpo, { context })).pipe(this.handle$());
   }
 
   // ===================== CANDIDATOS =====================
@@ -925,9 +1046,10 @@ export class RegistroProcesoContratacion {
     const tipo = String(tipoDoc ?? '').trim();
     if (tipo) params = params.set('tipo_doc', tipo);
 
-    return this.http
+    const red$ = this.http
       .get<any>(this.url(`candidatos/by-document/${safe}`), { params })
-      .pipe(this.handle$(), this.abrirSobreCandidato());
+      .pipe(this.handle$());
+    return this.offline.leerCandidato(numeroDocumento, tipo, red$).pipe(this.abrirSobreCandidato());
   }
 
   //
@@ -1108,7 +1230,11 @@ export class RegistroProcesoContratacion {
   getProceso(id: number | string) { return this.http.get(this.url(`procesos/${id}`)).pipe(this.handle$()); }
   createProceso(data: any) { return this.http.post(this.url('procesos'), data).pipe(this.handle$()); }
   updateProceso(id: number | string, data: any) { return this.http.put(this.url(`procesos/${id}`), data).pipe(this.handle$()); }
-  patchProceso(id: number | string, data: any) { return this.http.patch(this.url(`procesos/${id}`), data).pipe(this.handle$()); }
+  patchProceso(id: number | string, data: any): Observable<any> {
+    return this.http.patch(this.url(`procesos/${id}`), data).pipe(
+      catchError((err) => this.remisionCandado.manejar(err, data, (d) => this.http.patch(this.url(`procesos/${id}`), d))),
+      this.handle$());
+  }
   deleteProceso(id: number | string) { return this.http.delete(this.url(`procesos/${id}`)).pipe(this.handle$()); }
 
   listProcesosMiniByDocumento(numeroDocumento: string, onlyLatest = false) {
@@ -1185,9 +1311,8 @@ export class RegistroProcesoContratacion {
     }
 
     // POST /biometria/upload/{tipo}
-    return this.http
-      .post(this.url(`biometria/upload/${tipo}`), fd)
-      .pipe(this.handle$());
+    return this.offline.biometria(tipo as any, String(numero_documento), file, consent, (context) =>
+      this.http.post(this.url(`biometria/upload/${tipo}`), fd, { context })).pipe(this.handle$());
   }
 
   /** Azúcar sintáctico */
@@ -1233,6 +1358,35 @@ export class RegistroProcesoContratacion {
       .pipe(this.handle$());
   }
 
+  /**
+   * Coteja la huella guardada de esa empresa contra la impresa en la cédula del
+   * expediente. Es un aviso: un resultado bajo no bloquea nada (ver CotejoHuella).
+   */
+  cotejarHuellaCedula(numero_documento: string | number, empresa: string) {
+    return this.http
+      .post<CotejoHuellaCedula>(this.url(`biometria/cotejo-cedula/${encodeURIComponent(String(numero_documento))}`),
+              null, { params: new HttpParams().set('empresa', empresa) })
+      .pipe(this.handle$());
+  }
+
+  /** Último cotejo guardado de esa empresa (sin imágenes); 404 si nunca se cotejó. */
+  ultimoCotejoHuellaCedula(numero_documento: string | number, empresa: string) {
+    return this.http
+      .get<CotejoHuellaCedula>(this.url(`biometria/cotejo-cedula/${encodeURIComponent(String(numero_documento))}`),
+              { params: new HttpParams().set('empresa', empresa) })
+      .pipe(this.handle$());
+  }
+
+  /**
+   * Datos impresos en la cédula cargada, leídos con IA en ms-hr (contratacion/identidad).
+   * La lectura se recuerda por versión del documento; `forzar` la repite.
+   */
+  leerCedula(numero_documento: string | number, forzar = false) {
+    const url = this.url(`cedula-lectura/${encodeURIComponent(String(numero_documento))}`);
+    return (forzar ? this.http.post<LecturaCedula>(url, null) : this.http.get<LecturaCedula>(url))
+      .pipe(this.handle$());
+  }
+
   uploadFoto(numero_documento: string | number, file: File) {
     return this.uploadBiometria('foto', numero_documento, file);
   }
@@ -1249,6 +1403,12 @@ export class RegistroProcesoContratacion {
   // =========================================================
   buildCandidatoPayload(f: any, proceso?: any) {
     const get = (a: string, b?: string) => (f?.[a] ?? (b ? f?.[b] : undefined));
+    // Texto/número opcional: vacío = no se manda, así el backend no pisa lo que
+    // la persona llenó en el formulario público cuando aquí no se tocó.
+    const opt = (a: string) => {
+      const v = f?.[a];
+      return v === null || v === undefined || String(v).trim() === '' ? undefined : v;
+    };
 
     // ===== Candidato base =====
     const candidatoBase = this.clean({
@@ -1262,6 +1422,7 @@ export class RegistroProcesoContratacion {
       fecha_nacimiento: this.toYYYYMMDD(get('fecha_nacimiento', 'fechaNacimiento')),
       estado_civil: get('estado_civil', 'estadoCivil'),
       rh: get('rh'),
+      zurdo_diestro: opt('zurdoDiestro'),
       nombreReferenciaFamiliar1: get('nombreReferenciaFamiliar1'),
       parentescoReferenciaFamiliar1: get('parentescoReferenciaFamiliar1'),
       nombreReferenciaFamiliar2: get('nombreReferenciaFamiliar2'),
@@ -1305,6 +1466,14 @@ export class RegistroProcesoContratacion {
       direccion: get('direccion_de_residencia', 'direccion'),
       barrio: get('barrio'),
       hace_cuanto_vive: get('hace_cuanto_vive', 'tiempoResidencia'),
+      lugar_anterior: opt('lugarAnterior'),
+      razon_mudanza: opt('razonMudanza'),
+      zonas_del_pais: opt('zonasDelPais'),
+      donde_le_gustaria_vivir: opt('dondeLeGustariaVivir'),
+      residencia_anterior_departamento: opt('resAnteriorDepartamento'),
+      residencia_anterior_municipio: opt('resAnteriorMunicipio'),
+      residencia_anterior_direccion: opt('resAnteriorDireccion'),
+      residencia_anterior_barrio: opt('resAnteriorBarrio'),
     });
 
     // ===== Vivienda =====
@@ -1313,6 +1482,11 @@ export class RegistroProcesoContratacion {
       personas_con_quien_convive: Array.isArray(personasVive) ? personasVive.join(', ') : personasVive,
       responsable_hijos: get('cuidadorHijos') ? String(get('cuidadorHijos')) : undefined,
       estudia_actualmente: typeof get('estudiaActualmente') === 'boolean' ? get('estudiaActualmente') : undefined,
+      tipo_vivienda: opt('tipoVivienda'),
+      caracteristicas_vivienda: opt('caracteristicasVivienda'),
+      num_habitaciones: opt('numHabitaciones'),
+      personas_por_habitacion: opt('personasPorHabitacion'),
+      servicios: opt('serviciosVivienda'),
     });
 
     // ===== Info CC =====
@@ -1364,13 +1538,18 @@ export class RegistroProcesoContratacion {
     // institución, el título, el año y el nivel de educación superior que la
     // persona había diligenciado en el formulario de la vacante: cada entrevista
     // guardada dejaba a los de "OTROS" con el grado y nada más.
+    // Solo un año de 4 cifras en rango (el mismo del validador de la entrevista):
+    // "30122020" llegó a guardarse y la ficha técnica lo imprimía tal cual.
     const anioFin = Number(get('anioFinalizacion'));
+    const anioFinValido = Number.isInteger(anioFin) && anioFin >= 1950
+      && anioFin <= new Date().getFullYear() + 10;
     const formaciones = get('nivel')
       ? [{
         nivel: get('nivel'),
         institucion: get('institucionEstudio') ?? get('institucion') ?? null,
-        titulo_obtenido: get('tituloObtenido') ?? null,
-        anio_finalizacion: Number.isFinite(anioFin) && anioFin > 0 ? anioFin : null,
+        // 11-28: con un grado de colegio el título lo pone el grado (Primaria / Bachiller).
+        titulo_obtenido: tituloParaGuardar(get('nivel'), get('estudiaActualmente') === true, get('tituloObtenido') ?? null),
+        anio_finalizacion: anioFinValido ? anioFin : null,
         estudios_extra: get('estudiosExtra') ?? null,
       }]
       : undefined;
@@ -1410,6 +1589,25 @@ export class RegistroProcesoContratacion {
           primer_apellido: h?.primer_apellido || undefined,
           segundo_apellido: h?.segundo_apellido || undefined,
           sexo: h?.sexo || undefined,
+          // Resto del bloque de hijos del formulario de la vacante. Lo vacío no
+          // viaja (undefined), y el backend conserva del hijo con el mismo
+          // documento los grupos de datos de los que no llegó ninguna clave.
+          nombre: [h?.primer_nombre, h?.segundo_nombre, h?.primer_apellido, h?.segundo_apellido]
+            .map((x: any) => String(x ?? '').trim()).filter(Boolean).join(' ').toUpperCase()
+            // Sin nombres partidos, el nombre completo del formulario viejo (no se borra).
+            || (h?.nombre ? String(h.nombre).toUpperCase().trim() : undefined),
+          ocupacion: h?.ocupacion ? String(h.ocupacion).toUpperCase().trim() : undefined,
+          curso: h?.curso ? String(h.curso).toUpperCase().trim() : undefined,
+          vive_con_trabajador: h?.vive_con_trabajador || undefined,
+          tiene_discapacidad: h?.tiene_discapacidad || undefined,
+          cual_discapacidad: h?.cual_discapacidad ? String(h.cual_discapacidad).toUpperCase().trim() : undefined,
+          es_hijastro: h?.es_hijastro || undefined,
+          custodia_legal: h?.custodia_legal || undefined,
+          otro_padre_nombre: h?.otro_padre_nombre ? String(h.otro_padre_nombre).toUpperCase().trim() : undefined,
+          otro_padre_documento: h?.otro_padre_documento ? String(h.otro_padre_documento).trim() : undefined,
+          otro_padre_en_compania: h?.otro_padre_en_compania || undefined,
+          estudia_fundacion: h?.estudia_fundacion || undefined,
+          nivel_educativo: h?.nivel_educativo || undefined,
         })
       )
       .filter((h: any) => !!h.numero_de_documento && !!h.fecha_nac);
@@ -1428,7 +1626,8 @@ export class RegistroProcesoContratacion {
         nombre_referenciado: get('nombreReferenciado'),
         // opcionales soportados por el modelo
         como_se_proyecta: get('como_se_proyecta', 'proyeccion1Ano'),
-        cuenta_experiencia_flores: tiene_flores ? 'SI' : 'NO',
+        // Sin responder ('') no se envía: guardar 'NO' escondía la pregunta en la entrevista.
+        cuenta_experiencia_flores: experienciaFlores === '' ? undefined : (tiene_flores ? 'SI' : 'NO'),
         tipo_experiencia_flores: tipoFlores,
       }),
     ]);
@@ -1471,6 +1670,7 @@ export class RegistroProcesoContratacion {
        porque_lo_felicitarian: get('felicitaciones'),
       malentendido: get('situacionConflictiva'),
       actividades_diarias: get('actividadesDiferentes'),
+      personas_a_cargo: opt('personasACargo'),
     });
 
     // ===== Referencias personales (lista) =====
@@ -1486,6 +1686,21 @@ export class RegistroProcesoContratacion {
       direccion: get(`direccionReferenciaPersonal${sfx}`),
     });
     const referencias_personales = this.compact([refPersonal('1'), refPersonal('2')])
+      .filter((r: any) => !!r?.nombre);
+
+    // ===== Referencias familiares (lista) =====
+    // El camino plano (`nombreReferenciaFamiliar1/2`) borra y recrea las filas con
+    // solo nombre/parentesco/teléfono/ocupación/dirección: se perdían el tiempo de
+    // conocerla, municipio, nombres estructurados y la referenciación. La lista pasa
+    // por `reemplazarReferencias`, que conserva lo que no viaja (por nombre).
+    const refFamiliar = (sfx: '1' | '2') => this.nonEmpty({
+      nombre: get(`nombreReferenciaFamiliar${sfx}`),
+      parentesco: get(`parentescoReferenciaFamiliar${sfx}`),
+      telefono: get(`telefonoReferenciaFamiliar${sfx}`),
+      ocupacion: get(`ocupacionReferenciaFamiliar${sfx}`),
+      direccion: get(`direccionReferenciaFamiliar${sfx}`),
+    });
+    const referencias_familiares = this.compact([refFamiliar('1'), refFamiliar('2')])
       .filter((r: any) => !!r?.nombre);
 
     // ===== Pareja / padres / emergencia (familiares, 1 fila por tipo) =====
@@ -1565,8 +1780,12 @@ export class RegistroProcesoContratacion {
       experiencia_resumen,
       formaciones,
       experiencias: experiencias.length ? experiencias : undefined,
+      // La lista vacía no viaja ("no tocar"); con esta marca el backend la toma
+      // como el estado entero y borra la última empresa que se quitó.
+      experiencias_completas: get('experiencias_completas') === true ? true : undefined,
       hijos: hijos.length ? hijos : undefined,
       referencias_personales: referencias_personales.length ? referencias_personales : undefined,
+      referencias_familiares: referencias_familiares.length ? referencias_familiares : undefined,
       conyuge,
       padre,
       madre,
@@ -1726,6 +1945,21 @@ export class RegistroProcesoContratacion {
     });
   }
 
+  /**
+   * Todo guardado que toca el contrato (`contrato` o `contrato_detalle`) puede emitir el código
+   * en el backend, incluido el autoguardado de "Pago y Transporte", que no pide código pero lo
+   * dispara. Aquí, en el único punto de salida, `sede_abbr` pasa a ser la sede ACTIVA de quien
+   * contrata; lo que mandó el componente (la oficina de la entrevista) queda solo para quien
+   * contrata desde una sede transversal. Ver oficina-codigo-contrato.ts.
+   */
+  private conOficinaDelCodigo(body: ProcesoUpdateByDocumentRequest): ProcesoUpdateByDocumentRequest {
+    const b: any = body;
+    if (!b?.contrato && !b?.contrato_detalle) return body;
+    const contrato = b.contrato ?? { generar_codigo: false };
+    const sede = oficinaParaCodigoContrato(this.sedeScope, contrato.sede_abbr);
+    return { ...body, contrato: { ...contrato, sede_abbr: sede || undefined } } as ProcesoUpdateByDocumentRequest;
+  }
+
   updateProcesoByDocumento(
     body: ProcesoUpdateByDocumentRequest,
     method: 'POST' | 'PATCH' = 'POST'
@@ -1733,10 +1967,13 @@ export class RegistroProcesoContratacion {
     const url = `${this.base}/procesos/update-by-document/`;
     // Todo lo que el pipeline guarda va sin tildes ni ñ; la contraseña
     // asignada del contrato no se toca para no corromperla.
-    const data = sinTildesDeep(body, new Set(['contrasenia_asignada']));
-    return method === 'POST'
-      ? this.http.post<UpdateByDocumentResponse>(url, data)
-      : this.http.patch<UpdateByDocumentResponse>(url, data);
+    const data = sinTildesDeep(this.conOficinaDelCodigo(body), new Set(['contrasenia_asignada']));
+    // Remisión con dueño (25-nov): un 409 del candado pide permiso o la constancia de ADMIN.
+    return this.offline.proceso(data as Record<string, any>, (context) => method === 'POST'
+      ? this.http.post<UpdateByDocumentResponse>(url, data, { context })
+      : this.http.patch<UpdateByDocumentResponse>(url, data, { context }))
+      .pipe(catchError((err) => this.remisionCandado.manejar(err, data as Record<string, any>,
+        (d) => this.updateProcesoByDocumento(d as ProcesoUpdateByDocumentRequest, method))));
   }
 
   /**
@@ -1749,6 +1986,28 @@ export class RegistroProcesoContratacion {
     const params = new HttpParams().set('publicacion', String(publicacionId));
     return this.http
       .get<CandidatoPorVacanteItem[]>(this.url('procesos/candidatos-por-vacante'), { params })
+      .pipe(this.handle$());
+  }
+
+  /**
+   * GET /gestion_contratacion/procesos/{id}/testigos/
+   * Testigo 1 (quien puso APLICA) y testigo 2 (quien dio "Contratar") del contrato del proceso.
+   */
+  getTestigosProceso(procesoId: number | string): Observable<TestigosContrato> {
+    return this.http
+      .get<TestigosContrato>(this.url(`procesos/${procesoId}/testigos`))
+      .pipe(this.handle$());
+  }
+
+  /**
+   * GET /gestion_contratacion/procesos/detalle-cargo-conteo/?publicacion=<id>
+   * Quién de la vacante va en cada detalle del cargo (último proceso por persona).
+   * Solo lectura; lo usa el contador informativo de la remisión.
+   */
+  getDetalleCargoConteo(publicacionId: number | string): Observable<DetalleCargoConteoItem[]> {
+    const params = new HttpParams().set('publicacion', String(publicacionId));
+    return this.http
+      .get<DetalleCargoConteoItem[]>(this.url('procesos/detalle-cargo-conteo'), { params })
       .pipe(this.handle$());
   }
 

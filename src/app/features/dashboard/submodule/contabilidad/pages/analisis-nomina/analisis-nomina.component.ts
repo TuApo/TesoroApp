@@ -1,14 +1,9 @@
 import { Component, OnInit, signal, computed, inject, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatSelectModule } from '@angular/material/select';
-import { MatChipsModule } from '@angular/material/chips';
+import { RouterLink } from '@angular/router';
 
 import { ColumnaTabla, TABLA_ESTANDAR, ValorCelda } from '../../../../../../shared/components/tabla-estandar';
 import {
@@ -46,13 +41,10 @@ const HOJA_ICONS: Record<string, string> = {
   selector: 'app-analisis-nomina',
   standalone: true,
   imports: [
-    CommonModule, MatCardModule, MatIconModule, MatButtonModule,
-    MatProgressSpinnerModule, MatToolbarModule, MatTabsModule,
-    MatTooltipModule,
-    MatSelectModule, MatChipsModule, ...TABLA_ESTANDAR,
+    CommonModule, MatIconModule, MatTabsModule, MatTooltipModule, RouterLink, ...TABLA_ESTANDAR,
   ],
   templateUrl: './analisis-nomina.component.html',
-  styleUrls: ['./analisis-nomina.component.css'],
+  styleUrls: ['../../styles/fin-comun.css', './analisis-nomina.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AnalisisNominaComponent implements OnInit {
@@ -60,6 +52,8 @@ export class AnalisisNominaComponent implements OnInit {
   private readonly cdr = inject(ChangeDetectorRef);
 
   loadingHojas = signal(true);
+  /** El servicio de archivos de nómina no respondió: aviso amable en vez de errores de consola. */
+  error = signal<string | null>(null);
   tabs = signal<HojaTab[]>([]);
   activeTabIndex = signal(0);
 
@@ -71,6 +65,7 @@ export class AnalisisNominaComponent implements OnInit {
 
   async cargarHojas(): Promise<void> {
     this.loadingHojas.set(true);
+    this.error.set(null);
     this.cdr.detectChanges();
 
     try {
@@ -93,8 +88,10 @@ export class AnalisisNominaComponent implements OnInit {
       if (sorted.length > 0) {
         this.cargarDatosHoja(0);
       }
-    } catch (err) {
-      console.error('Error cargando hojas:', err);
+    } catch (err: any) {
+      this.error.set(err?.status === 0 || err?.status >= 500 || err?.status === 404
+        ? 'El servicio de archivos de nómina no está disponible en este momento.'
+        : 'No se pudieron cargar las hojas del consolidado.');
     } finally {
       this.loadingHojas.set(false);
       this.cdr.detectChanges();

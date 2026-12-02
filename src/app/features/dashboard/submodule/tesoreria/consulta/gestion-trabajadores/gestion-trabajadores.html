@@ -1,0 +1,220 @@
+<div class="tsr-pagina">
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Gestión de trabajadores</h1>
+      <p>
+        Aquí ves el cupo de todas las personas, las bloqueas o desbloqueas (una a una o en lote) y haces el ajuste
+        manual del cupo de mercado cuando gerencia lo ordena. Cada cambio pide un motivo y queda en el historial.
+      </p>
+    </div>
+    @if (!sinPermiso()) {
+      <div class="tsr-acciones">
+        <button type="button" class="tsr-boton" id="gt-actualizar" (click)="cargar()" [disabled]="cargando()">
+          <mat-icon>refresh</mat-icon> Actualizar
+        </button>
+        <button type="button" class="tsr-boton" id="gt-lote" (click)="abrirLote()"
+                title="Pega una lista de cédulas desde Excel para bloquearlas o desbloquearlas de una vez">
+          <mat-icon>playlist_add_check</mat-icon> Bloquear o desbloquear en lote
+        </button>
+        <button type="button" class="tsr-boton principal" id="gt-excel" (click)="descargarExcel()" [disabled]="!puedeDescargar()"
+                [attr.aria-busy]="descargando()" title="Descarga a Excel todas las personas del filtro">
+          <mat-icon>download</mat-icon> {{ descargando() ? 'Generando Excel…' : 'Descargar Excel' }}
+        </button>
+      </div>
+    }
+  </header>
+
+  @if (sinPermiso()) {
+    <app-tes-solo-administra que="gestionar trabajadores (ver su cupo, bloquearlos o extender su cupo)" />
+  } @else {
+    @if (motorUsaDecisionesWeb() === false) {
+      <div class="tsr-alerta aviso" role="note" id="gt-interruptor">
+        <mat-icon>toggle_off</mat-icon>
+        <div>
+          <span class="titulo">Todavía no cuenta al autorizar</span>
+          <span class="detalle">Los bloqueos y extensiones hechos aquí todavía no se aplican al autorizar (interruptor apagado).</span>
+        </div>
+      </div>
+    }
+    <p class="tes-nota" id="gt-escritorio">
+      <mat-icon>desktop_access_disabled</mat-icon>
+      <span>El escritorio no ve lo que se decide aquí; la web sí.</span>
+    </p>
+
+    <div class="tes-pestanas" role="tablist" aria-label="Gestión de trabajadores" (keydown)="alTeclearPestanas($event)">
+      @for (p of pestanas; track p.id) {
+        <button type="button" class="tes-pestana" role="tab" [id]="'gt-pestana-' + p.id"
+                [attr.aria-selected]="pestana() === p.id" [attr.aria-controls]="'gt-panel-' + p.id"
+                [attr.tabindex]="pestana() === p.id ? 0 : -1" (click)="abrirPestana(p.id)">
+          <mat-icon>{{ p.icono }}</mat-icon> {{ p.etiqueta }}
+        </button>
+      }
+    </div>
+
+    <!-- La lista se conserva al cambiar de pestaña: no se pierden filtros ni página. -->
+    <div role="tabpanel" id="gt-panel-personas" aria-labelledby="gt-pestana-personas" [hidden]="pestana() !== 'personas'">
+      <section class="tsr-tarjeta" aria-label="Filtros">
+        <form class="tes-filtros" (submit)="buscarYa($event)" novalidate autocomplete="off">
+          <div class="tsr-campo doble">
+            <label for="gt-texto">Cédula o nombre</label>
+            <div class="tes-con-boton">
+              <input #campoTexto id="gt-texto" type="search" spellcheck="false" maxlength="120" placeholder="Ej.: 1099999001 o PEREZ"
+                     [value]="texto()" (input)="alEscribirTexto(campoTexto.value)" />
+              <button type="submit" class="tsr-boton" aria-label="Buscar"><mat-icon>search</mat-icon></button>
+            </div>
+          </div>
+          <div class="tsr-campo">
+            <label for="gt-estado">Estado</label>
+            <select #campoEstado id="gt-estado" (change)="ponerEstado(campoEstado.value)">
+              <option value="" [selected]="estado() === ''">Todos</option>
+              <option value="true" [selected]="estado() === 'true'">Activos</option>
+              <option value="false" [selected]="estado() === 'false'">Retirados</option>
+            </select>
+          </div>
+          <div class="tsr-campo">
+            <label for="gt-bloqueo">Bloqueo</label>
+            <select #campoBloqueo id="gt-bloqueo" (change)="ponerBloqueo(campoBloqueo.value)">
+              @for (o of opcionesBloqueo; track o.valor) {
+                <option [value]="o.valor" [selected]="bloqueo() === o.valor">{{ o.texto }}</option>
+              }
+            </select>
+          </div>
+          <div class="tsr-campo">
+            <label for="gt-temporal">Temporal</label>
+            <select #campoTemporal id="gt-temporal" (change)="ponerTemporal(campoTemporal.value)">
+              <option value="" [selected]="!temporal()">Todas</option>
+              @for (t of temporales(); track t) {
+                <option [value]="t" [selected]="t === temporal()">{{ t }}</option>
+              }
+            </select>
+          </div>
+          <div class="tsr-campo">
+            <label for="gt-deuda">Deuda</label>
+            <select #campoDeuda id="gt-deuda" (change)="ponerDeuda(campoDeuda.value)">
+              <option value="" [selected]="deuda() === ''">Todos</option>
+              <option value="true" [selected]="deuda() === 'true'">Con deuda</option>
+              <option value="false" [selected]="deuda() === 'false'">Sin deuda</option>
+            </select>
+          </div>
+          <div class="tsr-campo">
+            <label for="gt-cupo">Cupo de mercado</label>
+            <select #campoCupo id="gt-cupo" (change)="ponerCupo(campoCupo.value)">
+              <option value="" [selected]="cupo() === ''">Todos</option>
+              <option value="CERO" [selected]="cupo() === 'CERO'">Sin cupo</option>
+              <option value="CON_CUPO" [selected]="cupo() === 'CON_CUPO'">Con cupo</option>
+            </select>
+          </div>
+          <div class="tsr-campo gt-casilla">
+            <label class="gt-casilla__etiqueta" for="gt-extension">
+              <input #campoExtension id="gt-extension" type="checkbox" [checked]="conExtension()"
+                     (change)="ponerConExtension(campoExtension.checked)" />
+              Solo con extensión vigente
+            </label>
+          </div>
+          @if (hayFiltros()) {
+            <div class="tsr-campo">
+              <button type="button" class="tsr-boton" id="gt-limpiar" (click)="limpiar()">
+                <mat-icon>filter_alt_off</mat-icon> Limpiar filtros
+              </button>
+            </div>
+          }
+        </form>
+      </section>
+
+      @if (error(); as e) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar la lista' }}</span>
+            <span class="detalle">{{ textoDeError(e) }}</span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (errorDescarga(); as ed) {
+        <div class="tsr-alerta critica" role="alert" id="gt-error-excel">
+          <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div><span class="titulo">No se descargó el Excel</span><span class="detalle">{{ textoDeError(ed) }}</span></div>
+        </div>
+      }
+
+      <section class="tsr-tarjeta" [class.tes-escondido]="!!error()">
+        @if (corte(); as c) {
+          <p class="tes-nota" id="gt-corte">
+            <mat-icon>event</mat-icon>
+            <span>
+              <strong>Cupo al corte del {{ fechaCorta(c.fecha_corte) }}</strong>@if (c.generado_en) { (calculado el {{ fechaHora(c.generado_en) }})}.
+              El cupo de este momento, con lo autorizado hoy, se ve al abrir a la persona.
+            </span>
+          </p>
+        } @else if (cargadoUnaVez()) {
+          <p class="tes-nota" id="gt-sin-corte">
+            <mat-icon>event_busy</mat-icon>
+            <span>Todavía no hay un corte de cupo, por eso las columnas de cupo salen vacías. Al abrir a la persona se ve su cupo de este momento.</span>
+          </p>
+        }
+        <p class="tes-nota">
+          <mat-icon>info</mat-icon>
+          <span>
+            El botón <strong>«Excel»</strong> de la barra de la tabla baja <strong>solo la página que se ve</strong>.
+            Para todas las personas del filtro usa <strong>«Descargar Excel»</strong>, arriba.
+          </span>
+        </p>
+        <app-tabla-estandar
+          id="tesoreria-gestion-trabajadores"
+          titulo="Gestión de trabajadores (página visible)"
+          modulo="Tesorería"
+          vacio="No hay personas para este filtro."
+          textoDetalle="Ver / gestionar"
+          anchoAcciones="150px"
+          [busqueda]="false"
+          [datos]="filas()"
+          [columnas]="columnas"
+          [filaId]="idFila"
+          [filaClase]="claseFila"
+          [seleccionable]="false"
+          [pegable]="false"
+          [cargando]="cargando()"
+          [totalServidor]="total()"
+          [paginaServidor]="pagina()"
+          [filasPorPagina]="porPagina()"
+          [opcionesPorPagina]="[25, 50, 100, 200]"
+          (filaClick)="abrir($event)"
+          (paginaCambio)="paginar($event)"
+          (ordenCambio)="ordenar($event)">
+
+          <ng-template tablaCelda="fecha_bloqueo" let-r>
+            <span class="gt-bloqueo">
+              <span class="tsr-chip" [class]="'tsr-chip ' + chipBloqueo(r.bloqueo).color" [title]="chipBloqueo(r.bloqueo).explicacion">
+                {{ chipBloqueo(r.bloqueo).texto }}
+              </span>
+              @if (r.bloqueo?.nota) { <span class="gt-nota-celda">{{ r.bloqueo.nota }}</span> }
+            </span>
+          </ng-template>
+
+          <ng-template tablaCelda="cupo_mercado" let-r>
+            <span class="gt-cupo">
+              <span class="tes-cifra">{{ textoCupo(r.cupo?.mercado) }}</span>
+              @if (textoExtension(r.extension_vigente); as ext) {
+                <span class="tsr-chip azul gt-ext" [title]="'Extensión vigente' + (r.extension_vigente?.vence_en ? ' hasta el ' + fechaHora(r.extension_vigente.vence_en) : '')">{{ ext }}</span>
+              }
+              @if (r.cupo?.mercado && r.cupo.mercado.elegible === false && r.cupo.mercado.motivo) {
+                <span class="gt-nota-celda">{{ r.cupo.mercado.motivo }}</span>
+              }
+            </span>
+          </ng-template>
+        </app-tabla-estandar>
+      </section>
+    </div>
+
+    <!-- El historial se crea al abrirlo: así siempre trae lo último, incluido lo recién hecho. -->
+    @if (pestana() === 'historial') {
+      <div role="tabpanel" id="gt-panel-historial" aria-labelledby="gt-pestana-historial">
+        <app-tes-historial-gestion (sinPermiso)="sinPermiso.set(true)" (verPersona)="abrirPorDocumento($event)" />
+      </div>
+    }
+  }
+</div>

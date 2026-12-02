@@ -1,15 +1,16 @@
 <div class="ges-contenedor">
   <div class="ges-contenido">
     <mat-card class="disab-card">
-      <div class="disab-hero disab-hero-correos">
+      <div class="disab-hero disab-hero-correos" data-acciones="propias">
         <div class="disab-hero-icon"><mat-icon>forward_to_inbox</mat-icon></div>
         <div class="disab-hero-texts">
           <h1 class="disab-hero-title">Correos a empresas usuarias</h1>
           <p class="disab-hero-sub">
             Notificación a las fincas de las incapacidades registradas: el correo sale solo al registrar cada
-            incapacidad y, al final del día, se envía a mano el lote de lo que no haya salido. Va dirigido al
-            asistente al trabajador, en copia a los demás contactos, con la tabla de cédulas y la primera página
-            de cada soporte.
+            incapacidad y, al final del día, sale un resumen por finca con lo registrado ese día. Va dirigido al
+            asistente al trabajador, en copia a los demás contactos, con la tabla de cédulas, la primera página
+            de cada soporte y la historia clínica cuando fue aportada. Aquí también se generan los memorandos de
+            remisión por usuario y día.
           </p>
         </div>
         <div class="hero-acciones">
@@ -19,15 +20,16 @@
               {{ c.modoPlataforma === 'activo' ? 'Envio ACTIVO' : c.modoPlataforma === 'prueba' ? 'Modo PRUEBA · todo va a ' + c.destinoPrueba : 'Envio APAGADO' }}
             </span>
           }
-          <button type="button" mat-stroked-button class="hero-btn hero-btn-secundario" (click)="cargarConfig(); cargarPreview()" [disabled]="cargandoPreview()"><mat-icon>refresh</mat-icon><span>Actualizar</span></button>
+          <!-- La configuracion, al llegar, vuelve a pedir la previsualizacion del modo vigente. -->
+          <button type="button" mat-stroked-button class="hero-btn hero-btn-secundario" (click)="cargarConfig()" [disabled]="cargandoPreview()"><mat-icon>refresh</mat-icon><span>Actualizar</span></button>
         </div>
       </div>
 
       <div class="ges-cuerpo">
-        <mat-tab-group [selectedIndex]="tab()" (selectedIndexChange)="cambiarTab($event)" animationDuration="150ms">
+        <mat-tab-group [selectedIndex]="tab()" (selectedIndexChange)="cambiarTab($event)" animationDuration="150ms" data-guia="pestanas">
 
-          <!-- ════════ LOTE DE HOY ════════ -->
-          <mat-tab label="Lote de hoy">
+          <!-- ════════ LOTE DE HOY (DIARIO) / RESUMEN DEL DÍA (INMEDIATO) ════════ -->
+          <mat-tab [label]="esResumen() ? 'Resumen del día' : 'Lote de hoy'">
             <ng-template matTabContent>
               @if (config(); as c) {
                 <div class="ges-aviso" [class.ges-aviso-info]="c.envioModo === 'DIARIO'">
@@ -38,8 +40,17 @@
                       <strong>{{ c.envioHora }}</strong>, un correo por finca con lo registrado (última corrida automática: {{ c.ultimaCorrida || 'ninguna todavía' }}).
                       Aquí puedes revisar lo que saldrá y adelantarlo.
                     } @else {
-                      Modo <strong>automático al registrar + lote manual</strong>: cada incapacidad envía su correo sola al registrarla. Lo que aparece
-                      aquí es lo que aún no ha salido (fallidas o sin destinatario): al final del día envíalo a mano con «Enviar lote del día (pendientes)».
+                      Modo <strong>automático al registrar + resumen del día</strong>: cada incapacidad envía su correo sola al registrarla.
+                      @if (c.resumenDiario !== false) {
+                        A las <strong>{{ c.envioHora }}</strong> sale solo el resumen del día: un correo por finca con lo registrado hoy.
+                      } @else {
+                        El resumen automático está apagado: al final del día envíalo a mano con «Enviar resumen del día ahora».
+                      }
+                      @if (resumenYaSalioHoy()) {
+                        <strong>El resumen de hoy ya salió</strong> y no se repite solo; si llegaron más, puedes enviarlo otra vez.
+                      } @else {
+                        Aquí ves el resumen tal como saldrá y puedes adelantarlo.
+                      }
                     }
                   </span>
                 </div>
@@ -48,23 +59,34 @@
                 <div class="ges-aviso ges-aviso-peligro"><mat-icon>error_outline</mat-icon><span>{{ errorPreview() }}</span></div>
               }
               @if (cargandoPreview()) {
-                <div class="ges-estado"><mat-spinner diameter="36"></mat-spinner><p>Armando la previsualizacion...</p></div>
+                <div class="ges-estado"><mat-spinner diameter="36"></mat-spinner><p>Armando la previsualización…</p></div>
               } @else if (preview(); as p) {
                 <div class="kpi-fila kpi-fila-compacta">
-                  <div class="kpi-tarjeta"><span class="kpi-icono"><mat-icon>mail</mat-icon></span><span class="kpi-textos"><span class="kpi-valor">{{ gruposConDestino().length }}</span><span class="kpi-etiqueta">Correos que saldrian</span></span></div>
-                  <div class="kpi-tarjeta"><span class="kpi-icono"><mat-icon>healing</mat-icon></span><span class="kpi-textos"><span class="kpi-valor">{{ p.totalIncapacidades }}</span><span class="kpi-etiqueta">Incapacidades pendientes</span></span></div>
+                  <div class="kpi-tarjeta"><span class="kpi-icono"><mat-icon>mail</mat-icon></span><span class="kpi-textos"><span class="kpi-valor">{{ gruposConDestino().length }}</span><span class="kpi-etiqueta">{{ esResumen() ? 'Correos de resumen' : 'Correos que saldrían' }}</span></span></div>
+                  <div class="kpi-tarjeta"><span class="kpi-icono"><mat-icon>healing</mat-icon></span><span class="kpi-textos"><span class="kpi-valor">{{ p.totalIncapacidades }}</span><span class="kpi-etiqueta">{{ esResumen() ? 'Incapacidades registradas hoy' : 'Incapacidades pendientes' }}</span></span></div>
                   <div class="kpi-tarjeta" [class.kpi-alerta]="gruposSinDestino().length > 0"><span class="kpi-icono"><mat-icon>contact_mail</mat-icon></span><span class="kpi-textos"><span class="kpi-valor">{{ gruposSinDestino().length }}</span><span class="kpi-etiqueta">Sin destinatario en el directorio</span></span></div>
                 </div>
                 <div class="ges-filtros ges-filtros-inline">
-                  <span class="ges-nota">Fecha del lote: <strong>{{ p.fecha | date: 'dd/MM/yyyy' }}</strong>. Los correos se agrupan por la finca que casa con el centro de costo / empresa de cada incapacidad.</span>
+                  @if (esResumen()) {
+                    <span class="ges-nota">Resumen del <strong>{{ p.fecha | date: 'dd/MM/yyyy' }}</strong>: un correo por finca con las incapacidades registradas ese día. Solo se adjuntan los soportes que no salieron al registrarlas.</span>
+                  } @else {
+                    <span class="ges-nota">Fecha del lote: <strong>{{ p.fecha | date: 'dd/MM/yyyy' }}</strong>. Los correos se agrupan por la finca que casa con el centro de costo / empresa de cada incapacidad.</span>
+                  }
                   <span class="ges-espaciador"></span>
-                  <button type="button" mat-flat-button color="primary" [disabled]="enviando() || p.totalIncapacidades === 0" (click)="enviarAhora()">
-                    @if (enviando()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>send</mat-icon> }
-                    Enviar lote del día (pendientes)
-                  </button>
+                  @if (esResumen()) {
+                    <button type="button" mat-flat-button color="primary" [disabled]="enviando() || p.totalIncapacidades === 0" (click)="enviarResumenAhora()">
+                      @if (enviando()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>summarize</mat-icon> }
+                      Enviar resumen del día ahora
+                    </button>
+                  } @else {
+                    <button type="button" mat-flat-button color="primary" [disabled]="enviando() || p.totalIncapacidades === 0" (click)="enviarAhora()">
+                      @if (enviando()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>send</mat-icon> }
+                      Enviar lote del día (pendientes)
+                    </button>
+                  }
                 </div>
                 @if (p.grupos.length === 0) {
-                  <div class="ges-estado"><mat-icon>mark_email_read</mat-icon><p>No hay incapacidades pendientes de notificar.</p></div>
+                  <div class="ges-estado"><mat-icon>mark_email_read</mat-icon><p>{{ esResumen() ? 'Hoy no se han registrado incapacidades con soporte.' : 'No hay incapacidades pendientes de notificar.' }}</p></div>
                 }
                 <mat-accordion multi>
                   @for (g of p.grupos; track trackGrupo($index, g)) {
@@ -107,7 +129,7 @@
                       </div>
                       <div class="ges-pie">
                         <span class="ges-espaciador"></span>
-                        <button type="button" mat-stroked-button (click)="verGrupo(g)"><mat-icon>preview</mat-icon> Ver correo tal como saldra</button>
+                        <button type="button" mat-stroked-button (click)="verGrupo(g)"><mat-icon>preview</mat-icon> Ver correo tal como saldrá</button>
                       </div>
                     </mat-expansion-panel>
                   }
@@ -120,30 +142,61 @@
           <mat-tab label="Configuración">
             <ng-template matTabContent>
               <p class="ges-nota">
-                Reunión funcional 2026-10-05: el correo sale automáticamente al registrar la incapacidad y, al final del día,
-                se envía a mano el lote de lo que no haya salido. El lote diario automático queda como alternativa y el modo
+                Reunión funcional 2026-10-05 y respuesta del 2026-10-07: el correo sale automáticamente al registrar la incapacidad
+                y, al final del día, sale el resumen del día por finca. El lote diario automático queda como alternativa y el modo
                 se cambia aquí sin despliegue.
               </p>
               <mat-radio-group class="cfg-modos" [(ngModel)]="modoEnvio">
                 <mat-radio-button value="INMEDIATO">
-                  <strong>Automático al registrar + lote manual</strong> — el correo sale solo al registrar cada incapacidad (al cargar
-                  el soporte); al final del día se envía a mano, desde «Lote de hoy», el lote de lo que no salió.
+                  <strong>Automático al registrar + resumen del día</strong> — el correo sale solo al registrar cada incapacidad (al cargar
+                  el soporte) y al final del día sale un resumen por finca con lo registrado ese día (desde «Resumen del día» también se envía a mano).
                 </mat-radio-button>
                 <mat-radio-button value="DIARIO">
                   <strong>Solo lote diario automático ({{ horaEnvio || '19:00' }})</strong> — nada sale al registrar: un correo por finca
                   al final del día con todas las incapacidades recibidas.
                 </mat-radio-button>
               </mat-radio-group>
+              @if (modoEnvio === 'INMEDIATO') {
+                <mat-checkbox class="cfg-resumen" [(ngModel)]="resumenDiario">
+                  Enviar el resumen automáticamente a las {{ horaEnvio || '19:00' }}
+                </mat-checkbox>
+              }
               <div class="ges-filtros ges-filtros-inline">
+                <!-- La hora sirve al lote (DIARIO) y al resumen automático (INMEDIATO). -->
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>Hora del envio diario</mat-label>
-                  <input matInput type="time" [(ngModel)]="horaEnvio" [disabled]="modoEnvio !== 'DIARIO'" />
+                  <mat-label>Hora del envío diario</mat-label>
+                  <input matInput type="time" [(ngModel)]="horaEnvio" [disabled]="modoEnvio !== 'DIARIO' && !resumenDiario" />
                 </mat-form-field>
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
                   <mat-label>Ventana (dias hacia atras)</mat-label>
                   <input matInput type="number" min="1" max="30" [(ngModel)]="ventanaDias" />
                   <mat-hint>Hasta cuantos dias atras se buscan incapacidades aun no notificadas</mat-hint>
                 </mat-form-field>
+              </div>
+
+              <h3 class="ges-seccion-titulo"><mat-icon>mark_email_read</mat-icon> Copia de verificación</h3>
+              <p class="ges-nota">
+                Mientras esté vigente, estos correos van <strong>en copia (CC)</strong> de todo correo real a las fincas (inmediato,
+                lote y resumen) para verificar lo que sale. Déjalo vacío para quitarla; con fecha, deja de agregarse sola al día
+                siguiente. En modo prueba no aplica.
+              </p>
+              <div class="ges-filtros ges-filtros-inline">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ges-filtro-ancho">
+                  <mat-label>Correos en copia (separados por coma)</mat-label>
+                  <input matInput type="text" [(ngModel)]="copiaVerificacion" placeholder="verificacion@empresa.com" />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Hasta (inclusive)</mat-label>
+                  <input matInput type="date" [(ngModel)]="copiaVerificacionHasta" />
+                  <mat-hint>Vacío = sin vencimiento</mat-hint>
+                </mat-form-field>
+                @if (config(); as c) {
+                  @if (c.copiaVerificacion) {
+                    <span class="ges-chip" [class.ges-chip-ok]="c.copiaVerificacionVigente" [class.ges-chip-neutro]="!c.copiaVerificacionVigente">
+                      {{ c.copiaVerificacionVigente ? 'Vigente' : 'Vencida' }}{{ c.copiaVerificacionHasta ? ' · hasta ' + (c.copiaVerificacionHasta | date: 'dd/MM/yyyy') : '' }}
+                    </span>
+                  }
+                }
                 <span class="ges-espaciador"></span>
                 <button type="button" mat-flat-button color="primary" [disabled]="guardandoConfig()" (click)="guardarConfig()"><mat-icon>save</mat-icon> Guardar</button>
               </div>
@@ -229,7 +282,9 @@
                                     <button type="button" mat-icon-button matTooltip="Hacer principal" (click)="marcarPrincipal(f)"><mat-icon>star_outline</mat-icon></button>
                                   }
                                   <button type="button" mat-icon-button matTooltip="Editar" (click)="editarCorreo(f)"><mat-icon>edit</mat-icon></button>
-                                  <button type="button" mat-icon-button matTooltip="Retirar del directorio" (click)="desactivarCorreo(f)"><mat-icon>person_remove</mat-icon></button>
+                                  @if (!sinRetirarCorreos) {
+                                    <button type="button" mat-icon-button class="dir-btn-retirar" matTooltip="Retirar del directorio" (click)="desactivarCorreo(f)"><mat-icon>person_remove</mat-icon></button>
+                                  }
                                 } @else {
                                   <button type="button" mat-icon-button matTooltip="Reactivar" (click)="reactivarCorreo(f)"><mat-icon>restore</mat-icon></button>
                                 }
@@ -352,8 +407,116 @@
               }
             </ng-template>
           </mat-tab>
+
+          <!-- ════════ MEMORANDOS DE REMISIÓN (pedido funcional 2026-10-25) ════════ -->
+          <mat-tab label="Memorandos">
+            <ng-template matTabContent>
+              <div class="ges-aviso ges-aviso-info">
+                <mat-icon>description</mat-icon>
+                <span>
+                  <strong>Memorando de remisión:</strong> uno por usuario y por día, con las incapacidades que ese usuario
+                  registró y los soportes que cargó; acompaña el envío de los archivos. Si después se registran más
+                  incapacidades el mismo día, vuelve a generarlo: conserva el número y sube la versión.
+                  @if (soloMemorandosPropios) { Tu perfil ve y genera solo tu propio memorando. }
+                </span>
+              </div>
+
+              <div class="ges-filtros ges-filtros-inline">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Día</mat-label><input matInput type="date" [(ngModel)]="memoFecha" (change)="cargarMemorandos()" /></mat-form-field>
+                @if (!soloMemorandosPropios) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ges-filtro-ancho">
+                    <mat-label>Usuario</mat-label>
+                    <mat-select [ngModel]="memoUsuario()" (ngModelChange)="cambiarUsuarioMemorando($event)">
+                      <mat-option value="">Todos los usuarios</mat-option>
+                      @for (u of usuariosMemorando(); track u) { <mat-option [value]="u">{{ u }}</mat-option> }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                <button type="button" mat-stroked-button (click)="cargarMemorandos()" [disabled]="cargandoMemorandos()"><mat-icon>refresh</mat-icon><span>Actualizar</span></button>
+                <span class="ges-espaciador"></span>
+                @if (pendientesMemorando().length > 1) {
+                  <button type="button" mat-flat-button color="primary" (click)="generarPendientes()" [disabled]="generandoMemorando() !== null">
+                    <mat-icon>note_add</mat-icon><span>Generar los pendientes del día ({{ pendientesMemorando().length }})</span>
+                  </button>
+                }
+              </div>
+
+              <h3 class="ges-seccion-titulo"><mat-icon>today</mat-icon> Registros del {{ memoFecha | date: 'dd/MM/yyyy' }} <span class="celda-sub memo-total">{{ totalDiaMemorandos() }} incapacidad(es) en total</span></h3>
+              <app-tabla-estandar
+                id="incapacidades-memorandos-dia"
+                titulo="Usuarios que registraron ese día"
+                modulo="Incapacidades"
+                vacio="Nadie registró incapacidades ese día."
+                [busqueda]="false"
+                [datos]="usuariosDiaFiltrados()"
+                [columnas]="columnasUsuariosDia"
+                [filaId]="idUsuarioDia"
+                [cargando]="cargandoMemorandos()">
+
+                <ng-template tablaCelda="usuario" let-u>
+                  <span class="celda-nombre">{{ u.usuario }}</span>
+                  @if (u.usuarioNombre) { <span class="celda-sub">{{ u.usuarioNombre }}</span> }
+                </ng-template>
+
+                <ng-template tablaCelda="memorando" let-u>
+                  @if (u.memorando) {
+                    <span class="ges-chip ges-chip-ok celda-mono">{{ u.memorando.numero }} · v{{ u.memorando.version }}</span>
+                    @if (u.desactualizado) { <span class="celda-sub texto-peligro">Desactualizado: hay {{ u.totalIncapacidades }} registro(s) y el memorando tiene {{ u.memorando.totalIncapacidades }}</span> }
+                  } @else {
+                    <span class="ges-chip ges-chip-aviso">Sin generar</span>
+                  }
+                </ng-template>
+
+                <ng-template tablaAcciones let-u>
+                  @if (u.totalIncapacidades > 0) {
+                    <button type="button" mat-icon-button [matTooltip]="u.memorando ? 'Actualizar el memorando' : 'Generar el memorando'" (click)="generarMemorando(u)" [disabled]="generandoMemorando() !== null">
+                      @if (generandoMemorando() === u.usuario) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>{{ u.memorando ? 'autorenew' : 'note_add' }}</mat-icon> }
+                    </button>
+                  }
+                  @if (u.memorando) {
+                    <button type="button" mat-icon-button matTooltip="Ver la relación" (click)="verMemorando(u.memorando)"><mat-icon>preview</mat-icon></button>
+                    <button type="button" mat-icon-button matTooltip="Descargar PDF" (click)="descargarMemorando(u.memorando)"><mat-icon>download</mat-icon></button>
+                  }
+                </ng-template>
+              </app-tabla-estandar>
+
+              <h3 class="ges-seccion-titulo"><mat-icon>history</mat-icon> Memorandos generados</h3>
+              <div class="ges-filtros ges-filtros-inline">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Desde</mat-label><input matInput type="date" [(ngModel)]="memoDesde" (change)="cargarMemorandos()" /></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Hasta</mat-label><input matInput type="date" [(ngModel)]="memoHasta" (change)="cargarMemorandos()" /></mat-form-field>
+              </div>
+              <app-tabla-estandar
+                id="incapacidades-memorandos"
+                titulo="Memorandos de remisión"
+                modulo="Incapacidades"
+                vacio="No hay memorandos en el rango."
+                [datos]="memorandos()"
+                [columnas]="columnasMemorandos"
+                [filaId]="idMemorando"
+                [cargando]="cargandoMemorandos()">
+
+                <ng-template tablaCelda="numero" let-m>
+                  <span class="celda-mono">{{ m.numero }}</span>
+                  @if (m.grupo) { <span class="celda-sub">{{ m.grupo === 'ALIANZA' ? 'Tu Alianza' : m.grupo === 'APOYO' ? 'Apoyo Laboral' : 'Apoyo y Alianza' }}</span> }
+                </ng-template>
+
+                <ng-template tablaCelda="usuario" let-m>
+                  <span class="celda-nombre">{{ m.usuario }}</span>
+                  @if (m.usuarioNombre) { <span class="celda-sub">{{ m.usuarioNombre }}</span> }
+                </ng-template>
+
+                <ng-template tablaAcciones let-m>
+                  <button type="button" mat-icon-button matTooltip="Ver la relación" (click)="verMemorando(m)"><mat-icon>preview</mat-icon></button>
+                  <button type="button" mat-icon-button matTooltip="Descargar PDF" (click)="descargarMemorando(m)"><mat-icon>download</mat-icon></button>
+                </ng-template>
+              </app-tabla-estandar>
+            </ng-template>
+          </mat-tab>
         </mat-tab-group>
       </div>
     </mat-card>
   </div>
 </div>
+
+<!-- Reunion 2026-10-20: instructivo dentro del programa -->
+<app-guia-salud />

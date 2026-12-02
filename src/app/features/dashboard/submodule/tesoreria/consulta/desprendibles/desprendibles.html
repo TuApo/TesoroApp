@@ -1,0 +1,138 @@
+<div class="tsr-pagina ps">
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Desprendibles de pago</h1>
+      <p>Consulta los comprobantes de nómina de una persona y sus documentos (certificaciones, cartas, entrevista de retiro).</p>
+    </div>
+    @if (puedeGestionarDesprendibles()) {
+      <div class="tsr-acciones">
+        <button type="button" class="tsr-boton" id="ps-plantilla" (click)="descargarPlantilla()" [disabled]="generando()"
+                title="Excel con instrucciones y validación. Los desprendibles se cargan en el programa de escritorio y llegan aquí solos.">
+          <mat-icon>{{ generando() ? 'hourglass_top' : 'download' }}</mat-icon> Plantilla de desprendibles
+        </button>
+      </div>
+    }
+  </header>
+
+  <div class="tes-pestanas" role="tablist" aria-label="Desprendibles" (keydown)="alTeclearPestanas($event)">
+    @for (p of pestanas; track p.id) {
+      <button type="button" class="tes-pestana" role="tab" [id]="'ps-pestana-' + p.id"
+              [attr.aria-selected]="pestana() === p.id" [attr.aria-controls]="'ps-panel-' + p.id"
+              [attr.tabindex]="pestana() === p.id ? 0 : -1" (click)="abrirPestana(p.id)">
+        <mat-icon>{{ p.icono }}</mat-icon> {{ p.etiqueta }}
+      </button>
+    }
+  </div>
+
+  <div role="tabpanel" id="ps-panel-buscar" aria-labelledby="ps-pestana-buscar" [hidden]="pestana() !== 'buscar'">
+    <!-- ── Buscar ── -->
+    <section class="tsr-tarjeta ps-buscar" aria-labelledby="ps-titulo-buscar">
+      <h2 id="ps-titulo-buscar"><mat-icon>person_search</mat-icon> Buscar por cédula</h2>
+      <form class="ps-formulario" (submit)="$event.preventDefault(); buscar()">
+        <div class="tsr-campo ps-campo" [class.con-error]="!!errorBusqueda() && !buscando()">
+          <label for="ps-cedula">Cédula</label>
+          <input id="ps-cedula" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Ej.: 1003741601 o X5551234"
+                 [value]="cedula()" (input)="cedula.set($any($event.target).value)" [attr.aria-describedby]="'ps-ayuda-cedula'" />
+          <span class="ayuda" id="ps-ayuda-cedula">Sin puntos. Si no aparece con la X (extranjeros y PPT), se busca también sin ella, y al revés.</span>
+        </div>
+        <button type="submit" class="tsr-boton principal ps-boton-buscar" id="ps-buscar" [disabled]="buscando()" [attr.aria-busy]="buscando()">
+          <mat-icon>{{ buscando() ? 'hourglass_top' : 'search' }}</mat-icon> {{ buscando() ? 'Buscando…' : 'Buscar' }}
+        </button>
+        @if (buscada() || filas().length) {
+          <button type="button" class="tsr-boton" (click)="limpiar()"><mat-icon>backspace</mat-icon> Limpiar</button>
+        }
+      </form>
+
+      @if (errorBusqueda(); as e) {
+        <div class="tsr-alerta critica ps-bloque" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div><span class="titulo">{{ e }}</span></div>
+        </div>
+      }
+      @if (notaBusqueda(); as n) {
+        <p class="tes-nota ps-bloque" role="status"><mat-icon>info</mat-icon><span>{{ n }}</span></p>
+      }
+    </section>
+
+    <!-- ── Resultado ── -->
+    @if (resumen(); as r) {
+      <section class="tsr-tarjeta ps-persona" aria-labelledby="ps-nombre">
+        <div class="ps-identidad">
+          <span class="ps-avatar" aria-hidden="true">{{ r.nombre.charAt(0) || '?' }}</span>
+          <div>
+            <h2 id="ps-nombre">{{ r.nombre || 'Sin nombre' }}</h2>
+            <p class="ps-datos">
+              <span class="tes-mono">{{ r.cedula }}</span>
+              @if (r.finca && r.finca !== '-') { · {{ r.finca }} }
+              @if (r.ingreso) { · ingreso {{ r.ingreso }} }
+              @if (r.telefono) { · <mat-icon>call</mat-icon> {{ r.telefono }} }
+              @if (r.correo) { · <mat-icon>mail</mat-icon> {{ r.correo }} }
+            </p>
+          </div>
+        </div>
+
+        @if (errorDocumento(); as ed) {
+          <div class="tsr-alerta critica ps-bloque" role="alert"><mat-icon>error_outline</mat-icon><div><span class="titulo">{{ ed }}</span></div></div>
+        }
+
+        @if (notaTotales(); as nt) {
+          <!-- R4-T11 (reunión 27-nov): la columna «Total a pagar» es nueva y está en modo prueba. -->
+          <app-tes-modo-prueba [compacto]="true" [detalle]="nt" />
+        }
+        <app-tabla-estandar id="tesoreria-desprendibles" titulo="Desprendibles de pago" modulo="Tesorería" entidad="desprendible"
+                            [datos]="filasTabla()" [columnas]="columnas" [filaId]="idFila" [cargando]="buscando()"
+                            [filasPorPagina]="25" [seleccionable]="false" [pegable]="false"
+                            vacio="Esta persona no tiene desprendibles cargados.">
+          @for (d of columnasDocumento; track d.clave) {
+            <ng-template [tablaCelda]="d.clave" let-f>
+              <!-- Si la quincena ya se migró, manda el documento interno; si no, el enlace de Drive (histórico). -->
+              @if (documentoInterno(f, d.clave); as doc) {
+                <button type="button" class="ps-doc ps-doc--interno" (click)="abrirDocumentoInterno(doc)"
+                        [title]="doc.nombre_archivo || 'Documento en la plataforma'">
+                  <mat-icon>description</mat-icon> Ver documento
+                </button>
+              } @else if (esEnlace(f[d.clave])) {
+                <a class="ps-doc" [href]="f[d.clave]" target="_blank" rel="noopener" title="Enlace de Drive (no está en la plataforma)">
+                  <mat-icon>open_in_new</mat-icon> Ver link
+                </a>
+              } @else {
+                <span class="tes-tenue">—</span>
+              }
+            </ng-template>
+          }
+        </app-tabla-estandar>
+      </section>
+      <!-- T11: lo que dice el último desprendible frente a tesorería (solo lectura). -->
+      <app-tes-saldo-desprendible [cedula]="buscada() || r.cedula" />
+      <!-- T-A7 (reunión 24-nov, modo prueba): la deuda con la regla de tesorería (desprendible + lo ejecutado después). -->
+      <app-tes-deuda-desprendible [cedula]="buscada() || r.cedula" />
+    } @else if (buscando()) {
+      <section class="tsr-tarjeta ps-esqueleto" aria-busy="true" aria-label="Buscando desprendibles">
+        <span class="hueso corto"></span><span class="hueso"></span><span class="hueso"></span>
+      </section>
+    } @else if (buscada(); as b) {
+      <section class="tsr-tarjeta tsr-vacio ps-vacio" role="status">
+        <mat-icon class="icono">search_off</mat-icon>
+        <p>No hay desprendibles para la cédula <strong class="tes-mono">{{ b }}</strong>.</p>
+        <p class="sugerencia">Revisa el número. Los desprendibles llegan del programa de escritorio cada 15 minutos.</p>
+      </section>
+    } @else {
+      <section class="tsr-tarjeta tsr-vacio ps-vacio">
+        <mat-icon class="icono">receipt_long</mat-icon>
+        <p>Escribe una cédula para ver sus desprendibles.</p>
+        <p class="sugerencia">Verás cada quincena con su desprendible y los demás documentos de la persona.</p>
+      </section>
+    }
+  </div>
+
+  <!-- R4-T2 (reunión 27-nov, modo prueba): nace al abrirla y se conserva oculta para no perder una corrida. -->
+  @if (verificadorAbierto()) {
+    <div role="tabpanel" id="ps-panel-verificar" aria-labelledby="ps-pestana-verificar" [hidden]="pestana() !== 'verificar'">
+      <app-tes-verificador-deuda />
+    </div>
+  }
+
+  @if (errorPlantilla(); as ep) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="titulo">{{ ep }}</span></div></div>
+  }
+</div>

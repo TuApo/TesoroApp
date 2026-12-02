@@ -1,6 +1,6 @@
 import type { DocumentosResueltos } from '../documentos-parametrizados/documentos-parametrizados.service';
 import {
-  csvResumen, extension, itemsParaFinca, nombreArchivo, nombrePaquete, nombreZipPersona, tipoDocCorto,
+  csvResumen, extension, itemsParaFinca, nombreArchivo, nombrePaquete, nombrePdfSevenet, nombreZipPersona, tipoDocCorto,
 } from './cierre-paquete.util';
 
 /** Matriz mínima: documentos con su tipo y los paquetes por destino. */
@@ -82,6 +82,12 @@ describe('cierre-paquete.util', () => {
     }]);
     expect(csv.startsWith('﻿')).toBeTrue();
     expect(csv).toContain('CC1.zip;1;"ANA ""LA"" PEREZ";726812;2;ARL, Ficha;');
+  });
+
+  it('el PDF único es tipo de documento + número + SEVENET', () => {
+    expect(nombrePdfSevenet('CC', '11133212')).toBe('CC11133212SEVENET.pdf');
+    expect(nombrePdfSevenet('P.P.T', 'x6512463')).toBe('PPTX6512463SEVENET.pdf');
+    expect(nombrePdfSevenet(null, '123')).toBe('CC123SEVENET.pdf');
   });
 
   it('el paquete del día lleva la oficina y la fecha', () => {

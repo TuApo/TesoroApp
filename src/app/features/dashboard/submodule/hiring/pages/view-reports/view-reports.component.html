@@ -352,7 +352,7 @@
           <ng-template mat-tab-label>
             <mat-icon class="vr-tab-icon">report_problem</mat-icon>
             <span>Errores de validación</span>
-            <span class="vr-tab-badge">{{ erroresValidacion().length }}</span>
+            <span class="vr-tab-badge">{{ erroresTotal() }}</span>
           </ng-template>
 
           <div class="vr-tab-body">
@@ -374,6 +374,16 @@
                 Actualizar
               </button>
             </div>
+
+            @if (erroresTruncado()) {
+              <div class="vr-errores-truncado" role="status">
+                <mat-icon>warning</mat-icon>
+                <span>
+                  Se muestran <b>{{ erroresValidacion().length | number }}</b> de
+                  <b>{{ erroresTotal() | number }}</b> errores; acota el rango de fechas.
+                </span>
+              </div>
+            }
 
             @if (erroresValidacion().length > 0) {
               <div class="vr-errores-chips">

@@ -1,0 +1,95 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>verified_user</mat-icon> Operación · Facturación electrónica</div>
+      <h1>Eventos RADIAN</h1>
+      <p>Acuse (030), recibo (032), aceptación expresa (033) o reclamo (031) como comprador, y aceptación tácita (034) como vendedor. El estado de la factura solo avanza cuando el canal acepta el evento.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="ejecutarTacita()" matTooltip="Revisa las facturas a crédito con recibo y sin respuesta del comprador pasados los días hábiles"><mat-icon>gavel</mat-icon> Aplicar tácitas vencidas</button>
+    </div>
+  </header>
+  <app-fe-navegacion activa="facturacion/radian" />
+
+  <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+    <span>Se anticipan las dos fallas más frecuentes: un acuse sobre una factura de contado (regla LGC62) y una aceptación expresa cuando ya operó la tácita (regla DC24c). La estructura del evento está pendiente de validación contra el anexo RADIAN.</span></div>
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  <div class="fin-filtros">
+    <label class="fin-campo"><span>Rol</span>
+      <select class="fin-select" (change)="rol.set($any($event.target).value)" aria-label="Rol">
+        <option value="">Todos</option><option value="COMPRADOR">Como comprador</option><option value="VENDEDOR">Como vendedor</option><option value="CONTRAPARTE">Del comprador (sincronizados)</option>
+      </select></label>
+    <label class="fin-campo"><span>Estado</span>
+      <select class="fin-select" (change)="estado.set($any($event.target).value)" aria-label="Estado">
+        <option value="">Todos</option><option value="PENDIENTE">Pendiente</option><option value="TRANSMITIDO">Transmitido</option><option value="ACEPTADO">Aceptado</option>
+        <option value="RECHAZADO">Rechazado</option><option value="FALLIDO">Fallido</option><option value="RECIBIDO">Recibido</option>
+      </select></label>
+    <div class="fe-fila-datos">@for (c of conteo(); track c.estado) { <span [class]="'fin-chip fin-chip--' + tono(c.estado)">{{ c.estado }}: {{ c.n }}</span> }</div>
+  </div>
+
+  <div class="fin-grid fin-grid--principal">
+    <section class="fin-card">
+      @if (cargando() && !eventos().length) { <div class="fin-esqueleto"></div> }
+      @else if (!eventos().length) { <p class="fin-vacio">No hay eventos con estos filtros.</p> }
+      @else {
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Evento</th><th>Rol</th><th>Factura</th><th>Número</th><th>Estado</th><th>Origen</th><th>Fecha</th></tr></thead>
+          <tbody>
+            @for (e of eventos(); track e.id) {
+              <tr class="fin-drill" (click)="ver(e)" [class.fe-sel]="seleccion()?.['id'] === e.id">
+                <td><strong>{{ e.codigo }}</strong> · {{ nombre(e.codigo) }}</td>
+                <td>{{ e.rol }}</td>
+                <td class="fin-mono">{{ e.numero_referencia }}</td>
+                <td class="fin-mono">{{ e.numero ?? '—' }}</td>
+                <td><span [class]="'fin-chip fin-chip--' + tono(e.estado)" [matTooltip]="e.rechazo_codigos ?? ''">{{ e.estado }}</span></td>
+                <td>{{ e.origen }}</td>
+                <td>{{ fechaHora(e.fecha_evento ?? e.creado_en) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      }
+    </section>
+    <aside class="fin-card">
+      @if (seleccion(); as s) {
+        <div class="fin-card__cab"><h2>{{ s['codigo'] }} · {{ nombre(s['codigo']) }}</h2></div>
+        <dl class="fe-dl">
+          <dt>Estado</dt><dd><span [class]="'fin-chip fin-chip--' + tono(s['estado'])">{{ s['estado'] }}</span></dd>
+          <dt>CUDE</dt><dd class="fin-mono fe-corta">{{ s['cude'] ?? '—' }}</dd>
+          <dt>Factura (CUFE)</dt><dd class="fin-mono fe-corta">{{ s['cufe_referencia'] }}</dd>
+          @if (s['concepto_reclamo']) { <dt>Concepto del reclamo</dt><dd>{{ s['concepto_reclamo'] }}</dd> }
+          @if (s['motivo']) { <dt>Motivo</dt><dd>{{ s['motivo'] }}</dd> }
+          @if (s['rechazo_codigos']) { <dt>Reglas</dt><dd class="fin-mono">{{ s['rechazo_codigos'] }}</dd> }
+          <dt>Cadena del CUDE</dt><dd class="fin-mono fe-detalle">{{ s['cude_cadena'] ?? '—' }}</dd>
+        </dl>
+        <div class="fe-acciones">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="descargarXml(s)"><mat-icon>download</mat-icon> XML firmado</button>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="abrirOrigen(s)"><mat-icon>open_in_new</mat-icon> Ver factura</button>
+          @if (seEntrega(s) && s['estado'] === 'ACEPTADO') {
+            <button type="button" class="fin-btn fin-btn--sm" matTooltip="Correo con el evento y su validación de la DIAN (asunto «Evento;…», anexo §9.2)" (click)="enviarAlEmisor(s)"><mat-icon>forward_to_inbox</mat-icon> Enviar al emisor</button>
+          }
+          @if (s['codigo'] === '034' && s['estado'] === 'RECHAZADO') {
+            <button type="button" class="fin-btn fin-btn--sm" matTooltip="Autoriza que la aceptación tácita vuelva a emitirse con otro número" (click)="liberarTacita(s)"><mat-icon>replay</mat-icon> Permitir reemitir</button>
+          }
+        </div>
+        @if (seEntrega(s)) {
+          <h3 class="fe-sub">Envíos al emisor de la factura</h3>
+          @if (entregas().length) {
+            <ul class="fe-lista">
+              @for (en of entregas(); track en.id) {
+                <li>
+                  <span [class]="'fin-chip fin-chip--' + (en.estado === 'ENVIADO' || en.estado === 'SIMULADO' ? 'ok' : en.estado === 'PENDIENTE' ? 'warn' : 'danger')">{{ en.estado }}</span>
+                  {{ en.destinatario ?? 'sin destinatario' }}<span class="fin-muted"> · {{ en.fuente_destinatario ?? '' }} · {{ fechaHora(en.enviado_en ?? en.creado_en) }}</span>
+                  @if (en.ultimo_error) { <div class="fin-muted">{{ en.ultimo_error }}</div> }
+                </li>
+              }
+            </ul>
+          } @else { <p class="fin-muted">Aún no se ha enviado.</p> }
+        }
+      } @else { <p class="fin-vacio">Elija un evento para ver su detalle.</p> }
+    </aside>
+  </div>
+</div>

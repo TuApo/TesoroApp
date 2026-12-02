@@ -160,6 +160,8 @@ export class GestionParametrizacionComponent implements OnInit {
     });
   }
 
+  /** Líderes de oficina = testigo 1 del contrato (ms-hr V80_1). */
+
   /** ===== Diálogo de Config (Campos / Valores) desde acciones ===== */
   openMetaConfig(row: MetaTabla, mode: 'campos' | 'valores') {
     const ref = this.dialog.open(MetaConfigDialogComponent, {

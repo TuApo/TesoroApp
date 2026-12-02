@@ -9,6 +9,7 @@ import { EditorVista } from '../../components/editor-vista/editor-vista';
 import { DatosVista, NOMBRE_BLOQUE, VistaRender, bloqueNuevo } from '../../components/vista-render/vista-render';
 import { ReproductorGuion } from '../../components/reproductor-guion/reproductor-guion';
 import { ContextoTurnosService } from '../../service/contexto-turnos.service';
+import { seVeEnTvViejo } from '../../service/nodo-ui.util';
 import {
   AlcanceGuion, Bloque, Croquis, DisenoResuelto, Guion, GuionIn, Media, Pantalla, Paso, Playlist, Transicion, Turno,
   TurnosService, Vista, VistaIn,
@@ -94,6 +95,8 @@ export class Disenos implements OnInit {
 
   readonly TRANSICIONES = TRANSICIONES;
   readonly NOMBRE_BLOQUE = NOMBRE_BLOQUE;
+  /** La vista tiene bloques que el reproductor ligero `/tv` deja en blanco (§6.5). */
+  noSeVeEnTvViejo(v: Vista): boolean { return v.bloques.some(b => !seVeEnTvViejo(b.tipo)); }
 
   readonly pestana = signal<'vistas' | 'guiones'>('vistas');
   readonly vistas = signal<Vista[]>([]);
@@ -326,7 +329,15 @@ export class Disenos implements OnInit {
   // ── Vista previa ───────────────────────────────────────────────────────
 
   simularLlamado(): void {
-    this.llamadoPrueba.set(turnoMuestra({ id: `ll-${Date.now()}`, codigo: `A-0${Math.floor(Math.random() * 90) + 10}`, estado: 'LLAMADO', punto_nombre: 'Módulo 2' }));
+    // Con un puesto real del plano, la vista previa ilumina en el croquis a dónde iría la persona.
+    const areas = (this.croquis()?.areas ?? []).filter(x => x.activa !== false && (x.puestos?.length ?? 0) > 0);
+    const area = areas.length ? areas[Math.floor(Math.random() * areas.length)] : null;
+    const puesto = area?.puestos?.length ? area.puestos[Math.floor(Math.random() * area.puestos.length)] : null;
+    this.llamadoPrueba.set(turnoMuestra({
+      id: `ll-${Date.now()}`, codigo: `A-0${Math.floor(Math.random() * 90) + 10}`, estado: 'LLAMADO',
+      punto_nombre: puesto?.nombre ?? 'Módulo 2', punto_id: puesto?.id ?? null, punto_tipo: puesto?.tipo ?? 'FIJO',
+      area_id: area?.id ?? null, area_nombre: area?.nombre ?? 'Contratación', area_referencia: area?.referencia ?? null,
+    }));
     setTimeout(() => this.llamadoPrueba.set(null), 12_000);
   }
 

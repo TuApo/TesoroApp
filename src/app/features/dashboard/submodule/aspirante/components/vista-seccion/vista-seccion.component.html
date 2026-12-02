@@ -1,0 +1,88 @@
+<section class="vs" [attr.aria-labelledby]="conEncabezado() ? idTitulo() : null">
+  @if (conEncabezado()) {
+    <header class="vs__cab">
+      <div class="vs__cab-texto">
+        <h2 class="vs__titulo" [id]="idTitulo()" tabindex="-1">{{ seccion().titulo }}</h2>
+        @if (seccion().descripcion) {
+          <p class="vs__desc">{{ seccion().descripcion }}</p>
+        }
+      </div>
+      <div class="vs__cab-lado">
+      @if (textoEstado(); as t) {
+        <!-- Estado del autoguardado, como la píldora del v2 (.pill.servidor). -->
+        <span class="vs__guardado" role="status" aria-live="polite" [attr.data-estado]="estadoGuardado()">{{ t }}</span>
+      }
+      @if (avance(); as a) {
+        <div class="vs__avance-caja">
+          <span class="vs__avance" [attr.data-completo]="a.faltan === 0"
+            [attr.title]="a.local ? 'Con lo que lleva escrito, sin guardar' : null">
+            {{ textoFaltan(a.faltan) }}@if (a.local) {<span class="vs__avance-local"> (sin guardar)</span>}
+          </span>
+          @if (a.faltan > 0 && formulario()) {
+            <button mat-flat-button type="button" class="vs__ir-falta" (click)="irAFaltante()">
+              <mat-icon aria-hidden="true">arrow_downward</mat-icon>
+              Ir a lo que falta
+            </button>
+          }
+        </div>
+      }
+      </div>
+    </header>
+  }
+
+  <ng-content select="[aspirante-antes]" />
+
+  @if (!store.respuesta()) {
+    @if (store.cargando()) {
+      <div class="vs__estado" role="status">
+        <mat-spinner diameter="20" />
+        <span>Cargando la ficha…</span>
+      </div>
+    }
+  } @else if (formulario(); as f) {
+    @if (sinCampos()) {
+      <p class="vs__vacia">Esta sección todavía no tiene campos configurados.</p>
+    }
+
+    <!-- Sin botón «Guardar»: cada cambio se guarda solo (autoguardado, 24-nov-2026). -->
+    <form class="vs__form" [formGroup]="f.form" (ngSubmit)="guardarAhora()" (focusout)="alSalirDeCampo()" novalidate>
+      @if (mensaje(); as m) {
+        <!-- Como el .aviso del v2: arriba dice QUÉ falta; cada campo en rojo dice DÓNDE. -->
+        <div class="vs__msg-caja" role="alert" [attr.data-tono]="m.tono">
+          <p class="vs__msg-texto">{{ m.texto }}</p>
+          @if (m.detalles?.length) {
+            <ul class="vs__msg-lista">
+              @for (d of m.detalles; track $index) {
+                <li>{{ d }}</li>
+              }
+            </ul>
+          }
+          @if (m.tono === 'error' && m.detalles?.length) {
+            <button type="button" class="vs__msg-ir" (click)="irAFaltante()">Ir a la primera</button>
+          }
+        </div>
+      }
+      @for (sub of seccion().subsecciones; track sub.clave) {
+        <app-aspirante-grupo-campos [formulario]="f" [subseccion]="sub" [adjuntos]="store.adjuntos()" />
+      }
+
+      @if (seccion().adjuntos?.length) {
+        <section class="vs__adjuntos" [attr.aria-labelledby]="idAdjuntos()">
+          <h3 class="vs__adjuntos-titulo" [id]="idAdjuntos()" tabindex="-1">Documentos</h3>
+          <p class="vs__adjuntos-desc">
+            Aquí solo se ve si ya están cargados. {{ ayudaAdjuntoFalta }}
+          </p>
+          <div class="vs__chips">
+            @for (a of seccion().adjuntos; track a.clave) {
+              <app-aspirante-estado-adjunto [etiqueta]="a.etiqueta" [estado]="store.adjuntos()[a.clave]"
+                [enRojo]="adjuntoFalta(a)" [ayuda]="adjuntoFalta(a) ? ayudaAdjuntoFalta : (a.ayuda ?? '')" />
+            }
+          </div>
+        </section>
+      }
+
+      <ng-content select="[aspirante-despues]" />
+
+    </form>
+  }
+</section>

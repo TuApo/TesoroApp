@@ -26,6 +26,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
   OnDestroy,
   TemplateRef,
   computed,
@@ -75,6 +76,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BuscadorRemotoComponent } from '@/app/shared/components/buscador-remoto/buscador-remoto.component';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { obtenerUsuarioActual } from '@/app/core/utils/usuario-actual';
+import { SedeScopeService } from '@/app/shared/services/sede-scope/sede-scope.service';
 
 import { IncapacidadService } from '../../services/incapacidad/incapacidad.service';
 import { IncapacidadV2Service } from '../../services/incapacidad-v2/incapacidad-v2.service';
@@ -85,6 +87,7 @@ import {
 import {
   ARL_POR_DEFECTO,
   AlertaValidacion,
+  AvisoContrato,
   CodigoDiagnostico,
   CrearIncapacidadV2Request,
   DatosContratacionResponse,
@@ -109,12 +112,22 @@ import {
 } from '../../utils/fechas';
 import { codigoSinGuion } from '../../utils/codigos';
 import {
+  alcanceSalud,
+  dividirNombreCompleto,
+  unirNombreCompleto,
+  puedeEliminarDocumentos,
+  usaFormularioSimplificado,
+} from '../../utils/nivel-salud';
+import { esTipoArl } from '../../utils/entidad-cobro';
+import Swal from 'sweetalert2';
+import {
   TIPOS_DOCUMENTO_CANONICOS,
   TipoDocumentoCanonico,
   canonizarTipoDocumento,
   empiezaConX,
   pareceNumeroDocumento,
 } from '../../utils/tipo-documento';
+import { GuiaSaludComponent } from '../../components/guia-salud/guia-salud.component';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Constantes de presentacion (solo UI: nada de reglas de negocio)
@@ -323,6 +336,80 @@ function primerTexto(...valores: unknown[]): string {
   return '';
 }
 
+// ── Identidad de la persona (INC-1, 2026-11-11) ───────────────────────────
+// El formato de Salud Total de la incapacidad 66159 salio con datos de OTRA persona: al cambiar
+// de trabajador la pantalla conservaba los soportes, el id recien creado y los nombres del
+// anterior. Todo lo que cuelga de "la persona" se compara con esta identidad.
+
+/** Quien es la persona para la pantalla: numero de documento comparable + tipo canonico. */
+interface IdentidadPersona {
+  /** Solo letras y digitos, en mayusculas y sin la X inicial de los PPT. */
+  documento: string;
+  /** CC, CE, PPT, TI, PA o '' si el tipo no se reconoce. */
+  tipo: string;
+}
+
+/**
+ * Numero de documento COMPARABLE: sin puntos, espacios ni guiones, en mayusculas y sin la X
+ * inicial con la que contratacion marcaba los PPT ("x 1.234.567" y "1234567" son el mismo).
+ */
+export function normalizarDocumento(crudo: unknown): string {
+  const limpio = (crudo ?? '')
+    .toString()
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '');
+  return limpio.startsWith('X') ? limpio.substring(1) : limpio;
+}
+
+function identidadDe(documento: unknown, ...tipos: (string | null | undefined)[]): IdentidadPersona {
+  let tipo = '';
+  for (const crudo of tipos) {
+    const canonico = canonizarTipoDocumento(crudo);
+    if (canonico) {
+      tipo = canonico;
+      break;
+    }
+  }
+  return { documento: normalizarDocumento(documento), tipo };
+}
+
+/**
+ * Misma persona = mismo numero Y mismo tipo canonico (el mismo numero como CC y como PPT son
+ * dos personas para la EPS). Sin numero nunca es "la misma"; un tipo que no se reconoce en uno
+ * de los dos lados (incapacidades viejas con el tipo vacio) no distingue.
+ */
+function mismaIdentidad(a: IdentidadPersona | null, b: IdentidadPersona | null): boolean {
+  if (!a || !b || !a.documento || a.documento !== b.documento) return false;
+  return !a.tipo || !b.tipo || a.tipo === b.tipo;
+}
+
+/**
+ * Nombre del PDF que genera "Diligenciar en linea": `formato-salud-total-<documento>.pdf`
+ * (ver `DialogoFormularioSaludTotalComponent`). El navegador puede anadirle " (1)" al
+ * descargarlo de nuevo. El documento es el primer tramo numerico tras el prefijo (X inicial y
+ * puntos o guiones internos incluidos: "1.234.567-8"); lo que venga despues ("-firmado",
+ * " 2026-11-11") no cuenta. Solo vale como documento una cifra de 5 o mas digitos: un
+ * "formato-salud-total-2.pdf" o "...-2026.pdf" no es de nadie, ni una fecha con separadores
+ * ("...-11-11-2026.pdf"). Limite conocido: ocho digitos seguidos ("...-20261111.pdf") se leen
+ * como documento, porque una cedula tambien puede tener esa forma.
+ */
+const PATRON_FORMATO_SALUD_TOTAL = /formato[-_ ]*salud[-_ ]*total[-_ ]+(x?[ ]?\d[\d.\-]*\d)/i;
+/** Una FECHA con separadores (11-11-2026, 2026.11.11) tras el prefijo no es un documento. */
+const PATRON_FECHA_CON_SEPARADORES =
+  /^(\d{1,2}[.\-]\d{1,2}[.\-](19|20)\d{2}|(19|20)\d{2}[.\-]\d{1,2}[.\-]\d{1,2})$/;
+
+/**
+ * Documento para el que se diligencio un formato de Salud Total, leido de su NOMBRE, o `null`
+ * si el archivo no es el generado por la pantalla (un escaneo, el formato en blanco...): a
+ * esos no se les exige nada.
+ */
+export function documentoDeFormatoSaludTotal(nombre: string | null | undefined): string | null {
+  const hallado = PATRON_FORMATO_SALUD_TOTAL.exec(nombre ?? '');
+  if (!hallado || PATRON_FECHA_CON_SEPARADORES.test(hallado[1])) return null;
+  const documento = normalizarDocumento(hallado[1]);
+  return documento.replace(/\D/g, '').length >= 5 ? documento : null;
+}
+
 /** Cargo de contratacion listo para el formulario: '' si es basura de tipo de proceso o vacio. */
 export function cargoDeContratacion(crudo: unknown): string {
   const texto = primerTexto(crudo).replace(/\s+/g, ' ');
@@ -332,11 +419,20 @@ export function cargoDeContratacion(crudo: unknown): string {
 
 // ─────────────────────────────────────────────────────────────────────────
 
+/** Lo que muestra la ventana del radicado al terminar la SIMULACION de la guia (no existe en la base). */
+const EJEMPLO_RADICADO = {
+  codigoConsecutivo: 'APFPR001',
+  codigoUnico: '1234567890-20261001',
+  nombreCompleto: 'TRABAJADOR DE EJEMPLO',
+  cedula: '1234567890',
+} as unknown as IncapacidadV2;
+
 @Component({
   selector: 'app-registro-incapacidad',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    GuiaSaludComponent,
     ReactiveFormsModule,
     MatCardModule,
     MatIconModule,
@@ -389,10 +485,33 @@ export class RegistroIncapacidadComponent implements OnDestroy {
    * pedirla con un desplegable; la oficina nunca se guarda vacia.
    */
   readonly usuario = obtenerUsuarioActual();
+
+  /**
+   * Reunion funcional 2026-10-20: el NIVEL 1 (quien recibe y sube) ve el formulario simplificado
+   * —nombre en un solo campo, sin edad, sexo, fondo ni numero de documento repetido, sin el panel
+   * de validacion en vivo—. Los niveles 2 y 3 ven el formulario completo.
+   */
+  readonly simplificado = usaFormularioSimplificado(this.usuario.roles);
+
+  /**
+   * Pedido funcional 2026-10-25: los niveles 1 y 2 no quitan un soporte ya cargado (eliminar); lo
+   * pueden REEMPLAZAR arrastrando otro archivo (editar). El servidor responde 403 si lo intentan.
+   */
+  readonly puedeQuitarSoporte = puedeEliminarDocumentos(this.usuario.roles);
+
+  /** Alcance por finca del usuario ("Andes y Monteverde"), o '' si ve todo. */
+  readonly alcanceFinca = alcanceSalud(this.usuario.roles);
+  /**
+   * Trabaja desde una sede transversal (ADMINISTRATIVOS, VIRTUAL): atiende a gente de
+   * todas las oficinas, así que la incapacidad no puede quedar con su sede; se elige.
+   */
+  readonly desdeTransversal = inject(SedeScopeService).trabajaDesdeTransversal();
+  /** Oficina con la que arranca el formulario: la suya, o vacía si es transversal. */
+  private readonly oficinaInicial = this.desdeTransversal ? '' : this.usuario.sedeNombre;
   // Multi-sede (V40): con UNA sede el campo queda bloqueado como siempre; con
   // varias se ofrece un desplegable limitado a las sedes del usuario.
   readonly oficinaBloqueada = signal(
-    this.usuario.sedeNombre.length > 0 && this.usuario.sedes.length <= 1,
+    !this.desdeTransversal && this.usuario.sedeNombre.length > 0 && this.usuario.sedes.length <= 1,
   );
   readonly nombreBloqueado = signal(this.usuario.nombreCompleto.length > 0);
   readonly oficinasDisponibles = signal<string[]>([]);
@@ -401,7 +520,7 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   // ── Formulario tipado ─────────────────────────────────────────────────
   readonly form = new FormGroup({
     oficina: new FormGroup({
-      oficina: new FormControl(this.usuario.sedeNombre, {
+      oficina: new FormControl(this.oficinaInicial, {
         nonNullable: true,
         validators: [Validators.required],
       }),
@@ -520,6 +639,28 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   /** Id contra el que hay que trabajar: ruta de edicion o alta ya guardada. */
   readonly idEfectivo = computed(() => this.idEdicion() ?? this.idCreado());
 
+  // ── A quien pertenece lo que hay en pantalla (INC-1, 2026-11-11) ──────
+  /**
+   * Persona con la que se creo `idCreado`. Si el formulario ya es de OTRA, el siguiente
+   * "Guardar" no puede ser un `PUT` sobre esa incapacidad: seria pisar la de la persona anterior.
+   */
+  private identidadCreada: IdentidadPersona | null = null;
+  /** Persona de la incapacidad que se edita (ruta `registro/:id`): re-elegirla no reinicia nada. */
+  private identidadEdicion: IdentidadPersona | null = null;
+  /**
+   * Soportes que el servidor tiene para la incapacidad en EDICION. Se guardan aparte para
+   * devolverlos a la pantalla si, tras elegir a otra persona, se vuelve a la de la incapacidad.
+   */
+  private soportesServidorEdicion: ReadonlySet<TipoSoporte> = new Set<TipoSoporte>();
+  /**
+   * Sube en cada cambio de persona. La validacion en vivo lo lleva pegado a cada peticion: asi
+   * se revalida aunque el request salga identico (mismo numero como CC y como PPT) y una
+   * respuesta que llega tarde, de la persona anterior, se descarta.
+   */
+  private generacionPersona = 0;
+  /** Pide una validacion nueva sin que cambie el formulario (tras un cambio de persona). */
+  private readonly revalidar$ = new Subject<void>();
+
   // ── Estado de la persona ──────────────────────────────────────────────
   readonly empleado = signal<EmpleadoBusqueda | null>(null);
   readonly cargandoPersona = signal(false);
@@ -531,6 +672,60 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   readonly modoManual = signal(false);
   /** Campos que contratacion NO trajo: quedan editables y marcados. */
   readonly camposSinDato = signal<ReadonlySet<string>>(new Set<string>());
+  /**
+   * Casos de Salud (20-nov-2026): campos que contratacion no trajo y se llenaron con la ULTIMA
+   * incapacidad de la persona (`ultima_incapacidad` del autollenado). Quedan EDITABLES y con el aviso
+   * «Tomado de la incapacidad del …: confírmalo» en vez de «Completar manualmente».
+   */
+  readonly camposDeRespaldo = signal<ReadonlySet<string>>(new Set<string>());
+  /** Fecha de inicio (dd/mm/aaaa) de la incapacidad de la que salio el respaldo. */
+  readonly fechaRespaldo = signal('');
+  /** Aviso de contratacion: el contrato que trajo puede no ser el vigente (`aviso_contrato`). */
+  readonly avisoContrato = signal<AvisoContrato | null>(null);
+  /**
+   * Reunion de Salud del 20-nov-2026: el contrato salio de NOMINA (reingreso que contratacion no
+   * tiene). Campo del formulario -> de donde salio (`origen_campos` de `contratacion_vigente`): esos
+   * campos quedan EDITABLES y marcados como respaldo, con su propio texto.
+   */
+  readonly origenCampos = signal<ReadonlyMap<string, string>>(new Map<string, string>());
+  /** `true` si el aviso dice que el contrato se tomo de nomina (cambia el titulo del aviso). */
+  readonly avisoDeNomina = (aviso: AvisoContrato | null | undefined): boolean =>
+    ((aviso?.motivos ?? []) as string[]).includes('CONTRATO_TOMADO_DE_NOMINA');
+  /**
+   * Titulo del aviso del contrato. Ronda 2 (24-nov-2026): que se vea de una vez de donde salio el contrato:
+   * «Contrato tomado de nómina · reingreso dd/mm/aaaa» si contratacion tiene un contrato anterior (es un
+   * reingreso), «… · ingreso dd/mm/aaaa» si contratacion no tiene ninguno (caso Alba Lucia).
+   */
+  readonly tituloAvisoContrato = (aviso: AvisoContrato | null | undefined): string => {
+    if (!this.avisoDeNomina(aviso)) return 'Revisa la vinculación antes de guardar';
+    const fecha = (aviso?.nomina_ingreso || this.ingresoNomina() || '').trim();
+    if (!fecha) return 'Contrato tomado de nómina';
+    return `Contrato tomado de nómina · ${aviso?.codigo_contrato ? 'reingreso' : 'ingreso'} ${fecha}`;
+  };
+  /** Ingreso de nomina usado (dd/mm/aaaa), para el texto de los campos que salieron de alli. */
+  readonly ingresoNomina = signal('');
+  /** Texto general del aviso de los campos de respaldo (ultima incapacidad). */
+  private readonly textoRespaldoGeneral = computed(() =>
+    this.fechaRespaldo()
+      ? `Tomado de la incapacidad del ${this.fechaRespaldo()}: confírmalo`
+      : 'Tomado de una incapacidad anterior: confírmalo',
+  );
+  /** Texto del aviso de un campo de respaldo: dice de donde salio (nomina, incapacidad, contrato anterior). */
+  readonly textoRespaldo = (clave?: string): string => {
+    const origen = clave ? this.origenCampos().get(clave) : undefined;
+    switch (origen) {
+      case 'NOMINA':
+        return this.ingresoNomina()
+          ? `Tomado de nómina (ingreso del ${this.ingresoNomina()}): confírmalo`
+          : 'Tomado de nómina: confírmalo';
+      case 'INCAPACIDAD_ANTERIOR':
+        return 'De una incapacidad anterior de este mismo contrato: confírmalo';
+      case 'CONTRATO_ANTERIOR':
+        return 'Del contrato anterior de esta persona: confírmalo';
+      default:
+        return this.textoRespaldoGeneral();
+    }
+  };
 
   readonly personaCargada = computed(() => this.empleado() !== null || this.modoManual());
 
@@ -563,6 +758,8 @@ export class RegistroIncapacidadComponent implements OnDestroy {
 
   // ── Estado del guardado ───────────────────────────────────────────────
   readonly guardando = signal(false);
+  /** La guia esta simulando sobre esta pantalla (2026-10-21): mientras dure, aqui no se guarda nada. */
+  readonly simulando = signal(false);
   readonly errorGuardado = signal('');
   readonly intentoGuardar = signal(false);
   readonly progresoSubida = signal<{ actual: number; total: number; etiqueta: string } | null>(
@@ -590,7 +787,8 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   readonly estadosDocumento = computed(() => this.catalogos()?.estadosDocumento ?? []);
 
   /** Disparador de la carga de datos de contratacion (evento, no estado). */
-  private readonly empleadoElegido$ = new Subject<EmpleadoBusqueda>();
+  /** `null` = se solto a la persona: cancela la consulta de contratacion que este en vuelo. */
+  private readonly empleadoElegido$ = new Subject<EmpleadoBusqueda | null>();
 
   // ─────────────────────────────────────────────────────────────────────
   // Derivados
@@ -969,6 +1167,113 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     this.conectarValidacionEnVivo();
     this.conectarConsultaDeProrroga();
     this.conectarModoEdicion();
+    this.conectarEntidadDeCobro();
+  }
+
+  // ── Entidad de cobro dinamica (reunion 2026-10-20) ────────────────────
+
+  /**
+   * true si el tipo elegido se cobra a la ARL (accidente de trabajo o enfermedad laboral): la
+   * casilla EPS de la incapacidad pasa a mostrar la ARL, que es "a quien se le cobra".
+   */
+  readonly cobraArl = computed(() => esTipoArl(this.valores().incapacidad.tipoIncapacidad));
+
+  /**
+   * Con un tipo de ARL la EPS deja de ser obligatoria (no se le cobra; se conserva la del trabajador
+   * como dato de afiliacion) y la casilla muestra la ARL. Con cualquier otro tipo vuelve a pedirse.
+   */
+  private conectarEntidadDeCobro(): void {
+    const tipo = this.form.controls.incapacidad.controls.tipoIncapacidad;
+    const eps = this.form.controls.incapacidad.controls.eps;
+    tipo.valueChanges
+      .pipe(startWith(tipo.value), takeUntilDestroyed(this.destroyRef))
+      .subscribe((valor) => {
+        if (esTipoArl(valor)) {
+          eps.removeValidators(Validators.required);
+        } else if (!eps.hasValidator(Validators.required)) {
+          eps.addValidators(Validators.required);
+        }
+        eps.updateValueAndValidity({ emitEvent: false });
+      });
+  }
+
+  // ── Nombre en un solo campo (nivel 1) ─────────────────────────────────
+
+  /** Apellidos y nombres juntos, en el orden de la plataforma. */
+  readonly nombreUnificado = computed(() => unirNombreCompleto(this.valores().personal));
+
+  /** true si el nombre llego de contratacion: entonces el campo unico es de solo lectura. */
+  readonly nombreUnificadoSoloLectura = computed(
+    () => this.soloLectura('primerApellido') && this.soloLectura('primerNombre'),
+  );
+
+  /** El nombre escrito en el campo unico se reparte en los cuatro campos que guarda el backend. */
+  alCambiarNombreUnificado(texto: string): void {
+    const partes = dividirNombreCompleto(texto);
+    const personal = this.form.controls.personal;
+    personal.patchValue(partes);
+    personal.controls.primerApellido.markAsTouched();
+    personal.controls.primerNombre.markAsTouched();
+  }
+
+  /** Lo que falta, con nombre, para la barra de abajo del nivel 1 (que no tiene el panel). */
+  readonly resumenFaltantes = computed(() => this.camposFaltantes().join(', '));
+
+  // ── Confirmacion del radicado (reunion 2026-10-20) ────────────────────
+
+  /**
+   * Ventana EN EL CENTRO con el numero de radicado (codigo de cartera por sede, p. ej. APFPR001) y
+   * el codigo unico largo: el aviso verde de abajo pasaba desapercibido ("¿y cual es el radicado?").
+   * Resuelve al cerrarla, para encadenar lo que venga despues.
+   */
+  private mostrarRadicado(inc: IncapacidadV2, validada: boolean, edicion: boolean, ejemplo = false): Promise<unknown> {
+    const corto = (inc.codigoConsecutivo ?? '').trim();
+    const largo = this.sinGuion(inc.codigoUnico ?? '');
+    const radicado = corto || largo;
+    const persona = [inc.nombreCompleto, inc.cedula ? `C.C. ${inc.cedula}` : ''].filter(Boolean).join(' · ');
+    const estado = validada ? 'VALIDADA' : 'RECIBIDA';
+    // Estilos EN LINEA: SweetAlert pinta fuera del componente y el CSS encapsulado no llega.
+    const html =
+      `<div style="text-align:center">` +
+      (ejemplo
+        ? `<p style="margin:0 0 12px;padding:8px 10px;border-radius:10px;background:#fff8e1;color:#7a4f01;font-size:14px;font-weight:700">` +
+          `Simulación de la guía: no se guardó nada.</p>`
+        : '') +
+      (persona
+        ? `<p style="margin:0 0 14px;font-size:15px;color:#455a64">${escaparHtml(persona)}</p>`
+        : '') +
+      `<p style="margin:0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#607d8b">` +
+      `Número de radicado</p>` +
+      `<div style="margin:6px auto 10px;padding:14px 18px;border-radius:14px;background:#e3f2fd;` +
+      `border:2px dashed #1976d2;font-size:34px;font-weight:800;letter-spacing:.08em;color:#0d47a1;` +
+      `font-family:ui-monospace,Menlo,Consolas,monospace;user-select:all">` +
+      `${escaparHtml(radicado || 'Sin código')}</div>` +
+      (corto && largo
+        ? `<p style="margin:0 0 8px;font-size:14px;color:#455a64">Código único: ` +
+          `<strong style="font-family:ui-monospace,Menlo,Consolas,monospace">${escaparHtml(largo)}</strong></p>`
+        : '') +
+      `<p style="margin:0 0 14px;font-size:14px;color:#455a64">Quedó en estado <strong>${estado}</strong>.</p>` +
+      `<button type="button" id="reg-radicado-copiar" style="border:1px solid #1976d2;background:#fff;` +
+      `color:#1976d2;border-radius:20px;padding:6px 16px;font-size:14px;cursor:pointer">` +
+      `Copiar el número</button>` +
+      `</div>`;
+    return Swal.fire({
+      icon: 'success',
+      title: ejemplo ? 'Ejemplo: así se ve al guardar' : edicion ? 'Cambios guardados con éxito' : '¡Incapacidad radicada con éxito!',
+      html,
+      confirmButtonText: 'Listo',
+      confirmButtonColor: '#1976d2',
+      allowOutsideClick: false,
+      didOpen: (popup) => {
+        const boton = popup.querySelector<HTMLButtonElement>('#reg-radicado-copiar');
+        boton?.addEventListener('click', () => {
+          void navigator.clipboard?.writeText(radicado).then(
+            () => (boton.textContent = 'Copiado'),
+            () => (boton.textContent = 'No se pudo copiar'),
+          );
+        });
+      },
+    });
   }
 
   /**
@@ -1209,32 +1514,162 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     this.form.controls.personal.controls.tipoDocumento.setValue(tipo);
   }
 
-  /** Handler del `(seleccionado)` del buscador de empleados. */
+  /**
+   * Handler del `(seleccionado)` del buscador de empleados.
+   *
+   * INC-1: el buscador NO emite `(limpiado)` cuando se escribe otro texto y se elige otra fila,
+   * asi que el cambio de persona se detecta AQUI, comparando identidades. Si es otra, se suelta
+   * todo lo que era de la anterior (soportes, id recien creado, validacion); si es la misma, no
+   * se toca nada (y un segundo "Guardar" sigue actualizando en vez de duplicar).
+   */
   alSeleccionarEmpleado(empleado: EmpleadoBusqueda): void {
+    const nueva = identidadDe(
+      empleado.cedula,
+      empleado.tipoDocumentoCanonico,
+      empleado.tipoDocumento,
+    );
+    // Lote L-2 (P2 del probador): al EDITAR no se cambia de trabajador. La incapacidad ya tiene
+    // su codigo (cedula + fecha) y sus soportes en el servidor: ponerle la cedula de otra persona
+    // la dejaria con los documentos de la anterior. El buscador ya esta deshabilitado en edicion;
+    // esto cubre cualquier otra via de llegada.
+    if (
+      this.esEdicion() &&
+      this.identidadEdicion &&
+      !mismaIdentidad(nueva, this.identidadEdicion)
+    ) {
+      this.errorPersona.set(this.avisoSinCambioDeTrabajadorEnEdicion());
+      return;
+    }
     // Otra persona elegida a mano: el cargo de la incapacidad editada ya no aplica.
     this.cargoGuardado = null;
+    const vigente = this.identidadVigente();
+    if (!mismaIdentidad(nueva, vigente)) {
+      // Edicion (solo se llega aqui re-eligiendo a la persona de la incapacidad tras haber
+      // cambiado el numero a mano): se recupera lo que el servidor ya tiene de ella.
+      const esLaDeLaEdicion = this.esEdicion() && mismaIdentidad(nueva, this.identidadEdicion);
+      this.reiniciarPorCambioDePersona({
+        // P1: lo digitado de la incapacidad era de la persona ANTERIOR. Si no habia nadie (se
+        // lleno antes de buscar al trabajador) no es de otra persona y se conserva.
+        incapacidad: !this.esEdicion() && (vigente !== null || this.idCreado() !== null),
+      });
+      if (esLaDeLaEdicion) this.soportesEnServidor.set(this.soportesServidorEdicion);
+    }
     this.empleadoElegido$.next(empleado);
   }
 
-  /** Handler del `(limpiado)` del buscador de empleados. */
+  /** Por que no se cambia de trabajador al editar (aviso unico para el buscador y el guardado). */
+  private avisoSinCambioDeTrabajadorEnEdicion(): string {
+    const documento = this.identidadEdicion?.documento ?? '';
+    return (
+      `Esta incapacidad esta registrada a nombre del documento ${documento}. Al editar no se puede ` +
+      'cambiar de trabajador: si quedo a nombre de la persona equivocada, pide a un usuario de ' +
+      'nivel 3 o administrador que la elimine y registrala de nuevo para la persona correcta.'
+    );
+  }
+
+  /**
+   * Handler del `(limpiado)` del buscador de empleados.
+   *
+   * INC-1: soltar a la persona suelta tambien lo que era suyo. En edicion se conserva lo que el
+   * SERVIDOR ya tiene vinculado a ese id (sigue siendo verdad para la incapacidad); se vaciara
+   * si despues se elige a otra persona.
+   */
   alLimpiarEmpleado(): void {
+    // P3: la consulta de contratacion que este en vuelo se cancela; si no, su respuesta llenaria
+    // el formulario con la persona que se acaba de soltar.
+    this.empleadoElegido$.next(null);
     this.cargoGuardado = null;
+    const habiaPersona = this.identidadVigente() !== null || this.idCreado() !== null;
+    this.reiniciarPorCambioDePersona({
+      conservarSoportesDelServidor: this.esEdicion(),
+      // P1: con la persona se va tambien lo digitado de SU incapacidad (en edicion no: es la
+      // incapacidad que se esta editando).
+      incapacidad: !this.esEdicion() && habiaPersona,
+    });
     this.empleado.set(null);
     this.errorPersona.set('');
     this.cedulaBuscada.set('');
     this.modoManual.set(false);
     this.camposSinDato.set(new Set<string>());
+    this.soltarRespaldo();
     this.form.controls.personal.reset({ arl: ARL_POR_DEFECTO });
   }
 
   /**
+   * La persona a la que pertenece HOY lo que hay en pantalla: la del formulario (es lo que se
+   * guarda, y en modo manual el numero se escribe a mano) o, si aun no hay numero, la fila
+   * elegida en el buscador. `null` si no hay nadie.
+   */
+  private identidadVigente(): IdentidadPersona | null {
+    const p = this.form.controls.personal.getRawValue();
+    if (normalizarDocumento(p.numeroDocumento)) return identidadDe(p.numeroDocumento, p.tipoDocumento);
+    const emp = this.empleado();
+    return emp ? identidadDe(emp.cedula, emp.tipoDocumentoCanonico, emp.tipoDocumento) : null;
+  }
+
+  /**
+   * INC-1 (2026-11-11): cambio la persona, asi que se suelta TODO lo que era de la anterior.
+   *  - los archivos elegidos o generados (el formato de Salud Total lleva sus datos) y sus
+   *    object URL;
+   *  - `idCreado`: sin esto el siguiente "Guardar" haria `PUT` sobre la incapacidad de la
+   *    persona anterior;
+   *  - `resultado`: `reintentarSoporte` sube contra el id de ese resultado;
+   *  - la validacion, la prorroga de origen y los avisos, que hablaban de la otra persona.
+   *
+   * `conservarSoportesDelServidor`: en edicion, al solo limpiar el buscador, los soportes que el
+   * servidor ya tiene para ese id siguen siendo verdad.
+   *
+   * `incapacidad` (lote L-2, P1 del probador): tambien se vacia el bloque de la incapacidad
+   * (tipo, fechas, diagnostico, EPS, IPS, numero, observaciones). Tras guardar a A y elegir a B
+   * sin "Limpiar formulario", esos datos seguian precargados y la EPS de A viajaba en la
+   * incapacidad de B (solo se sembraba si estaba vacia).
+   */
+  private reiniciarPorCambioDePersona(
+    opciones: { conservarSoportesDelServidor?: boolean; incapacidad?: boolean } = {},
+  ): void {
+    const conservarSoportesDelServidor = opciones.conservarSoportesDelServidor === true;
+    this.generacionPersona++;
+    if (opciones.incapacidad) {
+      this.form.controls.incapacidad.reset({ estadoDocumento: this.estadoDocumentoInicial() });
+      this.filtroEps.set('');
+    }
+    for (const archivo of Object.values(this.archivos())) {
+      if (archivo?.urlPrevia) URL.revokeObjectURL(archivo.urlPrevia);
+    }
+    this.archivos.set({});
+    if (!conservarSoportesDelServidor) this.soportesEnServidor.set(new Set<TipoSoporte>());
+    this.idCreado.set(null);
+    this.identidadCreada = null;
+    this.validacion.set(null);
+    this.prorrogaOrigen.set(null);
+    this.resultado.set(null);
+    this.motivosDialogo.set([]);
+    this.errorArchivo.set('');
+    this.errorGuardado.set('');
+    this.intentoGuardar.set(false);
+    // Con la generacion nueva, la validacion en vivo vuelve a pedirse para quien quede en pantalla.
+    this.revalidar$.next();
+  }
+
+  /** Estado del documento con el que arranca una incapacidad nueva (el primero manual del catalogo). */
+  private estadoDocumentoInicial() {
+    const manuales = (this.catalogos()?.estadosDocumento ?? []).filter((e) => !e.automatico);
+    return manuales.length ? manuales[0].codigo : 'OK';
+  }
+
+  /**
    * `switchMap` cancela la consulta anterior: si el usuario elige dos
-   * personas seguidas nunca llega la respuesta vieja despues de la nueva.
+   * personas seguidas nunca llega la respuesta vieja despues de la nueva. Un `null` (se solto a
+   * la persona) cancela la que este en vuelo sin pedir otra.
    */
   private conectarCargaDePersona(): void {
     this.empleadoElegido$
       .pipe(
         tap((emp) => {
+          if (emp === null) {
+            this.cargandoPersona.set(false);
+            return;
+          }
           this.empleado.set(emp);
           this.cedulaBuscada.set(emp.cedula);
           this.errorPersona.set('');
@@ -1243,17 +1678,26 @@ export class RegistroIncapacidadComponent implements OnDestroy {
           this.aplicarEmpleado(emp);
         }),
         switchMap((emp) =>
-          this.srv.datosContratacion(emp.cedula).pipe(
-            catchError((err: unknown) => {
-              const estado = (err as { status?: number } | null)?.status;
-              this.errorPersona.set(
-                estado === 404
-                  ? `No encontramos datos de contratacion para la cedula ${emp.cedula}.`
-                  : this.mensajeHttp(err, 'los datos de contratacion'),
-              );
-              return of(null);
-            }),
-          ),
+          emp === null
+            ? of(null)
+            : // INC-2: se pide por la FICHA elegida (un mismo numero puede ser CC y PPT) y ms-hr
+              // devuelve su contrato mas reciente. En edicion no hay ficha: viaja solo el tipo.
+              this.srv
+                .datosContratacion(emp.cedula, {
+                  candidatoId: emp.candidatoId ?? null,
+                  tipo: emp.tipoDocumentoCanonico || canonizarTipoDocumento(emp.tipoDocumento),
+                })
+                .pipe(
+                  catchError((err: unknown) => {
+                    const estado = (err as { status?: number } | null)?.status;
+                    this.errorPersona.set(
+                      estado === 404
+                        ? `No encontramos datos de contratacion para la cedula ${emp.cedula}.`
+                        : this.mensajeHttp(err, 'los datos de contratacion'),
+                    );
+                    return of(null);
+                  }),
+                ),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -1280,7 +1724,11 @@ export class RegistroIncapacidadComponent implements OnDestroy {
         distinctUntilChanged(),
         tap((id) => {
           this.idEdicion.set(id);
-          if (id === null) this.origenEdicion.set(null);
+          if (id === null) {
+            this.origenEdicion.set(null);
+            this.identidadEdicion = null;
+            this.soportesServidorEdicion = new Set<TipoSoporte>();
+          }
           this.errorRegistro.set('');
           this.cargandoRegistro.set(id !== null);
         }),
@@ -1305,6 +1753,8 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   /** Vuelca una incapacidad ya guardada en el formulario. */
   private aplicarIncapacidadExistente(inc: IncapacidadV2): void {
     this.origenEdicion.set(inc.origen ?? null);
+    // INC-1: de quien es la incapacidad que se edita (re-elegir a esa persona no reinicia nada).
+    this.identidadEdicion = identidadDe(inc.cedula, inc.tipoDocumento);
     // Los soportes que el servidor ya tiene no se piden otra vez.
     this.sincronizarSoportesDelServidor(inc);
 
@@ -1371,9 +1821,30 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     if (!tipo.value && this.tipoBusqueda()) tipo.setValue(this.tipoBusqueda());
   }
 
-  /** Prellenado rapido con lo que ya trae la fila del buscador. */
+  /**
+   * Prellenado rapido con lo que ya trae la fila del buscador.
+   *
+   * INC-1 (2026-11-11): lo que la fila NO trae (nombres, apellidos, sexo, contacto y fecha de
+   * nacimiento) se VACIA aqui, antes de pedir contratacion. Antes se quedaba lo de la persona
+   * anterior mientras cargaba la nueva, y si esa consulta fallaba se quedaba para siempre: asi
+   * salio un formato de Salud Total con el nombre de otro trabajador. El campo unico del nivel 1
+   * (`nombreUnificado`) se deriva de estos cuatro, asi que tambien queda vacio.
+   */
   private aplicarEmpleado(emp: EmpleadoBusqueda): void {
+    // Las marcas de "completar a mano" eran de la persona anterior.
+    this.camposSinDato.set(new Set<string>());
+    // Y el respaldo y el aviso de contrato tambien (INC-1: nada de la persona anterior).
+    this.soltarRespaldo();
     this.form.controls.personal.patchValue({
+      primerApellido: '',
+      segundoApellido: '',
+      primerNombre: '',
+      segundoNombre: '',
+      sexo: '',
+      celular: '',
+      whatsapp: '',
+      correo: '',
+      fechaNacimiento: null,
       tipoDocumento: this.tipoDocumentoDe(emp.tipoDocumentoCanonico, emp.tipoDocumento),
       // El de la persona anterior no puede quedarse mientras llega contratacion.
       cargo: this.cargoGuardado ?? '',
@@ -1405,9 +1876,17 @@ export class RegistroIncapacidadComponent implements OnDestroy {
    */
   private aplicarDatosContratacion(datos: DatosContratacionResponse): void {
     const b = datos.datos_basicos ?? {};
-    const c = datos.contratacion ?? {};
+    // Reunion de Salud del 20-nov-2026: si el contrato salio de NOMINA (reingreso que contratacion no
+    // tiene), se usa `contratacion_vigente` y NO los datos de contrato del buscador (que son los del
+    // contrato viejo de contratacion). EPS, AFP y contacto son de la persona: esos si se conservan.
+    const deNomina = datos.fuente_contrato === 'NOMINA' && !!datos.contratacion_vigente;
+    const c = (deNomina ? datos.contratacion_vigente : datos.contratacion) ?? {};
     const a = datos.afp ?? {};
     const emp = this.empleado();
+    const contratoEmp = deNomina ? null : emp;
+    // Casos de Salud (20-nov-2026): la ultima incapacidad de la persona es el ULTIMO respaldo de
+    // cada campo (solo llega si contratacion no tiene contrato o le falta el contacto).
+    const u = datos.ultima_incapacidad ?? {};
 
     const valores = {
       tipoDocumento: this.tipoDocumentoDe(
@@ -1424,26 +1903,67 @@ export class RegistroIncapacidadComponent implements OnDestroy {
       celular: primerTexto(b.celular),
       whatsapp: primerTexto(b.whatsapp, b.celular),
       correo: primerTexto(b.primercorreoelectronico),
-      empresa: primerTexto(emp?.empresa, c.empresaUsuaraYCCentrodeCosto),
-      centroCosto: primerTexto(c.centro_de_costos, c.centro_costo_carnet, emp?.centroCosto),
-      temporal: etiquetaTemporal(primerTexto(c.temporal, emp?.temporal)),
-      numeroContrato: primerTexto(c.codigo_contrato, emp?.numeroContrato),
+      empresa: primerTexto(contratoEmp?.empresa, c.empresaUsuaraYCCentrodeCosto),
+      centroCosto: primerTexto(c.centro_de_costos, c.centro_costo_carnet, contratoEmp?.centroCosto),
+      temporal: etiquetaTemporal(primerTexto(c.temporal, contratoEmp?.temporal)),
+      numeroContrato: primerTexto(c.codigo_contrato, contratoEmp?.numeroContrato),
       // OJO: `a.afp` es pension obligatoria. `a.afc` son CESANTIAS.
       fondoPension: primerTexto(a.afp, c.nombre_afp, emp?.afp),
       epsAfiliacion: this.canonizarEps(primerTexto(c.nombre_eps_afiliada, a.eps, emp?.eps)),
     };
 
+    // Lo que contratacion no trajo se toma de la ultima incapacidad, y se recuerda que vino de ahi.
+    // Con el contrato de NOMINA solo los datos de la PERSONA: los del contrato de esa incapacidad
+    // pueden ser de un contrato anterior (el backend ya puso los del mismo ingreso, si los habia).
+    const respaldo: Partial<Record<keyof typeof valores, string>> = deNomina
+      ? {
+          celular: primerTexto(u.celular),
+          whatsapp: primerTexto(u.celular),
+          correo: primerTexto(u.correo),
+          fondoPension: primerTexto(u.afp),
+          epsAfiliacion: this.canonizarEps(primerTexto(u.eps)),
+        }
+      : {
+          celular: primerTexto(u.celular),
+          whatsapp: primerTexto(u.celular),
+          correo: primerTexto(u.correo),
+          empresa: primerTexto(u.empresa),
+          centroCosto: primerTexto(u.centro_costo),
+          temporal: etiquetaTemporal(primerTexto(u.temporal)),
+          numeroContrato: primerTexto(u.numero_contrato),
+          fondoPension: primerTexto(u.afp),
+          epsAfiliacion: this.canonizarEps(primerTexto(u.eps)),
+        };
+    const deRespaldo = new Set<string>();
+    for (const clave of Object.keys(respaldo) as (keyof typeof valores)[]) {
+      const alterno = respaldo[clave];
+      if (!valores[clave] && alterno) {
+        valores[clave] = alterno;
+        deRespaldo.add(clave);
+      }
+    }
+    let cargo = this.cargoGuardado ?? cargoDeContratacion(c.cargo);
+    if (!cargo && !deNomina && this.cargoGuardado === null && cargoDeContratacion(u.cargo)) {
+      cargo = cargoDeContratacion(u.cargo);
+      deRespaldo.add('cargo');
+    }
+    let fechaIngreso = parsearFechaFlexible(
+      primerTexto(c.fechaIngreso, c.fecha_contratacion, contratoEmp?.fechaIngreso),
+    );
+    if (!fechaIngreso && !deNomina && parsearFechaFlexible(u.fecha_ingreso)) {
+      fechaIngreso = parsearFechaFlexible(u.fecha_ingreso);
+      deRespaldo.add('fechaIngreso');
+    }
+
     this.form.controls.personal.patchValue({
       ...valores,
       // Fuera de `valores`: el cargo es siempre editable, nunca queda en solo lectura.
-      cargo: this.cargoGuardado ?? cargoDeContratacion(c.cargo),
+      cargo,
       fechaNacimiento: parsearFechaFlexible(b.fecha_nacimiento),
-      fechaIngreso: parsearFechaFlexible(
-        primerTexto(c.fechaIngreso, c.fecha_contratacion, emp?.fechaIngreso),
-      ),
+      fechaIngreso,
     });
 
-    // Campos que contratacion NO trajo: quedan editables y senalizados.
+    // Campos que contratacion NO trajo (ni la ultima incapacidad): quedan editables y senalizados.
     const faltantes = new Set<string>();
     for (const [clave, valor] of Object.entries(valores)) {
       if (!valor) faltantes.add(clave);
@@ -1451,6 +1971,35 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     if (!parsearFechaFlexible(b.fecha_nacimiento)) faltantes.add('fechaNacimiento');
     if (!this.form.controls.personal.controls.fechaIngreso.value) faltantes.add('fechaIngreso');
     this.camposSinDato.set(faltantes);
+    this.camposDeRespaldo.set(deRespaldo);
+    this.fechaRespaldo.set(deRespaldo.size ? primerTexto(u.fecha_inicio) : '');
+    // Campos que salieron del contrato de nomina (o de lo que se sabe de ese mismo contrato): editables
+    // y marcados. Solo los que de verdad quedaron con un valor.
+    const origen = new Map<string, string>();
+    if (deNomina) {
+      const claveDelFormulario: Record<string, string> = {
+        fechaIngreso: 'fechaIngreso',
+        centroCosto: 'centroCosto',
+        temporal: 'temporal',
+        empresa: 'empresa',
+        numeroContrato: 'numeroContrato',
+        cargo: 'cargo',
+        eps: 'epsAfiliacion',
+        afp: 'fondoPension',
+      };
+      const valoresFinales = this.form.controls.personal.getRawValue() as unknown as Record<string, unknown>;
+      for (const [campo, fuente] of Object.entries(datos.contratacion_vigente?.origen_campos ?? {})) {
+        const clave = claveDelFormulario[campo];
+        if (!clave || !fuente || deRespaldo.has(clave)) continue;
+        const valor = valoresFinales[clave];
+        if (valor === null || valor === undefined || valor === '') continue;
+        origen.set(clave, fuente);
+      }
+    }
+    this.origenCampos.set(origen);
+    this.ingresoNomina.set(deNomina ? primerTexto(datos.contrato_nomina?.fecha_ingreso, c.fechaIngreso) : '');
+    const aviso = datos.aviso_contrato;
+    this.avisoContrato.set(aviso && primerTexto(aviso.texto) ? aviso : null);
 
     // La EPS de la incapacidad arranca con la de afiliacion (editable).
     if (valores.epsAfiliacion && !this.form.controls.incapacidad.controls.eps.value) {
@@ -1473,13 +2022,33 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     return primerTexto(...crudos);
   }
 
-  /** `true` si el campo debe ir en solo lectura (vino de contratacion). */
+  /**
+   * `true` si el campo debe ir en solo lectura (vino de contratacion). Lo tomado de la ultima
+   * incapacidad NO: es un respaldo que la persona confirma o corrige.
+   */
   readonly soloLectura = (clave: string): boolean =>
-    this.personaCargada() && !this.modoManual() && !this.camposSinDato().has(clave);
+    this.personaCargada() &&
+    !this.modoManual() &&
+    !this.camposSinDato().has(clave) &&
+    !this.camposDeRespaldo().has(clave) &&
+    !this.origenCampos().has(clave);
 
   /** `true` si hay que pedirlo a mano (contratacion no lo trajo). */
   readonly completarManual = (clave: string): boolean =>
     this.personaCargada() && this.camposSinDato().has(clave);
+
+  /** `true` si el campo se lleno con la ultima incapacidad (editable, con aviso de origen). */
+  readonly deRespaldo = (clave: string): boolean =>
+    this.personaCargada() && (this.camposDeRespaldo().has(clave) || this.origenCampos().has(clave));
+
+  /** Suelta el respaldo de la ultima incapacidad y el aviso de contrato (cambio o limpieza de persona). */
+  private soltarRespaldo(): void {
+    this.camposDeRespaldo.set(new Set<string>());
+    this.fechaRespaldo.set('');
+    this.avisoContrato.set(null);
+    this.origenCampos.set(new Map<string, string>());
+    this.ingresoNomina.set('');
+  }
 
   // ─────────────────────────────────────────────────────────────────────
   // E) Validacion en vivo (todas las reglas son del backend)
@@ -1499,11 +2068,15 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     // (`soportesCargados`), asi que su cambio revalida.
     const cambiosSoportes$ = toObservable(this.tiposCargados).pipe(map(() => undefined));
 
-    merge(cambiosForm$, cambiosSoportes$)
+    merge(cambiosForm$, cambiosSoportes$, this.revalidar$)
       .pipe(
-        map(() => this.construirRequestValidacion()),
-        distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
-        tap((req) => {
+        // INC-1: cada peticion lleva la "generacion" de la persona. Tras un cambio de persona se
+        // revalida aunque el request salga identico, y la respuesta de la anterior se descarta.
+        map(() => ({ req: this.construirRequestValidacion(), persona: this.generacionPersona })),
+        distinctUntilChanged(
+          (a, b) => a.persona === b.persona && JSON.stringify(a.req) === JSON.stringify(b.req),
+        ),
+        tap(({ req }) => {
           this.errorValidacion.set('');
           this.validando.set(req !== null);
           if (req === null) this.validacion.set(null);
@@ -1515,18 +2088,24 @@ export class RegistroIncapacidadComponent implements OnDestroy {
         // y crea uno nuevo, que es el comportamiento que se quiere aqui (y
         // el unico que se puede probar de verdad con `fakeAsync`).
         debounce(() => timer(MS_DEBOUNCE_VALIDACION)),
-        switchMap((req) => {
-          if (req === null) return of<ValidacionResponse | null>(null);
+        switchMap(({ req, persona }) => {
+          if (req === null) return of({ resp: null as ValidacionResponse | null, persona });
           return this.srv.validar(req).pipe(
             catchError((err: unknown) => {
-              this.errorValidacion.set(this.mensajeHttp(err, 'la validacion'));
+              // El error de la persona anterior tampoco se pinta sobre la nueva.
+              if (persona === this.generacionPersona) {
+                this.errorValidacion.set(this.mensajeHttp(err, 'la validacion'));
+              }
               return of<ValidacionResponse | null>(null);
             }),
+            map((resp) => ({ resp, persona })),
           );
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((resp) => {
+      .subscribe(({ resp, persona }) => {
+        // La respuesta es de una persona que ya no esta en pantalla: la suya viene en camino.
+        if (persona !== this.generacionPersona) return;
         this.validando.set(false);
         this.validacion.set(resp);
       });
@@ -1673,6 +2252,14 @@ export class RegistroIncapacidadComponent implements OnDestroy {
       );
       return;
     }
+    // INC-1: un formato de Salud Total diligenciado para OTRA cedula no se adjunta.
+    if (tipo === 'FORMULARIO_SALUD_TOTAL') {
+      const rechazo = this.rechazoFormatoSaludTotal(nombre);
+      if (rechazo) {
+        this.errorArchivo.set(`${rechazo} No se adjunto.`);
+        return;
+      }
+    }
 
     this.errorArchivo.set('');
     const esPdf = /\.pdf$/i.test(nombre) || (archivo.type ?? '').toLowerCase() === 'application/pdf';
@@ -1701,12 +2288,37 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   }
 
   /**
+   * INC-1 (2026-11-11): por que NO se puede adjuntar un formato de Salud Total, o '' si se puede.
+   *
+   * Solo mira los PDF que genero esta pantalla (`formato-salud-total-<documento>.pdf`, ver
+   * `documentoDeFormatoSaludTotal`): si el documento de su nombre no es el del trabajador del
+   * formulario, el formato es de OTRA persona. Un archivo con cualquier otro nombre (un escaneo,
+   * el formato llenado a mano) no se juzga.
+   */
+  private rechazoFormatoSaludTotal(nombre: string): string {
+    const delArchivo = documentoDeFormatoSaludTotal(nombre);
+    if (delArchivo === null) return '';
+    const actual = normalizarDocumento(this.form.controls.personal.controls.numeroDocumento.value);
+    if (delArchivo === actual) return '';
+    return actual
+      ? `"${nombre}" es un formato de Salud Total diligenciado para el documento ${delArchivo}, ` +
+          `pero esta incapacidad es del documento ${actual}. Diligencialo de nuevo para este ` +
+          'trabajador (si el archivo si es suyo, cambiale el nombre).'
+      : `"${nombre}" es un formato de Salud Total diligenciado para el documento ${delArchivo} ` +
+          'y todavia no hay un trabajador seleccionado. Busca primero al trabajador.';
+  }
+
+  /**
    * Abre el diligenciamiento EN LINEA del formato de Salud Total con los datos del
    * trabajador prellenados; al cerrar con exito, el PDF diligenciado queda adjunto
    * como soporte FORMULARIO_SALUD_TOTAL (pendiente de subir, igual que un archivo
    * elegido a mano).
    */
   abrirFormularioSaludTotal(): void {
+    // INC-1: mientras carga contratacion el formulario todavia no tiene los datos de la persona
+    // recien elegida; diligenciar ahora sacaria un formato a medias. El boton tambien se bloquea.
+    if (this.cargandoPersona()) return;
+    const identidadAlAbrir = this.identidadVigente();
     const p = this.form.controls.personal.getRawValue();
     const o = this.form.controls.oficina.getRawValue();
     const datos: DatosFormularioSaludTotal = {
@@ -1742,6 +2354,19 @@ export class RegistroIncapacidadComponent implements OnDestroy {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((archivo) => {
         if (!archivo) return;
+        // INC-1: el PDF lleva los datos de quien estaba en pantalla AL ABRIR el dialogo. Si
+        // mientras tanto cambio la persona, ese formato ya no es de la incapacidad.
+        const identidadAlCerrar = this.identidadVigente();
+        if (
+          (identidadAlAbrir || identidadAlCerrar) &&
+          !mismaIdentidad(identidadAlAbrir, identidadAlCerrar)
+        ) {
+          this.errorArchivo.set(
+            'El formato de Salud Total se diligencio con los datos de otro trabajador y no se ' +
+              'adjunto. Vuelve a diligenciarlo para la persona que esta ahora en el formulario.',
+          );
+          return;
+        }
         const cargo = cargoDialogo?.value.trim();
         if (cargo !== undefined && cargo !== datos.cargo) {
           this.form.controls.personal.controls.cargo.setValue(cargo);
@@ -1752,6 +2377,10 @@ export class RegistroIncapacidadComponent implements OnDestroy {
 
   quitarArchivo(tipo: TipoSoporte): void {
     const yaEstabaArriba = this.archivos()[tipo]?.estado === 'cargado';
+    // INC-3: los niveles 1 y 2 de Salud (y el 4) no ELIMINAN un soporte ya cargado; solo lo
+    // reemplazan. El boton ya esta oculto y ms-hr responde 403: esto es la tercera barrera, por
+    // si el metodo se invoca por otra via. Quitar uno pendiente o con error sigue permitido.
+    if (yaEstabaArriba && !this.puedeQuitarSoporte) return;
 
     this.archivos.update((mapa) => {
       const actual = mapa[tipo];
@@ -1768,20 +2397,27 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     const id = this.idEfectivo();
     if (!yaEstabaArriba || id === null) return;
 
+    // P3: si mientras responde el servidor la pantalla pasa a otra persona, esta respuesta (los
+    // soportes de la incapacidad ANTERIOR) no se le pinta a la nueva.
+    const generacion = this.generacionPersona;
     this.srv
       .eliminarSoporte(id, tipo)
       .pipe(
         switchMap(() => this.srv.obtener(id)),
         catchError(() => {
-          this.errorArchivo.set(
-            'El archivo se quito de la pantalla, pero el servidor no pudo borrar el soporte. Vuelve a intentarlo o recarga la incapacidad.',
-          );
+          if (generacion === this.generacionPersona) {
+            this.errorArchivo.set(
+              'El archivo se quito de la pantalla, pero el servidor no pudo borrar el soporte. Vuelve a intentarlo o recarga la incapacidad.',
+            );
+          }
           return of(null);
         }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((incapacidad) => {
-        if (incapacidad) this.fijarIncapacidadResultado(incapacidad);
+        if (incapacidad && generacion === this.generacionPersona) {
+          this.fijarIncapacidadResultado(incapacidad);
+        }
       });
   }
 
@@ -1802,6 +2438,10 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     if (!archivo) return;
 
     this.actualizarArchivo(tipo, { estado: 'subiendo', mensajeError: '' });
+    // P3: la respuesta solo cuenta si la pantalla sigue siendo de la misma persona. Si cambio,
+    // marcar "cargado" tocaria el archivo que la persona NUEVA tenga en ese mismo tipo, y
+    // sincronizar soportes le pintaria los de la incapacidad anterior.
+    const generacion = this.generacionPersona;
     this.srv
       .subirSoporte(id, tipo, archivo.archivo)
       .pipe(
@@ -1809,16 +2449,18 @@ export class RegistroIncapacidadComponent implements OnDestroy {
         // servidor, que acaba de recalcular `soportesCargados`.
         switchMap(() => this.releerIncapacidad(id, creada)),
         catchError((err: unknown) => {
-          this.actualizarArchivo(tipo, {
-            estado: 'error',
-            mensajeError: this.mensajeErrorSoporte(err, archivo.nombre),
-          });
+          if (generacion === this.generacionPersona) {
+            this.actualizarArchivo(tipo, {
+              estado: 'error',
+              mensajeError: this.mensajeErrorSoporte(err, archivo.nombre),
+            });
+          }
           return of(null);
         }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((incapacidad) => {
-        if (!incapacidad) return;
+        if (!incapacidad || generacion !== this.generacionPersona) return;
         this.actualizarArchivo(tipo, { estado: 'cargado', mensajeError: '' });
         this.fijarIncapacidadResultado(incapacidad);
       });
@@ -1847,10 +2489,18 @@ export class RegistroIncapacidadComponent implements OnDestroy {
    */
   guardar(conValidacion: boolean): void {
     if (this.guardando()) return;
+    if (this.simulando()) {
+      this.errorGuardado.set('Estás en la simulación: aquí no se guarda nada. Sal de la guía para registrar de verdad.');
+      return;
+    }
 
     this.intentoGuardar.set(true);
     this.errorGuardado.set('');
     this.form.markAllAsTouched();
+
+    // INC-1 (2026-11-11), cinturon antes de armar nada: lo que esta en pantalla tiene que ser
+    // de la persona del formulario.
+    if (this.frenoPorCambioDePersona()) return;
 
     if (this.camposFaltantes().length > 0) {
       this.enfocarPrimerInvalido();
@@ -1882,6 +2532,60 @@ export class RegistroIncapacidadComponent implements OnDestroy {
         this.guardando.set(false);
         this.continuarGuardado(conValidacion, peticion, validacionFresca);
       });
+  }
+
+  /**
+   * INC-1 (2026-11-11): `true` si NO se puede guardar porque lo que hay en pantalla es de otra
+   * persona (deja el motivo en `errorGuardado`). Cubre lo que el reinicio del buscador no ve:
+   * el numero de documento corregido a mano (modo manual) y un guardado que termino despues de
+   * haber cambiado de trabajador.
+   *
+   *  a) Formato de Salud Total diligenciado para otra cedula: se subiria un documento ajeno.
+   *  b) Alta ya guardada (`idCreado`) cuyo formulario es ahora de otra persona: guardar haria
+   *     `PUT` sobre la incapacidad de la anterior. Se suelta todo y el siguiente "Guardar" crea
+   *     una incapacidad NUEVA.
+   *  c) Edicion (lote L-2, P2 del probador): el documento o el tipo ya no son los de la
+   *     incapacidad que se edita. No se guarda: un `PUT` le pondria la cedula de otra persona a
+   *     una incapacidad cuyo codigo y cuyos soportes son de la anterior.
+   */
+  private frenoPorCambioDePersona(): boolean {
+    // (c) Edicion: la persona de la incapacidad no se cambia.
+    if (
+      this.esEdicion() &&
+      this.identidadEdicion &&
+      !mismaIdentidad(this.identidadEdicion, this.identidadVigente())
+    ) {
+      this.errorGuardado.set(`${this.avisoSinCambioDeTrabajadorEnEdicion()} No se guardo nada.`);
+      this.desplazarArriba();
+      return true;
+    }
+
+    // (b) va antes que (a): su reinicio ya se lleva los soportes de la persona anterior.
+    if (
+      this.idEdicion() === null &&
+      this.idCreado() !== null &&
+      !mismaIdentidad(this.identidadCreada, this.identidadVigente())
+    ) {
+      // Tambien se vacia el bloque de la incapacidad: lo que hay digitado es lo que se guardo
+      // para la persona anterior (P1).
+      this.reiniciarPorCambioDePersona({ incapacidad: true });
+      this.errorGuardado.set(
+        'Cambiaste el trabajador despues de guardar la incapacidad anterior: lo que guardes ahora ' +
+          'se registrara como una incapacidad NUEVA y la anterior no se toca. Completa los datos ' +
+          'de la incapacidad, adjunta los soportes de esta persona y vuelve a guardar.',
+      );
+      this.desplazarASoportes();
+      return true;
+    }
+
+    const formato = this.archivos()['FORMULARIO_SALUD_TOTAL'];
+    const rechazo = formato ? this.rechazoFormatoSaludTotal(formato.nombre) : '';
+    if (rechazo) {
+      this.errorGuardado.set(`${rechazo} No se guardo nada.`);
+      this.desplazarASoportes();
+      return true;
+    }
+    return false;
   }
 
   /** Gates previos al guardado, evaluados sobre la validacion fresca. */
@@ -1931,6 +2635,9 @@ export class RegistroIncapacidadComponent implements OnDestroy {
   /** El guardado propiamente dicho (tras pasar los chequeos y avisos de `guardar`). */
   private ejecutarGuardado(conValidacion: boolean, peticion: CrearIncapacidadV2Request): void {
     const id = this.idEfectivo();
+    const edicionAlGuardar = id !== null;
+    // P3: para saber, cuando responda el servidor, si la pantalla sigue siendo de esta persona.
+    const generacion = this.generacionPersona;
     this.guardando.set(true);
     // ORDEN OBLIGATORIO: guardar -> subir soportes (+ relectura) -> promover.
     // El servidor recalcula `soportesCargados` con cada subida y sobre ese dato
@@ -1960,12 +2667,39 @@ export class RegistroIncapacidadComponent implements OnDestroy {
       )
       .subscribe((res) => {
         if (!res) return;
+        // Con quien se guardo: lo que se ENVIO, no lo que haya ahora en pantalla.
+        const guardadaPara = identidadDe(peticion.cedula, peticion.tipoDocumento);
+        // P3 (lote L-2): el guardado termino, pero la pantalla ya es de OTRA persona (se cambio
+        // el documento a mano mientras se guardaba; el buscador queda bloqueado durante el
+        // guardado). La incapacidad quedo bien guardada y se avisa, pero la pantalla NO se ata a
+        // ella: ni su id, ni sus soportes.
+        const huboReinicio = generacion !== this.generacionPersona;
+        if (huboReinicio || !mismaIdentidad(guardadaPara, this.identidadVigente())) {
+          void this.mostrarRadicado(res.creada, res.validada, edicionAlGuardar);
+          // Si ya hubo reinicio, lo que hay en pantalla es de la persona nueva y no se toca.
+          if (!huboReinicio) {
+            this.reiniciarPorCambioDePersona({
+              conservarSoportesDelServidor: this.esEdicion(),
+              incapacidad: !this.esEdicion(),
+            });
+          }
+          this.errorGuardado.set(
+            `La incapacidad del documento ${guardadaPara.documento} quedo guardada. Como el ` +
+              'trabajador cambio mientras se guardaba, lo que hay ahora en pantalla NO es de esa ' +
+              'incapacidad: completa los datos y adjunta los soportes de la persona actual.',
+          );
+          return;
+        }
         this.resultado.set({ incapacidad: res.creada, validada: res.validada });
+        const confirmacion = this.mostrarRadicado(res.creada, res.validada, edicionAlGuardar);
         // Lo que se pinta es el estado REAL del servidor, incluidos los
         // soportes que el recalculo dejo como cargados.
         this.sincronizarSoportesDelServidor(res.creada);
         // A partir de aqui, "Guardar" actualiza: nunca duplica.
         this.idCreado.set(res.creada.id ?? null);
+        // INC-1: ...pero solo mientras el formulario siga siendo de ESTA persona.
+        this.identidadCreada = guardadaPara;
+        if (edicionAlGuardar && this.esEdicion()) this.identidadEdicion = guardadaPara;
         this.intentoGuardar.set(false);
         if (conValidacion && !res.validada) {
           this.motivosDialogo.set(
@@ -1973,11 +2707,14 @@ export class RegistroIncapacidadComponent implements OnDestroy {
               ? res.motivos
               : ['La incapacidad quedo en RECIBIDA: el backend no permitio validarla.'],
           );
-          this.dialogo.open(this.plantillaBloqueo(), {
-            width: '540px',
-            panelClass: 'reg-dialogo-panel',
-            autoFocus: false,
-          });
+          // Primero el radicado (ya quedo guardada); al cerrarlo, por que no se pudo validar.
+          void confirmacion.then(() =>
+            this.dialogo.open(this.plantillaBloqueo(), {
+              width: '540px',
+              panelClass: 'reg-dialogo-panel',
+              autoFocus: false,
+            }),
+          );
         }
         this.desplazarArriba();
       });
@@ -2070,6 +2807,8 @@ export class RegistroIncapacidadComponent implements OnDestroy {
         .filter((t): t is TipoSoporte => (ORDEN_SOPORTES as readonly string[]).includes(t)),
     );
     this.soportesEnServidor.set(conocidos);
+    // INC-1: en edicion se guarda aparte, para devolverlos si se vuelve a la persona de la incapacidad.
+    if (this.esEdicion()) this.soportesServidorEdicion = conocidos;
   }
 
   /** Payload de creacion. Todas las fechas via `aIsoCorto*`. */
@@ -2152,6 +2891,25 @@ export class RegistroIncapacidadComponent implements OnDestroy {
       });
   }
 
+  /**
+   * Ordenes de la guia de Salud (simulacion sobre esta pantalla, 2026-10-21). Llegan como CustomEvent
+   * `tuapo-guia` en document para no acoplar los componentes: al empezar se limpia el formulario y se
+   * bloquea el guardado; al terminar se muestra la ventana del radicado DE EJEMPLO y se limpia otra vez.
+   */
+  @HostListener('document:tuapo-guia', ['$event'])
+  alOrdenDeGuia(evento: Event): void {
+    const detalle = (evento as CustomEvent<{ accion?: string; pantalla?: string; completado?: boolean }>).detail ?? {};
+    if (detalle.pantalla !== 'registro') return;
+    if (detalle.accion === 'inicio-simulacion') {
+      this.limpiar();
+      this.simulando.set(true);
+    } else if (detalle.accion === 'fin-simulacion') {
+      this.simulando.set(false);
+      const cierre = detalle.completado ? this.mostrarRadicado(EJEMPLO_RADICADO, false, false, true) : Promise.resolve();
+      void cierre.then(() => this.limpiar());
+    }
+  }
+
   /** Devuelve la pantalla al estado inicial (conservando el usuario). */
   limpiar(): void {
     for (const archivo of Object.values(this.archivos())) {
@@ -2162,6 +2920,7 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     this.empleado.set(null);
     this.modoManual.set(false);
     this.camposSinDato.set(new Set<string>());
+    this.soltarRespaldo();
     this.errorPersona.set('');
     this.errorGuardado.set('');
     this.errorArchivo.set('');
@@ -2174,20 +2933,22 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     this.valorInicialPersona.set('');
     this.errorRegistro.set('');
     this.idCreado.set(null);
+    this.identidadCreada = null;
     this.origenEdicion.set(null);
     this.cargoGuardado = null;
     this.tipoBusqueda.set('');
     this.avisoTipoBusqueda.set('');
     this.buscadorPersona()?.limpiar();
+    // Si el buscador no existe o no emite, la consulta de contratacion en vuelo se cancela igual.
+    this.empleadoElegido$.next(null);
 
-    const manuales = (this.catalogos()?.estadosDocumento ?? []).filter((e) => !e.automatico);
     this.form.reset({
       oficina: {
-        oficina: this.usuario.sedeNombre,
+        oficina: this.oficinaInicial,
         nombreQuienRecibe: this.usuario.nombreCompleto,
       },
       personal: { arl: ARL_POR_DEFECTO },
-      incapacidad: { estadoDocumento: manuales.length ? manuales[0].codigo : 'OK' },
+      incapacidad: { estadoDocumento: this.estadoDocumentoInicial() },
     });
     this.desplazarArriba();
   }
@@ -2291,4 +3052,14 @@ export class RegistroIncapacidadComponent implements OnDestroy {
     }
     return '';
   }
+}
+
+/** Para pintar texto del servidor dentro del HTML de la ventana de confirmacion. */
+function escaparHtml(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

@@ -1,0 +1,124 @@
+<div class="escena" tabindex="0" role="application"
+     aria-label="Jerarquía documental en 3D. Flechas para recorrer las ramas, más y menos para acercar, cero para ver todo."
+     [class.arrastrando]="arrastrando()"
+     (pointerdown)="alPresionar($event)" (pointermove)="alMover($event)"
+     (pointerup)="alSoltar($event)" (pointercancel)="alSoltar($event)" (lostpointercapture)="alSoltar($event)"
+     (keydown)="alTeclear($event)">
+
+  <svg class="trazos" [attr.width]="ancho()" [attr.height]="alto()" aria-hidden="true">
+    @for (a of aros(); track a.key) {
+      <polyline class="aro" [class.fuerte]="a.fuerte" [attr.points]="a.puntos" />
+    }
+    @for (l of lineas(); track l.key) {
+      <line class="rama" [class.fuerte]="l.fuerte" [attr.x1]="l.x1" [attr.y1]="l.y1" [attr.x2]="l.x2" [attr.y2]="l.y2"
+            [attr.stroke-opacity]="l.opacidad" />
+    }
+  </svg>
+
+  <!-- Dos capas: los nombres debajo y todos los puntos encima, para que un nombre nunca tape un punto. -->
+  <div class="capa capa--nombres">
+    @for (pt of puntos(); track pt.n.id) {
+      @if ((pt.etiqueta || encima() === pt.n.id) && pt.rol !== 'seleccionado') {
+        <button type="button" class="etiqueta" [class]="'rol-' + pt.rol" [class.inactivo]="!pt.n.activo"
+                [style.transform]="transformarEtiqueta(pt.p)" [style.z-index]="pt.z"
+                tabindex="-1" aria-hidden="true" (click)="elegir(pt.n, $event)">
+          {{ pt.n.nombre }}
+          @if (pt.ap?.detalle) {
+            <span class="detalle">{{ pt.ap!.detalle }}</span>
+          }
+          @if (pt.n.hijos.length > 0) {
+            <span class="cuenta">{{ pt.n.id === -1 ? pt.n.descendientes : pt.n.hijos.length }}</span>
+          }
+        </button>
+      }
+    }
+  </div>
+
+  <div class="capa capa--puntos">
+    @for (pt of puntos(); track pt.n.id) {
+      <button type="button" class="nodo"
+              [class]="'rol-' + pt.rol + (pt.ap || pt.carpeta || pt.n.id === -1 ? '' : ' f-' + (pt.n.nodo?.fuente?.tipo ?? 'NINGUNA'))"
+              [class.contexto]="pt.n.id === -1"
+              [class.carpeta]="pt.carpeta"
+              [class.inactivo]="!pt.n.activo"
+              [class.pintado]="!!pt.ap"
+              [style.--color]="pt.ap?.color ?? null"
+              [style.--tam]="pt.ap?.tamano ?? null"
+              [style.transform]="transformar(pt.p)"
+              [style.z-index]="pt.z"
+              [attr.aria-label]="etiquetaAria(pt.n)"
+              [attr.aria-current]="pt.rol === 'seleccionado' ? 'true' : null"
+              tabindex="-1"
+              (pointerenter)="encima.set(pt.n.id)" (pointerleave)="encima.set(null)"
+              (click)="elegir(pt.n, $event)">
+        <span class="punto">
+          @if (pt.ap?.muestras) {
+            <span class="aro-muestras" aria-hidden="true"></span>
+          }
+          @if (pt.ap?.marca) {
+            <span class="marca-recorrido" aria-hidden="true"></span>
+          }
+          @if (pt.n.id === -1) {
+            <mat-icon>hub</mat-icon>
+          } @else if (pt.carpeta) {
+            <mat-icon>{{ pt.rol === 'seleccionado' || pt.rol === 'camino' ? 'folder_open' : 'folder' }}</mat-icon>
+          } @else if (!pt.ap) {
+            <mat-icon>description</mat-icon>
+          }
+        </span>
+      </button>
+    }
+  </div>
+
+  <!-- El nombre del tipo elegido va encima de todo: ningún punto vecino lo tapa. -->
+  <div class="capa capa--elegido">
+    @if (seleccionadoPunto(); as pt) {
+      <button type="button" class="etiqueta" [class]="'rol-' + pt.rol" [class.inactivo]="!pt.n.activo"
+              [style.transform]="transformarEtiqueta(pt.p)" [style.z-index]="pt.z"
+              tabindex="-1" aria-hidden="true" (click)="elegir(pt.n, $event)">
+        {{ pt.n.nombre }}
+        @if (pt.ap?.detalle) {
+          <span class="detalle">{{ pt.ap!.detalle }}</span>
+        }
+        @if (pt.n.hijos.length > 0) {
+          <span class="cuenta">{{ pt.n.id === -1 ? pt.n.descendientes : pt.n.hijos.length }}</span>
+        }
+      </button>
+    }
+  </div>
+
+  @if (puntos().length <= 1) {
+    <div class="vacio">No hay tipos documentales en este contexto.</div>
+  }
+
+  <div class="ayuda" aria-hidden="true">
+    <span><mat-icon>pan_tool</mat-icon> Arrastra para girar</span>
+    <span><mat-icon>mouse</mat-icon> Rueda o pellizco para acercar</span>
+    <span><mat-icon>touch_app</mat-icon> Clic en un tipo para abrir su rama</span>
+  </div>
+
+  @if (!apariencia()) {
+  <div class="leyenda" aria-hidden="true">
+    <span><i class="l-carpeta"></i> Carpeta</span>
+    <span><i class="f-MODULO"></i> Proceso de TuApo</span>
+    <span><i class="f-FORMULARIO"></i> Formulario</span>
+    <span><i class="f-PERIODICO"></i> Periódico</span>
+    <span><i class="f-CARGUE"></i> Cargue</span>
+    <span><i class="f-FORANEO"></i> Externo</span>
+    <span><i class="f-NINGUNA"></i> Sin fuente</span>
+    <span><i class="l-inactivo"></i> Inactivo</span>
+  </div>
+  }
+
+  <div class="controles" (pointerdown)="$event.stopPropagation()">
+    <button type="button" (click)="acercar(0.8)" matTooltip="Acercar (+)" aria-label="Acercar"><mat-icon>add</mat-icon></button>
+    <button type="button" (click)="acercar(1.25)" matTooltip="Alejar (−)" aria-label="Alejar"><mat-icon>remove</mat-icon></button>
+    <button type="button" (click)="girar(-0.35)" matTooltip="Girar a la izquierda" aria-label="Girar a la izquierda"><mat-icon>rotate_left</mat-icon></button>
+    <button type="button" (click)="girar(0.35)" matTooltip="Girar a la derecha" aria-label="Girar a la derecha"><mat-icon>rotate_right</mat-icon></button>
+    <button type="button" (click)="alternarGiro()" [class.activo]="girando()"
+            [matTooltip]="girando() ? 'Detener el giro' : 'Girar solo'" [attr.aria-pressed]="girando()" aria-label="Girar solo">
+      <mat-icon>{{ girando() ? 'pause' : '360' }}</mat-icon>
+    </button>
+    <button type="button" (click)="verTodo()" matTooltip="Ver todo (0)" aria-label="Ver todo el árbol"><mat-icon>center_focus_strong</mat-icon></button>
+  </div>
+</div>

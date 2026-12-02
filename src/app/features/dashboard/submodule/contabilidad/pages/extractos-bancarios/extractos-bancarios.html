@@ -1,0 +1,227 @@
+<div class="fin-pagina">
+  <input #archivoInput type="file" accept=".csv,.txt,.xlsx,.xls,.ofx,.xml,.dat" hidden (change)="alElegir($event)" />
+
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>upload_file</mat-icon> Operación · Tesorería</div>
+      <h1>Carga de extractos</h1>
+      <p>Suba el extracto del banco: primero verá qué movimientos son nuevos y cuáles ya estaban, sin guardar nada.
+        Al cargarlo se generan sugerencias de conciliación para que usted las revise.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarCuentas()" [disabled]="cargandoCuentas()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/bancos-configurados"><mat-icon>settings_input_component</mat-icon> Bancos configurados</a>
+      <a class="fin-btn" [routerLink]="rutaConciliacion" [queryParams]="cuentaId() ? { cuenta: cuentaId() } : {}"><mat-icon>join_inner</mat-icon> Conciliación con sugerencias</a>
+    </div>
+  </div>
+
+  @if (errorCuentas()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorCuentas() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarCuentas()">Reintentar</button></div>
+  }
+
+  <!-- ── Cuenta ─────────────────────────────────────────────────────── -->
+  <section class="fin-card bk-cuenta" aria-label="Cuenta bancaria">
+    <label class="fin-campo"><span>Cuenta bancaria</span>
+      <select class="fin-select" [value]="cuentaId()" (change)="elegirCuenta($any($event.target).value)" [disabled]="cargandoCuentas() || !cuentas().length || cargandoArchivo() || sincronizando()">
+        @if (cargandoCuentas()) { <option value="">Cargando cuentas…</option> }
+        @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === cuentaId()">{{ textoCuenta(c) }}</option> }
+        @if (!cargandoCuentas() && !cuentas().length) { <option value="">No hay cuentas bancarias activas</option> }
+      </select></label>
+    @if (plantillasExtracto().length) {
+      <label class="fin-campo ex-plantilla"><span>Plantilla de importación</span>
+        <select class="fin-select" [value]="plantillaSel()" (change)="elegirPlantilla($any($event.target).value)" [disabled]="leyendo() || cargandoArchivo()">
+          <option value="" [selected]="!plantillaSel()">Detectar el formato automáticamente</option>
+          @for (p of plantillasExtracto(); track p.codigo) { <option [value]="p.codigo" [selected]="p.codigo === plantillaSel()">{{ p.nombre }}</option> }
+        </select></label>
+    }
+    @if (cuenta(); as c) {
+      <div class="bk-cuenta__info">
+        @if (c.modo === 'API') {
+          <span class="fin-chip fin-chip--violeta" [matTooltip]="capacidades().descripcion || ''"><mat-icon>cloud_sync</mat-icon> Conectada por API · {{ c.proveedor || 'proveedor' }}</span>
+        } @else {
+          <span class="fin-chip"><mat-icon>description</mat-icon> Por archivo</span>
+        }
+        @if (c.formato_asignado) { <span class="fin-mute">Formato del banco: <b>{{ c.formato_asignado }}</b></span> }
+      </div>
+    }
+  </section>
+
+  @if (!cargandoCuentas() && !cuentas().length && !errorCuentas()) {
+    <section class="fin-card fin-vacio">
+      <mat-icon>account_balance</mat-icon>
+      <h3>No hay cuentas bancarias activas</h3>
+      <p>Registre la cuenta en Tesorería y bancos para poder cargar sus extractos.</p>
+      <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/tesoreria"><mat-icon>account_balance</mat-icon> Ir a Tesorería y bancos</a>
+    </section>
+  }
+
+  @if (cuenta(); as c) {
+    <!-- ── Resultado de la última carga ─────────────────────────────── -->
+    @if (resultado(); as res) {
+      <section class="fin-card ex-resultado" role="status" aria-label="Resultado de la carga">
+        <div class="ex-resultado__cab">
+          <mat-icon class="ex-ok">task_alt</mat-icon>
+          <div class="bk-flex">
+            <strong>{{ res.origen === 'API' ? 'Movimientos traídos del banco' : 'Extracto cargado' }}{{ res.nombre ? ' · ' + res.nombre : '' }}</strong>
+            <span class="fin-mute">{{ res.r.nuevas }} movimiento(s) nuevo(s) · {{ res.r.repetidas }} ya estaban
+              @if (res.r.desde) { · del {{ dia(res.r.desde) }} al {{ dia(res.r.hasta) }} }
+              @if (res.r.formato) { · formato {{ res.r.formato }} }</span>
+          </div>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="resultado.set(null)" aria-label="Cerrar el resultado"><mat-icon>close</mat-icon></button>
+        </div>
+        <div class="bk-datos">
+          <div><span>Leídas</span><b>{{ res.r.leidas }}</b></div>
+          <div><span>Nuevas</span><b>{{ res.r.nuevas }}</b></div>
+          <div><span>Repetidas</span><b>{{ res.r.repetidas }}</b></div>
+          @if (res.r.saldo_inicial !== null && res.r.saldo_inicial !== undefined) { <div><span>Saldo inicial</span><b class="fin-cifra">{{ pesos(res.r.saldo_inicial, { decimales: true }) }}</b></div> }
+          @if (res.r.saldo_final !== null && res.r.saldo_final !== undefined) { <div><span>Saldo final</span><b class="fin-cifra">{{ pesos(res.r.saldo_final, { decimales: true }) }}</b></div> }
+          @if (res.r.estado) { <div><span>Estado</span><b>{{ res.r.estado }}</b></div> }
+        </div>
+        @if (res.r.errores.length) {
+          <details class="ex-detalle bk-rojo" open><summary>{{ res.r.errores.length }} línea(s) con error no se cargaron</summary>
+            <ul class="bk-avisos bk-avisos--error">@for (x of res.r.errores; track $index) { <li>{{ x }}</li> }</ul></details>
+        }
+        @if (res.r.advertencias.length) {
+          <details class="ex-detalle bk-ambar"><summary>{{ res.r.advertencias.length }} advertencia(s)</summary>
+            <ul class="bk-avisos bk-avisos--warn">@for (x of res.r.advertencias; track $index) { <li>{{ x }}</li> }</ul></details>
+        }
+        @if (res.sugerencias; as s) {
+          <div class="fin-aviso fin-aviso--info ex-sug"><mat-icon>auto_awesome</mat-icon>
+            <span class="bk-flex">Sugerencias generadas: <b>{{ s.con_sugerencia }}</b> de {{ s.pendientes }} línea(s) sin conciliar tienen pareja propuesta
+              ({{ s.alta }} alta, {{ s.media }} media, {{ s.baja }} baja{{ s.combinaciones ? ', ' + s.combinaciones + ' combinación(es)' : '' }}). Nada quedó conciliado.</span>
+            <a class="fin-btn fin-btn--sm fin-btn--primario" [routerLink]="rutaConciliacion" [queryParams]="{ cuenta: c.id }"><mat-icon>join_inner</mat-icon> Revisar sugerencias</a>
+          </div>
+        } @else if (res.errorSugerencias) {
+          <div class="fin-aviso fin-aviso--warn ex-sug"><mat-icon>warning</mat-icon>
+            <span class="bk-flex">El extracto quedó guardado, pero {{ res.errorSugerencias }}</span>
+            <a class="fin-btn fin-btn--sm" [routerLink]="rutaConciliacion" [queryParams]="{ cuenta: c.id }"><mat-icon>join_inner</mat-icon> Ir a la conciliación</a>
+          </div>
+        }
+      </section>
+    }
+
+    <div class="ex-rejilla" [class.ex-rejilla--api]="c.modo === 'API'">
+      <!-- ── Subir archivo ─────────────────────────────────────────── -->
+      <section class="fin-card" aria-label="Subir el extracto">
+        <div class="fin-card__cab"><h2><mat-icon>upload_file</mat-icon> Archivo del banco</h2></div>
+        <div class="fin-card__cuerpo ex-subir" (dragover)="alArrastrar($event)" (dragleave)="alSalirArrastre($event)" (drop)="alSoltar($event)">
+          @if (archivo(); as f) {
+            <div class="ex-archivo">
+              <mat-icon>{{ leyendo() ? 'hourglass_top' : 'description' }}</mat-icon>
+              <div class="bk-flex"><strong>{{ f.name }}</strong><span class="fin-mute">{{ tamano(f) }}{{ leyendo() ? ' · leyendo…' : '' }}</span></div>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="abrirSelector()" [disabled]="leyendo() || cargandoArchivo()"><mat-icon>swap_horiz</mat-icon> Cambiar</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="limpiarArchivo()" [disabled]="cargandoArchivo()" aria-label="Quitar el archivo" matTooltip="Quitar"><mat-icon>close</mat-icon></button>
+            </div>
+          } @else {
+            <button type="button" class="bk-drop" [class.bk-drop--sobre]="arrastrando()" (click)="abrirSelector()">
+              <mat-icon>{{ arrastrando() ? 'file_download' : 'upload_file' }}</mat-icon>
+              <span><b>{{ arrastrando() ? 'Suelte aquí el extracto' : 'Elija o arrastre el extracto' }}</b>
+                <small>CSV, Excel, TXT u OFX tal como lo entrega el banco. Primero se muestra una vista previa: no se guarda nada hasta que pulse «Cargar».</small></span>
+            </button>
+          }
+          @if (errorPrevia()) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorPrevia() }}</span>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="leerPrevia()">Leer de nuevo</button></div>
+          }
+        </div>
+      </section>
+
+      <!-- ── Traer por API ─────────────────────────────────────────── -->
+      @if (c.modo === 'API') {
+        <section class="fin-card" aria-label="Traer movimientos del banco">
+          <div class="fin-card__cab"><h2><mat-icon>cloud_download</mat-icon> Traer movimientos del banco</h2></div>
+          <div class="fin-card__cuerpo ex-api">
+            @if (capacidades().movimientos) {
+              <p class="fin-ayuda">La cuenta está conectada por API ({{ c.proveedor || 'proveedor' }}): elija el rango y el sistema trae los movimientos directamente.</p>
+              <div class="bk-fila ex-rango">
+                <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="desde()" (change)="desde.set($any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="hasta()" (change)="hasta.set($any($event.target).value)" /></label>
+                <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="traerMovimientos()" [disabled]="sincronizando() || !desde() || !hasta()">
+                  <mat-icon>{{ sincronizando() ? 'hourglass_top' : 'cloud_download' }}</mat-icon> Traer movimientos</button>
+              </div>
+            } @else {
+              <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+                <span>El canal de esta cuenta no entrega movimientos{{ capacidades().descripcion ? ' (' + capacidades().descripcion + ')' : '' }}: cargue el extracto por archivo.</span></div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+
+    <!-- ── Vista previa ─────────────────────────────────────────────── -->
+    @if (leyendo()) {
+      <div class="fin-card ex-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+    }
+    @if (previa(); as p) {
+      <section class="fin-card" aria-label="Vista previa del extracto">
+        <div class="fin-card__cab ex-previa-cab">
+          <h2><mat-icon>preview</mat-icon> Vista previa <span class="fin-chip fin-chip--info">sin guardar</span></h2>
+          <div class="bk-fila">
+            <button type="button" class="fin-btn" (click)="limpiarArchivo()" [disabled]="cargandoArchivo()">Descartar</button>
+            <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="cargar()" [disabled]="cargandoArchivo() || !p.nuevas"
+                    [matTooltip]="p.nuevas ? 'Guarda los movimientos nuevos y genera sugerencias' : 'No hay movimientos nuevos: todo ya estaba cargado'">
+              <mat-icon>{{ cargandoArchivo() ? 'hourglass_top' : 'save' }}</mat-icon> Cargar {{ p.nuevas }} nuevo(s)</button>
+          </div>
+        </div>
+        <div class="fin-card__cuerpo ex-previa">
+          <div class="bk-datos">
+            <div><span>Formato</span><b>{{ p.formato || '—' }}</b></div>
+            <div><span>Período</span><b>{{ p.desde ? dia(p.desde) + ' – ' + dia(p.hasta) : '—' }}</b></div>
+            <div><span>Leídas</span><b>{{ p.leidas }}</b></div>
+            <div class="ex-dato--ok"><span>Nuevas</span><b>{{ p.nuevas }}</b></div>
+            <div><span>Ya cargadas</span><b>{{ p.repetidas }}</b></div>
+            <div [class.ex-dato--error]="p.errores.length"><span>Errores</span><b>{{ p.errores.length }}</b></div>
+            <div [class.ex-dato--warn]="p.advertencias.length"><span>Advertencias</span><b>{{ p.advertencias.length }}</b></div>
+            <div><span>Entradas nuevas</span><b class="fin-cifra">{{ pesos(totalesPrevia().entradas) }}</b></div>
+            <div><span>Salidas nuevas</span><b class="fin-cifra fin-neg">{{ pesos(totalesPrevia().salidas) }}</b></div>
+          </div>
+          @if (p.errores.length) {
+            <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon>
+              <div class="bk-flex"><b>{{ p.errores.length }} línea(s) no se pudieron leer y no se cargarán</b>
+                <ul class="bk-avisos">@for (x of p.errores; track $index) { <li>{{ x }}</li> }</ul></div></div>
+          }
+          @if (p.advertencias.length) {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon>
+              <div class="bk-flex"><b>Revise antes de cargar</b>
+                <ul class="bk-avisos">@for (x of p.advertencias; track $index) { <li>{{ x }}</li> }</ul></div></div>
+          }
+          @if (!p.nuevas && p.leidas) {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>Todos los movimientos de este archivo ya estaban cargados: no hay nada nuevo.</span></div>
+          }
+          <div class="bk-fila ex-filtro">
+            <label class="fin-check"><input type="checkbox" [checked]="soloNuevas()" (change)="soloNuevas.set($any($event.target).checked); pagina.set(0)" /> Ver solo los nuevos</label>
+            <span class="fin-mute">{{ movimientos().length }} movimiento(s){{ p.leidas > p.movimientos.length ? ' · se muestran los primeros ' + p.movimientos.length + ' de ' + p.leidas : '' }}</span>
+          </div>
+        </div>
+        <div class="fin-tabla-envoltura bk-tabla">
+          <table class="fin-tabla">
+            <thead><tr><th>Fecha</th><th>Descripción</th><th>Referencia</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Saldo</th><th>Estado</th></tr></thead>
+            <tbody>
+              @for (m of movimientosPagina(); track $index) {
+                <tr [class.bk-fila--atenuada]="!m.nueva">
+                  <td class="bk-nowrap">{{ dia(m.fecha) }}</td>
+                  <td>{{ m.descripcion || '—' }}</td>
+                  <td class="fin-mono">{{ m.referencia || '' }}</td>
+                  <td class="fin-cifra" [class.fin-neg]="m.valor < 0">{{ cifra(m.valor) }}</td>
+                  <td class="fin-cifra">{{ m.saldo === null ? '' : cifra(m.saldo) }}</td>
+                  <td>@if (m.nueva) { <span class="fin-chip fin-chip--ok">Nuevo</span> } @else { <span class="fin-chip">Ya cargado</span> }</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6"><div class="fin-vacio"><mat-icon>search_off</mat-icon><span>{{ soloNuevas() ? (p.nuevas ? 'Entre las primeras ' + p.movimientos.length + ' filas no hay nuevos: los ' + p.nuevas + ' nuevos están más adelante en el archivo.' : 'No hay movimientos nuevos.') : 'El archivo no trae movimientos.' }}</span></div></td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (paginas() > 1) {
+          <div class="bk-paginas">
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(-1)" [disabled]="pagina() === 0" aria-label="Página anterior"><mat-icon>chevron_left</mat-icon></button>
+            <span>Página {{ pagina() + 1 }} de {{ paginas() }}</span>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(1)" [disabled]="pagina() >= paginas() - 1" aria-label="Página siguiente"><mat-icon>chevron_right</mat-icon></button>
+          </div>
+        }
+      </section>
+    }
+  }
+</div>

@@ -1,0 +1,249 @@
+<div class="mc-pagina">
+  <app-comer-navegacion
+    titulo="Tablero de oficinas"
+    descripcion="Cómo está cada oficina: qué tiene, para cuántos días le alcanza, qué va en camino y quién necesita reposición."
+    [esComercializadora]="tablero()?.es_comercializadora ?? null" [guia]="guia">
+    <div acciones class="tsr-acciones">
+      <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon aria-hidden="true">refresh</mat-icon> Actualizar</button>
+      @if (esComercializadora()) {
+        <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/envios"><mat-icon aria-hidden="true">local_shipping</mat-icon> Preparar envío</a>
+      }
+    </div>
+  </app-comer-navegacion>
+
+  @if (cargando()) {
+    <p class="tsr-cargando">Cargando el tablero…</p>
+  } @else if (error()) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon aria-hidden="true">error</mat-icon><div><div class="titulo">{{ error() }}</div></div></div>
+  } @else if (tablero(); as t) {
+
+
+    @if (t.alertas.length) {
+      <section class="mc-seccion" aria-labelledby="tb-alertas" data-guia="tb-alertas">
+        <h2 id="tb-alertas"><mat-icon aria-hidden="true">notifications_active</mat-icon> Por reponer <span class="mc-cuenta">{{ t.alertas.length }}</span></h2>
+        <div class="tb-alertas">
+          @for (a of t.alertas; track a.id) {
+            <article class="tb-alerta" [class.agotado]="a.nivel === 'AGOTADO'">
+              <mat-icon aria-hidden="true">{{ a.nivel === 'AGOTADO' ? 'remove_shopping_cart' : 'production_quantity_limits' }}</mat-icon>
+              <div class="tb-alerta-texto">
+                <b>{{ nombreOficina().get(a.oficina_id) }}</b> · {{ a.articulo }}
+                <span>{{ a.nivel === 'AGOTADO' ? 'Se quedó sin unidades' : 'Quedan ' + a.stock + ' (mínimo ' + a.minimo + ')' }} · desde {{ fechaHora(a.abierta_en) }}</span>
+              </div>
+              @if (esComercializadora()) {
+                <button type="button" class="tsr-boton pequeno principal" (click)="reponer(a)">Reponer</button>
+              }
+            </article>
+          }
+        </div>
+      </section>
+    }
+
+    <div class="tsr-cifras tb-cifras" data-guia="tb-cifras">
+      <div class="tsr-cifra" [class.aviso]="t.resumen.oficinas_por_reponer > 0"><div class="valor">{{ t.resumen.oficinas_por_reponer }}</div><div class="etiqueta">oficinas por reponer</div></div>
+      <div class="tsr-cifra" [class.mala]="t.resumen.oficinas_con_agotados > 0"><div class="valor">{{ t.resumen.oficinas_con_agotados }}</div><div class="etiqueta">con algo agotado</div></div>
+      <div class="tsr-cifra"><div class="valor">{{ t.resumen.unidades_en_camino }}</div><div class="etiqueta">unidades en camino</div></div>
+      <div class="tsr-cifra buena"><div class="valor">{{ t.resumen.vendidas_hoy }}</div><div class="etiqueta">vendidas hoy · {{ pesos(t.resumen.valor_hoy) }}</div></div>
+      <div class="tsr-cifra"><div class="valor">{{ t.resumen.vendidas_7d }}</div><div class="etiqueta">últimos 7 días · {{ pesos(t.resumen.valor_7d) }}</div></div>
+    </div>
+
+    <div class="tb-vistas" data-guia="tb-vistas">
+      <div class="tb-conmutador" role="tablist" aria-label="Cómo ver el tablero">
+        <button type="button" role="tab" [attr.aria-selected]="vista() === 'oficinas'" [class.activo]="vista() === 'oficinas'" (click)="vista.set('oficinas')">
+          <mat-icon aria-hidden="true">apartment</mat-icon> Oficinas</button>
+        <button type="button" role="tab" [attr.aria-selected]="vista() === 'combos'" [class.activo]="vista() === 'combos'" (click)="vista.set('combos')">
+          <mat-icon aria-hidden="true">grid_view</mat-icon> Por combo</button>
+      </div>
+      <label class="tb-solo"><input type="checkbox" [ngModel]="soloPorReponer()" (ngModelChange)="soloPorReponer.set($event)"> Solo las que necesitan reposición</label>
+    </div>
+
+    @if (vista() === 'oficinas') {
+      <div class="tb-ofs" data-guia="tb-oficinas">
+        @for (k of tarjetas(); track k.fila.id) {
+          <article class="tb-of" [class]="'tb-of ' + k.estado">
+            <header class="tb-of-cab">
+              <div>
+                <span class="tb-of-semaforo"><span class="tb-of-luz" aria-hidden="true"></span>{{ k.textoEstado }}</span>
+                <h3>{{ k.fila.nombre }}</h3>
+              </div>
+              @if (k.alertas) { <span class="tb-of-alertas" [attr.aria-label]="k.alertas + ' alertas abiertas'"><mat-icon aria-hidden="true">notifications_active</mat-icon>{{ k.alertas }}</span> }
+            </header>
+
+            <div class="tb-of-cifra">
+              <b>{{ k.fila.stock_total }}</b><span>unidades en la oficina@if (k.fila.en_camino) { <em> · +{{ k.fila.en_camino }} en camino</em> }</span>
+            </div>
+
+            <div class="tb-estante" role="img" [attr.aria-label]="k.tramos.length ? 'Estantería: ' + k.tramos.length + ' artículos' : 'Estantería vacía'">
+              @for (t of k.tramos; track t.nombre) {
+                <span class="tb-tramo" [class]="'tb-tramo ' + t.nivel" [style.flex-basis.%]="t.ancho" [title]="t.nombre + ': ' + t.stock"></span>
+              } @empty { <span class="tb-tramo vacio"></span> }
+            </div>
+
+            <dl class="tb-of-datos">
+              <div><dt>Alcanza para</dt><dd>{{ k.dias || (k.fila.stock_total ? 'sin ventas en 7 días' : '—') }}</dd></div>
+              <div><dt>Ventas</dt><dd>{{ k.hoy }} hoy · {{ k.semana }} en 7 días</dd></div>
+              <div class="ancho"><dt>Último envío</dt>
+                <dd>@if (k.ultimo; as u) { <span class="com-mono">{{ u.numero }}</span> · {{ ESTADO_ULTIMO[u.estado] }} · <span [title]="fechaHora(u.enviado_en)">{{ haceCuanto(u.enviado_en) }}</span> }
+                    @else { Ninguno todavía }</dd></div>
+            </dl>
+
+            <footer class="tb-of-pie">
+              <button type="button" class="tsr-boton" (click)="verOficina(k.fila)"><mat-icon aria-hidden="true">timeline</mat-icon> Ver oficina</button>
+              @if (esComercializadora()) {
+                <button type="button" class="tsr-boton" [class.principal]="k.fila.por_reponer > 0" (click)="reponerOficina(k.fila)">
+                  <mat-icon aria-hidden="true">local_shipping</mat-icon> {{ k.fila.por_reponer > 0 ? 'Reponer' : (k.estado === 'nuevo' ? 'Primer envío' : 'Enviar') }}</button>
+              }
+            </footer>
+          </article>
+        } @empty {
+          <div class="mc-vacio"><mat-icon aria-hidden="true">check_circle</mat-icon><p><strong>Ninguna oficina necesita reposición ahora.</strong></p></div>
+        }
+      </div>
+    } @else {
+    @if (!columnas().length) {
+      <div class="mc-vacio">
+        <mat-icon aria-hidden="true">shopping_basket</mat-icon>
+        <p><strong>Todavía no hay combos de oficina.</strong></p>
+        <p>Crea los combos que mandas a las oficinas (aseo, 75, 120…) con su precio y su foto. Después aparecen aquí, oficina por oficina.</p>
+        @if (esComercializadora()) { <a class="tsr-boton principal" routerLink="/dashboard/comercializadora/catalogo">Crear combos</a> }
+      </div>
+    } @else {
+      <div class="tb-filtro">
+        <span class="mc-nota">Mínimo por defecto: {{ t.minimo_por_defecto }} (cada oficina puede tener el suyo). Toca una casilla para ver sus movimientos, cambiar el mínimo o ajustar.</span>
+      </div>
+
+      <!-- Escritorio: oficina × artículo -->
+      <div class="tsr-scroll tb-grilla">
+        <table class="tb-tabla">
+          <thead>
+            <tr>
+              <th scope="col" class="tb-esquina">Oficina</th>
+              @for (c of columnas(); track c.articulo_tipo + c.articulo_id) {
+                <th scope="col"><span class="tb-col">{{ c.nombre }}</span><span class="mc-nota">{{ pesos(c.precio) }}</span></th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (o of filas(); track o.id) {
+              <tr>
+                <th scope="row" class="tb-oficina">
+                  <b>{{ o.nombre }}</b>
+                  <span class="mc-nota">{{ o.stock_total }} en inventario{{ o.en_camino ? ' · +' + o.en_camino + ' en camino' : '' }}</span>
+                </th>
+                @for (col of columnas(); track col.articulo_tipo + col.articulo_id) {
+                  @let c = celda(o, col);
+                  <td>
+                    @if (c) {
+                      <button type="button" class="tb-celda" [class]="'tb-celda ' + c.nivel" (click)="abrir(o, c)"
+                              [attr.aria-label]="o.nombre + ', ' + c.nombre + ': ' + c.stock + ' unidades, mínimo ' + c.minimo">
+                        <span class="tb-num">{{ c.nivel === 'SIN_MOVIMIENTO' ? '—' : c.stock }}</span>
+                        <app-comer-nivel [stock]="c.stock" [minimo]="c.minimo" [nivel]="c.nivel" />
+                        <span class="tb-pie">
+                          @if (c.en_camino) { <span>+{{ c.en_camino }} en camino</span> }
+                          @if (c.vendidas_hoy) { <span>{{ c.vendidas_hoy }} hoy</span> }
+                        </span>
+                      </button>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Celular: una tarjeta por oficina -->
+      <div class="tb-tarjetas" data-guia="tb-tarjetas">
+        @for (o of filas(); track o.id) {
+          <article class="tb-tarjeta">
+            <header><b>{{ o.nombre }}</b>@if (o.por_reponer) { <span class="tsr-chip ambar">{{ o.por_reponer }} por reponer</span> }</header>
+            @for (c of o.articulos; track c.articulo_tipo + c.articulo_id) {
+              @if (c.nivel !== 'SIN_MOVIMIENTO' || c.en_camino) {
+                <button type="button" class="tb-fila" (click)="abrir(o, c)">
+                  <span class="tb-fila-nombre">{{ c.nombre }}</span>
+                  <app-comer-nivel [stock]="c.stock" [minimo]="c.minimo" [nivel]="c.nivel" />
+                  <b class="tb-num">{{ c.stock }}</b>
+                </button>
+              }
+            }
+          </article>
+        }
+      </div>
+    }
+    }
+
+    <details class="tb-como">
+      <summary>¿Cómo funciona el circuito?</summary>
+      <ol class="mc-pasos" aria-label="Cómo funciona" data-guia="tb-pasos">
+        <li class="mc-paso"><span class="num">1</span><span><strong>La comercializadora envía</strong><span>Elige la oficina y los combos. Queda «en camino».</span></span></li>
+        <li class="mc-paso"><span class="num">2</span><span><strong>La oficina recibe</strong><span>Cuenta lo que llegó y firma el acta. Entra a su inventario.</span></span></li>
+        <li class="mc-paso"><span class="num">3</span><span><strong>La oficina vende</strong><span>«Vendí 1» con un toque. El inventario baja solo.</span></span></li>
+        <li class="mc-paso"><span class="num">4</span><span><strong>Aviso para reponer</strong><span>Al llegar al mínimo, aviso a la campana y aparece aquí.</span></span></li>
+      </ol>
+    </details>
+  }
+</div>
+
+@if (detalle(); as d) {
+  <div class="mc-velo" (click)="cerrar()" aria-hidden="true"></div>
+  <aside class="mc-panel" role="dialog" aria-modal="true" [attr.aria-label]="d.celda.nombre + ' en ' + d.oficina.nombre">
+    <div class="mc-panel-cab">
+      <div><h2>{{ d.celda.nombre }}</h2><div class="sub">{{ d.oficina.nombre }} · {{ pesos(d.celda.precio) }}</div></div>
+      <button type="button" class="mc-cerrar" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </div>
+    <div class="mc-stock"><b>{{ d.celda.stock }}</b><span>en la oficina · mínimo {{ d.celda.minimo }}{{ d.celda.en_camino ? ' · +' + d.celda.en_camino + ' en camino' : '' }}</span></div>
+    <app-comer-nivel [stock]="d.celda.stock" [minimo]="d.celda.minimo" [nivel]="d.celda.nivel" />
+    @if (okDetalle()) { <p class="tsr-alerta ok" role="status">{{ okDetalle() }}</p> }
+    @if (errorDetalle()) { <p class="mc-error" role="alert">{{ errorDetalle() }}</p> }
+
+    @if (esComercializadora()) {
+      <section class="tsr-tarjeta">
+        <h2><mat-icon aria-hidden="true">flag</mat-icon> Mínimo para avisar</h2>
+        <p class="mc-nota">Cuando a la oficina le queden estas unidades o menos, la comercializadora recibe el aviso para reponer.</p>
+        <div class="mc-fila">
+          <label class="tsr-campo"><span>De {{ d.celda.nombre }} en {{ d.oficina.nombre }}</span>
+            <input type="number" min="0" max="9999" inputmode="numeric" [ngModel]="minimoNuevo()" (ngModelChange)="minimoNuevo.set(texto($event))"></label>
+          <button type="button" class="tsr-boton" (click)="guardarMinimo(false)" [disabled]="guardando()">Guardar</button>
+        </div>
+        <div class="mc-fila">
+          <label class="tsr-campo"><span>General de {{ d.oficina.nombre }} (vacío = {{ tablero()?.minimo_por_defecto }})</span>
+            <input type="number" min="0" max="9999" inputmode="numeric" [ngModel]="minimoGeneral()" (ngModelChange)="minimoGeneral.set(texto($event))"></label>
+          <button type="button" class="tsr-boton" (click)="guardarMinimo(true)" [disabled]="guardando()">Guardar</button>
+        </div>
+      </section>
+
+      <section class="tsr-tarjeta">
+        <h2><mat-icon aria-hidden="true">tune</mat-icon> Ajustar inventario</h2>
+        <p class="mc-nota">Para corregir después de un conteo físico, una pérdida o una devolución. Positivo suma, negativo resta. Queda registrado quién y por qué.</p>
+        <div class="mc-fila">
+          <label class="tsr-campo"><span>Unidades (+/−)</span>
+            <input type="number" inputmode="numeric" [ngModel]="ajusteCantidad()" (ngModelChange)="ajusteCantidad.set(texto($event))" placeholder="Ej. -2"></label>
+          <label class="tsr-campo"><span>Motivo</span>
+            <input type="text" maxlength="300" [ngModel]="ajusteMotivo()" (ngModelChange)="ajusteMotivo.set($event)" placeholder="Conteo físico del lunes"></label>
+        </div>
+        <div class="mc-pie"><button type="button" class="tsr-boton principal" (click)="ajustar()" [disabled]="guardando()">Ajustar</button></div>
+      </section>
+    }
+
+    <section>
+      <h3 class="tb-subtitulo">Últimos movimientos</h3>
+      @if (kardex(); as k) {
+        @if (!k.length) { <p class="mc-nota">Sin movimientos todavía.</p> }
+        <ul class="mc-kardex">
+          @for (m of k; track m.id) {
+            <li>
+              <span class="cant" [class.mas]="m.cantidad > 0" [class.menos]="m.cantidad < 0">{{ m.cantidad > 0 ? '+' : '' }}{{ m.cantidad }}</span>
+              <span>{{ MOVIMIENTO[m.movimiento] }}@if (m.referencia) { · <span class="com-mono">{{ m.referencia }}</span> }</span>
+              <span class="cuando">{{ fechaHora(m.en) }}</span>
+              <span class="detalle">{{ m.por }}@if (m.observacion) { · {{ m.observacion }} }</span>
+            </li>
+          }
+        </ul>
+      } @else { <p class="tsr-cargando">Cargando…</p> }
+    </section>
+  </aside>
+}
+
+@if (fichaOficina(); as f) {
+  <app-comer-ficha-oficina [fila]="f" [envios]="enviosPorOficina().get(f.id) ?? []" [esComercializadora]="esComercializadora()"
+    (cerrar)="fichaOficina.set(null)" (reponer)="reponerOficina($event)" (articulo)="abrirDesdeFicha($event)" />
+}

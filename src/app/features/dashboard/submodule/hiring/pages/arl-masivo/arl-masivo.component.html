@@ -1,0 +1,377 @@
+<div class="am-pagina">
+
+  <!-- ════════ Cabecera ════════ -->
+  <header class="am-hero">
+    <div class="am-hero-icono"><mat-icon>health_and_safety</mat-icon></div>
+    <div class="am-hero-textos">
+      <h1 class="am-hero-titulo">Carga masiva de certificados ARL</h1>
+      <p class="am-hero-sub">
+        Sube los certificados de afiliación que manda la ARL (uno por persona, un ZIP o un certificado con
+        varias personas), revisa a quién corresponde cada uno y confirma los datos. Cada certificado queda en
+        el expediente y en el paso ARL del proceso de la persona.
+      </p>
+    </div>
+    <a mat-stroked-button class="am-hero-accion" routerLink="/dashboard/hiring/examenes-masivos"
+       matTooltip="Ir a la carga masiva de exámenes médicos">
+      <mat-icon>medical_services</mat-icon> Carga masiva Exámenes médicos
+    </a>
+  </header>
+
+  <!-- ════════ 1. Archivos ════════ -->
+  <section class="am-bloque">
+    <header class="am-bloque-cabecera">
+      <span class="am-paso">1</span>
+      <h2 class="am-bloque-titulo">Certificados de la ARL</h2>
+      @if (lote(); as l) {
+        <span class="am-lote">Lote #{{ l.id }} · {{ filas().length }} persona(s)</span>
+      }
+    </header>
+
+    <p class="am-nota">
+      La <strong>cédula va en el nombre del archivo</strong> (por ejemplo <code>1122415324.pdf</code>,
+      <code>ARL 1122415324 JUAN PEREZ.pdf</code>).
+      <strong>Permiso por Protección Temporal (PPT):</strong> pon una <strong>X</strong> pegada delante del
+      número, por ejemplo <code>X975576.pdf</code>.
+      Se acepta un <strong>certificado con varias personas</strong>: si el nombre no trae la cédula de nadie
+      registrado (por ejemplo <code>Consolidado 20261117.pdf</code>), se toman las cédulas que aparecen en el
+      texto del PDF y se crea una fila por persona.
+      Máximo {{ TAM_MAX_TEXTO }} por PDF. Un ZIP se abre aquí mismo y se toman solo sus PDF.
+      Las personas <strong>ya contratadas sí entran</strong>: se actualiza el paso ARL, pero
+      <strong>no</strong> el % de cotización de su contrato (la fila avisa si no casan).
+      Cada PDF se coteja como en el paso ARL: si no muestra la cédula ni el nombre de la persona, se pide
+      una justificación para cargarlo.
+    </p>
+
+    <div class="am-fila-campos">
+      <label class="am-campo">
+        <span class="am-campo-etiqueta">ARL del lote (opcional)</span>
+        <select class="am-control" [disabled]="bloqueada() || !!lote()"
+                matTooltip="Se propone donde el certificado no dice la ARL"
+                (change)="arl.set($any($event.target).value)">
+          <option value="" [selected]="!arl()">—</option>
+          @for (o of ARLS; track o) { <option [value]="o" [selected]="o === arl()">{{ o }}</option> }
+        </select>
+      </label>
+    </div>
+
+    <input #inputArchivos type="file" class="am-oculto" multiple
+           accept="application/pdf,.pdf,.zip,application/zip,application/x-zip-compressed"
+           (change)="alSeleccionar($event)" />
+
+    <div class="am-dropzone"
+         [class.am-dropzone-activa]="arrastrando()"
+         [class.am-dropzone-bloqueada]="bloqueada()"
+         (dragover)="alArrastrarEncima($event)"
+         (dragleave)="alSalirArrastre($event)"
+         (drop)="alSoltar($event)"
+         (click)="!bloqueada() && inputArchivos.click()"
+         (keydown.enter)="!bloqueada() && inputArchivos.click()"
+         role="button" tabindex="0" aria-label="Elegir los PDF o el ZIP de certificados ARL">
+      @if (fase() === 'leyendo') {
+        <mat-icon class="am-dropzone-icono am-girando">autorenew</mat-icon>
+        <p class="am-dropzone-texto">
+          @if (leidos().total && leidos().hechos < leidos().total) {
+            Leyendo los certificados… {{ leidos().hechos }} de {{ leidos().total }}
+          } @else {
+            Buscando a cada persona…
+          }
+        </p>
+      } @else {
+        <mat-icon class="am-dropzone-icono">cloud_upload</mat-icon>
+        <p class="am-dropzone-texto">
+          Arrastra aquí los PDF o el ZIP, o <strong>haz clic para buscarlos</strong>
+        </p>
+        <p class="am-dropzone-ayuda">
+          {{ filas().length ? 'Se agregan al lote actual' : 'PDF o ZIP · máximo 500 archivos por lote' }}
+        </p>
+      }
+    </div>
+
+    @if (avisosLectura().length) {
+      <div class="am-aviso am-aviso-warn" role="status">
+        <mat-icon>warning_amber</mat-icon>
+        <div class="am-aviso-cuerpo">
+          <strong>Avisos de la lectura ({{ avisosLectura().length }}):</strong>
+          <ul>
+            @for (a of avisosLectura(); track $index) { <li>{{ a }}</li> }
+          </ul>
+        </div>
+        <button mat-icon-button type="button" (click)="limpiarAvisos()" matTooltip="Ocultar" aria-label="Ocultar avisos">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    }
+
+    @if (error()) {
+      <div class="am-aviso am-aviso-error" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <span>{{ error() }}</span>
+      </div>
+    }
+
+    @if (!filas().length && recientes().length) {
+      <details class="am-recientes">
+        <summary>Lotes recientes ({{ recientes().length }})</summary>
+        <ul>
+          @for (r of recientes(); track r.id) {
+            <li>
+              <strong>#{{ r.id }}</strong>
+              · {{ r.created_at | date:'dd/MM/yyyy HH:mm' }}
+              · {{ r.creado_por || '—' }}
+              @if (r.arl) { · {{ r.arl }} }
+              · {{ r.subidos }}/{{ r.total }} subidos
+              @if (r.fallidos) { · <span class="am-rojo">{{ r.fallidos }} con error</span> }
+            </li>
+          }
+        </ul>
+      </details>
+    }
+  </section>
+
+  <!-- ════════ 2. Revisión ════════ -->
+  @if (filas().length) {
+    <section class="am-bloque">
+      <header class="am-bloque-cabecera">
+        <span class="am-paso">2</span>
+        <h2 class="am-bloque-titulo">Revisa los datos de la afiliación</h2>
+      </header>
+
+      <div class="am-kpis">
+        <span class="am-kpi am-kpi-ok"><mat-icon>task_alt</mat-icon> {{ porSubir().length - incompletas().length }} listas</span>
+        <span class="am-kpi am-kpi-warn"><mat-icon>edit_note</mat-icon> {{ incompletas().length }} por completar</span>
+        @if (conFechaDistinta()) {
+          <span class="am-kpi am-kpi-warn"><mat-icon>event_busy</mat-icon> {{ conFechaDistinta() }} con fecha ≠ ingreso</span>
+        }
+        <span class="am-kpi am-kpi-danger"><mat-icon>person_off</mat-icon> {{ sinCruce() }} sin cruzar</span>
+        <span class="am-kpi am-kpi-info"><mat-icon>cloud_done</mat-icon> {{ subidas() }} subidas</span>
+        @if (fallidas()) {
+          <span class="am-kpi am-kpi-danger"><mat-icon>cloud_off</mat-icon> {{ fallidas() }} con error</span>
+        }
+      </div>
+
+      <p class="am-nota">
+        Los datos se <strong>proponen leyendo el PDF</strong>; revísalos. Si el certificado no trae clase de
+        riesgo ni porcentaje, se toman los del <strong>cargo de la remisión</strong>. Si la fecha de inicio no es la
+        de ingreso solo se avisa: la carga sigue, pero <strong>no se podrá contratar</strong> hasta que coincidan.
+        Las filas en rojo no se cruzaron con un proceso: corrige la cédula si se leyó mal o quítalas.
+      </p>
+
+      <app-tabla-estandar
+        id="hiring-arl-masivo"
+        titulo="ARL masivo"
+        modulo="Selección y Contratación"
+        [datos]="filas()"
+        [columnas]="columnas"
+        [filaId]="idFila"
+        [filaClase]="claseFila"
+        [accionesMasivas]="acciones"
+        [filasPorPagina]="100"
+        [cargando]="fase() === 'leyendo'"
+        vacio="Sin certificados en el lote">
+
+        <div tablaHerramientas class="am-herramientas">
+          <select class="am-control am-control-chico"
+                  [disabled]="bloqueada()" aria-label="ARL para todas"
+                  (change)="arlParaTodas.set($any($event.target).value)">
+            <option value="" [selected]="!arlParaTodas()">ARL para todas…</option>
+            @for (o of ARLS; track o) { <option [value]="o" [selected]="o === arlParaTodas()">{{ o }}</option> }
+          </select>
+          <input class="am-control am-control-chico" type="date" [value]="fechaParaTodas()"
+                 [disabled]="bloqueada()" aria-label="Fecha de inicio de afiliación para todas"
+                 (change)="fechaParaTodas.set($any($event.target).value)" />
+          <select class="am-control am-control-chico"
+                  [disabled]="bloqueada()" aria-label="Tipo de cotizante para todas"
+                  (change)="tipoParaTodas.set($any($event.target).value)">
+            <option value="" [selected]="!tipoParaTodas()">Tipo cotizante para todas…</option>
+            @for (o of TIPOS; track o.valor) {
+              <option [value]="o.valor" [selected]="o.valor === tipoParaTodas()">{{ o.etiqueta }}</option>
+            }
+          </select>
+          <button mat-stroked-button type="button"
+                  [disabled]="bloqueada() || (!arlParaTodas() && !fechaParaTodas() && !tipoParaTodas())"
+                  (click)="aplicarATodas()" matTooltip="Solo donde aún no hay dato: no pisa lo leído del PDF ni lo ya escrito">
+            <mat-icon>done_all</mat-icon> Aplicar a las vacías
+          </button>
+        </div>
+
+        <ng-template tablaCelda="cedula" let-f>
+          @if (corregible(f)) {
+            <input class="am-control am-control-cedula" type="text" inputmode="text"
+                   [value]="f.cedula ?? ''" placeholder="Cédula" [disabled]="f.corrigiendo"
+                   matTooltip="Escribe la cédula y pulsa Enter para volver a cruzar (PPT: con la X delante)"
+                   (keydown.enter)="corregirCedula(f, $any($event.target).value)"
+                   (change)="corregirCedula(f, $any($event.target).value)" />
+          } @else {
+            <span class="am-cedula">{{ f.cedula || '—' }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="archivo" let-f>
+          <span class="am-archivo" [title]="f.archivo">
+            <mat-icon>picture_as_pdf</mat-icon>
+            <span class="am-archivo-nombre">{{ f.archivo }}</span>
+            <span class="am-archivo-tam">{{ tamanoLegible(f.tamano) }}</span>
+            @if (f.consolidado) {
+              <span class="am-chip" matTooltip="El certificado lista a varias personas: una fila por cédula">Varias</span>
+            }
+          </span>
+        </ng-template>
+
+        <ng-template tablaCelda="detalle" let-f>
+          @if (f.error) {
+            <span class="am-rojo">Error al subir: {{ f.error }}</span>
+          } @else {
+            <div class="am-detalle">
+              @if (f.mensaje) { <span>{{ f.mensaje }}</span> }
+              @for (a of avisosFila(f); track $index) {
+                <span class="am-detalle-aviso"><mat-icon>warning_amber</mat-icon>{{ a }}</span>
+              }
+              @if (!f.mensaje && !avisosFila(f).length) { <span class="am-tenue">—</span> }
+            </div>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="arl" let-f>
+          @if (editable(f)) {
+            <select class="am-control" [class.am-control-falta]="!f.arl_nombre"
+                    [attr.aria-label]="'ARL de ' + (f.nombre || f.archivo)"
+                    (change)="cambiarArl(f, $any($event.target).value)">
+              <option value="" [selected]="!f.arl_nombre">Elegir…</option>
+              @for (o of ARLS; track o) { <option [value]="o" [selected]="o === f.arl_nombre">{{ o }}</option> }
+              @if (f.arl_nombre && !ARLS.includes(f.arl_nombre)) {
+                <option [value]="f.arl_nombre" selected>{{ f.arl_nombre }}</option>
+              }
+            </select>
+          } @else {
+            <span>{{ f.arl_nombre || '—' }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="fecha" let-f>
+          @if (editable(f)) {
+            <input class="am-control" type="date" [value]="f.fecha_inicio_afiliacion ?? ''"
+                   [class.am-control-falta]="!f.fecha_inicio_afiliacion"
+                   [class.am-control-aviso]="!!avisoFechaIngreso(f.fecha_inicio_afiliacion, f.fecha_ingreso)"
+                   [matTooltip]="f.fecha_ingreso ? 'Fecha de ingreso: ' + fechaCorta(f.fecha_ingreso) : ''"
+                   (change)="cambiarFecha(f, $any($event.target).value)" />
+          } @else {
+            <span>{{ fechaCorta(f.fecha_inicio_afiliacion) }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="tipo" let-f>
+          @if (editable(f)) {
+            <select class="am-control" [class.am-control-falta]="!f.tipo_cotizante"
+                    [attr.aria-label]="'Tipo de cotizante de ' + (f.nombre || f.archivo)"
+                    (change)="cambiarTipo(f, $any($event.target).value)">
+              <option value="" [selected]="!f.tipo_cotizante">Elegir…</option>
+              @for (o of TIPOS; track o.valor) {
+                <option [value]="o.valor" [selected]="o.valor === f.tipo_cotizante">{{ o.etiqueta }}</option>
+              }
+            </select>
+          } @else {
+            <span>{{ f.tipo_cotizante || '—' }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="clase" let-f>
+          @if (editable(f)) {
+            <select class="am-control" [attr.aria-label]="'Clase de riesgo de ' + (f.nombre || f.archivo)"
+                    [matTooltip]="f.origen_clase === 'CARGO' ? 'Del cargo de la remisión' : ''"
+                    (change)="cambiarClase(f, $any($event.target).value)">
+              <option value="" [selected]="f.clase_riesgo == null">—</option>
+              @for (c of CLASES; track c) {
+                <option [value]="c" [selected]="c === f.clase_riesgo">{{ claseRomana(c) }}</option>
+              }
+            </select>
+          } @else {
+            <span>{{ claseRomana(f.clase_riesgo) || '—' }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaCelda="porcentaje" let-f>
+          @if (editable(f)) {
+            <input class="am-control am-control-pct" type="text" inputmode="decimal"
+                   [value]="f.porcentaje_cotizacion ?? ''" placeholder="%"
+                   [attr.aria-label]="'Porcentaje de cotización de ' + (f.nombre || f.archivo)"
+                   (change)="cambiarPorcentaje(f, $any($event.target).value)" />
+          } @else {
+            <span>{{ porcentajeTexto(f.porcentaje_cotizacion) }}</span>
+          }
+        </ng-template>
+
+        <ng-template tablaAcciones let-f>
+          <button mat-icon-button type="button" (click)="verPdf(f)" [disabled]="!f.archivoLocal"
+                  matTooltip="Ver el PDF" aria-label="Ver el PDF">
+            <mat-icon>visibility</mat-icon>
+          </button>
+          @if (f.estado_carga !== 'SUBIDO') {
+            @if (f.excluida) {
+              <button mat-icon-button type="button" (click)="incluir(f)" [disabled]="bloqueada()"
+                      matTooltip="Volver a incluir" aria-label="Volver a incluir">
+                <mat-icon>add_circle_outline</mat-icon>
+              </button>
+            } @else {
+              <button mat-icon-button type="button" (click)="excluir(f)" [disabled]="bloqueada()"
+                      matTooltip="Quitar del lote" aria-label="Quitar del lote">
+                <mat-icon>remove_circle_outline</mat-icon>
+              </button>
+            }
+          }
+        </ng-template>
+      </app-tabla-estandar>
+    </section>
+
+    <!-- ════════ 3. Subida ════════ -->
+    <section class="am-bloque">
+      <header class="am-bloque-cabecera">
+        <span class="am-paso">3</span>
+        <h2 class="am-bloque-titulo">Confirma y sube</h2>
+      </header>
+
+      @if (fase() === 'subiendo' || fase() === 'fin') {
+        <div class="am-progreso" aria-live="polite">
+          <div class="am-progreso-texto">
+            <span>{{ progreso().hechos }} de {{ progreso().total }} procesados</span>
+            <span>{{ pct() }}%</span>
+          </div>
+          <mat-progress-bar mode="determinate" [value]="pct()"></mat-progress-bar>
+        </div>
+      }
+
+      @if (fase() === 'fin') {
+        <div class="am-aviso" [class.am-aviso-ok]="!fallidas()" [class.am-aviso-warn]="fallidas()">
+          <mat-icon>{{ fallidas() ? 'warning_amber' : 'task_alt' }}</mat-icon>
+          <span>
+            Subidos: <strong>{{ subidas() }}</strong>
+            @if (fallidas()) { · Con error: <strong>{{ fallidas() }}</strong> (el motivo está en la columna Detalle) }
+            @if (deteniendo()) { · Se detuvo antes de terminar. }
+          </span>
+        </div>
+      }
+
+      <div class="am-acciones">
+        @if (fase() === 'subiendo') {
+          <button mat-stroked-button type="button" (click)="detenerSubida()" [disabled]="deteniendo()">
+            <mat-icon>stop_circle</mat-icon> {{ deteniendo() ? 'Deteniendo…' : 'Detener tras esta tanda' }}
+          </button>
+        } @else {
+          <button mat-stroked-button type="button" (click)="nuevoLote()">
+            <mat-icon>restart_alt</mat-icon> Empezar otro lote
+          </button>
+          @if (fallidas()) {
+            <button mat-stroked-button type="button" (click)="reintentarFallidas()">
+              <mat-icon>replay</mat-icon> Reintentar las {{ fallidas() }} con error
+            </button>
+          }
+          <button mat-flat-button type="button" class="am-btn-subir"
+                  [disabled]="bloqueada() || !porSubir().length"
+                  (click)="subir()">
+            <mat-icon>cloud_upload</mat-icon>
+            Subir {{ porSubir().length }} certificado(s)
+          </button>
+        }
+      </div>
+    </section>
+  }
+</div>

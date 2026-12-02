@@ -1,86 +1,87 @@
-<div class="dash">
-  <!-- Header -->
-  <div class="dash-header">
-    <div class="header-left">
-      <mat-icon class="header-icon">account_balance</mat-icon>
-      <div>
-        <h1>Contabilidad</h1>
-        <p>Panel de análisis de nómina y contabilidad</p>
-      </div>
+<div class="fin-pagina dash">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>folder_open</mat-icon> Nómina (archivos)</div>
+      <h1>Archivos de nómina</h1>
+      <p>Indicadores del consolidado de nómina cargado desde Excel: empleados, salarios, movimientos por mes, cuentas y centros de costo.</p>
     </div>
-    <div class="header-actions">
-      <button mat-raised-button class="btn-action" (click)="irACarga()">
-        <mat-icon>cloud_upload</mat-icon> Cargar
-      </button>
-      <button mat-raised-button class="btn-action" (click)="irAAnalisis()">
-        <mat-icon>analytics</mat-icon> Análisis
-      </button>
-      <button mat-icon-button matTooltip="Actualizar" (click)="cargarDatos()">
-        <mat-icon>refresh</mat-icon>
-      </button>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarDatos()" [disabled]="loading()"
+              matTooltip="Actualizar" aria-label="Actualizar los indicadores"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="irAAnalisis()"><mat-icon>query_stats</mat-icon> Análisis de nómina</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="irACarga()"><mat-icon>upload_file</mat-icon> Cargar quincenas</button>
     </div>
   </div>
 
   @if (loading()) {
-    <div class="loading"><mat-spinner diameter="48"></mat-spinner><p>Cargando indicadores...</p></div>
+    <section class="fin-card dash-esq" aria-busy="true" aria-label="Cargando indicadores">
+      @for (i of [1, 2, 3, 4]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 2 ? 100 : 70"></div> }
+    </section>
+  } @else if (error()) {
+    <div class="fin-aviso fin-aviso--warn" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <span class="dash-flex">{{ error() }} Los demás módulos de Contabilidad siguen funcionando; intente de nuevo en unos minutos.</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarDatos()">Reintentar</button>
+    </div>
   } @else if (!hasData()) {
-    <mat-card class="empty-card">
-      <mat-icon>cloud_upload</mat-icon>
-      <h3>No hay datos cargados</h3>
-      <p>Importa el consolidado general para ver el análisis completo</p>
-      <button mat-raised-button class="btn-primary" (click)="irACarga()">
-        <mat-icon>upload_file</mat-icon> Cargar información
-      </button>
-    </mat-card>
+    <section class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>folder_open</mat-icon>
+        <h3>Aún no hay archivos de nómina cargados</h3>
+        <p>Cargue el consolidado de quincenas para ver aquí los indicadores.</p>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="irACarga()"><mat-icon>upload_file</mat-icon> Cargar quincenas</button>
+      </div>
+    </section>
   } @else {
     <!-- ═══════ KPIs PRINCIPALES ═══════ -->
     <div class="kpi-row">
-      <mat-card class="kpi">
+      <section class="fin-card kpi">
         <div class="kpi-icon bg-blue"><mat-icon>people</mat-icon></div>
         <div class="kpi-data">
           <span class="kpi-val">{{ formatNumber(analisis()!.kpis.empleados_unicos) }}</span>
-          <span class="kpi-lbl">Empleados Únicos</span>
+          <span class="kpi-lbl">Empleados únicos</span>
         </div>
-      </mat-card>
-      <mat-card class="kpi">
+      </section>
+      <section class="fin-card kpi">
         <div class="kpi-icon bg-green"><mat-icon>payments</mat-icon></div>
         <div class="kpi-data">
           <span class="kpi-val">{{ formatCurrency(analisis()!.kpis.total_salarios) }}</span>
-          <span class="kpi-lbl">Total Salarios</span>
+          <span class="kpi-lbl">Total salarios</span>
         </div>
-      </mat-card>
-      <mat-card class="kpi">
+      </section>
+      <section class="fin-card kpi">
         <div class="kpi-icon bg-purple"><mat-icon>table_rows</mat-icon></div>
         <div class="kpi-data">
           <span class="kpi-val">{{ formatNumber(analisis()!.kpis.total_registros) }}</span>
-          <span class="kpi-lbl">Total Registros</span>
+          <span class="kpi-lbl">Total registros</span>
         </div>
-      </mat-card>
-      <mat-card class="kpi">
+      </section>
+      <section class="fin-card kpi">
         <div class="kpi-icon bg-orange"><mat-icon>description</mat-icon></div>
         <div class="kpi-data">
           <span class="kpi-val">{{ analisis()!.kpis.total_hojas }}</span>
-          <span class="kpi-lbl">Hojas Procesadas</span>
+          <span class="kpi-lbl">Hojas procesadas</span>
         </div>
-      </mat-card>
-      <mat-card class="kpi">
+      </section>
+      <section class="fin-card kpi">
         <div class="kpi-icon bg-red"><mat-icon>card_giftcard</mat-icon></div>
         <div class="kpi-data">
           <span class="kpi-val">{{ formatCurrency(analisis()!.bonificaciones.monto_total) }}</span>
           <span class="kpi-lbl">Bonificaciones</span>
           <span class="kpi-sub">{{ formatNumber(analisis()!.bonificaciones.total_personas) }} personas</span>
         </div>
-      </mat-card>
+      </section>
     </div>
 
     <!-- ═══════ GRÁFICA: MOVIMIENTOS POR MES (barras) ═══════ -->
-    <mat-card class="chart-card full">
+    <section class="fin-card chart-card full">
       <div class="chart-header">
         <mat-icon>bar_chart</mat-icon>
-        <h3>Movimientos Contables por Mes</h3>
+        <h3>Movimientos contables por mes</h3>
         <span class="chart-sub">Débitos mensuales (fuente: hoja MOV)</span>
       </div>
-      <mat-divider></mat-divider>
+      
       <div class="chart-body">
         <div class="bar-chart-h">
           @for (m of analisis()!.mov_por_mes; track m.mes) {
@@ -97,16 +98,16 @@
           }
         </div>
       </div>
-    </mat-card>
+    </section>
 
     <div class="grid-2">
       <!-- ═══════ TOP CUENTAS CONTABLES ═══════ -->
-      <mat-card class="chart-card">
+      <section class="fin-card chart-card">
         <div class="chart-header">
           <mat-icon>account_tree</mat-icon>
-          <h3>Top Cuentas Contables</h3>
+          <h3>Cuentas contables principales</h3>
         </div>
-        <mat-divider></mat-divider>
+        
         <div class="chart-body">
           @for (c of analisis()!.top_cuentas; track c.cuenta; let i = $index) {
             <div class="rank-item">
@@ -124,15 +125,15 @@
             </div>
           }
         </div>
-      </mat-card>
+      </section>
 
       <!-- ═══════ CENTROS DE COSTO ═══════ -->
-      <mat-card class="chart-card">
+      <section class="fin-card chart-card">
         <div class="chart-header">
           <mat-icon>location_city</mat-icon>
-          <h3>Distribución por Centro de Costo</h3>
+          <h3>Distribución por centro de costo</h3>
         </div>
-        <mat-divider></mat-divider>
+        
         <div class="chart-body">
           @for (c of analisis()!.top_centros_costo; track c.centro; let i = $index) {
             <div class="rank-item">
@@ -150,18 +151,18 @@
             </div>
           }
         </div>
-      </mat-card>
+      </section>
     </div>
 
     <div class="grid-2">
       <!-- ═══════ DISTRIBUCIÓN SALARIAL (donut CSS) ═══════ -->
-      <mat-card class="chart-card">
+      <section class="fin-card chart-card">
         <div class="chart-header">
           <mat-icon>donut_large</mat-icon>
-          <h3>Distribución Salarial</h3>
+          <h3>Distribución salarial</h3>
           <span class="chart-sub">Rangos de salario (fuente: hoja NM)</span>
         </div>
-        <mat-divider></mat-divider>
+        
         <div class="chart-body donut-layout">
           <div class="donut-container">
             <svg viewBox="0 0 120 120" class="donut-svg">
@@ -190,16 +191,16 @@
             }
           </div>
         </div>
-      </mat-card>
+      </section>
 
       <!-- ═══════ TOP LIQUIDACIONES ═══════ -->
-      <mat-card class="chart-card">
+      <section class="fin-card chart-card">
         <div class="chart-header">
           <mat-icon>assignment_return</mat-icon>
-          <h3>Liquidaciones por Quincena</h3>
-          <span class="chart-sub">Top periodos con más liquidaciones</span>
+          <h3>Liquidaciones por quincena</h3>
+          <span class="chart-sub">Períodos con más liquidaciones</span>
         </div>
-        <mat-divider></mat-divider>
+        
         <div class="chart-body">
           @for (l of analisis()!.liquidaciones_por_tipo; track l.tipo; let i = $index) {
             <div class="lq-item">
@@ -216,17 +217,17 @@
             </div>
           }
         </div>
-      </mat-card>
+      </section>
     </div>
 
     <!-- ═══════ CONCEPTOS DE NÓMINA (tabla resumen) ═══════ -->
-    <mat-card class="chart-card full">
+    <section class="fin-card chart-card full">
       <div class="chart-header">
         <mat-icon>category</mat-icon>
-        <h3>Resumen por Concepto de Nómina</h3>
+        <h3>Resumen por concepto de nómina</h3>
         <span class="chart-sub">Todas las hojas del consolidado</span>
       </div>
-      <mat-divider></mat-divider>
+      
       <div class="chart-body">
         <div class="concept-grid">
           @for (c of analisis()!.conceptos; track c.hoja) {
@@ -247,6 +248,6 @@
           }
         </div>
       </div>
-    </mat-card>
+    </section>
   }
 </div>

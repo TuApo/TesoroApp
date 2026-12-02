@@ -1,0 +1,401 @@
+<div class="fin-pagina fx">
+  @if (cargando() && !doc()) {
+    <div class="fin-card fx-cargando" aria-busy="true">
+      <div class="fin-esqueleto" style="width: 30%; height: 22px"></div>
+      <div class="fin-esqueleto" style="width: 60%"></div>
+      <div class="fin-esqueleto fx-esq-hoja"></div>
+    </div>
+  } @else if (error()) {
+    <div class="fin-card">
+      <div class="fin-vacio">
+        <mat-icon>receipt</mat-icon>
+        <h3>{{ error() }}</h3>
+        <p>Puede que el documento sea de otra empresa o que el enlace esté incompleto.</p>
+        <div class="fx-fila-botones">
+          <button type="button" class="fin-btn" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/facturacion/documentos">Ir a documentos</a>
+        </div>
+      </div>
+    </div>
+  } @else if (doc(); as d) {
+    <!-- ── Encabezado ──────────────────────────────────────────────────── -->
+    <header class="fin-encabezado fx-no-imprimir">
+      <div class="fx-titulo">
+        <div class="fin-miga">
+          <a class="fx-miga" routerLink="/dashboard/contabilidad/facturacion">Facturación electrónica</a>
+          <mat-icon>chevron_right</mat-icon>
+          <a class="fx-miga" routerLink="/dashboard/contabilidad/facturacion/documentos">Documentos</a>
+          <mat-icon>chevron_right</mat-icon> {{ tipo().texto }}
+        </div>
+        <h1>
+          <span class="fin-mono fx-numero">{{ d.numero ?? 'Borrador' }}</span>
+          <span [class]="chipEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+          @if (admiteRadian(d)) { <span [class]="chipRadian(d.radian_estado)">{{ textoRadian(d.radian_estado) }}</span> }
+          @if (d.modo === 'SIMULADO' || d.ambiente !== 'PRODUCCION') { <span class="fin-chip fin-chip--warn" matTooltip="Sin validez ante la DIAN">{{ textoModo(d.modo) }} · {{ textoAmbiente(d.ambiente) }}</span> }
+        </h1>
+        <p>{{ tipo().titulo }} para
+          <button type="button" class="fin-enlace" (click)="tercero()">{{ d.cliente.nombre }}</button> por <strong>{{ pesos(d.total, { decimales: true }) }}</strong>.</p>
+      </div>
+      <div class="fin-encabezado__acciones">
+        @if (esBorrador(d.estado)) {
+          @if (!d.numero && descartable(d)) {
+            <button type="button" class="fin-btn fin-btn--peligro" (click)="descartar()" [disabled]="ocupado()"><mat-icon>delete_outline</mat-icon> Descartar</button>
+          }
+          <button type="button" class="fin-btn" (click)="editar()"><mat-icon>edit</mat-icon> Editar</button>
+          @if (transcribible(d)) {
+            <button type="button" class="fin-btn" (click)="transcribir()" [disabled]="ocupado()"
+                    matTooltip="Se expidió en papel durante un inconveniente tecnológico del facturador: se transcribe con su número de contingencia (anexo §12.1)"><mat-icon>edit_note</mat-icon> Transcribir papel</button>
+          }
+          <button type="button" class="fin-btn fin-btn--primario" (click)="emitir()" [disabled]="ocupado()">
+            <mat-icon>{{ d.numero ? 'replay' : 'send' }}</mat-icon> {{ d.numero ? 'Reenviar' : 'Emitir' }}</button>
+        } @else if (d.estado === 'RECHAZADO_DIAN') {
+          <button type="button" class="fin-btn" (click)="emitir()" [disabled]="ocupado()"><mat-icon>replay</mat-icon> Reenviar sin cambios</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="editar()"><mat-icon>build</mat-icon> Corregir</button>
+        } @else if (emitible(d.estado)) {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="emitir()" [disabled]="ocupado()"><mat-icon>replay</mat-icon> Reintentar emisión</button>
+        }
+        @if (d.numero && descartable(d)) {
+          <button type="button" class="fin-btn fin-btn--peligro" [title]="d.sin_salida ?? ''" (click)="descartar()" [disabled]="ocupado()"><mat-icon>delete</mat-icon> Descartar</button>
+        }
+        @if (entregable(d.estado)) {
+          <button type="button" class="fin-btn" (click)="entregar()"><mat-icon>forward_to_inbox</mat-icon> {{ d.estado === 'ENTREGADO_CLIENTE' ? 'Entregar de nuevo' : 'Entregar' }}</button>
+        }
+        @if (admiteNotaCredito(d)) {
+          <button type="button" class="fin-btn fin-btn--peligro" (click)="ncAbierta.set(true)"><mat-icon>assignment_return</mat-icon> Nota crédito</button>
+        }
+        @if (esNomina()) {
+          <button type="button" class="fin-btn" (click)="verAnexo()"><mat-icon>groups</mat-icon> Anexo{{ anexo() ? ' (' + anexo()!.trabajadores + ')' : '' }}</button>
+        }
+        @if (d.tipo === 'FACTURA') {
+          <button type="button" class="fin-btn fin-btn--icono" (click)="duplicar()" matTooltip="Duplicar como factura nueva" aria-label="Duplicar como factura nueva"><mat-icon>content_copy</mat-icon></button>
+        }
+        @if (d.cufe_cude) {
+          <button type="button" class="fin-btn fin-btn--icono" (click)="xml()" matTooltip="Descargar XML (UBL 2.1)" aria-label="Descargar XML"><mat-icon>code</mat-icon></button>
+        }
+        <button type="button" class="fin-btn fin-btn--icono" (click)="imprimir()" matTooltip="Imprimir la representación gráfica" aria-label="Imprimir"><mat-icon>print</mat-icon></button>
+      </div>
+    </header>
+
+    @if (rechazo().length) {
+      <div class="fin-aviso fin-aviso--error fx-no-imprimir">
+        <mat-icon>gpp_bad</mat-icon>
+        <div class="fx-aviso-txt">
+          <strong>Rechazado por el canal. Conserva su número: «Corregir» lo abre en el editor; al guardar vuelve a borrador y se reenvía con el mismo número.</strong>
+          @for (r of rechazo(); track r.codigo) {
+            <span><code>{{ r.codigo }}</code> {{ r.texto }}</span>
+            @if (r.accion) { <small>→ {{ r.accion }}</small> }
+          }
+        </div>
+      </div>
+    }
+    @if (d.estado === 'EN_CONTINGENCIA') {
+      <div class="fin-aviso fin-aviso--warn fx-no-imprimir"><mat-icon>cloud_off</mat-icon>
+        <span>En contingencia: {{ ultimaContingencia()?.detalle ?? 'el canal no respondió' }}. Conserva su número y su CUFE; reintente cuando el canal esté disponible.</span></div>
+    }
+    @if (esBorrador(d.estado) && d.numero) {
+      <div class="fin-aviso fin-aviso--info fx-no-imprimir"><mat-icon>build</mat-icon>
+        <span>Corrección de un documento rechazado: conserva el número {{ d.numero }}. «Reenviar» lo transmite de nuevo con ese número.</span></div>
+    }
+    @if (d.estado === 'DESCARTADO') {
+      <div class="fin-aviso fin-aviso--info fx-no-imprimir"><mat-icon>delete</mat-icon>
+        <span>Borrador descartado: no consumió número y ya no aparece en la lista. Queda en la bitácora.</span></div>
+    }
+    @if (d.estado === 'ANULADO_NC') {
+      <div class="fin-aviso fin-aviso--info fx-no-imprimir"><mat-icon>block</mat-icon>
+        <span>Anulada con nota crédito: sus efectos contables se revierten con la nota. El documento original no se modifica.</span></div>
+    }
+
+    @if (hallazgos(); as hs) {
+      @if (hs.length) {
+        <div [class]="'fin-aviso fx-no-imprimir ' + (hs.some(esError) ? 'fin-aviso--error' : 'fin-aviso--warn')">
+          <mat-icon>{{ hs.some(esError) ? 'block' : 'warning' }}</mat-icon>
+          <div class="fx-aviso-txt">
+            <strong>{{ hs.some(esError) ? 'Todavía no se puede emitir:' : 'Revise antes de emitir:' }}</strong>
+            @for (h of hs; track h.codigo + h.mensaje) {
+              <span>{{ h.mensaje }}
+                @if (h.codigo === 'AIU_PENDIENTE') { <button type="button" class="fin-enlace" (click)="irParametroAiu()">Ver el parámetro →</button> }
+              </span>
+            }
+          </div>
+        </div>
+      }
+    }
+
+    <div class="fx-cuerpo">
+      <!-- ══ Documento + línea de tiempo ═════════════════════════════════ -->
+      <div class="fx-principal">
+        @if (vista(); as v) {
+          <app-fin-fe-representacion [vista]="v" [empresa]="ctx.empresa()" />
+        }
+
+        <section class="fin-card fx-no-imprimir">
+          <div class="fin-card__cab"><h2><mat-icon>timeline</mat-icon> Línea de tiempo</h2></div>
+          <ol class="fx-linea">
+            @for (p of linea(); track p.clave + ($index)) {
+              <li [class]="'fx-paso fx-paso--' + p.estado">
+                <span class="fx-paso__punto"><mat-icon>{{ p.estado === 'pendiente' ? 'radio_button_unchecked' : p.icono }}</mat-icon></span>
+                <div class="fx-paso__txt">
+                  <div class="fx-paso__cab">
+                    <strong>{{ p.titulo }}@if (p.veces && p.veces > 1) { <span class="fin-mute"> ({{ p.veces }} veces)</span> }</strong>
+                    @if (p.fecha) { <span class="fin-mute fx-paso__fecha">{{ fechaHora(p.fecha) }}</span> }
+                    @else { <span class="fin-chip">Pendiente</span> }
+                  </div>
+                  @if (p.detalle) { <span class="fx-paso__det">{{ p.detalle }}</span> }
+                  @if (p.actor) { <small class="fin-mute">{{ p.actor }}</small> }
+                  @if (p.asiento) { <button type="button" class="fin-enlace fx-paso__link" (click)="asiento()">Ver asiento →</button> }
+                </div>
+              </li>
+            }
+          </ol>
+        </section>
+      </div>
+
+      <!-- ══ Columna de datos ════════════════════════════════════════════ -->
+      <aside class="fx-lado fx-no-imprimir">
+        <!-- Resumen -->
+        <section class="fin-card">
+          <div class="fin-card__cab"><h2><mat-icon>info</mat-icon> Resumen</h2></div>
+          <dl class="fx-kv fin-card__cuerpo">
+            <div><dt>Total</dt><dd class="fin-cifra fx-total">{{ pesos(d.total, { decimales: true }) }}</dd></div>
+            <div><dt>Subtotal · IVA</dt><dd class="fin-cifra">{{ pesos(d.subtotal) }} · {{ pesos(d.iva) }}</dd></div>
+            <div><dt>Cliente</dt><dd><button type="button" class="fin-enlace" (click)="tercero()">{{ d.cliente.nombre }}</button><small class="fin-mute fin-mono">{{ clienteDoc() }}</small></dd></div>
+            <div><dt>Emisión</dt><dd>{{ fecha(d.fecha_emision) }}{{ d.hora_emision ? ' · ' + d.hora_emision.substring(0, 5) : '' }}</dd></div>
+            <div><dt>Pago</dt><dd>{{ textoFormaPago(d.forma_pago) }}{{ d.vencimiento ? ' · vence ' + fecha(d.vencimiento) : '' }} · {{ textoMedioPago(d.medio_pago) }}</dd></div>
+            <div><dt>Origen</dt><dd>{{ origenTexto() }}{{ d.periodo_servicio ? ' · período ' + d.periodo_servicio : '' }}
+              @if (esNomina()) { · usuaria <span class="fin-mono">{{ d.usuaria }}</span> ·&nbsp;<button type="button" class="fin-enlace" (click)="irLiquidacion()">ver liquidación →</button> }
+              @else if (d.source_id) { · {{ d.source_id }} }</dd></div>
+            <div><dt>Canal</dt><dd>{{ textoModo(d.modo) }} · {{ textoAmbiente(d.ambiente) }}</dd></div>
+            <div><dt>Registró</dt><dd>{{ d.creado_por ?? '—' }}@if (d.emitido_por) { <small class="fin-mute">Emitió {{ d.emitido_por }} · {{ fechaHora(d.emitido_en) }}</small> }</dd></div>
+            @if (d.entregado_en) { <div><dt>Entregado</dt><dd>{{ d.entregado_a }}<small class="fin-mute">{{ fechaHora(d.entregado_en) }}</small></dd></div> }
+          </dl>
+        </section>
+
+        <!-- RADIAN -->
+        @if (admiteRadian(d)) {
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>verified_user</mat-icon> RADIAN · título valor</h2>
+              <span [class]="chipRadian(d.radian_estado)">{{ textoRadian(d.radian_estado) }}</span>
+            </div>
+            <div class="fin-card__cuerpo fx-radian">
+              <ol class="fx-radian__pasos">
+                @for (p of radianPasos(); track p.codigo) {
+                  <li [class.hecho]="!!p.fecha" [class.reclamo]="p.codigo === '031'" [matTooltip]="p.fecha ? fechaHora(p.fecha) : 'Pendiente'">
+                    <mat-icon>{{ p.fecha ? (p.codigo === '031' ? 'report' : 'check_circle') : 'radio_button_unchecked' }}</mat-icon>
+                    <span class="fin-mono">{{ p.codigo }}</span> {{ p.nombre }}
+                  </li>
+                }
+              </ol>
+              @if (siguientes().length) {
+                <p class="fin-ayuda">Registre el evento cuando el cliente lo emita. Siguiente paso posible:</p>
+                <div class="fx-radian__botones">
+                  @for (ev of siguientes(); track ev.codigo) {
+                    <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--peligro]="ev.codigo === '031'" (click)="radian(ev)" [matTooltip]="ev.ayuda">
+                      <mat-icon>{{ ev.icono }}</mat-icon> {{ ev.codigo }} · {{ nombreEventoCorto(ev) }}
+                    </button>
+                  }
+                </div>
+                @if (d.radian_estado === 'RECIBO') {
+                  <p class="fin-ayuda">Sin reclamo, la aceptación tácita (034) llega sola a los
+                    <button type="button" class="fin-enlace" (click)="parametro('radian.aceptacion_tacita_dias_habiles')">{{ diasTacita() ?? 'N' }} días hábiles</button> del recibo.</p>
+                }
+              } @else {
+                <p class="fin-ayuda">
+                  @switch (d.radian_estado) {
+                    @case ('ACEPTADA') { El cliente aceptó la factura expresamente: es título valor. }
+                    @case ('ACEPTADA_TACITA') { Aceptada tácitamente: pasaron los días hábiles sin reclamo. }
+                    @case ('RECLAMADA') { El cliente reclamó la factura: corríjala con una nota crédito. }
+                    @default { Sin pasos RADIAN pendientes. }
+                  }
+                </p>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- CUFE / XML -->
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>fingerprint</mat-icon> {{ d.tipo === 'FACTURA' ? 'CUFE' : 'CUDE' }} y XML</h2>
+            @if (d.cufe_cude) {
+              <button type="button" class="fin-btn fin-btn--sm" (click)="xml()"><mat-icon>download</mat-icon> XML</button>
+            }
+          </div>
+          <div class="fin-card__cuerpo fx-cufe">
+            @if (d.cufe_cude) {
+              <div class="fx-cufe__valor">
+                <code>{{ d.cufe_cude }}</code>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiarCufe()" [matTooltip]="copiado() ? 'Copiado' : 'Copiar'"
+                        aria-label="Copiar el CUFE"><mat-icon>{{ copiado() ? 'check' : 'content_copy' }}</mat-icon></button>
+              </div>
+              @if (d.cufe_cadena) {
+                <details class="fx-detalles">
+                  <summary>Cómo se calculó (SHA-384)</summary>
+                  <code class="fx-cadena">{{ d.cufe_cadena }}</code>
+                  <small class="fin-mute">Número, fecha, hora, valores, impuestos, total, NIT emisor, documento del adquiriente, clave técnica (oculta) y tipo de ambiente.</small>
+                </details>
+              }
+              <dl class="fx-kv fx-kv--compacta">
+                @if (d.track_id) { <div><dt>Track ID</dt><dd class="fin-mono">{{ d.track_id }}</dd></div> }
+                @if (d.xml_sha256) { <div><dt>SHA-256 XML</dt><dd class="fin-mono fx-hash">{{ d.xml_sha256 }}</dd></div> }
+              </dl>
+            } @else {
+              <p class="fin-mute fx-nota">Se calcula al emitir. El XML firmado queda disponible después de la emisión.</p>
+            }
+          </div>
+        </section>
+
+        <!-- Respuesta del canal -->
+        @if (respuesta(); as r) {
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>dns</mat-icon> {{ r.estado ? 'Respuesta del canal' : 'Parámetros aplicados' }}</h2>
+              @if (r.estado) { <span [class]="r.estado === 'ACEPTADO' ? 'fin-chip fin-chip--ok' : r.estado === 'RECHAZADO' ? 'fin-chip fin-chip--danger' : 'fin-chip fin-chip--warn'">{{ r.estado }}</span> }
+            </div>
+            <div class="fin-card__cuerpo fx-resp">
+              @for (m of r.mensajes ?? []; track $index) { <p>{{ m }}</p> }
+              @if (r.codigos?.length) {
+                <p>Códigos: @for (c of r.codigos; track c) { <code>{{ c }}</code> }</p>
+              }
+              @if (r.crudo) {
+                <dl class="fx-kv fx-kv--compacta">
+                  @if (r.crudo['canal']) { <div><dt>Canal</dt><dd>{{ r.crudo['canal'] }}</dd></div> }
+                  @if (r.crudo['ambiente']) { <div><dt>Ambiente</dt><dd>{{ r.crudo['ambiente'] }}</dd></div> }
+                </dl>
+              }
+              @if (parametrosUsados().length) {
+                <ul class="fx-params">
+                  @for (p of parametrosUsados(); track p.clave) {
+                    <li><button type="button" class="fin-enlace fin-mono" (click)="parametro(p.clave)">{{ p.clave }}</button>
+                      <strong>{{ p.valor }}</strong>@if (p.norma && p.norma !== 'null') { <small class="fin-mute"> · {{ p.norma }}</small> }</li>
+                  }
+                </ul>
+                <p class="fin-ayuda">Tarifas vigentes a la fecha de emisión con las que se calculó el borrador.</p>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- Nota: factura que corrige -->
+        @if (d.referencia; as ref) {
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>link</mat-icon> Factura que corrige</h2></div>
+            <div class="fin-card__cuerpo fx-rel">
+              <button type="button" class="fx-rel__item" (click)="irA(ref.id)">
+                <span class="fin-mono">{{ ref.numero }}</span><span class="fin-mute">{{ fecha(ref.fecha_emision) }}</span>
+                <span class="fin-cifra">{{ pesos(ref.total) }}</span>
+              </button>
+              @if (d.concepto_correccion) { <p class="fin-ayuda">Concepto {{ d.concepto_correccion }}: {{ textoConcepto(d.concepto_correccion) }}</p> }
+              @if (d.observaciones) { <p class="fin-ayuda">Motivo: {{ d.observaciones }}</p> }
+            </div>
+          </section>
+        }
+
+        <!-- Notas asociadas -->
+        @if (d.tipo === 'FACTURA' && (d.notas.length || admiteNotaCredito(d))) {
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>assignment_return</mat-icon> Notas asociadas</h2>
+              @if (acreditado()) { <span class="fin-mute fx-nota">Acreditado {{ pesos(acreditado()) }}</span> }
+            </div>
+            <div class="fin-card__cuerpo fx-rel">
+              @for (n of d.notas; track n.id) {
+                <button type="button" class="fx-rel__item" (click)="irA(n.id)">
+                  <span class="fin-mono">{{ n.numero ?? 'Borrador' }}</span>
+                  <span [class]="chipEstado(n.estado)">{{ textoEstado(n.estado) }}</span>
+                  <span class="fin-cifra">{{ pesos(n.total) }}</span>
+                </button>
+              } @empty {
+                <p class="fin-mute fx-nota">Sin notas. Un documento emitido no se edita: se corrige con una nota crédito referenciada.</p>
+              }
+              @if (admiteNotaCredito(d)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro fx-rel__nueva" (click)="ncAbierta.set(true)"><mat-icon>add</mat-icon> Nota crédito</button>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- Asiento -->
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>receipt_long</mat-icon> Asiento contable</h2>
+            @if (d.entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="asiento()"><mat-icon>visibility</mat-icon> Ver asiento</button> }
+          </div>
+          @if (d.entry_id) {
+            <p class="fin-card__cuerpo fx-nota">Registrado al ser aceptado: cartera al débito, ingresos por línea y centro de costo, IVA generado al crédito.
+              <button type="button" class="fin-enlace" (click)="asiento()">Abrir el comprobante →</button></p>
+          } @else if (asientoPrevio(); as ap) {
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla fx-asiento">
+                <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>
+                  @for (a of ap; track $index) {
+                    <tr>
+                      <td><button type="button" class="fin-enlace fin-mono" (click)="cuenta(a.cuenta)">{{ a.cuenta }}</button><small class="fx-asiento__nom">{{ a.nombre }}</small></td>
+                      <td class="fin-cifra">{{ cifra(a.debito, true) }}</td>
+                      <td class="fin-cifra">{{ cifra(a.credito, true) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot><tr><td>Previo (al emitir)</td><td class="fin-cifra">{{ cifra(sumaPrevio('debito')) }}</td><td class="fin-cifra">{{ cifra(sumaPrevio('credito')) }}</td></tr></tfoot>
+              </table>
+            </div>
+          } @else {
+            <p class="fin-card__cuerpo fin-mute fx-nota">Se contabiliza solo cuando el canal acepta el documento.</p>
+          }
+        </section>
+      </aside>
+    </div>
+
+    @if (esNomina()) {
+      <section class="fin-card fx-anexo fx-no-imprimir" id="fx-anexo">
+        <div class="fin-card__cab">
+          <h2><mat-icon>groups</mat-icon> Anexo por trabajador
+            @if (anexo(); as a) { <span class="fin-chip fin-chip--violeta">{{ a.trabajadores }} trabajadores</span> }</h2>
+          <div class="fx-anexo__acc fx-no-imprimir">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="irLiquidacion()" matTooltip="Abrir la liquidación de nómina de origen">
+              <mat-icon>badge</mat-icon> Liquidación</button>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="descargarAnexo()" [disabled]="!anexo()">
+              <mat-icon>download</mat-icon> Descargar anexo (CSV)</button>
+          </div>
+        </div>
+        @if (cargandoAnexo() && !anexo()) {
+          <div class="fin-card__cuerpo fx-anexo__esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+        } @else if (errorAnexo()) {
+          <div class="fin-card__cuerpo"><div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="fx-flex">{{ errorAnexo() }}</span>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="cargarAnexo()">Reintentar</button></div></div>
+        } @else if (anexo(); as a) {
+          @if (totalesAnexo(); as t) {
+            <dl class="fx-anexo__totales">
+              <div><dt>Devengado</dt><dd class="fin-cifra">{{ pesos(t.devengado) }}</dd></div>
+              <div><dt>Seguridad social</dt><dd class="fin-cifra">{{ pesos(t.aportes) }}</dd></div>
+              <div><dt>Prestaciones</dt><dd class="fin-cifra">{{ pesos(t.prestaciones) }}</dd></div>
+              <div><dt>Costo</dt><dd class="fin-cifra">{{ pesos(t.costo) }}</dd></div>
+              <div><dt>AIU</dt><dd class="fin-cifra">{{ pesos(t.aiu) }}</dd></div>
+              <div class="fx-anexo__total"><dt>Total antes de IVA</dt><dd class="fin-cifra">{{ pesos(t.total) }}</dd></div>
+            </dl>
+          }
+          <div class="fx-anexo__tabla">
+            <app-tabla-estandar
+              id="fincore-fe-anexo"
+              [titulo]="'Anexo ' + (d.numero ?? 'borrador') + ' · ' + (a.documento.usuaria ?? '')"
+              modulo="Contabilidad"
+              entidad="trabajadores"
+              [datos]="a.filas"
+              [columnas]="columnasAnexo"
+              [filaId]="idAnexo"
+              [seleccionable]="false"
+              [filasPorPagina]="100"
+              [pie]="pieAnexo"
+              busqueda="Documento o nombre del trabajador" />
+          </div>
+          <p class="fin-ayuda fx-anexo__nota">Costo = devengado + seguridad social + prestaciones de cada trabajador en misión de {{ a.documento.usuaria ?? d.usuaria }};
+            el AIU se reparte en proporción al costo. El Excel de la tabla y el CSV traen todas las filas.</p>
+        }
+      </section>
+    }
+  }
+</div>
+
+@if (ncAbierta() && doc(); as d) {
+  <app-fin-fe-nota-credito [doc]="d" (cerrar)="ncAbierta.set(false)" (emitida)="notaEmitida($event)" />
+}

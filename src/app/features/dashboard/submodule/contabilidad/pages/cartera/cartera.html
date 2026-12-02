@@ -1,0 +1,310 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>hourglass_bottom</mat-icon> Operación · Cartera</div>
+      @if (vista() === 'deterioro') {
+        <h1>Deterioro de cartera · NIIF 9</h1>
+        <p>Pérdida esperada de las cuentas por cobrar con la matriz de provisiones de la empresa, frente al deterioro registrado; contabiliza el ajuste de cada corte.</p>
+      } @else {
+      <h1>Cartera por edades</h1>
+      <p>Saldos abiertos por tercero y documento, leídos del libro, clasificados por días de mora a la fecha de corte.
+        Clic en un tercero para ver sus documentos; clic en un documento para ver sus movimientos.</p>
+      }
+    </div>
+    @if (vista() === 'edades') {
+    <div class="fin-encabezado__acciones">
+      <label class="fin-campo cr-corte">
+        <span>Corte</span>
+        <input class="fin-input" type="date" [value]="corte()" (change)="cambiarCorte($any($event.target).value)" aria-label="Fecha de corte" />
+      </label>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="corteHoy()" matTooltip="Corte a hoy">Hoy</button>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="corteFinPeriodo()" [matTooltip]="'Último día de ' + ctx.etiquetaPeriodo()">Fin de {{ ctx.etiquetaPeriodo() }}</button>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar la cartera"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="exportar()" [disabled]="!actual() || exportando()">
+        <mat-icon>download</mat-icon> Excel
+      </button>
+    </div>
+    }
+  </div>
+
+  <!-- ── Pestañas CxC / CxP ─────────────────────────────────────────── -->
+  <div class="cr-pestanas" role="tablist" aria-label="Tipo de cartera">
+    <button type="button" role="tab" class="cr-pestana" [class.activa]="vista() === 'edades' && tipo() === 'CXC'" [attr.aria-selected]="vista() === 'edades' && tipo() === 'CXC'" (click)="elegirTipo('CXC')">
+      <mat-icon>call_received</mat-icon> Por cobrar
+      <span class="cr-pestana__v">{{ datos().CXC ? compacto(datos().CXC!.total) : '…' }}</span>
+    </button>
+    <button type="button" role="tab" class="cr-pestana" [class.activa]="vista() === 'edades' && tipo() === 'CXP'" [attr.aria-selected]="vista() === 'edades' && tipo() === 'CXP'" (click)="elegirTipo('CXP')">
+      <mat-icon>call_made</mat-icon> Por pagar
+      <span class="cr-pestana__v">{{ datos().CXP ? compacto(datos().CXP!.total) : '…' }}</span>
+    </button>
+    <button type="button" role="tab" class="cr-pestana" [class.activa]="vista() === 'deterioro'" [attr.aria-selected]="vista() === 'deterioro'" (click)="elegirVista('deterioro')">
+      <mat-icon>shield</mat-icon> Deterioro NIIF 9
+    </button>
+  </div>
+
+  @if (vista() === 'deterioro') {
+    <app-fin-deterioro-cartera />
+  } @else {
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="cr-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  @if (cargando() && !actual()) {
+    <div class="cr-kpis">
+      @for (i of [1, 2, 3, 4]; track i) {
+        <div class="fin-card cr-esq"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto cr-esq--grande"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+      }
+    </div>
+    <div class="fin-card cr-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+  }
+
+  @if (actual(); as d) {
+    @if (resumen(); as r) {
+      <div [class.cr-atenuado]="cargando()" class="cr-contenido">
+        <!-- ── KPI ────────────────────────────────────────────────────── -->
+        <section class="cr-kpis" aria-label="Resumen de la cartera">
+          <button type="button" class="fin-card fin-kpi cr-kpi" [class.activo]="filtroRango() === null" (click)="filtroRango.set(null)">
+            <span class="fin-kpi__nombre">{{ nombreTipo() }}</span>
+            <span class="fin-kpi__valor" [class.fin-neg]="r.total < 0" [matTooltip]="pesos(r.total, { decimales: true })">{{ compacto(r.total) }}</span>
+            <span class="fin-kpi__pie">{{ r.terceros }} {{ r.terceros === 1 ? 'tercero' : 'terceros' }} · {{ r.documentos }} documentos</span>
+          </button>
+          <button type="button" class="fin-card fin-kpi cr-kpi cr-kpi--ok" [class.activo]="filtroRango() === 'CORRIENTE'" (click)="alternarRango('CORRIENTE')">
+            <span class="fin-kpi__nombre">Corriente <i class="cr-punto" style="background: #10B981"></i></span>
+            <span class="fin-kpi__valor" [matTooltip]="pesos(r.corriente, { decimales: true })">{{ compacto(r.corriente) }}</span>
+            <span class="fin-kpi__pie">{{ pct(r.pctCorriente) }} del total · sin vencer</span>
+          </button>
+          <button type="button" class="fin-card fin-kpi cr-kpi cr-kpi--mal" [class.activo]="filtroRango() === 'VENCIDA'" (click)="alternarRango('VENCIDA')">
+            <span class="fin-kpi__nombre">Vencida <i class="cr-punto" style="background: #EF4444"></i></span>
+            <span class="fin-kpi__valor" [class.fin-neg]="r.vencida > 0" [matTooltip]="pesos(r.vencida, { decimales: true })">{{ compacto(r.vencida) }}</span>
+            <span class="fin-kpi__pie">{{ pct(r.pctVencida) }} del total</span>
+          </button>
+          <button type="button" class="fin-card fin-kpi cr-kpi" (click)="verMayorMora()" [disabled]="!r.peor">
+            <span class="fin-kpi__nombre">Mayor mora <mat-icon class="cr-kpi__icono">warning_amber</mat-icon></span>
+            @if (r.peor; as p) {
+              <span class="fin-kpi__valor" [class.fin-neg]="p.dias_mora > 0">{{ p.dias_mora > 0 ? p.dias_mora + ' días' : 'Sin mora' }}</span>
+              <span class="fin-kpi__pie cr-kpi__pie-txt">{{ p.dias_mora > 0 ? p.nombre + ' · ' + p.documento : 'Todo está al día a la fecha de corte' }}</span>
+            } @else {
+              <span class="fin-kpi__valor">—</span><span class="fin-kpi__pie">Sin documentos</span>
+            }
+          </button>
+        </section>
+        @if (r.aFavor < 0) {
+          <p class="fin-ayuda cr-afavor"><mat-icon>info</mat-icon> El total neto incluye {{ pesos(-r.aFavor) }} de saldos a favor
+            ({{ esCxc() ? 'notas crédito o anticipos de clientes' : 'anticipos o notas a proveedores' }}).</p>
+        }
+
+        <!-- ── Composición por rango (también filtra) ─────────────────── -->
+        <section class="fin-card cr-composicion" aria-label="Composición por rango de edad">
+          <div class="cr-banda" role="img" [attr.aria-label]="'Composición de ' + nombreTipo() + ' por rango de edad'">
+            @for (c of composicion(); track c.clave) {
+              @if (c.pct > 0) {
+                <button type="button" class="cr-banda__seg" [style.width.%]="c.pct" [style.background]="c.color" [class.apagado]="filtroRango() && filtroRango() !== c.clave && !(filtroRango() === 'VENCIDA' && c.clave !== 'CORRIENTE')"
+                        (click)="alternarRango(c.clave)" [matTooltip]="c.nombre + ': ' + pesos(c.valor) + ' (' + pct(c.pct) + ')'" [attr.aria-label]="c.nombre + ' ' + pesos(c.valor)"></button>
+              }
+            }
+          </div>
+          <div class="cr-leyenda">
+            @for (c of composicion(); track c.clave) {
+              <button type="button" class="cr-leyenda__item" [class.cr-leyenda__item--vacio]="!c.valor" [class.activo]="filtroRango() === c.clave" (click)="alternarRango(c.clave)" [disabled]="!c.valor">
+                <span class="cr-leyenda__t"><i class="cr-punto" [style.background]="c.color"></i>{{ c.nombre }}</span>
+                <span class="fin-cifra cr-leyenda__v" [class.fin-mute]="!c.valor" [class.fin-neg]="c.valor < 0">{{ c.valor ? compacto(c.valor) : '—' }}</span>
+                <span class="cr-leyenda__p">{{ c.valor ? pct(c.pct) : '' }}</span>
+              </button>
+            }
+          </div>
+        </section>
+
+        <!-- ── Gráfica + top ──────────────────────────────────────────── -->
+        <div class="fin-grid fin-grid--principal">
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>stacked_bar_chart</mat-icon> Edades por tercero</h2>
+              <span class="fin-mute cr-nota">10 de mayor saldo · clic: ver sus documentos</span>
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (grafica(); as g) {
+                <div echarts [options]="g" class="cr-grafica" (chartClick)="clicGrafica($event)" role="img"
+                     [attr.aria-label]="'Barras apiladas por rango de edad de los ' + rol() + ' principales'"></div>
+              } @else {
+                <div class="fin-vacio"><mat-icon>bar_chart</mat-icon><span>Sin saldos a la fecha de corte</span></div>
+              }
+            </div>
+          </section>
+
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>{{ esCxc() ? 'person_search' : 'storefront' }}</mat-icon> Principales {{ rol() }}</h2>
+            </div>
+            <div class="fin-card__cuerpo cr-top">
+              @for (t of top(); track t.tercero_id ?? $index; let i = $index) {
+                <button type="button" class="cr-top__fila" (click)="verTercero(t)" [matTooltip]="'Ver ' + t.nombre">
+                  <span class="cr-top__pos">{{ i + 1 }}</span>
+                  <span class="cr-top__txt">
+                    <span class="cr-top__nom">{{ t.nombre }}</span>
+                    <span class="cr-top__barra"><i [style.width.%]="t.ancho"></i></span>
+                  </span>
+                  <span class="cr-top__cifras">
+                    <b class="fin-cifra">{{ compacto(t.total) }}</b>
+                    <span class="fin-mute">{{ pct(t.participacion) }}@if (t.max_mora > 0) { · <span class="fin-neg">{{ t.max_mora }} d</span> }</span>
+                  </span>
+                </button>
+              } @empty {
+                <div class="fin-vacio"><mat-icon>check_circle</mat-icon><span>Sin saldos pendientes</span></div>
+              }
+            </div>
+          </section>
+        </div>
+
+        <!-- ── Tabla por tercero ──────────────────────────────────────── -->
+        <section class="fin-card">
+          <div class="fin-card__cab cr-tabla-cab">
+            <h2><mat-icon>table_rows</mat-icon> Detalle por tercero
+              @if (filtroRango(); as fr) {
+                <button type="button" class="fin-chip fin-chip--info cr-chip-filtro" (click)="filtroRango.set(null)" aria-label="Quitar filtro de rango">
+                  {{ nombreRango(fr) }} <mat-icon>close</mat-icon>
+                </button>
+              }
+            </h2>
+            <div class="cr-herramientas">
+              <div class="cr-buscar">
+                <mat-icon>search</mat-icon>
+                <input class="fin-input" type="search" placeholder="Tercero o NIT" [value]="texto()" (input)="texto.set($any($event.target).value)" aria-label="Buscar tercero" />
+              </div>
+              <select class="fin-select cr-orden" [value]="orden()" (change)="orden.set($any($event.target).value)" aria-label="Ordenar por">
+                <option value="total">Mayor saldo</option>
+                <option value="mora">Mayor mora</option>
+                <option value="nombre">Nombre</option>
+              </select>
+              @if (rangosOcultos().length || !ocultarVacios()) {
+                <label class="fin-check cr-vacios" [matTooltip]="ocultarVacios() ? 'Ocultos por no tener saldo: ' + rangosOcultos().join(', ') : 'Mostrar solo los rangos con saldo'">
+                  <input type="checkbox" [checked]="!ocultarVacios()" (change)="ocultarVacios.set(!$any($event.target).checked)" /> Todos los rangos
+                </label>
+              }
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirTodo(expandidos().size === 0)">
+                <mat-icon>{{ expandidos().size ? 'unfold_less' : 'unfold_more' }}</mat-icon> {{ expandidos().size ? 'Plegar' : 'Desplegar' }}
+              </button>
+            </div>
+          </div>
+          <div class="fin-tabla-envoltura cr-tabla-env">
+            <table class="fin-tabla cr-tabla">
+              <thead>
+                <tr>
+                  <th class="cr-col-tercero">Tercero</th>
+                  <th class="fin-cifra">Docs</th>
+                  @for (c of rangosVisibles(); track c.clave) {
+                    <th class="fin-cifra" [class.cr-col-activa]="filtroRango() === c.clave"><i class="cr-punto" [style.background]="c.color"></i> {{ c.nombre }}</th>
+                  }
+                  <th class="fin-cifra">Total</th>
+                  <th class="fin-cifra">Mora máx.</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of filas(); track clave(t)) {
+                  @let abierto = expandido(t);
+                  <tr class="cr-fila" [class.cr-fila--abierta]="abierto" [class.cr-fila--mora]="moraMaxima() > 0 && t.max_mora === moraMaxima()"
+                      [attr.data-tercero]="clave(t)" tabindex="0" (click)="alternar(t)" (keydown)="teclaFila($event, t)" [attr.aria-expanded]="abierto">
+                    <td class="cr-col-tercero">
+                      <span class="cr-tercero">
+                        <mat-icon class="cr-flecha">{{ abierto ? 'expand_more' : 'chevron_right' }}</mat-icon>
+                        <span class="cr-tercero__txt">
+                          <span class="cr-tercero__nom">{{ t.nombre }}</span>
+                          @if (t.documento) { <span class="fin-mono fin-mute cr-tercero__nit">{{ t.documento }}</span> }
+                        </span>
+                        @if (t.tercero_id) {
+                          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono cr-ver" (click)="verTercero(t, $event)"
+                                  [attr.aria-label]="'Ver el tercero ' + t.nombre" matTooltip="Ver el tercero"><mat-icon>badge</mat-icon></button>
+                        }
+                      </span>
+                    </td>
+                    <td class="fin-cifra fin-mute">{{ t.documentos }}</td>
+                    @for (c of rangosVisibles(); track c.clave) {
+                      <td class="fin-cifra" [class.cr-col-activa]="filtroRango() === c.clave" [class.fin-neg]="t[c.clave] < 0"
+                          [class.cr-vencido]="c.clave !== 'CORRIENTE' && t[c.clave] > 0">{{ cifra(t[c.clave], true) }}</td>
+                    }
+                    <td class="fin-cifra cr-total" [class.fin-neg]="t.total < 0">{{ cifra(t.total) }}</td>
+                    <td class="fin-cifra">
+                      @if (t.max_mora > 0) { <span [class]="tonoMora(t.max_mora)">{{ t.max_mora }} d</span> } @else { <span class="fin-mute">al día</span> }
+                    </td>
+                  </tr>
+                  @if (abierto) {
+                    @for (x of docsDe(t); track x.documento + $index) {
+                      <tr class="cr-doc" tabindex="0" (click)="verDocumento(x)" (keydown.enter)="verDocumento(x)"
+                          [attr.aria-label]="'Movimientos del documento ' + x.documento + ' en la cuenta ' + (x.cuenta || '')">
+                        <td class="cr-col-tercero">
+                          <span class="cr-doc__txt">
+                            <mat-icon>subdirectory_arrow_right</mat-icon>
+                            <span class="fin-mono cr-doc__num">{{ x.documento }}</span>
+                            @if (x.cuenta) { <span class="fin-mono cr-doc__cta" [matTooltip]="'Cuenta ' + x.cuenta">{{ x.cuenta }}</span> }
+                            <span class="fin-mute cr-doc__fechas">{{ fecha(x.fecha) }} → vence {{ fecha(x.vencimiento) }}</span>
+                          </span>
+                        </td>
+                        <td class="fin-cifra"><span [class]="tonoMora(x.dias_mora)">{{ textoMora(x.dias_mora) }}</span></td>
+                        @for (c of rangosVisibles(); track c.clave) {
+                          <td class="fin-cifra" [class.cr-col-activa]="filtroRango() === c.clave" [class.fin-neg]="x.rango === c.clave && x.saldo < 0">
+                            {{ x.rango === c.clave ? cifra(x.saldo) : '' }}
+                          </td>
+                        }
+                        <td class="fin-cifra" [class.fin-neg]="x.saldo < 0">{{ cifra(x.saldo) }}</td>
+                        <td class="fin-cifra cr-doc__acc">
+                          @if (x.entry_id) {
+                            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono cr-ver cr-ver--doc" (click)="verOrigen(x, $event)"
+                                    matTooltip="Comprobante que originó el documento" [attr.aria-label]="'Comprobante de origen de ' + x.documento"><mat-icon>receipt_long</mat-icon></button>
+                          }
+                          <mat-icon class="cr-doc__ir" aria-hidden="true" matTooltip="Movimientos de la cuenta">open_in_new</mat-icon>
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr class="cr-doc"><td [attr.colspan]="columnas()" class="fin-mute">Sin documentos en este rango.</td></tr>
+                    }
+                  }
+                } @empty {
+                  <tr><td [attr.colspan]="columnas()">
+                    <div class="fin-vacio">
+                      <mat-icon>{{ d.terceros.length ? 'filter_alt_off' : 'check_circle' }}</mat-icon>
+                      @if (d.terceros.length) {
+                        <h3>Nada con estos filtros</h3>
+                        <button type="button" class="fin-btn fin-btn--sm" (click)="texto.set(''); filtroRango.set(null)">Limpiar filtros</button>
+                      } @else {
+                        <h3>Sin saldos abiertos</h3>
+                        <span>No hay {{ esCxc() ? 'cuentas por cobrar (1305)' : 'cuentas por pagar (2205/2335)' }} con saldo al {{ fecha(d.corte) }}.</span>
+                      }
+                    </div>
+                  </td></tr>
+                }
+              </tbody>
+              @if (filas().length) {
+                <tfoot>
+                  <tr>
+                    <td class="cr-col-tercero">Total {{ filas().length === d.terceros.length ? '' : '(filtrado)' }}</td>
+                    <td class="fin-cifra">{{ totalesFiltrados().documentos }}</td>
+                    @for (c of rangosVisibles(); track c.clave) {
+                      <td class="fin-cifra" [class.cr-col-activa]="filtroRango() === c.clave" [class.fin-neg]="totalesFiltrados()[c.clave] < 0">{{ cifra(totalesFiltrados()[c.clave], true) }}</td>
+                    }
+                    <td class="fin-cifra">{{ cifra(totalesFiltrados().total) }}</td>
+                    <td></td>
+                  </tr>
+                  <tr class="cr-pie-pct">
+                    <td class="cr-col-tercero">% del total</td>
+                    <td></td>
+                    @for (c of rangosVisibles(); track c.clave) {
+                      <td class="fin-cifra">{{ totalesFiltrados()[c.clave] ? pctDe(totalesFiltrados()[c.clave], totalesFiltrados().total) : '' }}</td>
+                    }
+                    <td class="fin-cifra">100 %</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              }
+            </table>
+          </div>
+        </section>
+      </div>
+    }
+  }
+  }
+</div>

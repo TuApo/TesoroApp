@@ -1,0 +1,50 @@
+<section class="tsr-tarjeta" aria-labelledby="bs-titulo">
+  <h2 id="bs-titulo"><mat-icon>table_chart</mat-icon> Base de saldos del programa</h2>
+  <p class="tes-parrafo">
+    Un Excel con una fila por persona: cédula, nombre, temporal, finca, las doce columnas de deuda, las cuotas, el
+    total, lo autorizado que aún no recoge y lo comprado en la web que todavía no se refleja en el saldo. Sirve
+    para cruzarlo con nómina. No cambia nada.
+  </p>
+
+  <div class="tes-filtros">
+    <div class="tsr-campo">
+      <label for="bs-temporal">Temporal</label>
+      <select #campoTemporal id="bs-temporal" (change)="temporal.set(campoTemporal.value)">
+        <option value="" [selected]="!temporal()">Todas</option>
+        @for (t of temporales(); track t) {
+          <option [value]="t" [selected]="t === temporal()">{{ t }}</option>
+        }
+      </select>
+    </div>
+    <div class="tes-opciones bs-opciones doble" role="group" aria-label="Qué personas incluir">
+      <button type="button" class="tes-chip" [attr.aria-pressed]="soloActivos()" (click)="soloActivos.set(!soloActivos())">
+        <mat-icon>{{ soloActivos() ? 'check' : 'add' }}</mat-icon> Solo personas activas
+      </button>
+      <button type="button" class="tes-chip" [attr.aria-pressed]="conSaldo()" (click)="conSaldo.set(!conSaldo())">
+        <mat-icon>{{ conSaldo() ? 'check' : 'add' }}</mat-icon> Solo quienes deben algo
+      </button>
+    </div>
+  </div>
+
+  @if (!soloActivos()) {
+    <p class="tes-nota bs-nota">
+      <mat-icon>info</mat-icon>
+      <span>Con las inactivas la base trae a todas las personas de tesorería (más de 50.000 filas) y tarda unos segundos.</span>
+    </p>
+  }
+
+  <div class="tes-botonera bs-boton">
+    <button type="button" class="tsr-boton principal" id="bs-descargar" (click)="descargar()" [disabled]="descargando()"
+            [attr.aria-busy]="descargando()">
+      <mat-icon>download</mat-icon> {{ descargando() ? 'Generando Excel…' : 'Descargar base de saldos' }}
+    </button>
+    @if (hecha()) { <span class="tes-tenue" role="status">Descargada.</span> }
+  </div>
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert" style="margin-top: 12px">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div><span class="titulo">No se descargó la base de saldos</span><span class="detalle">{{ textoDeError(e) }}</span></div>
+    </div>
+  }
+</section>

@@ -1,0 +1,630 @@
+<div class="fin-pagina fc">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga">
+        <a class="fc-miga" routerLink="/dashboard/contabilidad/facturacion">Facturación electrónica</a>
+        <mat-icon>chevron_right</mat-icon> Configuración
+      </div>
+      <h1>Configuración de facturación</h1>
+      <p>Canal de emisión, numeración, catálogo, contratos recurrentes y el camino de habilitación de {{ ctx.empresa()?.nombre_corto }}.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+
+  <nav class="fc-tabs" role="tablist" aria-label="Secciones de la configuración">
+    <button type="button" role="tab" [class.activo]="tab() === 'modo'" [attr.aria-selected]="tab() === 'modo'" (click)="irATab('modo')">
+      <mat-icon>cell_tower</mat-icon> Modo y ambiente
+      @if (config()?.cambio_pendiente_json) { <span class="fc-punto" matTooltip="Cambio pendiente de aprobación"></span> }
+    </button>
+    <button type="button" role="tab" [class.activo]="tab() === 'resoluciones'" [attr.aria-selected]="tab() === 'resoluciones'" (click)="irATab('resoluciones')">
+      <mat-icon>pin</mat-icon> Resoluciones <span class="fc-n">{{ resoluciones().length }}</span>
+    </button>
+    <button type="button" role="tab" [class.activo]="tab() === 'productos'" [attr.aria-selected]="tab() === 'productos'" (click)="irATab('productos')">
+      <mat-icon>inventory_2</mat-icon> Productos y servicios <span class="fc-n">{{ productos().length }}</span>
+    </button>
+    <button type="button" role="tab" [class.activo]="tab() === 'contratos'" [attr.aria-selected]="tab() === 'contratos'" (click)="irATab('contratos')">
+      <mat-icon>autorenew</mat-icon> Contratos recurrentes <span class="fc-n">{{ contratos().length }}</span>
+    </button>
+    <button type="button" role="tab" [class.activo]="tab() === 'habilitacion'" [attr.aria-selected]="tab() === 'habilitacion'" (click)="irATab('habilitacion')">
+      <mat-icon>checklist</mat-icon> Habilitación
+      @if (config()) { <span class="fc-n">{{ avance().hechos }}/{{ avance().total }}</span> }
+    </button>
+  </nav>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="fc-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+  @if (cargando() && !config()) {
+    <div class="fin-card fc-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+  }
+
+  @if (config(); as c) {
+    @switch (tab()) {
+      @case ('modo') {
+        <!-- ══ (a) MODO Y AMBIENTE ══ -->
+        @if (pendiente(); as p) {
+          <section class="fin-card fc-pendiente">
+            <div class="fin-card__cab">
+              <h2><mat-icon>how_to_reg</mat-icon> Cambio pendiente de aprobación</h2>
+              <span class="fin-mute fc-nota">Pedido por <strong>{{ p.por ?? 'alguien' }}</strong> · {{ fechaHora(p.en) }}</span>
+            </div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla">
+                <thead><tr><th>Campo</th><th>Actual</th><th>Propuesto</th></tr></thead>
+                <tbody>
+                  @for (f of p.filas; track f.clave) {
+                    <tr><td>{{ f.etiqueta }}</td><td class="fin-mute">{{ f.actual }}</td><td><strong>{{ f.propuesto }}</strong></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="fin-card__pie fc-pie-envolver">
+              <span class="fin-ayuda fc-hueco">
+                @if (!esAdmin()) { {{ motivoNoAdmin }}. }
+                @else if (pidioElCambio()) { Usted pidió este cambio: lo aprueba otra persona. Puede retirarlo. }
+                @else { Lo aprueba una persona distinta de quien lo pidió (doble aprobación sobre modo, ambiente, numeración y certificado). }
+              </span>
+              <button type="button" class="fin-btn" (click)="rechazarCambio()" [disabled]="ocupado() || !esAdmin()" [matTooltip]="esAdmin() ? '' : motivoNoAdmin">
+                <mat-icon>{{ pidioElCambio() ? 'undo' : 'block' }}</mat-icon> {{ pidioElCambio() ? 'Retirar solicitud' : 'Rechazar' }}</button>
+              <button type="button" class="fin-btn fin-btn--exito" (click)="aprobarCambio()" [disabled]="ocupado() || !esAdmin() || pidioElCambio()"
+                      [matTooltip]="!esAdmin() ? motivoNoAdmin : pidioElCambio() ? 'Quien pidió el cambio no lo puede aprobar' : ''"><mat-icon>task_alt</mat-icon> Aprobar y aplicar</button>
+            </div>
+          </section>
+        }
+
+        <section class="fc-modos" aria-label="Modos de emisión">
+          @for (m of modos; track m.valor) {
+            <article class="fc-modo" [class.fc-modo--actual]="c.modo === m.valor">
+              <header>
+                <span class="fc-modo__ic"><mat-icon>{{ m.icono }}</mat-icon></span>
+                <div><strong>{{ m.titulo }}</strong><small>{{ m.sub }}</small></div>
+                @if (c.modo === m.valor) { <span class="fin-chip fin-chip--ok">En uso</span> }
+              </header>
+              <p>{{ m.texto }}</p>
+            </article>
+          }
+        </section>
+
+        <div class="fin-grid fin-grid--2">
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>tune</mat-icon> Configuración vigente</h2>
+              <span [class]="c.ambiente === 'PRODUCCION' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ textoAmbiente(c.ambiente) }}</span>
+            </div>
+            <dl class="fin-card__cuerpo fc-kv">
+              <div><dt>Modo</dt><dd>{{ textoValor('modo', c.modo) }}</dd></div>
+              <div><dt>Ambiente</dt><dd>{{ textoAmbiente(c.ambiente) }} · {{ c.activo_produccion ? 'activo en producción' : 'no activo en producción' }}</dd></div>
+              <div><dt>Proveedor</dt><dd>{{ c.proveedor_nombre ?? '—' }}@if (c.proveedor_url) { <small class="fin-mono">{{ c.proveedor_url }}</small> }</dd></div>
+              <div><dt>Credencial</dt><dd><span [class]="c.proveedor_credencial_ref ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.proveedor_credencial_ref ? 'Configurada' : 'Sin configurar' }}</span></dd></div>
+              <div><dt>Software ID · PIN</dt><dd>{{ c.software_id ?? '—' }} · <span [class]="c.software_pin_ref ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.software_pin_ref ? 'PIN configurado' : 'sin PIN' }}</span></dd></div>
+              <div><dt>TestSetId</dt><dd class="fin-mono">{{ c.test_set_id ?? '—' }}</dd></div>
+              <div><dt>Certificado</dt><dd>
+                <span [class]="c.certificado_ref ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ c.certificado_ref ? 'Configurado' : 'Sin configurar' }}</span>
+                @if (c.certificado_titular) { {{ c.certificado_titular }} }
+                @if (c.certificado_vence) {
+                  @let dv = diasHasta(c.certificado_vence);
+                  <small [class.fin-neg]="dv !== null && dv <= 30">Vence {{ fecha(c.certificado_vence) }}{{ dv !== null ? ' · ' + (dv < 0 ? 'vencido' : dv + ' días') : '' }}</small>
+                }
+              </dd></div>
+              <div><dt>Correo remitente</dt><dd>{{ c.correo_remitente ?? '—' }}</dd></div>
+              <div><dt>Tributo del emisor</dt><dd>{{ c.tributo_emisor ?? '—' }}</dd></div>
+              <div><dt>Fabricante del software</dt><dd>{{ c.fabricante_nombre ?? '—' }}{{ c.fabricante_software ? ' · ' + c.fabricante_software : '' }}</dd></div>
+              <div><dt>Leyendas</dt><dd>{{ c.leyendas ?? '—' }}</dd></div>
+              <div><dt>Cuenta de cartera</dt><dd><button type="button" class="fin-enlace fin-mono" (click)="cuenta(c.cuenta_cartera)">{{ c.cuenta_cartera ?? '—' }}</button></dd></div>
+              <div><dt>Cuenta de IVA</dt><dd><button type="button" class="fin-enlace fin-mono" (click)="cuenta(c.cuenta_iva)">{{ c.cuenta_iva ?? '—' }}</button></dd></div>
+              @if (c.actualizado_en) { <div><dt>Último cambio</dt><dd>{{ c.actualizado_por }} · {{ fechaHora(c.actualizado_en) }}</dd></div> }
+            </dl>
+            @if (!formConfig()) {
+              <div class="fin-card__pie">
+                @if (!esAdmin()) { <span class="fin-ayuda fc-hueco">{{ motivoNoAdmin }} solicitar cambios de modo, ambiente, certificado o cuentas.</span> }
+                <button type="button" class="fin-btn fin-btn--primario" (click)="abrirFormConfig()" [disabled]="!esAdmin()" [matTooltip]="esAdmin() ? '' : motivoNoAdmin">
+                  <mat-icon>edit</mat-icon> Solicitar un cambio</button>
+              </div>
+            }
+          </section>
+
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>help</mat-icon> Cómo funciona</h2></div>
+            <div class="fin-card__cuerpo fc-explica">
+              <p><strong>Cambiar de modo es parametrización:</strong> las facturas, notas y contratos no cambian; solo el canal por el que se firma y transmite.</p>
+              <p><strong>Doble aprobación.</strong> Quien pide el cambio no lo puede aprobar. La solicitud queda visible aquí y en el tablero hasta que otra persona la aplique.</p>
+              <p><strong>Secretos.</strong> Credenciales, PIN y certificado no se escriben aquí: se registra la <em>referencia</em> (por ejemplo <code>env:FE_PROVEEDOR_TOKEN</code>) y el valor vive en el almacén de secretos del servidor.</p>
+              <p><strong>Contabilización.</strong> Al ser aceptado, cada documento debita la cuenta de cartera y acredita ingresos (por línea) e IVA generado.</p>
+            </div>
+          </section>
+        </div>
+
+        @if (formConfig(); as f) {
+          <section class="fin-card fc-form">
+            <div class="fin-card__cab">
+              <h2><mat-icon>edit</mat-icon> Solicitar un cambio</h2>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formConfig.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+            </div>
+            <div class="fin-card__cuerpo">
+              <div class="fc-modos fc-modos--form" role="radiogroup" aria-label="Modo">
+                @for (m of modos; track m.valor) {
+                  <button type="button" role="radio" class="fc-modo fc-modo--op" [class.fc-modo--actual]="f['modo'] === m.valor" [attr.aria-checked]="f['modo'] === m.valor"
+                          (click)="ponerConfig('modo', m.valor)">
+                    <header><span class="fc-modo__ic"><mat-icon>{{ m.icono }}</mat-icon></span><div><strong>{{ m.titulo }}</strong><small>{{ m.sub }}</small></div></header>
+                  </button>
+                }
+              </div>
+              <div class="fc-rejilla">
+                <label class="fin-campo"><span>Ambiente</span>
+                  <select class="fin-select" (change)="ponerConfig('ambiente', $any($event.target).value)">
+                    <option value="HABILITACION" [selected]="f['ambiente'] === 'HABILITACION'">Habilitación (pruebas)</option>
+                    <option value="PRODUCCION" [selected]="f['ambiente'] === 'PRODUCCION'">Producción</option>
+                  </select></label>
+                <label class="fin-check fc-check"><input type="checkbox" [checked]="!!f['activo_produccion']" (change)="ponerConfig('activo_produccion', $any($event.target).checked)" /> Activo en producción</label>
+                <label class="fin-campo"><span>Proveedor tecnológico</span>
+                  <input class="fin-input" [value]="valorForm('proveedor_nombre')" (input)="ponerConfig('proveedor_nombre', $any($event.target).value)" placeholder="Nombre del proveedor" /></label>
+                <label class="fin-campo"><span>URL del proveedor</span>
+                  <input class="fin-input" type="url" [value]="valorForm('proveedor_url')" (input)="ponerConfig('proveedor_url', $any($event.target).value)" placeholder="https://api.proveedor.co" /></label>
+                <label class="fin-campo"><span>Credencial (referencia)</span>
+                  <input class="fin-input fin-mono" [value]="valorForm('proveedor_credencial_ref')" (input)="ponerConfig('proveedor_credencial_ref', $any($event.target).value)"
+                         [placeholder]="c.proveedor_credencial_ref ? 'Configurada · escriba para reemplazar' : 'env:FE_PROVEEDOR_TOKEN'" autocomplete="off" /></label>
+                <label class="fin-campo"><span>Software ID (modo B)</span>
+                  <input class="fin-input fin-mono" [value]="valorForm('software_id')" (input)="ponerConfig('software_id', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>PIN del software (referencia)</span>
+                  <input class="fin-input fin-mono" [value]="valorForm('software_pin_ref')" (input)="ponerConfig('software_pin_ref', $any($event.target).value)"
+                         [placeholder]="c.software_pin_ref ? 'Configurado · escriba para reemplazar' : 'env:FE_SOFTWARE_PIN'" autocomplete="off" /></label>
+                <label class="fin-campo"><span>TestSetId</span>
+                  <input class="fin-input fin-mono" [value]="valorForm('test_set_id')" (input)="ponerConfig('test_set_id', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Certificado (referencia)</span>
+                  <input class="fin-input fin-mono" [value]="valorForm('certificado_ref')" (input)="ponerConfig('certificado_ref', $any($event.target).value)"
+                         [placeholder]="c.certificado_ref ? 'Configurado · escriba para reemplazar' : 'env:FE_CERTIFICADO_P12'" autocomplete="off" /></label>
+                <label class="fin-campo"><span>Titular del certificado</span>
+                  <input class="fin-input" [value]="valorForm('certificado_titular')" (input)="ponerConfig('certificado_titular', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Vence el certificado</span>
+                  <input class="fin-input" type="date" [value]="valorForm('certificado_vence')" (change)="ponerConfig('certificado_vence', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Correo remitente</span>
+                  <input class="fin-input" type="email" [value]="valorForm('correo_remitente')" (input)="ponerConfig('correo_remitente', $any($event.target).value)" placeholder="facturacion@empresa.co" /></label>
+                <label class="fin-campo"><span>Tributo del emisor</span>
+                  <select class="fin-input" [value]="valorForm('tributo_emisor')" (change)="ponerConfig('tributo_emisor', $any($event.target).value)">
+                    <option value="">Sin definir</option>
+                    <option value="01">01 · IVA</option>
+                    <option value="04">04 · INC</option>
+                    <option value="ZA">ZA · IVA e INC</option>
+                    <option value="ZZ">ZZ · No aplica</option>
+                  </select></label>
+                <label class="fin-campo"><span>Fabricante del software (nombres y apellidos)</span>
+                  <input class="fin-input" maxlength="100" [value]="valorForm('fabricante_nombre')" (input)="ponerConfig('fabricante_nombre', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Razón social del fabricante</span>
+                  <input class="fin-input" maxlength="200" [value]="valorForm('fabricante_razon_social')" (input)="ponerConfig('fabricante_razon_social', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Nombre del software</span>
+                  <input class="fin-input" maxlength="100" [value]="valorForm('fabricante_software')" (input)="ponerConfig('fabricante_software', $any($event.target).value)" /></label>
+                <div class="fin-campo"><span>Cuenta de cartera</span>
+                  <app-fin-selector-cuenta [codigo]="valorForm('cuenta_cartera')" (codigoChange)="ponerConfig('cuenta_cartera', $event)" placeholder="1305…" /></div>
+                <div class="fin-campo"><span>Cuenta de IVA generado</span>
+                  <app-fin-selector-cuenta [codigo]="valorForm('cuenta_iva')" (codigoChange)="ponerConfig('cuenta_iva', $event)" placeholder="2408…" /></div>
+                <label class="fin-campo fc-ancho"><span>Leyendas de la representación gráfica</span>
+                  <textarea class="fin-textarea" rows="2" [value]="valorForm('leyendas')" (input)="ponerConfig('leyendas', $any($event.target).value)"
+                            placeholder="Ej.: Somos grandes contribuyentes · No somos autorretenedores"></textarea></label>
+              </div>
+            </div>
+            <div class="fin-card__pie">
+              <span class="fin-ayuda fc-hueco">{{ numCambios() ? numCambios() + ' campo(s) cambian' : 'Sin cambios todavía' }}. Los secretos se envían solo si escribe una referencia nueva.</span>
+              <button type="button" class="fin-btn" (click)="formConfig.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="solicitarCambio()" [disabled]="ocupado() || !numCambios() || !esAdmin()"><mat-icon>send</mat-icon> Solicitar aprobación</button>
+            </div>
+          </section>
+        }
+      }
+      @case ('resoluciones') {
+        <!-- ══ (b) RESOLUCIONES ══ -->
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>pin</mat-icon> Resoluciones de numeración</h2>
+            @if (!formRes()) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="nuevaResolucion()" [disabled]="!esAdmin()" [matTooltip]="esAdmin() ? '' : motivoNoAdmin">
+                <mat-icon>add</mat-icon> Registrar resolución</button>
+            }
+          </div>
+          @if (resoluciones().length) {
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla fc-res">
+                <thead>
+                  <tr><th>Documento</th><th>Resolución</th><th>Prefijo · rango</th><th>Consumo</th><th>Vigencia</th><th>Ambiente</th><th>Clave técnica</th><th>Estado</th></tr>
+                </thead>
+                <tbody>
+                  @for (r of resoluciones(); track r.id) {
+                    @let pct = consumo(r);
+                    <tr [class.fc-inactiva]="!r.activa">
+                      <td>{{ r.tipo_documento === 'FACTURA' ? 'Facturas' : r.tipo_documento === 'NOTA_CREDITO' ? 'Notas crédito' : r.tipo_documento === 'NOTA_DEBITO' ? 'Notas débito' : r.tipo_documento }}</td>
+                      <td><span class="fin-mono">{{ r.numero_resolucion ?? '—' }}</span><small class="fc-sub">{{ r.fecha_resolucion ? 'del ' + fecha(r.fecha_resolucion) : '' }}</small></td>
+                      <td><strong class="fin-mono">{{ r.prefijo || '—' }}</strong> {{ r.rango_desde }}–{{ r.rango_hasta }}<small class="fc-sub">Siguiente: {{ r.prefijo }}{{ r.siguiente }}</small></td>
+                      <td class="fc-consumo">
+                        <span class="fc-barra" [class.fc-barra--warn]="r.alerta === 'ALERTA'" [class.fc-barra--danger]="r.alerta === 'CRITICA'"><i [style.width.%]="pct"></i></span>
+                        <small class="fin-cifra">{{ pct.toFixed(1).replace('.', ',') }} % · {{ r.disponibles ?? '' }} libres</small>
+                      </td>
+                      <td>{{ fecha(r.vigencia_desde) }} → {{ fecha(r.vigencia_hasta) }}
+                        @if (r.dias_para_vencer !== undefined) {
+                          <small class="fc-sub" [class.fin-neg]="r.dias_para_vencer <= 30">{{ r.dias_para_vencer < 0 ? 'Vencida' : 'Vence en ' + r.dias_para_vencer + ' días' }}</small>
+                        }
+                      </td>
+                      <td>{{ textoAmbiente(r.ambiente) }}</td>
+                      <td><span [class]="r.clave_tecnica_ref ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ r.clave_tecnica_ref ? 'Configurada' : 'Sin clave' }}</span></td>
+                      <td>
+                        @if (r.activa) {
+                          <div class="fc-estado-res">
+                            <span class="fin-chip fin-chip--ok">Activa</span>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fc-desactivar" (click)="desactivarResolucion(r)" [disabled]="ocupado() || !esAdmin()"
+                                    [matTooltip]="esAdmin() ? 'Desactivar (con motivo)' : motivoNoAdmin" aria-label="Desactivar la resolución"><mat-icon>power_off</mat-icon> Desactivar</button>
+                          </div>
+                          <small class="fc-sub">{{ r.activada_por }}{{ r.activada_en ? ' · ' + fecha(r.activada_en) : '' }}</small>
+                        } @else {
+                          @let bloqueo = bloqueoActivar(r);
+                          <button type="button" class="fin-btn fin-btn--sm" (click)="activarResolucion(r)" [disabled]="ocupado() || !!bloqueo"
+                                  [matTooltip]="bloqueo ?? 'Registró ' + (r.creado_por ?? '') + '. La activa otra persona.'"><mat-icon>power_settings_new</mat-icon> Activar</button>
+                          @if (bloqueo) { <small class="fc-sub">{{ bloqueo }}</small> }
+                          @else { <small class="fc-sub">Inactiva · registró {{ r.creado_por }}</small> }
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="fin-vacio">
+              <mat-icon>pin</mat-icon>
+              <h3>Sin resoluciones</h3>
+              <p>Registre la resolución que otorgó la DIAN: número, prefijo, rango y vigencia. Sin una activa y vigente no se puede emitir.</p>
+            </div>
+          }
+          <div class="fin-card__pie fc-pie-izq">
+            <span class="fin-ayuda">Alertas al 80 % y 95 % del rango y a 30 y 15 días del vencimiento
+              (<button type="button" class="fin-enlace" (click)="parametro('facturacion.alerta_rango_pct')">parámetros</button>). Activar una desactiva la anterior del mismo tipo y ambiente.</span>
+          </div>
+        </section>
+
+        @if (formRes(); as f) {
+          <section class="fin-card fc-form">
+            <div class="fin-card__cab">
+              <h2><mat-icon>add</mat-icon> Registrar resolución</h2>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formRes.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+            </div>
+            <div class="fin-card__cuerpo fc-rejilla">
+              <label class="fin-campo"><span>Documento</span>
+                <select class="fin-select" (change)="ponerRes('tipo_documento', $any($event.target).value)">
+                  <option value="FACTURA" [selected]="f.tipo_documento === 'FACTURA'">Factura de venta</option>
+                  <option value="NOTA_CREDITO" [selected]="f.tipo_documento === 'NOTA_CREDITO'">Nota crédito</option>
+                  <option value="NOTA_DEBITO" [selected]="f.tipo_documento === 'NOTA_DEBITO'">Nota débito</option>
+                  <option value="DOC_SOPORTE" [selected]="f.tipo_documento === 'DOC_SOPORTE'">Documento soporte</option>
+                  <option value="CONTINGENCIA" [selected]="f.tipo_documento === 'CONTINGENCIA'">Contingencia</option>
+                </select></label>
+              <label class="fin-campo"><span>Número de resolución</span>
+                <input class="fin-input fin-mono" [value]="f.numero_resolucion" (input)="ponerRes('numero_resolucion', $any($event.target).value)" placeholder="18764000001234"
+                       [class.fin-input--error]="intentoRes() && !f.numero_resolucion.trim()" /></label>
+              <label class="fin-campo"><span>Fecha de la resolución</span>
+                <input class="fin-input" type="date" [value]="f.fecha_resolucion" (change)="ponerRes('fecha_resolucion', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Prefijo</span>
+                <input class="fin-input fin-mono" [value]="f.prefijo" (input)="ponerRes('prefijo', $any($event.target).value)" placeholder="SETT" maxlength="4" /></label>
+              <label class="fin-campo"><span>Rango desde</span>
+                <input class="fin-input fin-input--num" inputmode="numeric" [value]="f.rango_desde" (input)="ponerRes('rango_desde', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Rango hasta</span>
+                <input class="fin-input fin-input--num" inputmode="numeric" [value]="f.rango_hasta" (input)="ponerRes('rango_hasta', $any($event.target).value)"
+                       [class.fin-input--error]="intentoRes() && !f.rango_hasta" /></label>
+              <label class="fin-campo"><span>Vigente desde</span>
+                <input class="fin-input" type="date" [value]="f.vigencia_desde" (change)="ponerRes('vigencia_desde', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Vigente hasta</span>
+                <input class="fin-input" type="date" [value]="f.vigencia_hasta" (change)="ponerRes('vigencia_hasta', $any($event.target).value)" /></label>
+              <label class="fin-campo"><span>Clave técnica (referencia)</span>
+                <input class="fin-input fin-mono" [value]="f.clave_tecnica_ref" (input)="ponerRes('clave_tecnica_ref', $any($event.target).value)" placeholder="env:FE_CLAVE_TECNICA" autocomplete="off" /></label>
+              <label class="fin-campo"><span>Ambiente</span>
+                <select class="fin-select" (change)="ponerRes('ambiente', $any($event.target).value)">
+                  <option value="HABILITACION" [selected]="f.ambiente === 'HABILITACION'">Habilitación</option>
+                  <option value="PRODUCCION" [selected]="f.ambiente === 'PRODUCCION'">Producción</option>
+                </select></label>
+              <label class="fin-campo"><span>Sede (opcional)</span>
+                <input class="fin-input" [value]="f.sede" (input)="ponerRes('sede', $any($event.target).value)" /></label>
+            </div>
+            @if (intentoRes() && problemasRes().length) {
+              <div class="fin-aviso fin-aviso--error fc-aviso-form"><mat-icon>error</mat-icon><ul class="fc-lista">@for (p of problemasRes(); track p) { <li>{{ p }}</li> }</ul></div>
+            }
+            <div class="fin-card__pie">
+              <span class="fin-ayuda fc-hueco">Nace inactiva. La activa otra persona con permiso de administración.@if (!esAdmin()) { {{ ' ' + motivoNoAdmin }}. }</span>
+              <button type="button" class="fin-btn" (click)="formRes.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="guardarResolucion()" [disabled]="ocupado() || !esAdmin()"><mat-icon>save</mat-icon> Registrar</button>
+            </div>
+          </section>
+        }
+      }
+      @case ('productos') {
+        <!-- ══ (c) PRODUCTOS ══ -->
+        <div class="fc-dos" [class.fc-dos--form]="!!formProd()">
+          <div class="fc-dos__lista">
+            <app-tabla-estandar
+              id="fincore-fe-productos"
+              titulo="Productos y servicios facturables"
+              modulo="Contabilidad"
+              entidad="productos"
+              [datos]="productos()"
+              [columnas]="columnasProd"
+              [filaId]="idProd"
+              [seleccionable]="false"
+              [filasPorPagina]="25"
+              textoDetalle="Editar"
+              (filaClick)="editarProducto($event)">
+              <div tablaAccionesBarra>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="nuevoProducto()"><mat-icon>add</mat-icon> Nuevo</button>
+              </div>
+              <ng-template tablaCelda="cuenta" let-p>
+                @if (p.cuenta_ingreso) { <button type="button" class="fin-enlace fin-mono" (click)="cuenta(p.cuenta_ingreso)">{{ p.cuenta_ingreso }}</button> }
+              </ng-template>
+              <ng-template tablaVacio>
+                <div class="fin-vacio">
+                  <mat-icon>inventory_2</mat-icon>
+                  <h3>Sin productos</h3>
+                  <p>Cree los servicios que factura (p. ej. puesto 24 h, monitoreo): traen precio, impuesto y cuenta de ingreso a cada factura.</p>
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="nuevoProducto()"><mat-icon>add</mat-icon> Crear producto</button>
+                </div>
+              </ng-template>
+            </app-tabla-estandar>
+          </div>
+
+          @if (formProd(); as f) {
+            <section class="fin-card fc-form fc-dos__form">
+              <div class="fin-card__cab">
+                <h2><mat-icon>{{ f.editando ? 'edit' : 'add' }}</mat-icon> {{ f.editando ? 'Editar ' + f.codigo : 'Nuevo producto o servicio' }}</h2>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formProd.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+              </div>
+              <div class="fin-card__cuerpo fc-rejilla fc-rejilla--2">
+                <label class="fin-campo"><span>Código</span>
+                  <input class="fin-input fin-mono" [value]="f.codigo" (input)="ponerProd('codigo', $any($event.target).value)" [readonly]="f.editando"
+                         [class.fin-input--error]="intentoProd() && !f.codigo.trim()" placeholder="VIG-24H" /></label>
+                <label class="fin-campo"><span>Unidad (UBL)</span>
+                  <input class="fin-input fin-mono" list="fc-unidades" [value]="f.unidad" (input)="ponerProd('unidad', $any($event.target).value)" maxlength="10" />
+                  <datalist id="fc-unidades">@for (u of unidades; track u.valor) { <option [value]="u.valor">{{ u.texto }}</option> }</datalist></label>
+                <label class="fin-campo fc-ancho"><span>Nombre</span>
+                  <input class="fin-input" [value]="f.nombre" (input)="ponerProd('nombre', $any($event.target).value)" [class.fin-input--error]="intentoProd() && !f.nombre.trim()"
+                         placeholder="Puesto de vigilancia 24 horas" /></label>
+                <label class="fin-campo fc-ancho"><span>Descripción (opcional)</span>
+                  <input class="fin-input" [value]="f.descripcion" (input)="ponerProd('descripcion', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Precio</span>
+                  <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.precio" (input)="ponerProd('precio', $any($event.target).value)" placeholder="0" /></label>
+                <label class="fin-campo"><span>Impuesto</span>
+                  <select class="fin-select" (change)="ponerProd('impuesto', $any($event.target).value)">
+                    @for (t of impuestos; track t.valor) { <option [value]="t.valor" [selected]="t.valor === f.impuesto">{{ t.texto }}</option> }
+                  </select></label>
+                <div class="fin-campo fc-ancho"><span>Cuenta de ingreso</span>
+                  <app-fin-selector-cuenta [codigo]="f.cuenta_ingreso" (codigoChange)="ponerProd('cuenta_ingreso', $event)" placeholder="4155… o nombre"
+                                           [error]="intentoProd() && !f.cuenta_ingreso.trim()" /></div>
+                <label class="fin-campo"><span>Centro de costo</span>
+                  <select class="fin-select" (change)="ponerProd('cc', $any($event.target).value)">
+                    <option value="" [selected]="!f.cc">Sin CC</option>
+                    @for (cc of ccs(); track cc.codigo) { <option [value]="cc.codigo" [selected]="cc.codigo === f.cc">{{ cc.codigo }} · {{ cc.nombre }}</option> }
+                  </select></label>
+                <label class="fin-campo"><span>UNSPSC (opcional)</span>
+                  <input class="fin-input fin-mono" [value]="f.unspsc" (input)="ponerProd('unspsc', $any($event.target).value)" /></label>
+                <label class="fin-check fc-ancho"><input type="checkbox" [checked]="f.activo" (change)="ponerProd('activo', $any($event.target).checked)" /> Activo (aparece en el editor de facturas)</label>
+              </div>
+              @if (intentoProd() && problemasProd().length) {
+                <div class="fin-aviso fin-aviso--error fc-aviso-form"><mat-icon>error</mat-icon><ul class="fc-lista">@for (p of problemasProd(); track p) { <li>{{ p }}</li> }</ul></div>
+              }
+              <div class="fin-card__pie">
+                @if (f.editando) { <span class="fin-ayuda fc-hueco">El código identifica el producto: cambiarlo crea otro.</span> }
+                <button type="button" class="fin-btn" (click)="formProd.set(null)">Cancelar</button>
+                <button type="button" class="fin-btn fin-btn--primario" (click)="guardarProducto()" [disabled]="ocupado()"><mat-icon>save</mat-icon> Guardar</button>
+              </div>
+            </section>
+          }
+        </div>
+      }
+      @case ('contratos') {
+        <!-- ══ (d) CONTRATOS ══ -->
+        <section class="fin-card fc-periodo">
+          <div class="fin-card__cab">
+            <h2><mat-icon>event_repeat</mat-icon> Facturar período</h2>
+            <span class="fin-mute fc-nota">{{ contratosFijos() }} contrato(s) de tarifa fija · genera borradores, no emite</span>
+          </div>
+          <div class="fin-card__cuerpo fc-periodo__cuerpo">
+            <label class="fin-campo"><span>Período (AAAA-MM)</span>
+              <input class="fin-input" type="month" [value]="periodoFacturar()" (change)="periodoFacturar.set($any($event.target).value)" /></label>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="facturarPeriodo()" [disabled]="facturando() || !periodoFacturar()">
+              <mat-icon>{{ facturando() ? 'hourglass_top' : 'autorenew' }}</mat-icon> {{ facturando() ? 'Generando…' : 'Generar borradores' }}</button>
+            @if (contratosNomina()) {
+              <div class="fin-aviso fin-aviso--info fc-aiu">
+                <mat-icon>groups</mat-icon>
+                <span>{{ contratosNomina() }} contrato(s) de <strong>nómina EST</strong> no entran aquí: se facturan con el costo real de cada liquidación de nómina más el AIU.
+                  <button type="button" class="fin-enlace" (click)="irNomina()">Ir a Nómina contable →</button></span>
+              </div>
+            }
+            @if (aiu()?.pendiente && contratosConAiu()) {
+              <div class="fin-aviso fin-aviso--warn fc-aiu">
+                <mat-icon>lock_clock</mat-icon>
+                <span>{{ contratosConAiu() }} contrato(s) con AIU generan su borrador, pero <strong>no se podrán emitir</strong> mientras la base gravable del IVA sobre AIU esté
+                  pendiente de validación (<button type="button" class="fin-enlace fin-mono" (click)="parametro('facturacion.aiu.base_iva')">facturacion.aiu.base_iva</button>).
+                  <a class="fin-enlace" [routerLink]="['/dashboard/contabilidad/parametros']" [queryParams]="{ clave: 'facturacion.aiu.base_iva' }">Validarlo en Parámetros →</a></span>
+              </div>
+            }
+          </div>
+          @if (resultadoPeriodo(); as res) {
+            <div class="fc-resultado">
+              @if (res.docs.length) {
+                <p class="fc-resultado__cab"><mat-icon>task_alt</mat-icon> {{ res.docs.length }} borrador(es) creados para {{ res.periodo }} · {{ pesos(totalResultado()) }}</p>
+                <ul class="fc-borradores">
+                  @for (d of res.docs; track d.id) {
+                    <li>
+                      <span class="fc-borradores__cli">{{ d.cliente.nombre }}<small class="fin-mute">{{ d.observaciones }}</small></span>
+                      @if (d.aiu_json && aiu()?.pendiente) { <span class="fin-chip fin-chip--warn" matTooltip="Bloqueado hasta validar facturacion.aiu.base_iva">AIU pendiente</span> }
+                      <strong class="fin-cifra">{{ pesos(d.total) }}</strong>
+                      <button type="button" class="fin-btn fin-btn--sm" (click)="editarBorrador(d.id)"><mat-icon>edit</mat-icon> Revisar</button>
+                    </li>
+                  }
+                </ul>
+                <button type="button" class="fin-enlace fc-resultado__todos" (click)="verBorradores()">Ver todos los borradores y emitirlos →</button>
+              } @else {
+                <p class="fc-resultado__cab fin-mute"><mat-icon>info</mat-icon> No se crearon borradores para {{ res.periodo }}: los contratos activos ya tienen documento de ese período o no están vigentes.</p>
+              }
+            </div>
+          }
+        </section>
+
+        <div class="fc-dos" [class.fc-dos--form]="!!formCont()">
+          <div class="fc-dos__lista">
+            <app-tabla-estandar
+              id="fincore-fe-contratos"
+              titulo="Contratos de facturación recurrente"
+              modulo="Contabilidad"
+              entidad="contratos"
+              [datos]="contratos()"
+              [columnas]="columnasCont"
+              [filaId]="idCont"
+              [seleccionable]="false"
+              [filasPorPagina]="25"
+              textoDetalle="Editar"
+              (filaClick)="editarContrato($event)">
+              <div tablaAccionesBarra>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="nuevoContrato()"><mat-icon>add</mat-icon> Nuevo</button>
+              </div>
+              <ng-template tablaCelda="cliente" let-c>
+                <button type="button" class="fin-enlace" (click)="tercero(c.cliente_id)">{{ c.cliente_nombre }}</button>
+              </ng-template>
+              <ng-template tablaVacio>
+                <div class="fin-vacio">
+                  <mat-icon>autorenew</mat-icon>
+                  <h3>Sin contratos recurrentes</h3>
+                  <p>Registre los contratos (cliente, servicio, cantidad × tarifa) para generar cada mes los borradores con un clic.</p>
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="nuevoContrato()"><mat-icon>add</mat-icon> Crear contrato</button>
+                </div>
+              </ng-template>
+            </app-tabla-estandar>
+          </div>
+
+          @if (formCont(); as f) {
+            <section class="fin-card fc-form fc-dos__form">
+              <div class="fin-card__cab">
+                <h2><mat-icon>{{ f.editando ? 'edit' : 'add' }}</mat-icon> {{ f.editando ? 'Contrato ' + f.codigo : 'Nuevo contrato' }}</h2>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formCont.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+              </div>
+              <div class="fin-card__cuerpo fc-rejilla fc-rejilla--2">
+                <div class="fin-campo fc-ancho"><span>Cliente</span>
+                  @for (k of [reinicioCont()]; track k) {
+                    <app-fin-selector-tercero [terceroId]="f.cliente_id" [etiqueta]="f.cliente_etiqueta" rol="CLIENTE" placeholder="NIT o nombre del cliente"
+                                              [error]="intentoCont() && !f.cliente_id" (elegido)="elegirClienteContrato($event)" />
+                  }
+                </div>
+                <div class="fin-campo fc-ancho"><span>Modalidad</span>
+                  <div class="fc-modalidad" role="radiogroup" aria-label="Modalidad del contrato">
+                    <button type="button" role="radio" [class.activo]="f.modalidad === 'FIJA'" [attr.aria-checked]="f.modalidad === 'FIJA'" (click)="ponerCont('modalidad', 'FIJA')">
+                      <mat-icon>sell</mat-icon><span><strong>Tarifa fija</strong><small>Cantidad × tarifa cada mes («Facturar período»)</small></span></button>
+                    <button type="button" role="radio" [class.activo]="f.modalidad === 'NOMINA_EST'" [attr.aria-checked]="f.modalidad === 'NOMINA_EST'" (click)="ponerCont('modalidad', 'NOMINA_EST')">
+                      <mat-icon>groups</mat-icon><span><strong>Nómina EST</strong><small>Costo real de la nómina de la usuaria + AIU, con anexo por trabajador</small></span></button>
+                  </div>
+                </div>
+                <label class="fin-campo"><span>Código</span>
+                  <input class="fin-input fin-mono" [value]="f.codigo" (input)="ponerCont('codigo', $any($event.target).value)" [readonly]="f.editando"
+                         [class.fin-input--error]="intentoCont() && !f.codigo.trim()" [placeholder]="f.modalidad === 'NOMINA_EST' ? 'EST-USUARIA' : 'CT-010'" /></label>
+                @if (f.modalidad === 'NOMINA_EST') {
+                  <label class="fin-campo"><span>Usuaria (dimensión)</span>
+                    <input class="fin-input fin-mono" list="fc-usuarias" [value]="f.usuaria" (input)="ponerCont('usuaria', $any($event.target).value.toUpperCase())"
+                           [class.fin-input--error]="intentoCont() && !f.usuaria.trim()" placeholder="FLORES_SABANA" autocomplete="off" />
+                    <datalist id="fc-usuarias">@for (u of sugerenciasUsuaria(); track u.codigo) { <option [value]="u.codigo">{{ u.nombre }}</option> }</datalist></label>
+                } @else {
+                  <label class="fin-campo"><span>Día de facturación</span>
+                    <input class="fin-input fin-input--num" inputmode="numeric" [value]="f.dia_facturacion" (input)="ponerCont('dia_facturacion', $any($event.target).value)" /></label>
+                }
+                <label class="fin-campo fc-ancho"><span>{{ f.modalidad === 'NOMINA_EST' ? 'Producto de los costos reembolsables' : 'Producto o servicio' }}</span>
+                  <select class="fin-select" [class.fin-input--error]="intentoCont() && f.modalidad === 'NOMINA_EST' && !f.producto_id" (change)="elegirProductoContrato($any($event.target).value)">
+                    <option value="" [selected]="!f.producto_id">— Sin producto —</option>
+                    @for (p of productos(); track p.id) { <option [value]="p.id" [selected]="p.id === f.producto_id">{{ p.codigo }} · {{ p.nombre }}</option> }
+                  </select>
+                  @if (productoCont(); as pr) {
+                    <span class="fc-producto-info">Cuenta de ingreso
+                      <button type="button" class="fin-enlace fin-mono" (click)="cuenta(pr.cuenta_ingreso)">{{ pr.cuenta_ingreso ?? '—' }}</button>
+                      · CC <strong class="fin-mono">{{ pr.cc || '—' }}</strong> · {{ textoImpuesto(pr.impuesto) }}</span>
+                  }
+                </label>
+                <label class="fin-campo fc-ancho"><span>Descripción (sale en la factura)</span>
+                  <input class="fin-input" [value]="f.descripcion" (input)="ponerCont('descripcion', $any($event.target).value)"
+                         [placeholder]="f.modalidad === 'NOMINA_EST' ? 'Servicio temporal de personal en misión' : 'Vigilancia 3 puestos 24 h'" /></label>
+                @if (f.modalidad === 'NOMINA_EST') {
+                  <div class="fin-campo fc-ancho"><span>Cuenta de ingreso del AIU</span>
+                    <app-fin-selector-cuenta [codigo]="f.cuenta_aiu" (codigoChange)="ponerCont('cuenta_aiu', $event)" placeholder="4155… o nombre"
+                                             [error]="intentoCont() && !f.cuenta_aiu.trim()" /></div>
+                  <p class="fc-ancho fc-valor fc-nomina-nota"><mat-icon>info</mat-icon>
+                    <span>Cada factura se arma con la liquidación: nómina, seguridad social y prestaciones de los trabajadores en misión de la usuaria (excluidas de IVA)
+                      y el AIU sobre ese costo en su propia línea. Sin tarifa: el valor sale de la nómina.</span></p>
+                } @else {
+                  <label class="fin-campo"><span>Cantidad (puestos)</span>
+                    <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.cantidad" (input)="ponerCont('cantidad', $any($event.target).value)" /></label>
+                  <label class="fin-campo"><span>Tarifa</span>
+                    <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.tarifa" (input)="ponerCont('tarifa', $any($event.target).value)"
+                           [class.fin-input--error]="intentoCont() && !f.tarifa.trim()" /></label>
+                  <div class="fc-ancho fc-valor">Valor por período: <strong class="fin-cifra">{{ pesos(valorContrato()) }}</strong> <span class="fin-mute">antes de impuestos</span></div>
+                }
+                <fieldset class="fc-aiu-campos fc-ancho">
+                  <legend>AIU % {{ f.modalidad === 'NOMINA_EST' ? '(sobre el costo de la nómina)' : '(opcional)' }}</legend>
+                  <label class="fin-campo"><span>Administración</span>
+                    <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.aiu_admin_pct" (input)="ponerCont('aiu_admin_pct', $any($event.target).value)" /></label>
+                  <label class="fin-campo"><span>Imprevistos</span>
+                    <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.aiu_imprevistos_pct" (input)="ponerCont('aiu_imprevistos_pct', $any($event.target).value)" /></label>
+                  <label class="fin-campo"><span>Utilidad</span>
+                    <input class="fin-input fin-input--num" inputmode="decimal" [value]="f.aiu_utilidad_pct" (input)="ponerCont('aiu_utilidad_pct', $any($event.target).value)" /></label>
+                  @if (aiu()?.pendiente) { <p class="fin-ayuda">Con AIU la factura queda bloqueada hasta validar el parámetro <button type="button" class="fin-enlace" (click)="parametro('facturacion.aiu.base_iva')">facturacion.aiu.base_iva</button>.</p> }
+                </fieldset>
+                <label class="fin-campo"><span>Vigente desde</span>
+                  <input class="fin-input" type="date" [value]="f.vigente_desde" (change)="ponerCont('vigente_desde', $any($event.target).value)" /></label>
+                <label class="fin-campo"><span>Vigente hasta (opcional)</span>
+                  <input class="fin-input" type="date" [value]="f.vigente_hasta" (change)="ponerCont('vigente_hasta', $any($event.target).value)" /></label>
+                @if (f.modalidad !== 'NOMINA_EST') {
+                  <label class="fin-campo"><span>Usuaria (EST, opcional)</span>
+                    <input class="fin-input fin-mono" list="fc-usuarias-fija" [value]="f.usuaria" (input)="ponerCont('usuaria', $any($event.target).value.toUpperCase())" />
+                    <datalist id="fc-usuarias-fija">@for (u of sugerenciasUsuaria(); track u.codigo) { <option [value]="u.codigo">{{ u.nombre }}</option> }</datalist></label>
+                }
+                <label class="fin-check fc-check"><input type="checkbox" [checked]="f.activo" (change)="ponerCont('activo', $any($event.target).checked)" /> Activo</label>
+              </div>
+              @if (intentoCont() && problemasCont().length) {
+                <div class="fin-aviso fin-aviso--error fc-aviso-form"><mat-icon>error</mat-icon><ul class="fc-lista">@for (p of problemasCont(); track p) { <li>{{ p }}</li> }</ul></div>
+              }
+              <div class="fin-card__pie">
+                <span class="fin-ayuda fc-hueco">{{ f.modalidad === 'NOMINA_EST' ? 'Se factura con cada liquidación de nómina.' : 'Recurrencia mensual.' }}</span>
+                <button type="button" class="fin-btn" (click)="formCont.set(null)">Cancelar</button>
+                <button type="button" class="fin-btn fin-btn--primario" (click)="guardarContrato()" [disabled]="ocupado()"><mat-icon>save</mat-icon> Guardar</button>
+              </div>
+            </section>
+          }
+        </div>
+      }
+      @case ('habilitacion') {
+        <!-- ══ (e) HABILITACIÓN ══ -->
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>checklist</mat-icon> Camino de habilitación</h2>
+            <span class="fin-mute fc-nota">{{ textoModo(c.modo) }} · {{ textoAmbiente(c.ambiente) }}</span>
+          </div>
+          <div class="fin-card__cuerpo">
+            <div class="fc-avance">
+              <span class="fc-avance__barra"><i [style.width.%]="avance().pct"></i></span>
+              <strong>{{ avance().hechos }} de {{ avance().total }}</strong> <span class="fin-mute">pasos aplicables listos</span>
+            </div>
+            <p class="fin-ayuda">Lectura del estado actual: se marca como listo solo lo que el sistema puede comprobar. Lo demás queda pendiente con su explicación.</p>
+            <ol class="fc-pasos">
+              @for (p of pasos(); track p.id; let i = $index) {
+                <li [class]="'fc-paso fc-paso--' + p.estado">
+                  <span class="fc-paso__ic">
+                    <mat-icon>{{ p.estado === 'hecho' ? 'check_circle' : p.estado === 'no_aplica' ? 'remove_circle_outline' : p.estado === 'sin_dato' ? 'help_outline' : 'pending' }}</mat-icon>
+                  </span>
+                  <div class="fc-paso__txt">
+                    <div class="fc-paso__cab">
+                      <strong>{{ i + 1 }}. {{ p.titulo }}</strong>
+                      <span [class]="p.estado === 'hecho' ? 'fin-chip fin-chip--ok' : p.estado === 'pendiente' ? 'fin-chip fin-chip--warn' : 'fin-chip'">
+                        {{ p.estado === 'hecho' ? 'Listo' : p.estado === 'pendiente' ? 'Pendiente' : p.estado === 'no_aplica' ? 'No aplica' : 'Por verificar' }}</span>
+                    </div>
+                    <p>{{ p.detalle }}</p>
+                    @if (p.accion; as a) { <button type="button" class="fin-enlace fc-paso__accion" (click)="accionPaso(p)">{{ a.etiqueta }} →</button> }
+                  </div>
+                </li>
+              }
+            </ol>
+          </div>
+        </section>
+        <app-fin-habilitacion-pasos />
+      }
+    }
+  }
+</div>

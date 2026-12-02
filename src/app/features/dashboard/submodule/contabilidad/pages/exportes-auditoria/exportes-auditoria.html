@@ -1,0 +1,77 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">ios_share</mat-icon> Reportes · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Exportes de auditoría y XBRL</h1>
+      <p>La contabilidad completa en archivos verificables: cada exporte queda registrado con su huella sha256. Colombia no exige SAF-T hoy; el exporte sirve para auditores
+        y para responder a un requerimiento. Los descargan el contador, el revisor fiscal y los administradores.</p>
+    </div>
+  </header>
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>menu_book</mat-icon> Libros y SAF-T</h2>
+    <div class="es-formulario">
+      <label>Desde <input class="fin-input" type="date" [value]="desde()" (change)="desde.set($any($event.target).value)"></label>
+      <label>Hasta <input class="fin-input" type="date" [value]="hasta()" (change)="hasta.set($any($event.target).value)"></label>
+      <label>Año del mayor <select class="fin-select" [value]="anio()" (change)="cambiarAnio(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+      <label>Períodos <span style="display:flex;gap:6px">
+        <input class="fin-input" type="number" min="1" max="13" [value]="perDesde()" (change)="perDesde.set(periodoValido(+$any($event.target).value))" aria-label="Desde período">
+        <input class="fin-input" type="number" min="1" max="13" [value]="perHasta()" (change)="perHasta.set(periodoValido(+$any($event.target).value))" aria-label="Hasta período"></span></label>
+    </div>
+    <div class="es-acciones">
+      <button type="button" class="fin-btn" (click)="diario()" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> Libro diario (CSV)</button>
+      <button type="button" class="fin-btn" (click)="mayor()" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> Libro mayor (CSV)</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="saft()" [disabled]="!!ocupado()"><mat-icon>data_object</mat-icon> SAF-T (XML)</button>
+      @if (ocupado()) { <span class="fin-mute">Preparando el archivo…</span> }
+    </div>
+  </section>
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>account_tree</mat-icon> Supersociedades · mapeo a la taxonomía XBRL</h2>
+    <p class="es-nota">Cada cuenta va a un concepto de la taxonomía por la homologación de la empresa (destino XBRL). XBRL Express solo importa el .xlsx que él mismo genera:
+      el CSV es el papel de trabajo para llenarlo, no un archivo importable. Mientras la taxonomía del año no esté cargada y validada, sale como vista previa marcada.</p>
+    <div class="es-formulario">
+      <label>Taxonomía <select class="fin-select" [value]="taxonomia()" (change)="cambiarTaxonomia($any($event.target).value)">@for (t of taxonomias; track t[0]) { <option [value]="t[0]" [selected]="t[0] === taxonomia()">{{ t[1] }}</option> }</select></label>
+      <label>Año <select class="fin-select" [value]="anio()" (change)="cambiarAnio(+$any($event.target).value)">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+    </div>
+    <div class="es-acciones">
+      <button type="button" class="fin-btn fin-btn--primario" (click)="verXbrl()" [disabled]="!!ocupado()"><mat-icon>visibility</mat-icon> Ver mapeo</button>
+      @if (xbrl(); as x) {
+        @if (x['marcado']) { <button type="button" class="fin-btn" (click)="csvXbrl(true)" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> Vista previa marcada (CSV)</button> }
+        @else { <button type="button" class="fin-btn" (click)="csvXbrl(false)" [disabled]="!!ocupado()"><mat-icon>download</mat-icon> Papel de trabajo del mapeo (CSV)</button> }
+      }
+    </div>
+    @if (xbrl(); as x) {
+      @if (x['marcado']) { <div class="fin-aviso fin-aviso--warn"><mat-icon>pending</mat-icon><span>La taxonomía {{ x['taxonomia'] }} no tiene definición vigente ({{ x['estado_definicion'] }}).</span></div> }
+      <ul class="es-hallazgos">
+        <li><mat-icon>{{ x['controles']['libro_cuadra'] ? 'check_circle' : 'error' }}</mat-icon> Situación financiera {{ x['controles']['libro_cuadra'] ? 'cuadra' : 'no cuadra' }} con el resultado del ejercicio en el patrimonio.</li>
+        <li><mat-icon>{{ x['controles']['cuadra_con_reportes'] ? 'check_circle' : 'error' }}</mat-icon> Activos {{ x['controles']['cuadra_con_reportes'] ? 'iguales' : 'distintos' }} al estado de situación financiera.</li>
+        @for (h of x['hallazgos']; track $index) { <li><mat-icon>{{ h['bloquea'] ? 'block' : 'info' }}</mat-icon> {{ h['mensaje'] }}</li> }
+      </ul>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Concepto</th><th>Periodo</th><th>Saldo</th><th>Cuentas</th><th class="fin-cifra">{{ anio() }}</th><th class="fin-cifra">{{ anio() - 1 }}</th></tr></thead>
+        <tbody>@for (c of x['conceptos']; track c['concepto']) {
+          <tr><td>{{ c['concepto'] }}@if (c['etiqueta']) { <div class="fin-mute">{{ c['etiqueta'] }}</div> }</td><td>{{ c['periodo'] }}</td><td>{{ c['saldo'] }}</td>
+            <td class="es-mono">{{ c['cuentas'].join(', ') }}</td><td class="fin-cifra">{{ cifra(c['valor']) }}</td><td class="fin-cifra">{{ cifra(c['valor_anterior']) }}</td></tr>
+        } @empty { <tr><td colspan="6"><div class="fin-vacio">Sin cuentas homologadas a esta taxonomía.</div></td></tr> }</tbody>
+      </table></div>
+      @if (x['sin_mapear'].length) {
+        <p class="es-nota">Cuentas con saldo sin concepto: @for (s of x['sin_mapear']; track s['cuenta']) { <span class="es-mono">{{ s['cuenta'] }} </span> }</p>
+      }
+    }
+  </section>
+
+  <app-fin-libros-oficiales />
+
+  <section class="fin-card es-seccion">
+    <h2><mat-icon>history</mat-icon> Registro de exportes</h2>
+    <div class="fin-tabla-envoltura"><table class="fin-tabla">
+      <thead><tr><th>Cuándo</th><th>Tipo</th><th>Rango</th><th class="fin-cifra">Registros</th><th>Huella sha256</th><th>Quién</th></tr></thead>
+      <tbody>@for (r of registro(); track r['id']) {
+        <tr><td>{{ fechaHora(r['creado_en']) }}</td><td>{{ r['tipo'] }}{{ r['marcado'] ? ' (vista previa)' : '' }}</td><td>{{ fecha(r['desde']) }} a {{ fecha(r['hasta']) }}</td>
+          <td class="fin-cifra">{{ r['registros'] }}</td><td class="es-mono">{{ r['sha256'] }}</td><td>{{ r['creado_por'] }}</td></tr>
+      } @empty { <tr><td colspan="6"><div class="fin-vacio">{{ vacioRegistro() }}</div></td></tr> }</tbody>
+    </table></div>
+  </section>
+</div>

@@ -34,6 +34,9 @@ import { Router, RouterLink } from '@angular/router';
 import { Observable, Subject, Subscription, forkJoin, of } from 'rxjs';
 import { catchError, debounceTime, map, switchMap, tap } from 'rxjs/operators';
 import Swal from 'sweetalert2';
+import { entidadDeCobro } from '../../utils/entidad-cobro';
+import { alcanceSalud, nivelSalud, puedeEliminarDocumentos } from '../../utils/nivel-salud';
+import { obtenerUsuarioActual } from '@/app/core/utils/usuario-actual';
 
 import { ColumnCellTemplateDirective } from '@/app/shared/directives/column-cell-template.directive';
 import { ColumnDefinition } from '@/app/shared/models/advanced-table-interface';
@@ -51,6 +54,7 @@ import {
   OrdenListado,
 } from '../../services/incapacidad-v2/incapacidad-v2.service';
 import { aIsoCorto, parsearFechaFlexible } from '../../utils/fechas';
+import { TEXTO_CRITERIO_FECHAS, motivoDe } from '../../utils/fechas-por-revisar';
 import { codigoSinGuion } from '../../utils/codigos';
 import {
   OpcionSelect,
@@ -94,6 +98,7 @@ import {
   DialogoInformeUmbralComponent,
 } from './dialogos/dialogo-informe-umbral/dialogo-informe-umbral.component';
 import { indicadorSoportes, soportesCompletos } from './exportacion-incapacidades';
+import { GuiaSaludComponent } from '../../components/guia-salud/guia-salud.component';
 
 // Los KPI se pintan con separador de miles colombiano (1.234, no 1,234).
 // `main.ts` registra el locale pero NO provee `LOCALE_ID`, asi que el pipe lo
@@ -142,6 +147,8 @@ export interface FilaTabla {
   puedeValidarse: boolean;
   soportesOk: boolean | null;
   nivelAlerta: NivelAlerta | null;
+  /** Reunion 2026-11-24 (S-8): duracion imposible ('' = fechas posibles). */
+  motivoFechas: string;
   origen: IncapacidadResumenExtendido;
 }
 
@@ -201,6 +208,7 @@ function numeroONulo(valor: unknown): number | null {
   selector: 'app-consulta-incapacidades',
   standalone: true,
   imports: [
+    GuiaSaludComponent,
     DecimalPipe,
     ReactiveFormsModule,
     RouterLink,
@@ -226,6 +234,23 @@ function numeroONulo(valor: unknown): number | null {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
+  /**
+   * Reunion funcional 2026-10-20: coordinadores de finca con alcance (hoy Andes y Monteverde). El
+   * servidor ya recorta lo que ven; aqui solo se avisa para que nadie piense que faltan registros.
+   */
+  readonly alcanceFinca = alcanceSalud(obtenerUsuarioActual().roles);
+
+  private readonly nivelUsuario = nivelSalud(obtenerUsuarioActual().roles);
+  /** Nivel 4 = "solo consulta" (reunion 2026-10-20): ve y descarga; no edita, valida ni elimina. */
+  readonly soloLectura = this.nivelUsuario === 'N4';
+  /** Los niveles 1 y 4 no radican desde el detalle: eso es del modulo Radicacion. */
+  readonly sinRadicacion = this.nivelUsuario === 'N1' || this.nivelUsuario === 'N4';
+  /**
+   * Pedido funcional 2026-10-25: los niveles 1 y 2 editan pero NO eliminan (ni la incapacidad ni
+   * sus soportes). El servidor lo exige igual (403); aqui se esconde el boton.
+   */
+  readonly sinEliminar = !puedeEliminarDocumentos(obtenerUsuarioActual().roles);
+
   private readonly srv = inject(IncapacidadV2Service);
   private readonly dialogo = inject(MatDialog);
   private readonly router = inject(Router);
@@ -245,6 +270,9 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
   readonly rutaRegistro = RUTA_REGISTRO;
   readonly claveAlmacenamiento = CLAVE_ALMACENAMIENTO_TABLA;
   readonly kpisDefinidos = KPIS;
+  /** Reunion 2026-11-24 (S-8): el criterio de «Fechas por revisar» para el letrero. */
+  readonly textoCriterioFechas = TEXTO_CRITERIO_FECHAS;
+  readonly filtroFechasActivo = computed(() => this.filtrosAplicados().fechasPorRevisar === true);
 
   /** Tamanos de pagina del paginador REAL (el de servidor). */
   readonly opcionesTamanoPagina: number[] = [10, 20, 50, 100];
@@ -323,6 +351,8 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
     estadoDocumento: new FormControl('', { nonNullable: true }),
     responsablePago: new FormControl('', { nonNullable: true }),
     soportesCompletos: new FormControl<'' | 'true' | 'false'>('', { nonNullable: true }),
+    // Reunion 2026-11-24 (S-8): 'true' = solo las de duracion imposible.
+    fechasPorRevisar: new FormControl<'' | 'true'>('', { nonNullable: true }),
     registradoPor: new FormControl('', { nonNullable: true }),
     // ── Radicacion (V44) ────────────────────────────────────────────────
     numeroRadicado: new FormControl('', { nonNullable: true }),
@@ -540,6 +570,15 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
         width: '80px',
         align: 'right',
         filterable: false,
+      },
+      // Reunion 2026-11-24 (S-8): marca de duracion imposible (Modo prueba).
+      {
+        name: 'motivoFechas',
+        header: 'Fechas',
+        type: 'custom',
+        width: '150px',
+        filterable: false,
+        sortable: false,
       },
       {
         name: 'diasEmpresa',
@@ -774,6 +813,7 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
     );
     agregar(['registradoPor'], 'Registrado por', f.registradoPor ?? '', 'person');
 
+    if (f.fechasPorRevisar) agregar(['fechasPorRevisar'], 'Fechas', 'Por revisar (modo prueba)', 'event_busy');
     if (f.soportesCompletos === 'true') {
       agregar(['soportesCompletos'], 'Soportes', 'Completos', 'attach_file');
     } else if (f.soportesCompletos === 'false') {
@@ -870,6 +910,7 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
     if (v.soportesCompletos === 'true' || v.soportesCompletos === 'false') {
       filtros.soportesCompletos = v.soportesCompletos;
     }
+    if (v.fechasPorRevisar === 'true') filtros.fechasPorRevisar = true;
 
     const inicioDesde = aIsoCorto(v.rangoInicio.start);
     const inicioHasta = aIsoCorto(v.rangoInicio.end);
@@ -929,6 +970,7 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
       estadoDocumento: '',
       responsablePago: '',
       soportesCompletos: '',
+      fechasPorRevisar: '',
       registradoPor: '',
       numeroRadicado: '',
       semanaRadicacion: '',
@@ -964,8 +1006,15 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
    */
   private consultarKpis(): Observable<ConteosKpi> {
     const base = this.filtrosAplicados();
-    return this.srv.resumen(base).pipe(
-      map((r): ConteosKpi => ({
+    // Reunion 2026-11-24 (S-8): /resumen no cuenta las «Fechas por revisar»: va en una peticion size=1
+    // aparte, con los mismos filtros; si falla, esa tarjeta queda en «—» y las demas siguen.
+    const revisar$ = this.srv.listar({ ...base, fechasPorRevisar: true }, 0, 1).pipe(
+      map((p): number | null => (typeof p.totalElements === 'number' ? p.totalElements : 0)),
+      catchError(() => of<number | null>(null)),
+    );
+    return forkJoin({ r: this.srv.resumen(base), revisar: revisar$ }).pipe(
+      map(({ r, revisar }): ConteosKpi => ({
+        fechasPorRevisar: revisar,
         total: r.total,
         recibidas: r.porEstado?.['RECIBIDA'] ?? 0,
         validadas: r.porEstado?.['VALIDADA'] ?? 0,
@@ -1013,6 +1062,7 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
       estado: filtro.estado ?? '',
       estadoDocumento: filtro.estadoDocumento ?? '',
       soportesCompletos: filtro.soportesCompletos ?? '',
+      fechasPorRevisar: filtro.fechasPorRevisar ? 'true' : '',
     });
   }
 
@@ -1071,7 +1121,13 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
   // ── Acciones de fila ──────────────────────────────────────────────────
 
   verDetalle(fila: FilaTabla): void {
-    const datos: DatosDialogoDetalle = { id: fila.id, resumen: fila.origen };
+    const datos: DatosDialogoDetalle = {
+      id: fila.id,
+      resumen: fila.origen,
+      soloLectura: this.soloLectura,
+      sinRadicacion: this.sinRadicacion,
+      sinEliminar: this.sinEliminar,
+    };
 
     const ref = this.dialogo.open<
       DialogoDetalleIncapacidadComponent,
@@ -1103,6 +1159,9 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
 
   /** Borrado LOGICO: se avisa expresamente en la confirmacion. */
   eliminar(fila: FilaTabla): void {
+    // INC-3: los niveles 1, 2 y 4 de Salud no eliminan. El boton de la fila y el del detalle ya
+    // estan ocultos (`sinEliminar`) y ms-hr responde 403; esto cubre cualquier otra via de llegada.
+    if (this.sinEliminar) return;
     void Swal.fire({
       icon: 'warning',
       title: '¿Eliminar la incapacidad?',
@@ -1285,8 +1344,9 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
       dias: numeroONulo(r.dias),
       diasEmpresa: numeroONulo(r.diasEmpresa),
       diasEntidad: numeroONulo(r.diasEntidad),
-      // La EPS llega con espacios finales ("NUEVA EPS ", "SURA ").
-      eps: textoOVacio(r.eps),
+      // La EPS llega con espacios finales ("NUEVA EPS ", "SURA "). Reunion 2026-10-20: la columna
+      // dice A QUIEN SE COBRA — un accidente de trabajo va a la ARL aunque el trabajador tenga EPS.
+      eps: textoOVacio(entidadDeCobro(r.tipoIncapacidad, r.eps)),
       responsablePago: etiquetaDeCatalogo(cat.responsablesPago, r.responsablePago) || VACIO,
       estado: etiquetaDeCatalogo(cat.estados, r.estado) || VACIO,
       estadoDocumento: etiquetaDeCatalogo(cat.estadosDocumento, r.estadoDocumento) || VACIO,
@@ -1305,6 +1365,7 @@ export class ConsultaIncapacidadesComponent implements OnInit, OnDestroy {
       puedeValidarse: r.estado === 'RECIBIDA',
       soportesOk: soportesCompletos(r),
       nivelAlerta: r.nivelAlertaMaximo ?? null,
+      motivoFechas: motivoDe(r) ?? '',
       origen: r,
     };
   }

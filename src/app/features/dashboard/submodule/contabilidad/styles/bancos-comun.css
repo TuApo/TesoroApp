@@ -1,0 +1,124 @@
+/*
+ * FinCore · frente «bancos» (conciliación con sugerencias, carga de extractos, lotes en el banco, bancos configurados).
+ * Va después de fin-comun.css en el styleUrls de cada pantalla. Solo tokens del tema: claro y oscuro.
+ */
+
+:host button { min-height: 0 !important; }
+
+.bk-flex { flex: 1; min-width: 0; }
+.bk-sub { display: block; font-size: 11.5px; color: var(--muted); }
+.bk-nowrap { white-space: nowrap; }
+.bk-atenuado { opacity: .55; pointer-events: none; transition: opacity .15s; }
+.bk-fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bk-rojo { color: var(--danger-fg); }
+.bk-ambar { color: var(--warn-fg); }
+/* Dentro de .fin-campo, la ayuda y las casillas no llevan el estilo de rótulo (mayúsculas, negrilla). */
+.fin-campo > span.fin-ayuda { font: 400 12px var(--font-sans); text-transform: none; letter-spacing: 0; }
+.fin-campo > label.fin-check { font: 500 13px var(--font-sans); text-transform: none; letter-spacing: 0; color: var(--text-2); }
+
+/* ── Barra de la cuenta bancaria elegida ────────────────────────────────── */
+.bk-cuenta { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; padding: 12px 14px; }
+.bk-cuenta .fin-campo { flex: 0 1 380px; }
+.bk-cuenta__info { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 36px; font-size: 13px; color: var(--text-2); }
+
+/* ── KPI ────────────────────────────────────────────────────────────────── */
+.bk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.bk-kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; text-align: left; font: inherit; color: var(--text); min-width: 0; border-top: 3px solid var(--border-strong); }
+button.bk-kpi { cursor: pointer; transition: box-shadow .15s, border-color .15s; }
+button.bk-kpi:hover { box-shadow: var(--shadow-sm); }
+button.bk-kpi:focus-visible { outline: none; box-shadow: var(--ring); }
+.bk-kpi.activo { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.bk-kpi__t { display: inline-flex; align-items: center; gap: 6px; font: 700 11.5px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.bk-kpi__t mat-icon { font-size: 17px; width: 17px; height: 17px; }
+.bk-kpi b { font: 800 24px/1.1 var(--font-sans); font-variant-numeric: tabular-nums; text-align: left; }
+.bk-kpi__p { font-size: 12px; color: var(--muted); }
+.bk-kpi--ok { border-top-color: var(--success); }
+.bk-kpi--warn { border-top-color: var(--warning); }
+.bk-kpi--info { border-top-color: var(--primary); }
+.bk-kpi--violeta { border-top-color: var(--violet-fg); }
+.bk-kpi--peligro { border-top-color: var(--danger); }
+.bk-kpi--peligro.bk-kpi--hay { background: var(--danger-bg); }
+
+/* ── Bloque de datos (etiqueta + valor) ─────────────────────────────────── */
+.bk-datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 10px; }
+.bk-datos > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); min-width: 0; }
+.bk-datos > div > span:first-child { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.bk-datos b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+
+/* ── Pestañas ───────────────────────────────────────────────────────────── */
+.bk-pestanas { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.bk-pestana { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: transparent; color: var(--muted); font: 700 13px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.bk-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.bk-pestana:hover { color: var(--text); }
+.bk-pestana.activa { color: var(--brand-blue-strong, var(--primary)); border-bottom-color: var(--primary); }
+.bk-pestana:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.bk-pestana__n { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; display: inline-grid; place-items: center; background: var(--surface-3);
+  color: var(--text-2); font: 800 11px var(--font-sans); font-variant-numeric: tabular-nums; }
+.bk-pestana__n--warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+/* ── Zona para soltar un archivo ────────────────────────────────────────── */
+.bk-drop { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1.5px dashed var(--primary);
+  background: var(--blue-soft, rgba(43, 89, 240, .06)); color: var(--text); cursor: pointer; text-align: left; font: inherit; width: 100%; box-sizing: border-box; }
+.bk-drop:hover:not(:disabled), .bk-drop--sobre { background: var(--blue-soft, rgba(43, 89, 240, .12)); }
+.bk-drop:focus-visible { outline: none; box-shadow: var(--ring); }
+.bk-drop:disabled { opacity: .55; cursor: not-allowed; }
+.bk-drop > mat-icon { font-size: 30px; width: 30px; height: 30px; color: var(--primary); flex: none; }
+.bk-drop span { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
+.bk-drop small { font-size: 12px; color: var(--muted); }
+
+/* ── Listas de avisos (errores / advertencias) ──────────────────────────── */
+.bk-avisos { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; max-height: 200px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.bk-avisos--error { color: var(--danger-fg); }
+.bk-avisos--warn { color: var(--warn-fg); }
+
+/* ── Tablas ─────────────────────────────────────────────────────────────── */
+.bk-tabla { max-height: 520px; }
+.bk-tabla--baja { max-height: 340px; }
+.bk-tabla .fin-tabla td { vertical-align: top; }
+.bk-fila-clic { cursor: pointer; }
+.bk-fila-clic:focus-visible td { outline: none; background: var(--surface-3); }
+.bk-fila--roja td { background: var(--danger-bg) !important; color: var(--danger-fg); }
+.bk-fila--atenuada td { opacity: .6; }
+.bk-chk { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.bk-buscar { position: relative; display: flex; align-items: center; flex: 0 1 260px; }
+.bk-buscar mat-icon { position: absolute; left: 9px; font-size: 18px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.bk-buscar .fin-input { padding-left: 32px; }
+.bk-paginas { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px; font-size: 12.5px; color: var(--muted); }
+
+/* ── Historia (eventos) ─────────────────────────────────────────────────── */
+.bk-historia { list-style: none; margin: 0; padding: 4px 0; display: flex; flex-direction: column; }
+.bk-evento { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 8px 0; position: relative; }
+.bk-evento:not(:last-child)::after { content: ''; position: absolute; left: 10px; top: 30px; bottom: -6px; width: 2px; background: var(--border); }
+.bk-evento > mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--primary); }
+.bk-evento__txt { display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.bk-evento__txt .fin-mute { font-size: 12px; }
+
+/* ── Diálogos ───────────────────────────────────────────────────────────── */
+/* Sobre el encabezado y la barra inferior (hasta 150); bajo los menús de Material (1000) y SweetAlert (1060). */
+.bk-velo { position: fixed; inset: 0; z-index: 900; background: var(--overlay, rgba(15, 23, 42, .45)); }
+.bk-dlg { position: fixed; z-index: 901; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg, 18px); box-shadow: var(--shadow-lg); }
+.bk-dlg--ancho { width: min(980px, calc(100vw - 32px)); }
+.bk-dlg__cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.bk-dlg__cab h2 { margin: 0; display: flex; align-items: center; gap: 8px; font: 800 17px var(--font-sans); color: var(--text); }
+.bk-dlg__cab h2 mat-icon { color: var(--primary); }
+.bk-dlg__cuerpo { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.bk-dlg__pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.bk-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 12px; align-items: end; }
+.bk-c2 { grid-column: span 2; }
+.bk-todo { grid-column: 1 / -1; }
+.bk-opciones { display: flex; flex-direction: column; gap: 6px; }
+.bk-opcion { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 13px; }
+.bk-opcion:hover { background: var(--surface-2); }
+.bk-opcion.activa { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.bk-opcion input { margin-top: 2px; }
+.bk-opcion span { display: flex; flex-direction: column; gap: 2px; }
+.bk-opcion small { color: var(--muted); font-size: 12px; }
+
+@media (max-width: 700px) {
+  .bk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .bk-kpi b { font-size: 20px; }
+  .bk-cuenta .fin-campo, .bk-buscar { flex: 1 1 100%; }
+  .bk-c2 { grid-column: auto; }
+}

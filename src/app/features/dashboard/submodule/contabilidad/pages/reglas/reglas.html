@@ -1,0 +1,123 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>rule</mat-icon> Configuración · sandbox de reglas</div>
+      <h1>Reglas</h1>
+      <p>Las condiciones del sistema (a quién se le retiene, desde qué base, cuándo vence) son datos en JSONLogic, no código. Pruebe aquí una regla con datos de ejemplo y vea paso a paso cómo la evalúa el servidor. No se guarda nada.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="formatear()" matTooltip="Ctrl + Shift + F"><mat-icon>format_align_left</mat-icon> Formatear</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="probar()" [disabled]="!!errorRegla() || !!errorDatos() || probando()">
+        <mat-icon>{{ probando() ? 'hourglass_top' : 'play_arrow' }}</mat-icon> Probar <kbd class="reg-kbd">Ctrl Enter</kbd>
+      </button>
+    </div>
+  </header>
+
+  <div class="reg-ejemplos" role="group" aria-label="Ejemplos">
+    <span class="reg-ejemplos__t">Ejemplos</span>
+    @for (e of ejemplos; track e.nombre) {
+      <button type="button" class="reg-ejemplo" [class.activo]="ejemploActivo() === e.nombre" (click)="usarEjemplo(e)" [matTooltip]="e.descripcion">{{ e.nombre }}</button>
+    }
+  </div>
+
+  @if (origen()) {
+    <div class="fin-aviso fin-aviso--info"><mat-icon>link</mat-icon><span>Condición del concepto <strong>{{ origen() }}</strong>, con los datos de la simulación tributaria.</span></div>
+  }
+
+  <div class="reg-cuerpo">
+    <div class="reg-editores">
+      <!-- Regla -->
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>data_object</mat-icon> Regla</h2>
+          @if (errorRegla(); as er) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> {{ er }}</span> }
+          @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> JSON válido</span> }
+        </div>
+        <textarea #editorRegla class="reg-editor" [class.reg-editor--error]="!!errorRegla()" spellcheck="false" autocomplete="off" aria-label="Regla JSONLogic"
+                  [value]="reglaTexto()" (input)="escribirRegla($any($event.target).value)"></textarea>
+      </section>
+
+      <!-- Datos -->
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>dataset</mat-icon> Datos de prueba</h2>
+          @if (errorDatos(); as ed) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> {{ ed }}</span> }
+          @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> JSON válido</span> }
+        </div>
+        <textarea class="reg-editor reg-editor--datos" [class.reg-editor--error]="!!errorDatos()" spellcheck="false" autocomplete="off" aria-label="Datos de prueba"
+                  [value]="datosTexto()" (input)="datosTexto.set($any($event.target).value)"></textarea>
+        @if (variables().length) {
+          <div class="reg-vars">
+            <span class="reg-vars__t">Insertar variable</span>
+            @for (v of variables(); track v.ruta) {
+              <button type="button" class="reg-var" (click)="insertarVariable(v.ruta)" [matTooltip]="'Valor de prueba: ' + v.valor">{{ v.ruta }}</button>
+            }
+          </div>
+        }
+      </section>
+    </div>
+
+    <div class="reg-lateral">
+      <!-- Resultado -->
+      <section class="fin-card reg-resultado" aria-live="polite">
+        <div class="fin-card__cab"><h2><mat-icon>science</mat-icon> Resultado</h2></div>
+        <div class="fin-card__cuerpo">
+          @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+          @if (probando() && !resultado()) {
+            <div class="reg-esqueleto"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div></div>
+          }
+          @if (resultado(); as r) {
+            <div class="reg-veredicto" [class.reg-veredicto--si]="r.verdadero">
+              <mat-icon>{{ r.verdadero ? 'check_circle' : 'cancel' }}</mat-icon>
+              <div>
+                <strong>{{ r.verdadero ? 'VERDADERO' : 'FALSO' }}</strong>
+                <span class="fin-ayuda">Como condición, {{ r.verdadero ? 'se cumple' : 'no se cumple' }}.</span>
+              </div>
+            </div>
+            <div class="reg-valor">
+              <span class="reg-valor__t">Valor devuelto</span>
+              <pre class="fin-mono">{{ resultadoTexto() }}</pre>
+            </div>
+            <div class="reg-traza">
+              <span class="reg-valor__t">Traza paso a paso</span>
+              <ol>
+                @for (t of r.traza; track $index) { <li class="fin-mono">{{ t }}</li> }
+                @empty { <li class="reg-traza__vacia">Solo se leyeron datos (var): no hubo operaciones que trazar.</li> }
+              </ol>
+            </div>
+          } @else if (!probando() && !error()) {
+            <p class="fin-ayuda">Pulse <strong>Probar</strong> para evaluar la regla.</p>
+          }
+        </div>
+      </section>
+
+      <!-- Funciones -->
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>functions</mat-icon> Funciones de dominio</h2></div>
+        <div class="fin-card__cuerpo reg-funciones">
+          <p class="fin-ayuda">Clic para insertar en la regla (en la posición del cursor). Usan la parametrización vigente de la empresa actual.</p>
+          @for (f of funciones(); track f.nombre) {
+            <button type="button" class="reg-funcion" (click)="insertarFuncion(f.nombre)">
+              <span class="fin-mono">{{ f.nombre }}</span><span>{{ f.ayuda }}</span>
+            </button>
+          } @empty {
+            @if (errorFunciones(); as ef) {
+              <div class="fin-aviso fin-aviso--warn" role="alert">
+                <mat-icon>cloud_off</mat-icon><span class="reg-flex">{{ ef }} Puede escribir la regla igual; la prueba las resuelve en el servidor.</span>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="cargarFunciones()">Reintentar</button>
+              </div>
+            } @else {
+              <div class="fin-esqueleto" aria-label="Cargando las funciones"></div>
+            }
+          }
+          <details class="reg-operadores">
+            <summary>Operadores estándar de JSONLogic</summary>
+            <dl>
+              @for (o of operadores; track o.op) { <div><dt class="fin-mono">{{ o.op }}</dt><dd>{{ o.ayuda }}</dd></div> }
+            </dl>
+          </details>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>

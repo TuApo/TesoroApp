@@ -1,0 +1,110 @@
+/* Un bloque de preguntas dentro de la tarjeta de la vista, con la rejilla del formulario público v2
+   (24-nov-2026): una columna en el celular, dos desde 900 px; «completo» ocupa la fila entera. Los
+   ítems repetibles (hijos) van en el recuadro `.bloque` del v2. */
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.gc {
+  padding: 4px 0 0;
+}
+
+/* Bloques seguidos: separados por aire, sin marco (la tarjeta de la vista ya es el marco, como en el v2). */
+:host + :host .gc {
+  margin-top: 8px;
+}
+
+.gc__cab {
+  margin-bottom: 16px;
+}
+
+.gc__cab-fila {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+/* «Faltan N respuestas» (regla de InscripcionCampos): en el rojo del v2, como los campos. */
+.gc__falta {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-error-borde, var(--danger-border));
+  background: var(--v2-error-fondo, var(--danger-bg));
+  color: var(--v2-error, var(--danger-fg));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gc__titulo {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--v2-tinta, var(--text));
+}
+
+.gc__desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--v2-gris, var(--muted));
+}
+
+/* Rejilla del v2 (.rejilla): una columna; dos en escritorio. */
+.gc__rejilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 18px;
+  align-items: start;
+  padding-bottom: 18px;
+}
+
+@media (min-width: 900px) {
+  .gc__rejilla {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Cada hijo en su recuadro, como el <fieldset class="bloque"> del v2. */
+.gc__item {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--v2-linea, var(--border));
+  border-radius: 12px;
+  background: var(--v2-blanco, var(--surface));
+}
+
+.gc__item .gc__rejilla {
+  padding-bottom: 0;
+}
+
+.gc__item-cab {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 14px;
+}
+
+.gc__item-titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v2-tinta, var(--text));
+}
+
+.gc__quitar {
+  margin-left: auto;
+  --mat-button-text-label-text-color: var(--v2-error, var(--danger-fg));
+}
+
+.gc__agregar {
+  margin: 0 0 18px;
+}
+
+.gc__vacio {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--v2-gris, var(--muted));
+}

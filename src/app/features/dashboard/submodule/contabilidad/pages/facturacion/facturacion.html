@@ -1,0 +1,231 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>receipt</mat-icon> Operación · Tablero de facturación</div>
+      <h1>Facturación electrónica</h1>
+      <p>Lo emitido, lo que espera acción y el consumo de la numeración. Haga clic en cualquier cifra para ver los documentos que la componen.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el tablero"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="ir('facturacion/ciclo')" matTooltip="Cola de transmisión, contingencia, RADIAN, buzón y certificados"><mat-icon>sync_alt</mat-icon> Operación DIAN</button>
+      <button type="button" class="fin-btn" (click)="ir('facturacion/configuracion')"><mat-icon>settings</mat-icon> Configuración</button>
+      <button type="button" class="fin-btn" (click)="ir('facturacion/documentos')"><mat-icon>list_alt</mat-icon> Documentos</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="ir('facturacion/nueva')"><mat-icon>add_card</mat-icon> Nueva factura</button>
+    </div>
+  </header>
+
+  @if (config(); as c) {
+    <button type="button" class="fe-canal" (click)="ir('facturacion/configuracion', { tab: 'modo' })" matTooltip="Ver modo y ambiente">
+      <span class="fe-canal__punto" [class.fe-canal__punto--prueba]="c.modo === 'SIMULADO' || c.ambiente !== 'PRODUCCION'"></span>
+      <span><strong>{{ textoModo(c.modo) }}</strong> · ambiente de {{ textoAmbiente(c.ambiente).toLowerCase() }}</span>
+      @if (c.modo === 'SIMULADO' || c.ambiente !== 'PRODUCCION') { <span class="fin-chip fin-chip--warn">Sin validez fiscal</span> }
+      @else { <span class="fin-chip fin-chip--ok">Producción</span> }
+      <mat-icon>chevron_right</mat-icon>
+    </button>
+  }
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon>
+      <span class="fe-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  @if (cargando() && !datos()) {
+    <div class="fe-kpis">
+      @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) {
+        <div class="fin-card fe-kpi-esq"><div class="fin-esqueleto" style="width: 55%"></div><div class="fin-esqueleto fe-esq-grande"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+      }
+    </div>
+    <div class="fin-grid fin-grid--principal">
+      <div class="fin-card fe-esq-bloque"><div class="fin-esqueleto" style="width: 30%"></div><div class="fin-esqueleto fe-esq-grafica"></div></div>
+      <div class="fin-card fe-esq-bloque"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+    </div>
+  }
+
+  @if (datos(); as d) {
+    <!-- ── KPI ──────────────────────────────────────────────────────── -->
+    <section class="fe-kpis" aria-label="Indicadores de facturación" [class.fe-atenuado]="cargando()">
+      @for (k of kpis(); track k.id) {
+        <div [class]="'fin-card fin-kpi fe-kpi' + (k.tono ? ' fe-kpi--' + k.tono : '')" role="button" tabindex="0"
+             (click)="documentos(k.query)" (keydown)="teclaKpi($event, k)" [matTooltip]="k.ayuda"
+             [attr.aria-label]="k.nombre + ': ' + k.valor + '. Ver documentos'">
+          <div class="fin-kpi__nombre"><span>{{ k.nombre }}</span><mat-icon class="fe-kpi__icono">{{ k.icono }}</mat-icon></div>
+          <div class="fin-kpi__valor">{{ k.valor }}</div>
+          <div class="fin-kpi__pie"><span class="fe-kpi__pie">{{ k.pie }}</span></div>
+        </div>
+      }
+    </section>
+
+    <!-- ── Numeración + avisos ──────────────────────────────────────── -->
+    <div class="fin-grid fin-grid--principal">
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>data_usage</mat-icon> Consumo de la numeración</h2>
+          <button type="button" class="fin-enlace fe-enlace" (click)="resoluciones()">Resoluciones <mat-icon>chevron_right</mat-icon></button>
+        </div>
+        <div class="fin-card__cuerpo fe-medidores">
+          @for (m of medidores(); track m.r.id) {
+            <button type="button" class="fe-medidor" [class.fe-medidor--inactiva]="!m.r.activa" (click)="resoluciones()"
+                    [attr.aria-label]="'Rango ' + (m.r.prefijo || 'sin prefijo') + ': ' + textoPct(m.pct) + ' usado'">
+              <div class="fe-medidor__cab">
+                <span class="fe-medidor__tit">
+                  <strong class="fin-mono">{{ m.r.prefijo || '—' }}</strong>
+                  <span>{{ m.r.tipo_documento === 'FACTURA' ? 'Facturas' : m.r.tipo_documento === 'NOTA_CREDITO' ? 'Notas crédito' : m.r.tipo_documento === 'NOTA_DEBITO' ? 'Notas débito' : m.r.tipo_documento.toLowerCase() }}</span>
+                  <span class="fin-mute">· Res. {{ m.r.numero_resolucion }} · {{ textoAmbiente(m.r.ambiente) }}</span>
+                </span>
+                @if (m.r.activa) { <span class="fin-chip fin-chip--ok">Activa</span> } @else { <span class="fin-chip">Inactiva</span> }
+              </div>
+              <div class="fe-barra" [class]="'fe-barra fe-barra--' + m.tono">
+                <i [style.width.%]="m.pct"></i>
+                @for (u of umbrales(); track u) {
+                  <span class="fe-barra__umbral" [style.left.%]="u" [attr.data-u]="u + ' %'"></span>
+                }
+              </div>
+              <div class="fe-medidor__pie">
+                <span class="fin-cifra"><strong>{{ textoPct(m.pct) }}</strong> · {{ m.usados }} de {{ m.total }} usados · {{ m.r.disponibles ?? (m.total - m.usados) }} disponibles</span>
+                <span [class]="chip(m.diasTono === 'ok' ? 'neutro' : m.diasTono)" [matTooltip]="'Vigente hasta el ' + fecha(m.r.vigencia_hasta)">
+                  <mat-icon>event</mat-icon>
+                  @if ((m.r.dias_para_vencer ?? 0) < 0) { Vencida } @else { Vence en {{ m.r.dias_para_vencer }} días }
+                </span>
+              </div>
+            </button>
+          } @empty {
+            <div class="fin-vacio">
+              <mat-icon>pin</mat-icon>
+              <h3>Sin resoluciones de numeración</h3>
+              <p>Registre la resolución que le otorgó la DIAN (prefijo, rango y vigencia) para poder emitir.</p>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="resoluciones()"><mat-icon>add</mat-icon> Registrar resolución</button>
+            </div>
+          }
+          @if (medidores().length) {
+            <p class="fin-ayuda fe-umbral-ayuda">Marcas de alerta en {{ umbrales().join(' % y ') }} % del rango
+              (<button type="button" class="fin-enlace" (click)="parametroUmbrales($event)">parámetro</button>) · alerta de vencimiento a 30 y 15 días.</p>
+          }
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>notifications</mat-icon> Qué atender</h2></div>
+        <div class="fin-card__cuerpo fe-avisos">
+          @for (a of avisos(); track a.texto) {
+            <div [class]="'fin-aviso fin-aviso--' + a.tono">
+              <mat-icon>{{ a.icono }}</mat-icon>
+              <div class="fe-aviso-txt">
+                <span>{{ a.texto }}</span>
+                @if (a.accion; as ac) {
+                  <button type="button" class="fin-enlace fe-aviso-accion" (click)="ir(ac.ruta, ac.query)">{{ ac.etiqueta }} →</button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- ── Facturación por mes + por cliente ────────────────────────── -->
+    <div class="fin-grid fin-grid--principal">
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>bar_chart</mat-icon> Facturación {{ hoy.slice(0, 4) }}</h2>
+          <span class="fin-mute fe-nota">{{ pesos(totalAnio()) }} en el año · clic en un mes: sus facturas</span>
+        </div>
+        <div class="fin-card__cuerpo">
+          @if (sinDocumentos()) {
+            <div class="fin-vacio">
+              <mat-icon>receipt</mat-icon>
+              <h3>Aún no hay facturas emitidas</h3>
+              <p>Cree la primera o genere los borradores del mes desde los contratos recurrentes.</p>
+              <div class="fe-fila-botones">
+                <button type="button" class="fin-btn fin-btn--primario" (click)="ir('facturacion/nueva')"><mat-icon>add_card</mat-icon> Nueva factura</button>
+                <button type="button" class="fin-btn" (click)="ir('facturacion/configuracion', { tab: 'contratos' })"><mat-icon>autorenew</mat-icon> Facturar período</button>
+              </div>
+            </div>
+          } @else if (grafica(); as g) {
+            <div echarts [options]="g" class="fe-grafica" (chartClick)="clicMes($event)" role="img" aria-label="Facturación mensual del año: valor y número de facturas"></div>
+          }
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>groups</mat-icon> Por cliente</h2>
+          <span class="fin-mute fe-nota">Top 10 del año</span>
+        </div>
+        <div class="fin-card__cuerpo fe-clientes">
+          @for (c of porCliente(); track c.id) {
+            <button type="button" class="fe-cliente" (click)="cliente(c.id)" [matTooltip]="c.n + ' factura(s) · ' + pesos(c.valor)">
+              <span class="fe-cliente__nom">{{ c.nombre }}</span>
+              <span class="fe-cliente__val fin-cifra">{{ compacto(c.valor) }}</span>
+              <span class="fe-cliente__barra"><i [style.width.%]="c.pct"></i></span>
+            </button>
+          } @empty {
+            <p class="fin-mute fe-vacio-corto">Sin facturas emitidas este año.</p>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- ── Estados, RADIAN, rechazos ────────────────────────────────── -->
+    <div class="fin-grid fin-grid--3">
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>donut_small</mat-icon> Documentos por estado</h2></div>
+        <div class="fin-card__cuerpo fe-lista">
+          @for (e of porEstado(); track e.estado) {
+            <button type="button" class="fe-fila" (click)="documentos({ estado: e.estado })" [matTooltip]="pesos(e.valor)">
+              <span [class]="chip(e.tono)">{{ e.texto }}</span>
+              <span class="fe-fila__barra"><i [class]="'fe-tono--' + e.tono" [style.width.%]="e.pct"></i></span>
+              <span class="fe-fila__n fin-cifra">{{ e.n }}</span>
+            </button>
+          } @empty {
+            <p class="fin-mute fe-vacio-corto">Sin documentos.</p>
+          }
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>verified_user</mat-icon> RADIAN · título valor</h2></div>
+        <div class="fin-card__cuerpo fe-lista">
+          @for (r of porRadian(); track r.estado) {
+            <button type="button" class="fe-fila" (click)="documentos({ tipo: 'FACTURA', radian: r.estado })">
+              <span [class]="chip(r.tono)">{{ r.texto }}</span>
+              <span class="fe-fila__barra"><i [class]="'fe-tono--' + r.tono" [style.width.%]="r.pct"></i></span>
+              <span class="fe-fila__n fin-cifra">{{ r.n }}</span>
+            </button>
+          } @empty {
+            <p class="fin-mute fe-vacio-corto">Sin facturas emitidas.</p>
+          }
+          <p class="fin-ayuda fe-radian-ayuda">030 acuse → 032 recibo → 033 aceptación (o 031 reclamo). La tácita (034) la registra el sistema.</p>
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>gpp_bad</mat-icon> Rechazos por código</h2></div>
+        <div class="fin-card__cuerpo fe-lista">
+          @for (r of rechazos(); track r.codigo) {
+            <button type="button" class="fe-rechazo" (click)="documentos({ estado: 'RECHAZADO_DIAN' })">
+              <span class="fe-rechazo__cab"><code>{{ r.codigo }}</code><strong class="fin-cifra">{{ r.n }}</strong></span>
+              @if (r.detalle) { <span class="fe-rechazo__txt">{{ r.detalle }}</span> }
+              @if (r.accion) { <small class="fin-mute">→ {{ r.accion }}</small> }
+            </button>
+          } @empty {
+            <div class="fe-sin-rechazos"><mat-icon>task_alt</mat-icon><span>Sin rechazos registrados.</span></div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- ── Accesos ──────────────────────────────────────────────────── -->
+    <section class="fe-accesos" aria-label="Accesos rápidos">
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/nueva')"><mat-icon>add_card</mat-icon><span>Nueva factura</span></button>
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/documentos')"><mat-icon>list_alt</mat-icon><span>Documentos</span></button>
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/configuracion', { tab: 'contratos' })"><mat-icon>autorenew</mat-icon><span>Facturar período</span></button>
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/configuracion', { tab: 'productos' })"><mat-icon>inventory_2</mat-icon><span>Productos y servicios</span></button>
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/configuracion', { tab: 'habilitacion' })"><mat-icon>checklist</mat-icon><span>Habilitación</span></button>
+      <button type="button" class="fe-acceso" (click)="ir('facturacion/configuracion')"><mat-icon>settings</mat-icon><span>Configuración</span></button>
+    </section>
+  }
+</div>

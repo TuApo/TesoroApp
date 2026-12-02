@@ -26,11 +26,17 @@
     <form class="ac-filtros" (ngSubmit)="consultar()">
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
         <mat-label>Desde</mat-label>
-        <input matInput type="date" name="desde" [value]="desde()" [max]="hoy" (change)="ponerFecha('desde', $any($event.target).value)">
+        <input matInput readonly name="desde" [matDatepicker]="cal_desde" [value]="desdeDate()" [max]="hoyDate"
+               (dateChange)="ponerFecha('desde', $event.value)" (click)="cal_desde.open()">
+        <mat-datepicker-toggle matIconSuffix [for]="cal_desde"></mat-datepicker-toggle>
+        <mat-datepicker #cal_desde></mat-datepicker>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
         <mat-label>Hasta</mat-label>
-        <input matInput type="date" name="hasta" [value]="hasta()" [max]="hoy" (change)="ponerFecha('hasta', $any($event.target).value)">
+        <input matInput readonly name="hasta" [matDatepicker]="cal_hasta" [value]="hastaDate()" [max]="hoyDate"
+               (dateChange)="ponerFecha('hasta', $event.value)" (click)="cal_hasta.open()">
+        <mat-datepicker-toggle matIconSuffix [for]="cal_hasta"></mat-datepicker-toggle>
+        <mat-datepicker #cal_hasta></mat-datepicker>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ac-campo">
         <mat-label>Oficina</mat-label>
@@ -54,15 +60,6 @@
         <mat-icon>search</mat-icon> Consultar
       </button>
     </form>
-
-    <div class="ac-rangos">
-      @for (r of rangos; track r.id) {
-        <button type="button" class="ac-rango" [class.ac-rango--activo]="rangoActivo() === r.id" (click)="ponerRango(r.id)">{{ r.texto }}</button>
-      }
-      <span class="ac-rango-texto">
-        @if (desde() === hasta()) { Solo el {{ fechaCorta(desde()) }} } @else { Del {{ fechaCorta(desde()) }} al {{ fechaCorta(hasta()) }} }
-      </span>
-    </div>
 
     @if (error(); as e) {
       <p class="ac-error"><mat-icon>error</mat-icon> {{ e }}</p>

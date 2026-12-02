@@ -1,0 +1,179 @@
+<div class="tn-pagina">
+  <header class="tn-encabezado">
+    <div>
+      <h1 class="tn-titulo"><mat-icon>touch_app</mat-icon> Kioscos de turnos</h1>
+      <p class="tn-subtitulo">Cada kiosco abre su enlace sin iniciar sesión y entrega turnos en una pantalla táctil. Aquí se elige qué ofrece, cómo se ve y se revisa si está funcionando.</p>
+    </div>
+    <div class="tn-acciones">
+      <app-selector-oficina />
+      @if (ctx.esAdmin()) { <button type="button" class="tn-boton tn-boton--primario" (click)="nuevo()" [disabled]="!ctx.oficinaId() || sinBackend()"><mat-icon>add_to_queue</mat-icon> Nuevo kiosco</button> }
+    </div>
+  </header>
+
+  @if (sinBackend()) {
+    <div class="tn-aviso" role="status"><mat-icon>cloud_off</mat-icon> La administración de kioscos todavía no está disponible en el servidor. Cuando se actualice, esta pantalla cargará sola.</div>
+  }
+  @if (errorListado()) { <div class="tn-aviso tn-aviso--error" role="alert"><mat-icon>error</mat-icon> {{ errorListado() }}</div> }
+  @if (error() && !formAbierto()) { <div class="tn-aviso tn-aviso--error" role="alert"><mat-icon>error</mat-icon> {{ error() }}</div> }
+  @if (aviso()) { <div class="tn-aviso tn-aviso--ok" role="status"><mat-icon>check_circle</mat-icon> {{ aviso() }}</div> }
+
+  @if (formAbierto()) {
+    <form #formulario class="tn-tarjeta" (ngSubmit)="guardar()" novalidate>
+      <h3><mat-icon>{{ editando() ? 'edit' : 'add_to_queue' }}</mat-icon> {{ editando() ? 'Editar kiosco' : 'Nuevo kiosco' }}</h3>
+      @if (errorCatalogo()) { <div class="tn-aviso tn-aviso--error kc-aviso-form" role="alert"><mat-icon>error</mat-icon> {{ errorCatalogo() }}</div> }
+      <div class="tn-form">
+        <label class="tn-campo"><span>Nombre</span><input name="nombre" [(ngModel)]="form.nombre" required maxlength="120" placeholder="Kiosco de la entrada"></label>
+        <label class="tn-campo"><span>Tema</span>
+          <select name="tema" [(ngModel)]="form.tema"><option value="CLARO">Claro</option><option value="OSCURO">Oscuro</option><option value="CORPORATIVO">Corporativo</option></select>
+        </label>
+        <label class="tn-campo"><span>Logo (dirección de la imagen)</span><input name="logo" type="url" inputmode="url" [(ngModel)]="form.logo_url" placeholder="https://…"></label>
+        <label class="tn-campo tn-campo--ancho"><span>Mensaje de bienvenida</span><input name="mensaje" [(ngModel)]="form.mensaje_bienvenida" maxlength="200" placeholder="Bienvenido. Toque para pedir su turno."></label>
+
+        <label class="tn-campo"><span>Pedir documento</span>
+          <select name="documento" [(ngModel)]="form.pedir_documento"><option value="NO">No</option><option value="OPCIONAL">Opcional</option><option value="OBLIGATORIO">Obligatorio</option></select>
+        </label>
+        <label class="tn-campo"><span>Tiempo de inactividad (segundos)</span>
+          <input name="inactividad" type="number" [min]="inactividadMin" [max]="inactividadMax" step="1" [(ngModel)]="form.inactividad_s">
+          <span class="ayuda">De {{ inactividadMin }} a {{ inactividadMax }}. Sin tocar la pantalla durante ese tiempo, vuelve al inicio y borra lo digitado.</span>
+        </label>
+        <div class="tn-campo">
+          <span class="eti">Opciones</span>
+          <label class="tn-check"><input type="checkbox" name="preferencial" [(ngModel)]="form.preferencial"> Preguntar por atención preferencial</label>
+          @if (editando()) { <label class="tn-check"><input type="checkbox" name="activo" [(ngModel)]="form.activo"> Activo</label> }
+        </div>
+
+        <label class="tn-campo"><span>Impresora</span>
+          <select name="impresora" [(ngModel)]="form.impresora_tipo">
+            <option value="NINGUNA">Ninguna</option><option value="NAVEGADOR">Navegador</option>
+            <option value="ELECTRON">Programa de escritorio</option><option value="RED">Impresora de red</option>
+          </select>
+        </label>
+        @if (destinoAplica()) {
+          <label class="tn-campo"><span>Destino de impresión</span><input name="destino" [(ngModel)]="form.impresora_destino" maxlength="200"></label>
+        }
+        <p class="ayuda kc-ayuda tn-campo--ancho">{{ ayudaImpresora() }}</p>
+
+        <label class="tn-campo"><span>PIN de salida{{ editando() ? ' (opcional)' : '' }}</span>
+          <input name="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]*" [(ngModel)]="pin">
+          @if (editando()?.pin_configurado) {
+            <span class="ayuda"><span class="tn-chip tn-chip--ok">PIN configurado</span> Déjelo vacío para conservarlo.</span>
+          } @else {
+            <span class="ayuda">De 4 a 8 dígitos. Se pide para salir del modo kiosco.</span>
+          }
+        </label>
+
+        <ng-container [ngTemplateOutlet]="orden" [ngTemplateOutletContext]="{ lista: 'areas', titulo: 'Áreas visibles y su orden', vacio: 'Esta oficina no tiene áreas en su plano publicado.' }" />
+        <ng-container [ngTemplateOutlet]="orden" [ngTemplateOutletContext]="{ lista: 'servicios', titulo: 'Servicios visibles y su orden', vacio: 'Esta oficina no tiene servicios activos y públicos.' }" />
+        <span class="kc-oculto" aria-live="polite">{{ anuncioOrden() }}</span>
+      </div>
+
+      @if (error()) { <div class="tn-aviso tn-aviso--error kc-aviso-form" role="alert"><mat-icon>error</mat-icon> {{ error() }}</div> }
+      @if (!editando()) { <p class="ayuda kc-ayuda">La vista previa se puede abrir después de guardar el kiosco.</p> }
+      <div class="tn-acciones kc-pie-form">
+        <button type="submit" class="tn-boton tn-boton--primario" [disabled]="ocupado()"><mat-icon>save</mat-icon> Guardar</button>
+        <button type="button" class="tn-boton tn-boton--fantasma" (click)="cancelar()">Cancelar</button>
+        @if (editando(); as k) { <button type="button" class="tn-boton" (click)="verPrevia(k)"><mat-icon>preview</mat-icon> Vista previa</button> }
+      </div>
+    </form>
+  }
+
+  <ng-template #orden let-lista="lista" let-titulo="titulo" let-vacio="vacio">
+    <fieldset class="tn-campo tn-campo--ancho kc-orden">
+      <legend class="eti">{{ titulo }} (ninguno marcado = todos)</legend>
+      <ul>
+        @for (f of filas(lista); track f.id) {
+          <li [class.kc-orden__fila--apagada]="!f.marcado">
+            <label class="tn-check">
+              <input type="checkbox" [checked]="f.marcado" (change)="alternar(lista, f.id)">
+              @if (f.marcado) { <span class="kc-orden__pos">{{ f.posicion + 1 }}</span> }
+              <span [class.kc-orden__perdido]="!f.disponible">{{ f.nombre }}</span>
+            </label>
+            @if (f.marcado) {
+              <span class="kc-orden__botones">
+                <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" [attr.aria-label]="'Subir ' + f.nombre" title="Subir" [attr.aria-disabled]="f.posicion === 0" (click)="mover(lista, f, -1, $event)"><mat-icon>arrow_upward</mat-icon></button>
+                <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" [attr.aria-label]="'Bajar ' + f.nombre" title="Bajar" [attr.aria-disabled]="f.posicion === f.total - 1" (click)="mover(lista, f, 1, $event)"><mat-icon>arrow_downward</mat-icon></button>
+              </span>
+            }
+          </li>
+        } @empty { <li class="ayuda">{{ vacio }}</li> }
+      </ul>
+    </fieldset>
+  </ng-template>
+
+  @if (kioscoPrevia(); as k) {
+    <section class="tn-tarjeta kc-previa" aria-label="Vista previa del kiosco">
+      <div class="kc-previa__cab">
+        <h3><mat-icon>preview</mat-icon> Vista previa: {{ k.nombre }}</h3>
+        <div class="tn-acciones">
+          <label class="tn-selector-oficina"><span class="kc-oculto">Formato</span>
+            <select [value]="formatoId()" (change)="formatoId.set($any($event.target).value)" aria-label="Formato">
+              @for (f of formatos; track f.id) { <option [value]="f.id" [selected]="f.id === formatoId()">{{ f.etiqueta }}</option> }
+            </select>
+          </label>
+          <button type="button" class="tn-boton" (click)="recargarPrevia()"><mat-icon>refresh</mat-icon> Recargar vista</button>
+          <button type="button" class="tn-boton tn-boton--fantasma" (click)="cerrarPrevia()"><mat-icon>close</mat-icon> Cerrar</button>
+        </div>
+      </div>
+      <p class="tn-subtitulo">Muestra lo último guardado. Para ver un cambio, guárdelo primero.</p>
+      @if (!k.activo) { <div class="tn-aviso" role="status"><mat-icon>info</mat-icon> Este kiosco está desactivado: la vista puede no cargar.</div> }
+      <div class="kc-marco" #marcoPrevia>
+        <div class="kc-lienzo" [style.width.px]="formato().ancho * escala()" [style.height.px]="formato().alto * escala()">
+          @for (clave of clavesIframe(); track clave) {
+            <iframe [src]="urlPrevia()" [title]="'Vista previa de ' + k.nombre" [style.width.px]="formato().ancho" [style.height.px]="formato().alto" [style.transform]="'scale(' + escala() + ')'"></iframe>
+          }
+        </div>
+      </div>
+    </section>
+  }
+
+  @if (!sinBackend()) {
+    <app-tabla-estandar
+      id="turnos-kioscos"
+      titulo="Kioscos de turnos"
+      modulo="Turnos"
+      vacio="Esta oficina no tiene kioscos."
+      anchoAcciones="290px"
+      [seleccionable]="false"
+      [datos]="kioscos()"
+      [columnas]="columnas"
+      [filaId]="idKiosco"
+      [cargando]="cargando()">
+
+      <ng-template tablaCelda="codigo" let-k><span class="tn-codigo">{{ k.codigo_publico }}</span></ng-template>
+
+      <ng-template tablaCelda="estado" let-k>
+        <span class="kc-estado">
+          <span class="tn-chip" [ngClass]="tonoEstado(k.estado)"><mat-icon>{{ iconoEstado(k.estado) }}</mat-icon> {{ textoEstado(k.estado) }}</span>
+          @if (k.impresora_ok === false) { <span class="tn-chip tn-chip--warn"><mat-icon>print_disabled</mat-icon> Sin impresora</span> }
+          @if (k.estado === 'ERROR' && k.ultimo_error) { <small class="kc-estado__error">{{ k.ultimo_error }}</small> }
+        </span>
+      </ng-template>
+
+      <ng-template tablaAcciones let-k>
+        <span class="kc-fila-acciones">
+          @if (ctx.esAdmin()) { <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Editar" [attr.aria-label]="'Editar ' + k.nombre" (click)="editar(k)"><mat-icon>edit</mat-icon></button> }
+          <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Abrir" [attr.aria-label]="'Abrir ' + k.nombre" (click)="abrir(k)"><mat-icon>open_in_new</mat-icon></button>
+          <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Copiar enlace" [attr.aria-label]="'Copiar enlace de ' + k.nombre" (click)="copiar(k)"><mat-icon>link</mat-icon></button>
+          <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Ver QR grande" [attr.aria-label]="'Ver QR de ' + k.nombre" (click)="qrGrande.set(k)"><mat-icon>qr_code_2</mat-icon></button>
+          <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Vista previa" [attr.aria-label]="'Vista previa de ' + k.nombre" (click)="verPrevia(k)"><mat-icon>preview</mat-icon></button>
+          @if (ctx.esAdmin()) {
+            <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Rotar código" [attr.aria-label]="'Rotar código de ' + k.nombre" (click)="rotar(k)"><mat-icon>key</mat-icon></button>
+            @if (k.activo) { <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono" title="Desactivar" [attr.aria-label]="'Desactivar ' + k.nombre" (click)="desactivar(k)"><mat-icon>block</mat-icon></button> }
+          }
+        </span>
+      </ng-template>
+    </app-tabla-estandar>
+  }
+
+  @if (qrGrande(); as k) {
+    <div class="kc-velo" (click)="qrGrande.set(null)" (keydown.escape)="qrGrande.set(null)">
+      <div class="kc-velo__caja" role="dialog" aria-modal="true" [attr.aria-label]="'Código QR de ' + k.nombre" (click)="$event.stopPropagation()">
+        <h3>{{ k.nombre }}</h3>
+        @if (k.qr_data_uri) { <img [src]="k.qr_data_uri" [alt]="'Código QR de ' + k.nombre"> }
+        @else { <p class="tn-subtitulo">Este kiosco no trae QR. Use el enlace.</p> }
+        <code>{{ k.url }}</code>
+        <button #cerrarQr type="button" class="tn-boton" (click)="qrGrande.set(null)">Cerrar</button>
+      </div>
+    </div>
+  }
+</div>

@@ -1,0 +1,43 @@
+<app-pagina-parametrizacion titulo="Tipos documentales"
+  descripcion="Los documentos que se pueden asignar a una empresa usuaria: naturaleza, plantilla, etapa, vigencia y condición."
+  icono="category">
+  <button acciones mat-icon-button (click)="cargarTiposDocs()" matTooltip="Recargar">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false">
+    <mat-tab label="Tipos documentales">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Los documentos que se pueden asignar a una empresa. El <strong>código</strong> lo
+            comparten gestión documental y las plantillas: no se cambia después de crearlo.
+            Un tipo que lleva alguna empresa no se puede desactivar.
+            <br>{{ tiposDocs().length }} tipos
+            @if (tiposDocsInactivos()) { · {{ tiposDocsInactivos() }} inactivos }
+          </span>
+          <span class="grow"></span>
+          <button mat-flat-button class="btn-managerial" (click)="nuevoTipoDoc()">
+            <mat-icon>add</mat-icon><span>Nuevo tipo</span>
+          </button>
+        </div>
+        <app-standard-filter-table
+          [data]="tiposDocs()" [columnDefinitions]="colTiposDocs"
+          [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoTipos()" tableTitle="Tipos documentales"
+          storageKey="param-vacantes-docs-tipos">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarTipoDoc(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleTipoDoc(row)"
+                                [matTooltip]="row.activo ? 'Desactivar' : 'Activar'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

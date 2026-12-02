@@ -1,6 +1,7 @@
 import {
   Component, ChangeDetectionStrategy, signal, inject, ViewChild, ElementRef, computed,
 } from '@angular/core';
+import { SonidoService } from '../../../../../../core/sonido/sonido.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -300,6 +301,7 @@ type DialogData = {
 })
 export class CalcularConNovedadesDialogComponent {
   private svc = inject(NominaService);
+  private sonido = inject(SonidoService);
   private ref = inject(MatDialogRef<CalcularConNovedadesDialogComponent>);
   readonly data = inject<DialogData>(MAT_DIALOG_DATA);
 
@@ -388,6 +390,7 @@ export class CalcularConNovedadesDialogComponent {
       next: (resp) => {
         this.result.set(resp);
         this.step.set('done');
+        this.sonido.tocar('exito-lote');
       },
       error: (err: HttpErrorResponse) => {
         const body = err.error || {};

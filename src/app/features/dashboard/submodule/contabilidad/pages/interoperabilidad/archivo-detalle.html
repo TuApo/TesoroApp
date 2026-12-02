@@ -1,0 +1,223 @@
+<div class="ad-velo" (click)="cerrar.emit()"></div>
+<aside class="ad" role="dialog" aria-modal="true" aria-labelledby="ad-titulo">
+  <header class="ad-cab">
+    <span class="ad-cab__icono" aria-hidden="true"><mat-icon>{{ iconoClase(archivo().clasificacion) }}</mat-icon></span>
+    <div class="ad-cab__txt">
+      <h2 id="ad-titulo" [title]="archivo().nombre">{{ archivo().nombre }}</h2>
+      <div class="ad-cab__chips">
+        <span class="fin-chip">{{ textoClase(archivo().clasificacion) }}</span>
+        <span [class]="chipEstado(archivo().estado)">{{ textoEstado(archivo().estado) }}</span>
+        <span class="fin-mute ad-peq">{{ tamano(archivo().tamano) }}</span>
+      </div>
+    </div>
+    <button type="button" class="fin-btn fin-btn--sm" (click)="descargar()" [disabled]="descargando()" matTooltip="Descargar el archivo tal como llegó">
+      <mat-icon>download</mat-icon><span class="ad-ocultar-movil">Original</span>
+    </button>
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrar.emit()" aria-label="Cerrar detalle (Esc)">
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+
+  <div class="ad-cuerpo">
+    <!-- ── Datos del archivo (bronce) ───────────────────────────────────── -->
+    <dl class="ad-datos">
+      <div><dt>Recibido</dt><dd>{{ fechaHora(archivo().recibido_en) }}</dd></div>
+      <div><dt>Por</dt><dd>{{ archivo().recibido_por || '—' }}</dd></div>
+      <div><dt>Canal</dt><dd>{{ archivo().canal }}</dd></div>
+      <div class="ad-datos__ancho">
+        <dt>Huella sha256</dt>
+        <dd class="ad-huella">
+          <span class="fin-mono" [title]="archivo().sha256">{{ corto(archivo().sha256, 16) }}</span>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiarHuella()" matTooltip="Copiar huella"
+                  aria-label="Copiar la huella sha256"><mat-icon>content_copy</mat-icon></button>
+        </dd>
+      </div>
+    </dl>
+    @if (archivo().mensaje) {
+      <div class="fin-aviso" [class.fin-aviso--error]="archivo().estado === 'ERROR'" [class.fin-aviso--warn]="archivo().estado === 'CUARENTENA'"
+           [class.fin-aviso--info]="archivo().estado !== 'ERROR' && archivo().estado !== 'CUARENTENA'">
+        <mat-icon>{{ archivo().estado === 'ERROR' ? 'error' : archivo().estado === 'CUARENTENA' ? 'shield' : 'info' }}</mat-icon>
+        <span>{{ archivo().mensaje }}</span>
+      </div>
+    }
+
+    @if (cargando()) {
+      <div class="ad-carga">
+        <div class="fin-esqueleto" style="width: 40%"></div>
+        <div class="fin-esqueleto"></div>
+        <div class="fin-esqueleto" style="width: 80%"></div>
+        <div class="fin-esqueleto" style="height: 120px"></div>
+      </div>
+    } @else {
+      <!-- ── Documentos canónicos (plata) ─────────────────────────────────── -->
+      <section class="ad-seccion" aria-labelledby="ad-docs">
+        <h3 id="ad-docs"><mat-icon>description</mat-icon> Documentos leídos <span class="fin-chip">{{ documentos().length }}</span></h3>
+        @if (error()) {
+          <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+        } @else if (!documentos().length) {
+          <p class="ad-nada">
+            @if (esHoja()) {
+              Las hojas de cálculo no generan documentos al recibirse: se revisan aquí y se cargan desde Migración y pruebas.
+            } @else if (archivo().clasificacion === 'PDF' || archivo().clasificacion === 'IMAGEN') {
+              Soporte sin XML: queda para lectura asistida y revisión humana.
+            } @else {
+              Este archivo no produjo documentos canónicos.
+            }
+          </p>
+        } @else {
+          <ul class="ad-docs">
+            @for (d of documentos(); track d.id ?? d.canonical_id) {
+              <li class="ad-doc">
+                <div class="ad-doc__fila">
+                  <span class="ad-doc__tipo">{{ textoTipoDoc(d) }}@if (d.numero) { <span class="fin-mono"> {{ d.numero }}</span> }</span>
+                  @if (d.emisor || d.emisor_nit) {
+                    <span class="ad-doc__emisor">{{ d.emisor || 'Emisor' }}@if (d.emisor_nit) { <span class="fin-mute fin-mono"> · NIT {{ d.emisor_nit }}</span> }</span>
+                  }
+                  <span class="ad-hueco"></span>
+                  @if (d.total !== undefined && d.total !== null) { <span class="fin-cifra ad-doc__total">{{ pesos(d.total) }}</span> }
+                  <span class="ad-puntaje" [class]="'ad-puntaje ad-puntaje--' + tonoPuntaje(d.quality_score)" [attr.aria-label]="'Calidad ' + d.quality_score + ' de 100'"
+                        [matTooltip]="ayudaPuntaje()">
+                    <span class="ad-puntaje__barra"><span [style.width.%]="d.quality_score"></span></span>
+                    <span class="fin-cifra">{{ d.quality_score }}</span>
+                  </span>
+                  <span [class]="chipEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+                </div>
+                <div class="ad-doc__meta">
+                  <span>{{ d.schema_name ?? d.tipo }}</span>
+                  @if (d.source_id) { <span>· CUFE <span class="fin-mono" [title]="d.source_id">{{ corto(d.source_id, 10) }}</span></span> }
+                  @if (d.recibido_en) { <span>· leído {{ fechaHora(d.recibido_en) }}</span> }
+                </div>
+                @if (d.hallazgos?.length) {
+                  <ul class="ad-hallazgos">
+                    @for (h of d.hallazgos; track h.codigo) {
+                      <li><span class="fin-chip fin-chip--warn">{{ h.codigo }}</span> {{ h.mensaje }} <span class="fin-mute fin-cifra">−{{ h.peso }}</span></li>
+                    }
+                  </ul>
+                } @else if (d.hallazgos) {
+                  <p class="ad-limpio"><mat-icon>verified</mat-icon> Sin hallazgos: CUFE, NIT, DV y cuadre de líneas correctos.</p>
+                }
+                @if (d.factura_compra_id) {
+                  <div class="ad-doc__compra">
+                    <span class="fin-ayuda">Factura de compra: <span [class]="chipFactura(d.factura_estado)">{{ textoFactura(d.factura_estado) }}</span></span>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="irACompras(d.factura_compra_id)">
+                      <mat-icon>inventory</mat-icon> Abrir en compras
+                    </button>
+                  </div>
+                } @else if (d.estado === 'RECHAZADO') {
+                  <p class="fin-ayuda ad-nota-doc">Rechazado: no pasó a la bandeja de compras.</p>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+
+      <!-- ── Vista previa de hojas de cálculo [HOM-06] ───────────────────── -->
+      @if (esHoja()) {
+        <section class="ad-seccion" aria-labelledby="ad-previa">
+          <h3 id="ad-previa"><mat-icon>table_view</mat-icon> Vista previa y mapeo de columnas</h3>
+          @if (errorPrevia()) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div>
+          } @else if (previa(); as p) {
+            @if (!p.columnas.length) {
+              <p class="ad-nada">La hoja está vacía: no hay encabezados ni filas para mostrar.</p>
+            } @else {
+              <div class="ad-resumen">
+                <span><strong class="fin-cifra">{{ p.total_filas }}</strong> filas · <strong class="fin-cifra">{{ p.columnas.length }}</strong> columnas</span>
+                <span class="fin-mute">Se muestran las primeras {{ p.filas.length }}.</span>
+                <span class="ad-hueco"></span>
+                <span class="fin-chip" [class.fin-chip--ok]="asignadas() === p.columnas.length">{{ asignadas() }} de {{ p.columnas.length }} con campo</span>
+                @if (celdasConError()) {
+                  <span class="fin-chip fin-chip--danger" matTooltip="Valores que no se pueden leer o NIT con el dígito de verificación errado">
+                    <mat-icon>error</mat-icon> {{ celdasConError() }} celda(s) con error
+                  </span>
+                }
+                @if (revision().invalidas) {
+                  <span class="fin-chip fin-chip--warn" matTooltip="Celdas que no casan con el tipo detectado de su columna">
+                    <mat-icon>warning</mat-icon> {{ revision().invalidas }} celda(s) raras
+                  </span>
+                }
+              </div>
+
+              @for (m of problemasMapeo(); track m) {
+                <div class="fin-aviso fin-aviso--warn ad-aviso-corto"><mat-icon>rule</mat-icon><span>{{ m }}</span></div>
+              }
+
+              <div class="ad-grid-envoltura" role="region" aria-label="Primeras filas de la hoja" tabindex="0">
+                <table class="ad-grid">
+                  <thead>
+                    <tr>
+                      <th class="ad-grid__n" rowspan="3" scope="col">#</th>
+                      @for (c of p.columnas; track c.indice) {
+                        <th scope="col" class="ad-grid__nombre" [title]="c.nombre">{{ c.nombre || '(sin nombre)' }}</th>
+                      }
+                    </tr>
+                    <tr>
+                      @for (c of p.columnas; track c.indice; let i = $index) {
+                        <th class="ad-grid__meta">
+                          <span class="ad-tipo" [class]="'ad-tipo ad-tipo--' + c.tipo.toLowerCase()">{{ textoTipo(c.tipo) }}</span>
+                          <span class="ad-vacios" [class.ad-vacios--hay]="c.vacios > 0" [matTooltip]="c.vacios + ' vacío(s) en las primeras 200 filas'">
+                            ∅ {{ c.vacios }}
+                          </span>
+                          @if (revision().porColumna[i]) {
+                            <span class="ad-raras" [matTooltip]="revision().porColumna[i] + ' celda(s) no parecen ' + textoTipo(c.tipo).toLowerCase()">
+                              ⚠ {{ revision().porColumna[i] }}
+                            </span>
+                          }
+                        </th>
+                      }
+                    </tr>
+                    <tr>
+                      @for (c of p.columnas; track c.indice; let i = $index) {
+                        <th class="ad-grid__campo">
+                          <select class="ad-campo" [class.ad-campo--vacio]="!mapeo()[i]" [attr.aria-label]="'Campo canónico de la columna ' + c.nombre"
+                                  (change)="asignar(i, $any($event.target).value)">
+                            <option value="" [selected]="!mapeo()[i]">— sin asignar —</option>
+                            @for (f of campos; track f.valor) {
+                              <option [value]="f.valor" [selected]="mapeo()[i] === f.valor">{{ f.texto }}{{ c.sugerencia === f.valor ? ' ★' : '' }}</option>
+                            }
+                          </select>
+                        </th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (f of p.filas; track $index; let n = $index) {
+                      <tr>
+                        <td class="ad-grid__n">{{ n + 2 }}</td>
+                        @for (c of p.columnas; track c.indice) {
+                          @let v = f[c.indice];
+                          @let d = diagnostico(n, c.indice);
+                          <td [class.ad-celda--num]="esNumero(c.tipo)" [class.ad-celda--vacia]="!v" [class.ad-celda--error]="d" [class.ad-celda--rara]="!d && invalida(v, c.tipo)"
+                              [title]="d ?? (invalida(v, c.tipo) ? 'No parece ' + textoTipo(c.tipo).toLowerCase() : (v ?? ''))">{{ v || '∅' }}</td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="fin-ayuda ad-leyenda">
+                ★ = campo sugerido por el servidor según el encabezado · <span class="ad-muestra ad-celda--error">error</span> = monto o fecha ilegible, o NIT con DV errado (pase el cursor para ver el motivo) · <span class="ad-muestra ad-celda--rara">celda rara</span> = no casa con el tipo
+                detectado · <span class="ad-muestra ad-celda--vacia">∅</span> = vacía. El número de fila es el de la hoja (la 1 es el encabezado).
+              </p>
+
+              <div class="fin-aviso fin-aviso--info ad-migracion">
+                <mat-icon>move_up</mat-icon>
+                <span>
+                  Esta vista es para <strong>revisar</strong> la hoja. Para <strong>cargar</strong> hojas de cálculo contables (plan de cuentas, terceros, cuentas
+                  bancarias, saldos, cartera, cuentas por pagar o comprobantes históricos) use <strong>Migración y pruebas</strong>: ahí se guarda el mapeo
+                  de columnas, se valida fila por fila, se simula y se concilia antes de contabilizar.
+                </span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="irAMigracion()"><mat-icon>move_up</mat-icon> Ir a Migración y pruebas</button>
+              </div>
+              <div class="ad-acciones">
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="restaurarSugerencias()"><mat-icon>restart_alt</mat-icon> Restaurar sugerencias</button>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="copiarMapeo()"><mat-icon>data_object</mat-icon> Copiar mapeo</button>
+              </div>
+            }
+          }
+        </section>
+      }
+    }
+  </div>
+</aside>

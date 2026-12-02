@@ -1,7 +1,11 @@
 import Swal from 'sweetalert2';
 
-/** Un documento del cuadro «Solicitar firma». `diligenciados` = datos escritos a mano en su vista (0 = los de la persona). */
-export interface DocumentoSeleccionable { clave: string; nombre: string; diligenciados: number; }
+/**
+ * Un documento del cuadro «Solicitar firma». `diligenciados` = datos escritos a mano en su vista (0 = los de la persona).
+ * `firmado` = ya está firmado para este contrato («en la oficina el …», 23-nov-2026): sale SIN marcar, porque
+ * enviarlo otra vez lo firma de nuevo; se puede marcar a mano.
+ */
+export interface DocumentoSeleccionable { clave: string; nombre: string; diligenciados: number; firmado?: string | null; }
 
 export interface CuadroSolicitarFirma {
   correo: string;
@@ -44,6 +48,7 @@ const ESTILOS = `<style>
   .dpf-chip { flex:none; font-size:.7rem; font-weight:600; padding:.12rem .5rem; border-radius:999px; white-space:nowrap; }
   .dpf-chip.dil { background:#ecfdf5; color:#047857; }
   .dpf-chip.base { background:#f3f4f6; color:#4b5563; }
+  .dpf-chip.firmado { background:#ecfdf5; color:#047857; }
   .dpf-nota { display:flex; gap:.5rem; align-items:flex-start; margin-top:.75rem; padding:.55rem .7rem; border-radius:10px;
     font-size:.8rem; line-height:1.35; }
   .dpf-nota svg { flex:none; margin-top:1px; }
@@ -70,14 +75,17 @@ const ICONO_AVISO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 export async function elegirDocumentosAFirmar(c: CuadroSolicitarFirma): Promise<string[] | null> {
   const total = c.documentos.length;
   const filas = c.documentos.map((d, i) => {
-    const chip = d.diligenciados
-      ? `<span class="dpf-chip dil">Diligenciado · ${d.diligenciados} dato${d.diligenciados === 1 ? '' : 's'}</span>`
-      : '<span class="dpf-chip base">Datos de la persona</span>';
-    return `<li><label class="dpf-doc marcado">
-        <input type="checkbox" class="dp-firma-doc" value="${escapar(d.clave)}" checked>
+    const chip = d.firmado
+      ? `<span class="dpf-chip firmado">Ya firmado${d.firmado === 'sí' ? '' : ' ' + escapar(d.firmado)}</span>`
+      : d.diligenciados
+        ? `<span class="dpf-chip dil">Diligenciado · ${d.diligenciados} dato${d.diligenciados === 1 ? '' : 's'}</span>`
+        : '<span class="dpf-chip base">Datos de la persona</span>';
+    return `<li><label class="dpf-doc${d.firmado ? '' : ' marcado'}">
+        <input type="checkbox" class="dp-firma-doc" value="${escapar(d.clave)}"${d.firmado ? '' : ' checked'}>
         <span class="dpf-doc-txt"><span class="dpf-nombre">${i + 1}. ${escapar(d.nombre)}</span>${chip}</span>
       </label></li>`;
   }).join('');
+  const yaFirmados = c.documentos.filter((d) => d.firmado).length;
   const r = await Swal.fire({
     title: 'Solicitar firma',
     width: '38rem',
@@ -94,6 +102,8 @@ export async function elegirDocumentosAFirmar(c: CuadroSolicitarFirma): Promise<
       <ul class="dpf-lista">${filas}</ul>
       <div id="dp-firma-parcial" class="dpf-nota aviso" style="display:none">${ICONO_AVISO}
         <span>Los no marcados no se envían. Si después los envías en otra solicitud, esa anulará el enlace de esta.</span></div>
+      ${yaFirmados ? `<div class="dpf-nota info">${ICONO_INFO}<span>${yaFirmados === 1 ? 'El que ya está firmado' : `Los ${yaFirmados} que ya están firmados`}
+        para este contrato salen sin marcar: enviarlo${yaFirmados === 1 ? '' : 's'} otra vez lo${yaFirmados === 1 ? '' : 's'} firma de nuevo.</span></div>` : ''}
       ${c.pendiente ? `<div class="dpf-nota aviso">${ICONO_AVISO}<span>La solicitud pendiente anterior dejará de servir.</span></div>` : ''}
       <div class="dpf-nota info">${ICONO_INFO}
         <span>La persona recibe un botón <b>Firmar</b>; al aceptar con su número de documento, los documentos quedan consolidados en el expediente.</span></div>

@@ -1,4 +1,5 @@
-import { Component, Input, Output, EventEmitter, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, ChangeDetectionStrategy, inject } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -35,7 +36,7 @@ import { BaseFecha } from '../../services/afiliaciones-dashboard.service';
       <mat-card-content class="filters-content">
         <div class="filters-group">
           <mat-icon class="filters-icon">assignment</mat-icon>
-          <span class="filters-title">Consolidado Contrataci\u00f3n 2.0</span>
+          <span class="filters-title">{{ titulo }}</span>
         </div>
 
         <div class="filters-actions">
@@ -43,8 +44,8 @@ import { BaseFecha } from '../../services/afiliaciones-dashboard.service';
             <mat-label>Filtrar por</mat-label>
             <mat-select [(ngModel)]="baseSel" name="base"
                         (selectionChange)="onBaseChange($event.value)">
-              <mat-option value="firma">Fecha de firma de contrato</mat-option>
               <mat-option value="ingreso">Fecha de ingreso</mat-option>
+              <mat-option value="firma">Fecha de firma de contrato</mat-option>
               <mat-option value="registro">Fecha de registro</mat-option>
             </mat-select>
           </mat-form-field>
@@ -54,6 +55,7 @@ import { BaseFecha } from '../../services/afiliaciones-dashboard.service';
             <button mat-stroked-button color="primary" [class.active-range]="activeRange === 'ayer'" (click)="setRange('ayer')">Ayer</button>
             <button mat-stroked-button color="primary" [class.active-range]="activeRange === 'semana'" (click)="setRange('semana')">Esta Semana</button>
             <button mat-stroked-button color="primary" [class.active-range]="activeRange === 'estemes'" (click)="setRange('estemes')">Este Mes</button>
+            <button mat-stroked-button color="primary" [class.active-range]="activeRange === '30dias'" (click)="setRange('30dias')">Últimos 30 días</button>
           </div>
 
           <form class="date-range-form" #f="ngForm" (ngSubmit)="applyCustomRange()">
@@ -268,6 +270,19 @@ export class AfiliacionesFiltersBarComponent implements OnInit {
   /** Vacío = el selector de empresa usuaria no se muestra. */
   @Input() empresasUsuarias: EmpresaUsuariaOpcion[] = [];
 
+  /** Título de la tarjeta: cada pantalla que reusa la barra dice lo que es. */
+  @Input() titulo = 'Consolidado Contratación 2.0';
+  /**
+   * Rango con el que arranca. Confirmación de ingresos parte de los últimos 30 días: a
+   * principio de mes «Este Mes» deja fuera a quien ingresó la semana pasada y sigue pendiente.
+   */
+  @Input() rangoInicial: 'hoy' | 'ayer' | 'semana' | 'estemes' | '30dias' = 'estemes';
+  /**
+   * Base de fecha que tiene el servicio de la pantalla. Sin esto el selector mostraba
+   * «firma» mientras el servicio filtraba por ingreso.
+   */
+  @Input() set base(v: BaseFecha | null | undefined) { if (v) this.baseSel = v; }
+
   activeRange = 'estemes';
   customStart: Date | null = null;
   customEnd: Date | null = null;
@@ -279,9 +294,52 @@ export class AfiliacionesFiltersBarComponent implements OnInit {
   /** Debe coincidir con el default del servicio (BaseFecha = 'firma'). */
   baseSel: BaseFecha = 'firma';
 
+  private readonly route = inject(ActivatedRoute, { optional: true });
+
   ngOnInit() {
+    // Si llega desde un enlace con filtros (p. ej. una cifra del tablero de Afiliaciones), manda la URL.
+    if (this.aplicarQueryParams()) return;
     // Arranca en "Este Mes" para que las gráficas temporales tengan varios días.
-    this.setRange('estemes');
+    this.setRange(this.rangoInicial);
+  }
+
+  /**
+   * Contrato de query params que entiende la barra (lo usa el tablero de Afiliaciones para abrir
+   * Gestión de afiliaciones ya filtrada): desde, hasta (YYYY-MM-DD), base (ingreso|firma|registro),
+   * empresa, empresa_usuaria (clave), oficina, responsable, q.
+   *
+   * Solo actúa si viene `desde` o algún filtro. Entonces emite TODOS los filtros, también los
+   * vacíos: los servicios de pantalla son singletons y conservan lo que se eligió la última vez,
+   * y un enlace debe mostrar exactamente lo que dice. Devuelve true si aplicó algo.
+   */
+  private aplicarQueryParams(): boolean {
+    const qp = this.route?.snapshot?.queryParamMap;
+    if (!qp) return false;
+    const claves = ['desde', 'hasta', 'base', 'empresa', 'empresa_usuaria', 'oficina', 'responsable', 'q'];
+    if (!claves.some(k => qp.has(k))) return false;
+
+    const base = qp.get('base');
+    if (base === 'ingreso' || base === 'firma' || base === 'registro') this.onBaseChange(base as BaseFecha);
+    this.onEmpresaChange(qp.get('empresa') || '');
+    this.onEmpresaUsuariaChange(qp.get('empresa_usuaria') || '');
+    this.onOficinaChange(qp.get('oficina') || '');
+    this.onResponsableChange(qp.get('responsable') || '');
+    this.searchTerm = qp.get('q') || '';
+    this.onSearchChange(this.searchTerm);
+
+    const desde = qp.get('desde') ? moment(qp.get('desde'), 'YYYY-MM-DD', true) : null;
+    const hasta = qp.get('hasta') ? moment(qp.get('hasta'), 'YYYY-MM-DD', true) : null;
+    if (desde?.isValid() || hasta?.isValid()) {
+      const ini = desde?.isValid() ? desde.toDate() : moment(hasta).subtract(29, 'days').toDate();
+      const fin = hasta?.isValid() ? hasta.toDate() : moment().toDate();
+      this.activeRange = 'custom';
+      this.customStart = ini;
+      this.customEnd = fin;
+      this.emitRange(ini, fin);
+    } else {
+      this.setRange(this.rangoInicial);
+    }
+    return true;
   }
 
   setRange(type: string) {
@@ -298,6 +356,9 @@ export class AfiliacionesFiltersBarComponent implements OnInit {
       end = today.clone().subtract(1, 'days').endOf('day').toDate();
     } else if (type === 'semana') {
       start = today.clone().startOf('isoWeek').toDate();
+      end = moment().endOf('day').toDate();
+    } else if (type === '30dias') {
+      start = today.clone().subtract(29, 'days').toDate();
       end = moment().endOf('day').toDate();
     } else if (type === 'estemes') {
       start = today.clone().startOf('month').toDate();

@@ -5,8 +5,11 @@ import Swal from 'sweetalert2';
 
 import { PreferenciaTema, ThemeService } from '../../../../../../core/services/theme.service';
 import { puenteOffline } from '@/app/core/offline/puente-offline';
+import { PrefSonidoComponent } from './pref-sonido.component';
+import { PrefTemporadaComponent } from './pref-temporada.component';
 
-const CACHE_KEYS = ['sidebar.sedes.cache.v1'];
+// catalogPreload:lastRun: sin quitarlo, los catálogos se darían por «al día» con la caché vacía.
+const CACHE_KEYS = ['sidebar.sedes.cache.v1', 'catalogPreload:lastRun'];
 const UI_STATE_KEYS = ['sidebarHidden', 'sidebarPin', 'tuapo.ui.menu', 'tuapo.ui.acciones'];
 
 /**
@@ -18,7 +21,7 @@ const UI_STATE_KEYS = ['sidebarHidden', 'sidebarPin', 'tuapo.ui.menu', 'tuapo.ui
 @Component({
   selector: 'app-preferencias-config',
   standalone: true,
-  imports: [CommonModule, MatIconModule],
+  imports: [CommonModule, MatIconModule, PrefSonidoComponent, PrefTemporadaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './preferencias.component.html',
   styleUrl: './preferencias.component.css',

@@ -1,0 +1,322 @@
+/*
+ * Estilos comunes de las pantallas nuevas de Comercializadora (envíos, recepción, inventario por
+ * oficina y oficinas). Van DESPUÉS de `treasury/styles/tesoreria-comun.css` en `styleUrls`.
+ *
+ * Los fondos suaves de tesorería-común son colores claros fijos; aquí se apuntan a los tokens
+ * del tema para que avisos, chips y alertas se lean igual en claro y en oscuro.
+ */
+
+:host {
+  display: block;
+  --tsr-verde-suave: var(--ok-bg);
+  --tsr-ambar-suave: var(--warn-bg);
+  --tsr-rojo-suave: var(--danger-bg);
+  --tsr-azul-suave: var(--info-bg);
+  --tsr-gris-suave: var(--surface-2);
+}
+
+.com-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.com-mono { font-family: var(--font-mono, monospace); font-size: 12.5px; }
+.com-tenue { color: var(--muted); }
+.com-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── Campos ── */
+
+.tsr-campo textarea { resize: vertical; min-height: 60px; width: 100%; box-sizing: border-box; }
+.tsr-campo select, .tsr-campo input { width: 100%; box-sizing: border-box; min-height: 42px; }
+.tsr-campo .obligatorio { color: var(--danger-fg); }
+
+.tsr-campo .error-campo {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-fg);
+  line-height: 1.4;
+}
+
+.tsr-campo.con-error input,
+.tsr-campo.con-error textarea,
+.tsr-campo.con-error select { border-color: var(--danger-fg); }
+
+.com-pie-formulario {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.com-pie-formulario .nota {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--muted);
+  max-width: 60ch;
+  line-height: 1.45;
+}
+
+.tsr-boton.grande { font-size: 15px; padding: 11px 20px; }
+
+/* Botón dentro de una fila de tabla o de un renglón: el alto global de 48 px lo haría enorme. */
+.com-boton-fila { min-height: 34px !important; white-space: nowrap; }
+.com-boton-fila mat-icon { font-size: 16px; width: 16px; height: 16px; }
+
+/* ── Alertas con icono ── */
+
+.tsr-alerta mat-icon { flex: none; font-size: 20px; width: 20px; height: 20px; margin-top: 1px; }
+.tsr-alerta > div { min-width: 0; }
+.tsr-alerta.critica mat-icon { color: var(--danger-fg); }
+.tsr-alerta.aviso mat-icon { color: var(--warn-fg); }
+.tsr-alerta.info mat-icon { color: var(--info-fg); }
+.tsr-alerta.ok { background: var(--ok-bg); border-color: var(--ok-fg); }
+.tsr-alerta.ok .titulo, .tsr-alerta.ok mat-icon { color: var(--ok-fg); }
+.tsr-alerta .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* ── Renglones de un documento (envío o recepción): tabla en escritorio, tarjetas en el móvil ── */
+
+.com-renglones {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.com-renglones th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--tsr-borde);
+  white-space: nowrap;
+}
+
+.com-renglones td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.com-renglones tfoot td { border-bottom: 0; font-weight: 700; }
+.com-renglones input { min-height: 38px; padding: 6px 8px; font: inherit; width: 100%; box-sizing: border-box;
+  border: 1px solid var(--tsr-borde); border-radius: 6px; background: var(--surface); color: var(--tsr-texto); }
+.com-renglones input:focus { outline: 2px solid var(--tsr-verde); outline-offset: -1px; border-color: var(--tsr-verde); }
+.com-renglones input.corto { max-width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
+.com-renglones input.con-error { border-color: var(--danger-fg); }
+.com-renglones .error-campo { display: block; font-size: 12px; font-weight: 600; color: var(--danger-fg); margin-top: 3px; }
+.com-renglones .codigo { display: block; font-family: var(--font-mono, monospace); font-size: 11.5px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .com-renglones thead { display: none; }
+  .com-renglones, .com-renglones tbody, .com-renglones tfoot, .com-renglones tr, .com-renglones td { display: block; width: 100%; box-sizing: border-box; }
+  .com-renglones tr { border: 1px solid var(--tsr-borde); border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+  .com-renglones td { border: 0; padding: 4px 2px; text-align: left; }
+  .com-renglones td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .com-renglones input.corto { max-width: none; text-align: left; }
+  .com-pie-formulario { justify-content: stretch; }
+  .com-pie-formulario .tsr-boton { flex: 1 1 100%; justify-content: center; }
+}
+
+/* ── Resultado de una operación (envío registrado, recepción hecha) ── */
+
+.com-resultado {
+  border: 1px solid var(--ok-border, var(--tsr-borde));
+  background: var(--ok-bg);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 14px;
+}
+
+.com-resultado.con-novedad { background: var(--warn-bg); border-color: var(--warn-fg); }
+
+.com-resultado .rotulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ok-fg);
+  margin: 0 0 6px;
+}
+
+.com-resultado.con-novedad .rotulo { color: var(--warn-fg); }
+
+.com-resultado .codigo {
+  font-family: var(--font-mono, monospace);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+  color: var(--tsr-texto);
+  margin: 0 0 8px;
+}
+
+.com-resultado .detalle { margin: 0 0 6px; font-size: 14px; line-height: 1.55; color: var(--tsr-texto); }
+.com-resultado .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* ── Ficha (datos de un envío, de un acta) ── */
+
+.com-ficha {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px 18px;
+  margin: 0 0 16px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.com-ficha .ancho { grid-column: 1 / -1; }
+
+.com-ficha dt {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.com-ficha dd { margin: 2px 0 0; font-size: 14.5px; overflow-wrap: anywhere; }
+
+/* ── Pestañas y filtros ── */
+
+.com-pestanas {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--tsr-borde);
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.com-pestana {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.com-pestana .cuenta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--tsr-texto);
+}
+
+.com-pestana:hover { color: var(--tsr-texto); }
+.com-pestana:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: -2px; }
+.com-pestana.activa { color: var(--tsr-verde); color: light-dark(var(--tsr-verde), #99f5e2); border-bottom-color: currentColor; }
+
+.com-filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 0 12px;
+  align-items: end;
+}
+
+.com-filtros .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+
+.com-total { font-size: 13.5px; color: var(--muted); margin: 0 0 10px; }
+.com-total strong { color: var(--tsr-texto); font-variant-numeric: tabular-nums; }
+
+/* ── Sin permiso: una explicación centrada, no una tabla vacía ── */
+
+.com-sin-permiso { text-align: center; padding: 36px 20px; }
+.com-sin-permiso .icono { font-size: 40px; width: 40px; height: 40px; color: var(--muted); }
+.com-sin-permiso h2 { display: block; font-size: 18px; margin: 8px 0 6px; }
+.com-sin-permiso p { margin: 0 auto 16px; max-width: 56ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
+
+/* Casilla con su rótulo al lado (activa, solo con existencias…). */
+.com-casilla {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  margin: 4px 0 14px;
+  cursor: pointer;
+}
+
+.com-casilla input { width: 18px; height: 18px; min-height: 0 !important; margin: 0; }
+
+/* ── Tarjetas de oficina (inventario) ── */
+
+.com-oficinas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.com-oficina {
+  font: inherit;
+  text-align: left;
+  background: var(--surface);
+  color: var(--tsr-texto);
+  border: 1px solid var(--tsr-borde);
+  border-radius: 10px;
+  padding: 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0 !important;
+}
+
+.com-oficina:hover { background: var(--surface-2); }
+.com-oficina:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+.com-oficina.elegida { border-color: var(--tsr-verde); box-shadow: inset 0 0 0 1px var(--tsr-verde); }
+.com-oficina .nombre { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.com-oficina .cifra { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.com-oficina .cifra small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.com-oficina .linea { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.com-oficina .linea.aviso { color: var(--warn-fg); font-weight: 600; }
+.com-oficina .linea.transito { color: var(--info-fg); }
+
+.tsr-cifras.com-separada { margin-bottom: 16px; }
+
+/* ── Formularios bloqueados y resultado incierto (patrón de autorizaciones) ── */
+
+/* El fieldset solo agrupa para poder deshabilitar todo el formulario de una vez: no se ve. */
+fieldset.com-campos { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.com-campos:disabled { opacity: .72; }
+
+/* Los centavos que se escribieron no se envían: se dice debajo del campo. */
+.centavos { display: block; font-size: 12px; color: var(--warn-fg); font-weight: 600; margin-top: 2px; }
+
+.com-incierto .detalle strong { font-weight: 700; }
+
+.com-candidatos { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.com-candidatos li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 8px 10px; border: 1px solid var(--tsr-borde); border-radius: 8px;
+  background: var(--surface); color: var(--tsr-texto); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.com-candidatos li.coincide { border-color: var(--tsr-verde); box-shadow: inset 0 0 0 1px var(--tsr-verde); }
+.com-candidatos li .tsr-boton { margin-left: auto; }
+
+/* La cuenta simple de cada oficina: «recibió · vendió · quedan». */
+.com-oficina .linea.cuenta { color: var(--tsr-texto); font-weight: 600; }

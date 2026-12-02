@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, OnInit, signal, ChangeDetectionStrategy, DestroyRef, PLATFORM_ID } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -6,7 +7,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { StandardFilterTable } from '@/app/shared/components/standard-filter-table/standard-filter-table';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
-import { AdminService, UsuarioDetail } from '../../services/admin.service';
+import { AdminService, BloqueoLogin, UsuarioDetail } from '../../services/admin.service';
 import { UserUpsertDialogComponent } from '../../components/user-upsert-dialog/user-upsert-dialog.component';
 import { firstValueFrom } from 'rxjs';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -39,6 +40,11 @@ export class GestionUsuariosComponent implements OnInit {
   private readonly adminService = inject(AdminService);
   private readonly utilityService = inject(UtilityServiceService);
   private readonly dialog = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
+
+  /** Cada cuánto se repregunta quién está bloqueado (el bloqueo dura minutos; la lista, en memoria). */
+  private static readonly REFRESCO_BLOQUEOS_MS = 60_000;
 
   // --- ESTADO REACTIVO CON SIGNALS ---
   private users = signal<UsuarioDetail[]>([]);
@@ -49,10 +55,25 @@ export class GestionUsuariosComponent implements OnInit {
   /** La última carga falló: distingue "sin usuarios" de "no se pudo cargar". */
   public readonly loadError = signal(false);
 
+  /**
+   * Bloqueados por intentos fallidos (login y/o recuperación por código). Lo da ms-auth-admin
+   * solo a ADMIN o a quien tiene Usuarios:ACTUALIZAR; a los demás no se les muestra nada.
+   */
+  public readonly bloqueos = signal<BloqueoLogin[]>([]);
+
+  /** Usuario que se está desbloqueando (deshabilita su botón). */
+  public readonly desbloqueando = signal<string | null>(null);
+
+  private readonly bloqueoPorUsuario = computed(
+    () => new Map(this.bloqueos().map(b => [b.usuario_id, b] as const))
+  );
+
   /** Signal computada que transforma los datos para la tabla */
   public readonly rows = computed(() => {
+    const bloqueos = this.bloqueoPorUsuario();
     return this.users().map(u => ({
       id: u.id,
+      bloqueo: bloqueos.get(u.id) ? this.motivoBloqueo(bloqueos.get(u.id)!) : null,
       tiene_foto: !!u.tiene_foto,
       iniciales: this.inicialesDe(u),
       estado: !!u.estado_solicitudes,
@@ -132,11 +153,18 @@ export class GestionUsuariosComponent implements OnInit {
     { name: 'empresa', header: 'Empresa', type: 'text', width: '160px' },
     { name: 'sede', header: 'Sede', type: 'text', width: '140px' },
     { name: 'rol', header: 'Rol', type: 'text', width: '150px' },
-    { name: 'actions', header: 'Acciones', type: 'custom', width: '184px', stickyEnd: true, sortable: false, filterable: false },
+    { name: 'actions', header: 'Acciones', type: 'custom', width: '228px', stickyEnd: true, sortable: false, filterable: false },
   ];
 
   ngOnInit(): void {
     this.reloadUsers(true); // Initial load
+    // El candado de la fila aparece aunque la persona se bloquee con la pantalla ya abierta.
+    if (isPlatformBrowser(this.platformId)) {
+      const id = setInterval(() => {
+        if (document.visibilityState === 'visible') void this.cargarBloqueos();
+      }, GestionUsuariosComponent.REFRESCO_BLOQUEOS_MS);
+      this.destroyRef.onDestroy(() => clearInterval(id));
+    }
   }
 
   /**
@@ -146,6 +174,7 @@ export class GestionUsuariosComponent implements OnInit {
    */
   async reloadUsers(isInitial = false): Promise<void> {
     this.loading.set(true);
+    void this.cargarBloqueos();
 
     try {
       const usersData = await firstValueFrom(this.utilityService.getAllUsers());
@@ -164,6 +193,86 @@ export class GestionUsuariosComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  /**
+   * Bloqueados por intentos fallidos. Va aparte de la lista de usuarios: si falla, la tabla sigue
+   * igual. Sin permiso (403) no se vuelve a preguntar: cada 403 deja un WARN en ms-auth-admin.
+   * Ante un fallo pasajero se conserva lo último que se supo (el candado no parpadea).
+   */
+  async cargarBloqueos(): Promise<void> {
+    if (this.bloqueosSinPermiso) return;
+    try {
+      const r = await firstValueFrom(this.adminService.bloqueosLogin());
+      this.bloqueos.set(r?.bloqueados ?? []);
+    } catch (err: any) {
+      if (err?.status === 403) {
+        this.bloqueosSinPermiso = true;
+        this.bloqueos.set([]);
+      } else {
+        console.warn('No se pudieron cargar los bloqueos por intentos fallidos', err);
+      }
+    }
+  }
+
+  private bloqueosSinPermiso = false;
+
+  /** Texto de por qué y hasta cuándo está bloqueado. */
+  motivoBloqueo(b: BloqueoLogin): string {
+    const login = b.login_bloqueado
+      ? `Inicio de sesión bloqueado por ${b.intentos} intentos fallidos (se libera solo en ~${b.minutos_restantes} min)`
+      : '';
+    const recuperacion = b.recuperacion_bloqueada
+      ? 'Recuperación de contraseña por código bloqueada (10 códigos errados en 24 h)'
+      : '';
+    return [login, recuperacion].filter(Boolean).join(' · ');
+  }
+
+  /** Nombre para mostrar de un bloqueado (puede no estar en la lista cargada). */
+  nombreBloqueado(b: BloqueoLogin): string {
+    return b.nombre || b.correo_electronico || b.numero_de_documento || 'Usuario';
+  }
+
+  /**
+   * Quita el bloqueo por intentos fallidos (login y recuperación por código). No cambia la
+   * contraseña ni el estado activo/inactivo.
+   */
+  async desbloquear(usuarioId: string): Promise<void> {
+    const b = this.bloqueoPorUsuario().get(usuarioId);
+    const u = this.users().find(x => x.id === usuarioId);
+    const nombre = b ? this.nombreBloqueado(b) : (u?.correo_electronico ?? 'este usuario');
+
+    const result = await Swal.fire({
+      title: '¿Desbloquear usuario?',
+      html:
+        `<b>${this.escapar(nombre)}</b> podrá volver a intentar iniciar sesión de inmediato.<br><br>` +
+        (b ? `${this.escapar(this.motivoBloqueo(b))}.<br><br>` : '') +
+        `Hágalo solo si confirmó que es la persona: el bloqueo frena a quien adivina contraseñas. ` +
+        `Si no recuerda la suya, que use «¿Olvidaste tu contraseña?» en el ingreso.`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#067647',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Sí, desbloquear',
+      cancelButtonText: 'Cancelar',
+      reverseButtons: true
+    });
+    if (!result.isConfirmed) return;
+
+    this.desbloqueando.set(usuarioId);
+    try {
+      const r = await firstValueFrom(this.adminService.desbloquearLogin(usuarioId));
+      this.showSuccessToast(r?.message ?? 'Usuario desbloqueado');
+    } catch (err) {
+      this.showErrorToast(this.mensajeDeError(err, 'No se pudo desbloquear el usuario.'));
+    } finally {
+      this.desbloqueando.set(null);
+      await this.cargarBloqueos();
+    }
+  }
+
+  private escapar(s: string): string {
+    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   }
 
   /** Abre el diálogo de creación */

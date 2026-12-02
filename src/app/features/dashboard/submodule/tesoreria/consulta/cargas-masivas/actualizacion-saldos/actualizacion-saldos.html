@@ -1,0 +1,387 @@
+<!-- ── 1. De dónde salen las filas ── -->
+<section class="tsr-tarjeta" aria-labelledby="as-paso-1">
+  <h2 class="tes-paso" id="as-paso-1"><span class="numero">1</span> Trae los saldos de nómina</h2>
+  <p class="tes-parrafo">
+    La plantilla tiene cinco columnas: <strong>CEDULA</strong>, <strong>SALDO</strong> y
+    <strong>DESCUENTO_FONDO</strong> (lo que se cruza) y TEMPORAL y USUARIA (solo para que te ubiques).
+    Puedes subir el Excel tal cual o trabajar en la tabla de la página: pegar desde Excel, abrir un Excel para revisarlo
+    y corregir cada casilla antes de cruzar.
+  </p>
+
+  <div class="tes-opciones as-modo" role="group" aria-label="De dónde salen las filas">
+    <button type="button" class="tes-chip" id="as-modo-excel" [attr.aria-pressed]="modo() === 'excel'" (click)="cambiarModo('excel')">
+      <mat-icon>upload_file</mat-icon> Subir un Excel
+    </button>
+    <button type="button" class="tes-chip" id="as-modo-web" [attr.aria-pressed]="modo() === 'web'" (click)="cambiarModo('web')">
+      <mat-icon>edit_note</mat-icon> Tabla en la página
+    </button>
+    <button type="button" class="tes-chip" id="as-modo-desprendibles" [attr.aria-pressed]="modo() === 'desprendibles'"
+            (click)="cambiarModo('desprendibles')">
+      <mat-icon>receipt_long</mat-icon> Desde los desprendibles
+    </button>
+    <button type="button" class="tsr-boton pequeno as-plantilla" (click)="descargarPlantilla()" [disabled]="descargandoPlantilla()">
+      <mat-icon>download</mat-icon> {{ descargandoPlantilla() ? 'Descargando plantilla…' : 'Plantilla en Excel' }}
+    </button>
+  </div>
+
+  @if (errorPlantilla(); as ep) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ ep.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div><span class="titulo">No se descargó la plantilla</span><span class="detalle">{{ textoDeError(ep) }}</span></div>
+    </div>
+  }
+
+  @if (modo() === 'excel') {
+    <div class="as-archivo">
+      <input #campoArchivo id="as-archivo" type="file" accept=".xlsx,.xls" hidden (change)="elegirArchivo($event)" />
+      <button type="button" class="tsr-boton" (click)="campoArchivo.click()">
+        <mat-icon>attach_file</mat-icon> {{ archivo() ? 'Cambiar el archivo' : 'Elegir el Excel' }}
+      </button>
+      @if (archivo(); as a) {
+        <span class="as-nombre-archivo" title="Archivo elegido">
+          <mat-icon>description</mat-icon> {{ a.name }}
+          <button type="button" (click)="quitarArchivo()" aria-label="Quitar el archivo" title="Quitar el archivo">
+            <mat-icon>close</mat-icon>
+          </button>
+        </span>
+      } @else {
+        <span class="tes-tenue">Ningún archivo elegido (.xlsx).</span>
+      }
+    </div>
+  } @else if (modo() === 'desprendibles') {
+    <!-- T11: el saldo de cada persona = «saldo total final» de su último desprendible de nómina. -->
+    <div class="as-desprendibles">
+      <app-tes-modo-prueba [compacto]="true" />
+      <p class="tes-parrafo">
+        Se lee el <strong>último desprendible de nómina</strong> de cada persona activa que debe algo en tesorería
+        y se toma su <strong>saldo total final</strong> (lo que queda debiendo después de la quincena). El descuento
+        del fondo no se toca. Tarda unos minutos; luego previsualizas el cruce como con cualquier plantilla.
+      </p>
+      <div class="tes-botonera">
+        <button type="button" class="tsr-boton" id="as-leer-desprendibles" (click)="leerDesprendibles()"
+                [disabled]="leyendo() || previsualizando()" [attr.aria-busy]="leyendo()">
+          <mat-icon>{{ leyendo() ? 'hourglass_top' : 'download_for_offline' }}</mat-icon>
+          {{ leyendo() ? 'Leyendo desprendibles…' : lectura() ? 'Volver a leer' : 'Leer los desprendibles' }}
+        </button>
+      </div>
+      @if (lectura(); as l) {
+        @if (l.estado === 'EN_CURSO') {
+          <div class="as-avance" role="progressbar" [attr.aria-valuenow]="avanceLectura()" aria-valuemin="0" aria-valuemax="100"
+               aria-label="Avance de la lectura de desprendibles">
+            <span class="as-avance-barra" [style.width.%]="avanceLectura()"></span>
+          </div>
+          <p class="tes-nota" role="status"><mat-icon>schedule</mat-icon>
+            <span>{{ conMiles(l.hechas) || '0' }} de {{ conMiles(l.total) || '…' }} personas ({{ avanceLectura() }} %). Puedes seguir en otra pestaña: la lectura sigue en el servidor.</span></p>
+        } @else if (l.estado === 'LISTA') {
+          <div class="tsr-cifras">
+            <div class="tsr-cifra buena"><span class="valor">{{ conMiles(l.leidas) || '0' }}</span><span class="etiqueta">Leídas</span>
+              <span class="nota">Con «Detalle de préstamos»</span></div>
+            <div class="tsr-cifra" [class.aviso]="l.sin_detalle > 0"><span class="valor">{{ conMiles(l.sin_detalle) || '0' }}</span>
+              <span class="etiqueta">Sin detalle</span><span class="nota">El desprendible no trae el bloque</span></div>
+            <div class="tsr-cifra" [class.aviso]="l.no_disponibles > 0"><span class="valor">{{ conMiles(l.no_disponibles) || '0' }}</span>
+              <span class="etiqueta">No se pudieron bajar</span></div>
+            <div class="tsr-cifra"><span class="valor">{{ conMiles(l.sin_desprendible) || '0' }}</span>
+              <span class="etiqueta">Sin desprendible</span><span class="nota">En los últimos 120 días</span></div>
+          </div>
+          @if (conceptoPrincipal(); as c) { <p class="tes-nota"><mat-icon>event</mat-icon><span>Quincena más leída: {{ c }}</span></p> }
+        } @else {
+          <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon>
+            <div><span class="titulo">La lectura no terminó</span><span class="detalle">{{ l.error || 'Vuelve a intentarlo.' }}</span></div></div>
+        }
+      }
+      @if (errorLectura(); as el) {
+        <div class="tsr-alerta critica" role="alert"><mat-icon>{{ el.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div><span class="titulo">No se pudieron leer los desprendibles</span><span class="detalle">{{ el.mensaje }}</span></div></div>
+      }
+    </div>
+  } @else {
+    <!-- Tabla común de plantillas (§F8): pegar desde Excel, abrir un Excel aquí, validación en vivo, miles de filas. -->
+    <app-tes-captura-plantilla [definicion]="plantilla" [filasIniciales]="filasWeb()" [conPlantilla]="false"
+                               [deshabilitada]="previsualizando() || aplicando()" (cambio)="alCambiarTabla($event)" />
+    @if (filasConError()) {
+      <p class="tes-nota" role="status">
+        <mat-icon>info</mat-icon>
+        <span>
+          {{ filasConError() === 1 ? 'Una fila tiene' : conMiles(filasConError()) + ' filas tienen' }} error en la tabla. Puedes
+          previsualizar igual: el cruce {{ filasConError() === 1 ? 'la mostrará' : 'las mostrará' }} como
+          <strong>inválida{{ filasConError() === 1 ? '' : 's' }}</strong> con el motivo, y nunca se aplican.
+        </span>
+      </p>
+    }
+  }
+
+  <div class="as-corte">
+    <div class="tsr-campo" [class.con-error]="!fechaValida()">
+      <label for="as-fecha-corte">Fecha de corte</label>
+      <!-- Campo de fecha común de tesorería (DD/MM/AAAA); no deja pasar días que aún no llegan (el servidor tampoco). -->
+      <app-tes-campo-fecha idCampo="as-fecha-corte" [valor]="fechaCorte()" [max]="hoy" (cambio)="ponerFechaCorte($event)" />
+      <span class="ayuda">El día hasta el que nómina ya descontó. Las compras de la web hasta ese día quedan como reflejadas al aplicar.</span>
+    </div>
+    <button type="button" class="tsr-boton principal" id="as-previsualizar" (click)="previsualizar()"
+            [disabled]="!puedePrevisualizar()" [attr.aria-busy]="previsualizando()">
+      <mat-icon>compare_arrows</mat-icon> {{ previsualizando() ? 'Cruzando…' : 'Previsualizar el cruce' }}
+    </button>
+  </div>
+  <p class="tes-nota as-nota-previa">
+    <mat-icon>visibility</mat-icon>
+    <span>Previsualizar <strong>no cambia el saldo de nadie</strong>: solo cruza y muestra el antes y el después.</span>
+  </p>
+
+  @if (errorPrevia(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ tituloErrorPrevia() }}</span>
+        <span class="detalle">{{ textoDeError(e) }}</span>
+      </div>
+    </div>
+  }
+</section>
+
+<!-- ── Resultado de aplicar ── -->
+@if (aplicada(); as h) {
+  <section class="tsr-tarjeta" role="status" aria-labelledby="as-hecho">
+    <h2 class="tes-paso" id="as-hecho"><mat-icon>check_circle</mat-icon> Saldos aplicados (carga n.º {{ h.carga_id }})</h2>
+    <div class="tsr-cifras tes-totales">
+      <div class="tsr-cifra buena"><span class="valor">{{ conMiles(h.actualizadas) || '0' }}</span><span class="etiqueta">Personas actualizadas</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(h.sin_cambio) || '0' }}</span><span class="etiqueta">Sin cambio</span></div>
+      <div class="tsr-cifra" [class.aviso]="h.omitidas > 0">
+        <span class="valor">{{ conMiles(h.omitidas) || '0' }}</span><span class="etiqueta">Omitidas</span>
+        <span class="nota">Inválidas, repetidas, no encontradas o que no se pudieron escribir</span>
+      </div>
+    </div>
+    <p class="tes-parrafo">
+      Quedó en el historial de cargas, con el antes y el después de cada persona. Si algo no cuadra, la puedes
+      deshacer desde «Cargas hechas» (mientras sea la última aplicada).
+    </p>
+    <div class="tes-botonera">
+      <button type="button" class="tsr-boton" (click)="otraCarga()"><mat-icon>add</mat-icon> Hacer otra carga</button>
+      <button type="button" class="tsr-boton" (click)="verCargas.emit()"><mat-icon>history</mat-icon> Ver cargas hechas</button>
+    </div>
+  </section>
+}
+
+<!-- ── 2. Resultado del cruce ── -->
+@if (previa(); as p) {
+  <section class="tsr-tarjeta" aria-labelledby="as-paso-2">
+    <h2 class="tes-paso" id="as-paso-2"><span class="numero">2</span> Revisa el cruce (corte del {{ fechaCorta(p.fecha_corte) }})</h2>
+
+    @if (desactualizada()) {
+      <div class="tsr-alerta aviso" role="status">
+        <mat-icon>update</mat-icon>
+        <div>
+          <span class="titulo">Este resultado ya no corresponde a lo de arriba</span>
+          <span class="detalle">Cambiaste el archivo, las filas o la fecha después de cruzar. Vuelve a previsualizar antes de seguir.</span>
+        </div>
+      </div>
+    }
+
+    <div class="tsr-cifras tes-totales as-resumen">
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.filas) || '0' }}</span><span class="etiqueta">Filas leídas</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.validas) || '0' }}</span><span class="etiqueta">Cruzan con una persona</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.suben) || '0' }}</span><span class="etiqueta">Suben</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.bajan) || '0' }}</span><span class="etiqueta">Bajan</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.sin_cambio) || '0' }}</span><span class="etiqueta">Sin cambio</span></div>
+      <div class="tsr-cifra" [class.mala]="p.resumen.no_encontradas > 0"><span class="valor">{{ conMiles(p.resumen.no_encontradas) || '0' }}</span><span class="etiqueta">No encontradas</span></div>
+      <div class="tsr-cifra" [class.mala]="p.resumen.invalidas > 0"><span class="valor">{{ conMiles(p.resumen.invalidas) || '0' }}</span><span class="etiqueta">Inválidas</span></div>
+      <div class="tsr-cifra" [class.aviso]="p.resumen.duplicadas > 0"><span class="valor">{{ conMiles(p.resumen.duplicadas) || '0' }}</span><span class="etiqueta">Repetidas</span></div>
+    </div>
+
+    <div class="tsr-cifras tes-totales as-dinero">
+      <div class="tsr-cifra"><span class="valor">{{ pesos(p.resumen.total_saldo_actual) }}</span><span class="etiqueta">Saldo total hoy</span><span class="nota">De las personas que cruzan</span></div>
+      <div class="tsr-cifra"><span class="valor">{{ pesos(p.resumen.total_saldo_nuevo) }}</span><span class="etiqueta">Saldo total según la plantilla</span></div>
+      <div class="tsr-cifra">
+        <span class="valor">{{ pesos(diferenciaTotal() < 0 ? -diferenciaTotal() : diferenciaTotal()) }}</span>
+        <span class="etiqueta">{{ diferenciaTotal() < 0 ? 'Baja en total' : diferenciaTotal() > 0 ? 'Sube en total' : 'Sin diferencia' }}</span>
+      </div>
+    </div>
+
+    <div class="tes-opciones" role="group" aria-label="Qué filas ver">
+      <span class="rotulo">Ver</span>
+      @for (v of vistas(); track v.id) {
+        <button type="button" class="tes-chip" [attr.aria-pressed]="vista() === v.id" (click)="vista.set(v.id)">
+          {{ v.etiqueta }} <span class="as-cuenta">{{ conMiles(v.cantidad) || '0' }}</span>
+        </button>
+      }
+      <span class="as-espacio"></span>
+      <button type="button" class="tsr-boton pequeno" id="as-exportar" (click)="exportarCruce()" [disabled]="exportando()">
+        <mat-icon>download</mat-icon> {{ exportando() ? 'Generando…' : 'Exportar el cruce a Excel' }}
+      </button>
+    </div>
+
+    @if (errorExportar(); as ee) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div><span class="titulo">No se exportó el cruce</span><span class="detalle">{{ textoDeError(ee) }}</span></div>
+      </div>
+    }
+
+    <div class="as-tabla">
+      <app-tabla-estandar
+        id="tesoreria-cargas-cruce-saldos"
+        titulo="Cruce de saldos"
+        modulo="Tesorería"
+        busqueda="Buscar por cédula o nombre"
+        vacio="No hay filas de este tipo en el cruce."
+        [datos]="filasDeLaVista()"
+        [columnas]="columnas"
+        [filaId]="idFila"
+        [filaClase]="claseFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [filasPorPagina]="50" />
+    </div>
+  </section>
+
+  <!-- ── 3. Aplicar ── -->
+  <section class="tsr-tarjeta" aria-labelledby="as-paso-3">
+    <h2 class="tes-paso" id="as-paso-3"><span class="numero">3</span> Aplicar los saldos</h2>
+
+    @if (aplicarApagado()) {
+      <app-tes-modo-prueba [compacto]="true"
+        detalle="«Aplicar saldos» se activa en la reunión: mientras el interruptor SALDOS_APLICAR_WEB esté en «no», este paso solo muestra el cruce y no cambia ningún saldo. La decisión está en Condiciones de topes › Decisiones de la reunión." />
+    } @else {
+      <app-tes-modo-prueba [compacto]="true" />
+    }
+
+    @if (aplicarApagado()) {
+      <div class="tsr-alerta info" id="as-apagado" role="status">
+        <mat-icon>lock_clock</mat-icon>
+        <div>
+          <span class="titulo">Aplicar saldos desde la web todavía está apagado</span>
+          <span class="detalle">
+            Por ahora esta pantalla solo cruza y muestra el resultado: <strong>no cambia el saldo de nadie</strong>.
+            Se enciende junto con el ajuste de la sincronización con el programa de escritorio: hoy, a quien se le
+            apliquen saldos aquí, el escritorio deja de traerle sus cambios (mercados, desbloqueos).
+            Mientras tanto, exporta el cruce a Excel y verifica contra nómina lo descontado.
+          </span>
+          <div class="tes-reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="exportarCruce()" [disabled]="exportando()">
+              <mat-icon>download</mat-icon> {{ exportando() ? 'Generando…' : 'Exportar el cruce a Excel' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    } @else if (personasQueCambian() === 0) {
+      <p class="tes-parrafo">No hay nada que aplicar: ninguna fila cambia el saldo ni el descuento de fondo de una persona.</p>
+    } @else {
+      <p class="tes-parrafo">
+        Aplicar <strong>sí cambia la base</strong>: escribe el saldo y el descuento de fondo de
+        <strong>{{ conMiles(personasQueCambian()) }} {{ personasQueCambian() === 1 ? 'persona' : 'personas' }}</strong>
+        (las {{ conMiles(p.resumen.validas) }} que cruzan menos las {{ conMiles(p.resumen.sin_cambio) || '0' }} sin cambio).
+        El saldo total de esas personas pasa de {{ pesos(p.resumen.total_saldo_actual) }} a
+        <strong>{{ pesos(p.resumen.total_saldo_nuevo) }}</strong>. Queda registrado quién lo hizo y el antes y el después.
+      </p>
+
+      <div class="tes-filtros as-confirmar">
+        <div class="tsr-campo" [class.con-error]="conteoEscrito() !== '' && !conteoConfirmado()">
+          <label for="as-conteo">
+            Para confirmar, escribe cuántas filas cruzan ({{ conMiles(p.resumen.validas) }})
+          </label>
+          <input #campoConteo id="as-conteo" type="text" inputmode="numeric" autocomplete="off"
+                 [value]="conteoEscrito()" (input)="conteoEscrito.set(campoConteo.value)" />
+          @if (conteoEscrito() !== '' && !conteoConfirmado()) {
+            <span class="tes-error-campo">No coincide con el número de filas que cruzan.</span>
+          }
+        </div>
+        <div class="tsr-campo doble">
+          <label for="as-observacion">Observación (queda como constancia de quién aplicó y por qué)</label>
+          <input #campoObservacion id="as-observacion" type="text" maxlength="250" autocomplete="off"
+                 placeholder="Ej.: Corte de la segunda quincena de noviembre, archivo de nómina del 15"
+                 [value]="observacion()" (input)="observacion.set(campoObservacion.value)" />
+          @if (observacion().trim() !== '' && !observacionValida()) {
+            <span class="tes-error-campo">Escribe al menos {{ minimoObservacion }} caracteres.</span>
+          }
+        </div>
+      </div>
+
+      @if (errorAplicar(); as ea) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ ea.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ tituloErrorAplicar() }}</span>
+            <span class="detalle">{{ ea.mensaje }}</span>
+            @if (aplicacionIncierta()) {
+              <span class="detalle">
+                Revisa «Cargas hechas»: si aparece una carga <strong>aplicada</strong> con corte del
+                {{ fechaCorta(p.fecha_corte) }}, quedó hecha. Si no aparece, vuelve a previsualizar y aplica de nuevo.
+              </span>
+              <div class="tes-reintento tes-botonera">
+                <button type="button" class="tsr-boton pequeno" id="as-ver-cargas" (click)="verCargas.emit()">
+                  <mat-icon>history</mat-icon> Ver cargas hechas
+                </button>
+                <button type="button" class="tsr-boton pequeno" (click)="previsualizar()" [disabled]="!puedePrevisualizar()">
+                  <mat-icon>compare_arrows</mat-icon> Volver a previsualizar
+                </button>
+              </div>
+            }
+            @if (ea.codigo === 'PREVISUALIZACION_DESACTUALIZADA') {
+              <div class="tes-reintento">
+                <button type="button" class="tsr-boton pequeno" (click)="previsualizar()" [disabled]="!puedePrevisualizar()">
+                  <mat-icon>compare_arrows</mat-icon> Volver a previsualizar
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="tes-botonera">
+        <button type="button" class="tsr-boton principal" id="as-aplicar" (click)="pedirConfirmacion()" [disabled]="!puedeAplicar()"
+                [attr.aria-busy]="aplicando()">
+          <mat-icon>published_with_changes</mat-icon>
+          {{ aplicando() ? 'Aplicando…' : 'Aplicar a ' + conMiles(personasQueCambian()) + (personasQueCambian() === 1 ? ' persona' : ' personas') }}
+        </button>
+        @if (desactualizada()) { <span class="tes-error-campo">Vuelve a previsualizar antes de aplicar.</span> }
+      </div>
+    }
+  </section>
+
+  <!-- ── Confirmación antes de aplicar ── -->
+  @if (confirmando()) {
+    <div class="as-velo" (click)="cancelarConfirmacion()" (keydown.escape)="cancelarConfirmacion()">
+      <div class="as-dialogo tsr-tarjeta" role="dialog" aria-modal="true" aria-labelledby="as-confirmar-titulo"
+           aria-describedby="as-confirmar-detalle" (click)="$event.stopPropagation()">
+        <h2 id="as-confirmar-titulo"><mat-icon>fact_check</mat-icon> ¿Aplicar estos saldos?</h2>
+        <p class="tes-parrafo" id="as-confirmar-detalle">
+          Corte del <strong>{{ fechaCorta(p.fecha_corte) }}</strong>. Se escribe el saldo y el descuento de fondo de
+          <strong>{{ conMiles(personasQueCambian()) }} {{ personasQueCambian() === 1 ? 'persona' : 'personas' }}</strong>.
+        </p>
+        <div class="tsr-cifras">
+          <div class="tsr-cifra mala"><span class="valor">{{ conMiles(p.resumen.suben) || '0' }}</span><span class="etiqueta">Suben</span></div>
+          <div class="tsr-cifra buena"><span class="valor">{{ conMiles(p.resumen.bajan) || '0' }}</span><span class="etiqueta">Bajan</span></div>
+          <div class="tsr-cifra"><span class="valor">{{ conMiles(p.resumen.sin_cambio) || '0' }}</span><span class="etiqueta">Quedan igual</span></div>
+          <div class="tsr-cifra" [class.aviso]="p.resumen.no_encontradas + p.resumen.invalidas + p.resumen.duplicadas > 0">
+            <span class="valor">{{ conMiles(p.resumen.no_encontradas + p.resumen.invalidas + p.resumen.duplicadas) || '0' }}</span>
+            <span class="etiqueta">No se aplican</span><span class="nota">No encontradas, inválidas o repetidas</span>
+          </div>
+        </div>
+        <p class="tes-parrafo as-totales">
+          Saldo total de las que cruzan: {{ pesos(p.resumen.total_saldo_actual) }} → <strong>{{ pesos(p.resumen.total_saldo_nuevo) }}</strong>
+          ({{ conSigno(diferenciaTotal()) }}).
+        </p>
+        <p class="tes-parrafo"><strong>Observación:</strong> «{{ observacion().trim() }}»</p>
+        <div class="tsr-alerta aviso" role="note">
+          <mat-icon>sync_problem</mat-icon>
+          <div>
+            <span class="titulo">Convivencia con el programa de escritorio</span>
+            <span class="detalle">
+              A estas personas, el escritorio deja de sincronizarles cambios a la web (mercados ejecutados allá,
+              desbloqueos): quedan guardados aparte hasta que se ajuste la sincronización. Si te equivocaste, la última
+              carga aplicada se puede deshacer en «Cargas hechas».
+            </span>
+          </div>
+        </div>
+        <div class="tes-botonera as-dialogo-botones">
+          <button type="button" class="tsr-boton" id="as-confirmar-no" (click)="cancelarConfirmacion()">
+            <mat-icon>arrow_back</mat-icon> Volver
+          </button>
+          <button type="button" class="tsr-boton principal" id="as-confirmar-si" (click)="confirmarAplicar()">
+            <mat-icon>published_with_changes</mat-icon>
+            Sí, aplicar a {{ conMiles(personasQueCambian()) }} {{ personasQueCambian() === 1 ? 'persona' : 'personas' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+}

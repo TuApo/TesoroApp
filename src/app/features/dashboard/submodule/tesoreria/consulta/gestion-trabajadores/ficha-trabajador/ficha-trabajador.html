@@ -1,0 +1,276 @@
+<h2 mat-dialog-title class="ft-titulo">
+  <span class="ft-nombre">{{ persona()?.nombre || 'Sin nombre' }}</span>
+  <span class="ft-documento">C.C. {{ documento }}</span>
+</h2>
+
+<mat-dialog-content class="ft-contenido">
+  @if (persona(); as p) {
+    <div class="ft-chips">
+      <span class="tsr-chip" [class]="'tsr-chip ' + (p.activo ? 'verde' : 'gris')">{{ p.activo ? 'Activo' : 'Retirado' }}</span>
+      <span class="tsr-chip" [class]="'tsr-chip ' + chip().color" id="ft-chip-bloqueo">{{ chip().texto }}</span>
+      @if (p.temporal) { <span class="ft-dato-suelto">{{ p.temporal }}</span> }
+      @if (p.finca) { <span class="ft-dato-suelto">· {{ p.finca }}</span> }
+      <span class="ft-dato-suelto">· Debe {{ pesos(p.deuda_total) }}</span>
+    </div>
+  }
+
+  @if (cargando() && !detalle()) {
+    <p class="tsr-cargando" role="status">Cargando a la persona…</p>
+  }
+
+  @if (errorCarga(); as ec) {
+    <div class="tsr-alerta critica" role="alert" id="ft-error-carga">
+      <mat-icon>{{ ec.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">
+          {{ ec.sinConexion ? 'Sin conexión' : ec.sinPermiso ? 'Tu usuario no puede ver a esta persona' : 'No se pudo cargar a la persona' }}
+        </span>
+        <span class="detalle">{{ textoDeError(ec) }}</span>
+        <div class="tes-reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="cargar()" [disabled]="cargando()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (motorApagado()) {
+    <p class="tes-nota ft-aviso-motor" role="note">
+      <mat-icon>toggle_off</mat-icon>
+      <span>Lo que se decida aquí todavía no se aplica al autorizar (interruptor apagado). El escritorio no ve lo que se decide aquí.</span>
+    </p>
+  }
+
+  @if (exito(); as ok) {
+    <p class="ft-exito" role="status" id="ft-exito"><mat-icon>task_alt</mat-icon> {{ ok }}</p>
+  }
+
+  <!-- ── Bloqueo ─────────────────────────────────────────────────────────────────── -->
+  <section class="ft-bloque" aria-labelledby="ft-titulo-bloqueo">
+    <h3 id="ft-titulo-bloqueo"><mat-icon>block</mat-icon> Bloqueo</h3>
+    <p class="ft-frase">{{ chip().explicacion }}</p>
+    @if (bloqueo(); as b) {
+      <dl class="ft-rejilla">
+        <div>
+          <dt>En el escritorio</dt>
+          <dd>
+            @if (b.escritorio?.bloqueado) {
+              Bloqueado@if (b.escritorio?.fecha) { desde el {{ fechaHora(b.escritorio?.fecha) }}}
+            } @else {
+              Sin bloqueo
+            }
+            @if (b.escritorio?.motivo) { <span class="ft-motivo">«{{ b.escritorio?.motivo }}»</span> }
+          </dd>
+        </div>
+        <div>
+          <dt>Decisión en la web</dt>
+          <dd>
+            @if (b.web; as w) {
+              {{ w.estado === 'BLOQUEADO' ? 'Bloqueó' : 'Desbloqueó' }}{{ w.por ? ' ' + w.por : '' }}@if (w.en) { el {{ fechaHora(w.en) }}}
+              @if (w.motivo) { <span class="ft-motivo">«{{ w.motivo }}»</span> }
+            } @else {
+              Ninguna todavía
+            }
+          </dd>
+        </div>
+      </dl>
+      @if (b.nota) { <p class="tes-nota ft-nota"><mat-icon>info</mat-icon><span>{{ b.nota }}</span></p> }
+    }
+
+    @if (accion() !== 'bloquear' && accion() !== 'desbloquear') {
+      <div class="tes-botonera ft-botonera">
+        @if (bloqueada()) {
+          <button type="button" class="tsr-boton" id="ft-desbloquear" (click)="abrirAccion('desbloquear')" [disabled]="!puedeActuar()">
+            <mat-icon>lock_open</mat-icon> Desbloquear
+          </button>
+        } @else {
+          <button type="button" class="tsr-boton peligro" id="ft-bloquear" (click)="abrirAccion('bloquear')" [disabled]="!puedeActuar()">
+            <mat-icon>lock</mat-icon> Bloquear
+          </button>
+        }
+      </div>
+    } @else {
+      <ng-container [ngTemplateOutlet]="formulario" />
+    }
+  </section>
+
+  <!-- ── Cupo en este momento ────────────────────────────────────────────────────── -->
+  <section class="ft-bloque" aria-labelledby="ft-titulo-cupo">
+    <h3 id="ft-titulo-cupo"><mat-icon>account_balance_wallet</mat-icon> Cupo en este momento</h3>
+    @if (detalle()) {
+      <div class="ft-cupos">
+        @for (c of cupos(); track c.id) {
+          <article class="ft-cupo" [attr.aria-label]="c.titulo">
+            <header class="ft-cupo__cabeza">
+              <span class="ft-cupo__titulo">{{ c.titulo }}</span>
+              <span class="tsr-chip" [class]="'tsr-chip ' + estadoCupo(c.momento).color">{{ estadoCupo(c.momento).texto }}</span>
+            </header>
+            @if (c.momento; as m) {
+              <span class="ft-cupo__valor tes-cifra">{{ pesos(m.cupo ?? 0) }}</span>
+              <span class="ft-cupo__etiqueta">Cupo disponible</span>
+              <dl class="ft-cupo__cuentas">
+                <div><dt>Tope</dt><dd class="tes-cifra">{{ pesos(m.tope) }}</dd></div>
+                <div><dt>Debe</dt><dd class="tes-cifra">{{ pesos(m.deuda) }}</dd></div>
+                <div><dt>Comprometido</dt><dd class="tes-cifra">{{ pesos(m.comprometido) }}</dd></div>
+              </dl>
+              @if (!m.aprobado && m.motivo) { <p class="ft-cupo__motivo">{{ m.motivo }}</p> }
+            } @else {
+              <p class="ft-cupo__motivo">No se pudo calcular en este momento.</p>
+            }
+            @if (c.alCorte && c.corte) {
+              <p class="ft-cupo__corte">Al corte del {{ fechaCorta(c.corte.fecha_corte) }}: {{ pesos(c.alCorte.cupo ?? 0) }}</p>
+            }
+          </article>
+        }
+      </div>
+    } @else if (!errorCarga()) {
+      <p class="ft-frase tes-tenue">Calculando…</p>
+    }
+  </section>
+
+  <!-- ── Extensión de cupo de mercado (ajuste manual) ────────────────────────────── -->
+  <section class="ft-bloque" aria-labelledby="ft-titulo-extension">
+    <h3 id="ft-titulo-extension"><mat-icon>add_card</mat-icon> Ajuste manual de cupo de mercado</h3>
+    <p class="ft-frase" id="ft-explica-extension">
+      La extensión suma ese valor al cupo de mercado SOLO para la siguiente autorización de Bono mercado; se gasta al
+      usarla y vence a los {{ config()?.dias_vigencia ?? 'pocos' }} días si no se usa.
+    </p>
+
+    @if (extension(); as ext) {
+      <div class="ft-extension" id="ft-extension-vigente">
+        <dl class="ft-rejilla">
+          <div><dt>Valor</dt><dd class="ft-cifra">{{ pesos(ext.monto) }}</dd></div>
+          <div><dt>Vence</dt><dd>{{ fechaHora(ext.vence_en) || '—' }}</dd></div>
+          <div><dt>La ordenó</dt><dd>{{ ext.ordenado_por || '—' }}</dd></div>
+          <div><dt>La registró</dt><dd>{{ ext.registrado_por || '—' }}@if (ext.registrado_en) { · {{ fechaHora(ext.registrado_en) }}}</dd></div>
+        </dl>
+        @if (ext.motivo) { <p class="ft-motivo ft-motivo--bloque">«{{ ext.motivo }}»</p> }
+      </div>
+      @if (accion() !== 'anular') {
+        <div class="tes-botonera ft-botonera">
+          <button type="button" class="tsr-boton peligro" id="ft-anular" (click)="abrirAccion('anular')" [disabled]="!puedeActuar()">
+            <mat-icon>cancel</mat-icon> Anular extensión
+          </button>
+        </div>
+      } @else {
+        <ng-container [ngTemplateOutlet]="formulario" />
+      }
+    } @else if (detalle()) {
+      @if (accion() !== 'extender') {
+        <div class="tes-botonera ft-botonera">
+          <button type="button" class="tsr-boton principal" id="ft-extender" (click)="abrirAccion('extender')"
+                  [disabled]="!puedeActuar() || !activa()">
+            <mat-icon>add</mat-icon> Extender cupo de mercado
+          </button>
+          @if (!activa()) { <span class="tes-tenue">Solo se extiende el cupo a personas activas.</span> }
+          @else if (config()?.monto_maximo) { <span class="tes-tenue">Hasta {{ pesos(config()?.monto_maximo) }}.</span> }
+        </div>
+      } @else {
+        <ng-container [ngTemplateOutlet]="formulario" />
+      }
+    }
+  </section>
+
+  <!-- ── Historial de la persona ─────────────────────────────────────────────────── -->
+  <section class="ft-bloque" aria-labelledby="ft-titulo-historial">
+    <h3 id="ft-titulo-historial"><mat-icon>history</mat-icon> Historial de esta persona</h3>
+    @if (historial().length) {
+      <ol class="ft-historial">
+        @for (ev of historial(); track ev.id) {
+          <li class="ft-evento">
+            <div class="ft-evento__cabeza">
+              <span class="tsr-chip" [class]="'tsr-chip ' + colorAccion(ev.accion)">{{ textoAccion(ev.accion) }}</span>
+              <span class="ft-evento__cuando">{{ fechaHora(ev.en) || '—' }}</span>
+              @if (ev.por) { <span class="ft-evento__quien">· {{ ev.por }}@if (ev.por_rol) { ({{ ev.por_rol }})}</span> }
+              @if (ev.lote_id) { <span class="tsr-chip gris">En lote</span> }
+            </div>
+            @if (ev.motivo) { <p class="ft-evento__motivo">«{{ ev.motivo }}»</p> }
+          </li>
+        }
+      </ol>
+    } @else if (detalle()) {
+      <p class="ft-frase tes-tenue">Todavía no hay cambios hechos desde la web para esta persona.</p>
+    }
+  </section>
+</mat-dialog-content>
+
+<mat-dialog-actions class="ft-acciones">
+  <button type="button" class="tsr-boton" (click)="cargar(true)" [disabled]="cargando() || enviando()">
+    <mat-icon>refresh</mat-icon> Volver a cargar
+  </button>
+  <span class="ft-espacio"></span>
+  <button type="button" class="tsr-boton principal" id="ft-cerrar" (click)="cerrar()" [disabled]="enviando()">Cerrar</button>
+</mat-dialog-actions>
+
+<!-- Formulario de la acción abierta (uno a la vez): se pinta dentro de su sección. -->
+<ng-template #formulario>
+  @if (accion(); as a) {
+    <form class="ft-formulario" (submit)="enviar($event)" novalidate autocomplete="off" [attr.aria-label]="tituloFormulario(a)">
+      <p class="ft-formulario__titulo">{{ tituloFormulario(a) }}</p>
+
+      @if (a === 'extender') {
+        <div class="tsr-fila">
+          <div class="tsr-campo" [class.con-error]="intentado() && !!lecturaMonto().problema">
+            <label for="ft-monto">Valor de la extensión</label>
+            <input #campoMonto id="ft-monto" type="text" inputmode="numeric" placeholder="Ej.: 50.000"
+                   [value]="montoTexto()" (input)="ponerMonto(campoMonto.value)"
+                   (focus)="entrarAlMonto(campoMonto)" (blur)="salirDelMonto(campoMonto)" [disabled]="enviando()" />
+            <span class="ayuda">
+              En múltiplos de {{ pesos(multiplo) }}@if (config()?.monto_maximo) {, hasta {{ pesos(config()?.monto_maximo) }}}.
+            </span>
+            @if (intentado() && lecturaMonto().problema; as pm) { <span class="tes-error-campo">{{ pm }}</span> }
+          </div>
+          <div class="tsr-campo" [class.con-error]="intentado() && !!problemaOrdenadoPor()">
+            <label for="ft-ordenado">¿Quién lo ordenó?</label>
+            <input #campoOrdenado id="ft-ordenado" type="text" maxlength="120" placeholder="Ej.: Señora Heidy"
+                   [value]="ordenadoPor()" (input)="ponerOrdenadoPor(campoOrdenado.value)" [disabled]="enviando()" />
+            @if (intentado() && problemaOrdenadoPor(); as po) { <span class="tes-error-campo">{{ po }}</span> }
+          </div>
+        </div>
+      }
+
+      <div class="tsr-campo" [class.con-error]="intentado() && !!problemaMotivo()">
+        <label for="ft-motivo">Motivo <small>(queda en el historial)</small></label>
+        <textarea #campoMotivo id="ft-motivo" rows="3" [maxLength]="motivoMaximo" [value]="motivo()"
+                  [placeholder]="a === 'extender' ? 'Ej.: Calamidad familiar, autorizado por gerencia hoy.' : 'Ej.: Orden de gerencia del 20-nov por novedad en nómina.'"
+                  (input)="ponerMotivo(campoMotivo.value)" [disabled]="enviando()"></textarea>
+        <span class="ayuda ft-contador">{{ motivo().trim().length }}/{{ motivoMaximo }} · mínimo {{ motivoMinimo }}</span>
+        @if (intentado() && problemaMotivo(); as pmo) { <span class="tes-error-campo">{{ pmo }}</span> }
+      </div>
+
+      @if (errorAccion(); as ea) {
+        <div class="tsr-alerta critica" role="alert" id="ft-error-accion">
+          <mat-icon>{{ ea.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ tituloError(ea) }}</span>
+            <span class="detalle">{{ ea.mensaje }}</span>
+            @if (ea.codigo === 'CAMBIO_CONCURRENTE') {
+              <div class="tes-reintento">
+                <button type="button" class="tsr-boton pequeno" (click)="recargarTrasConflicto()" [disabled]="cargando()">
+                  <mat-icon>refresh</mat-icon> Volver a cargar a la persona
+                </button>
+              </div>
+            } @else if (esIncierto(ea)) {
+              <div class="tes-reintento">
+                <button type="button" class="tsr-boton pequeno" (click)="comprobar()" [disabled]="cargando()">
+                  <mat-icon>fact_check</mat-icon> Comprobar cómo quedó
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="tes-botonera">
+        <button type="submit" class="tsr-boton" id="ft-enviar"
+                [class.principal]="a === 'desbloquear' || a === 'extender'" [class.peligro]="a === 'bloquear' || a === 'anular'"
+                [disabled]="enviando() || !detalle()" [attr.aria-busy]="enviando()">
+          <mat-icon>{{ a === 'bloquear' ? 'lock' : a === 'desbloquear' ? 'lock_open' : a === 'anular' ? 'cancel' : 'check' }}</mat-icon>
+          {{ textoBotonEnviar(a) }}
+        </button>
+        <button type="button" class="tsr-boton" (click)="cancelar()" [disabled]="enviando()">Cancelar</button>
+      </div>
+    </form>
+  }
+</ng-template>

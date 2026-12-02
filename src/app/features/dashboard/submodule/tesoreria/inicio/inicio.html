@@ -1,0 +1,342 @@
+<div class="tsr-pagina ini">
+
+  <!-- ── Encabezado ──
+       Dos encabezados, no uno con partes condicionales: el servicio de la plataforma (core/services/acciones-pagina) revisa
+       la cabecera UNA vez por pantalla y, si entonces no tiene botones, la oculta para siempre. Al cambiar de modo, Angular
+       crea un <header> nuevo y el servicio lo vuelve a revisar: con cifras queda la franja «Acciones · 2 acciones», como antes. -->
+  @if (conCifras()) {
+    <header class="ini-hero" data-modo="cifras">
+      <div class="ini-hero-texto">
+        <span class="ini-hero-sobre"><mat-icon>account_balance</mat-icon> Tesorería</span>
+        <h1>Inicio</h1>
+        <p>Hoy es {{ hoy }}. Lo autorizado, lo ejecutado y lo que está esperando, con acceso directo a cada submódulo.</p>
+      </div>
+      <div class="ini-hero-acciones">
+        <button type="button" class="ini-hero-boton" (click)="cargar()" [disabled]="cargando()">
+          <mat-icon>refresh</mat-icon> Actualizar
+        </button>
+        <a class="ini-hero-boton" routerLink="/dashboard/tesoreria/informes">
+          <mat-icon>insights</mat-icon> Informes
+        </a>
+      </div>
+    </header>
+  } @else {
+    <header class="ini-hero" data-modo="accesos">
+      <div class="ini-hero-texto">
+        <span class="ini-hero-sobre"><mat-icon>account_balance</mat-icon> Tesorería</span>
+        <h1>Inicio</h1>
+        <p>Hoy es {{ hoy }}. Acceso directo a cada submódulo.</p>
+      </div>
+    </header>
+  }
+
+  @if (errorAcceso(); as ea) {
+    <div class="tsr-alerta critica" id="ini-error-acceso" role="alert">
+      <mat-icon>{{ ea.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">No se pudo comprobar qué puedes ver</span>
+        <span class="detalle">{{ textoDeError(ea) }} Mientras tanto, aquí están los accesos a tus módulos.</span>
+        <div class="tes-reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="comprobarAcceso()">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ── Accesos a los submódulos (según permisos) ── -->
+  @if (gruposDeAccesos().length) {
+    <nav class="ini-accesos" aria-label="Submódulos de tesorería">
+      @for (g of gruposDeAccesos(); track g.grupo) {
+        @for (a of g.accesos; track a.id) {
+          <a class="ini-acceso" [routerLink]="a.ruta" [attr.data-acceso]="a.id">
+            <span class="ini-acceso-icono" aria-hidden="true"><mat-icon>{{ a.icono }}</mat-icon></span>
+            <span class="ini-acceso-texto">
+              <span class="ini-acceso-grupo">{{ g.grupo }}</span>
+              <span class="ini-acceso-titulo">{{ a.titulo }}</span>
+              <span class="ini-acceso-desc">{{ a.descripcion }}</span>
+            </span>
+            <mat-icon class="ini-acceso-flecha" aria-hidden="true">chevron_right</mat-icon>
+          </a>
+        }
+      }
+    </nav>
+  }
+
+  <!-- ── Cifras: solo para quien el servidor deja verlas (D1, 16-nov) ── -->
+  @if (conCifras()) {
+    <!-- ── Filtros ── -->
+    <section class="tsr-tarjeta ini-filtros" aria-label="Filtros del tablero">
+      <div class="ini-filtros-fila">
+        <div class="tes-opciones ini-rangos" role="group" aria-label="Rango de fechas">
+          <span class="rotulo">Fechas</span>
+          @for (r of rangosRapidos; track r.id) {
+            <button type="button" class="tes-chip" [attr.aria-pressed]="atajoActivo() === r.id" (click)="usarRango(r.id)">
+              {{ r.etiqueta }}
+            </button>
+          }
+        </div>
+        <div class="ini-fechas">
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="ini-desde">Desde</label>
+            <app-tes-campo-fecha idCampo="ini-desde" [valor]="desde()" (cambio)="ponerDesde($event)" />
+          </div>
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="ini-hasta">Hasta</label>
+            <app-tes-campo-fecha idCampo="ini-hasta" [valor]="hasta()" (cambio)="ponerHasta($event)" />
+          </div>
+        </div>
+      </div>
+
+      <div class="ini-filtros-fila">
+        <div class="tsr-campo ini-campo-persona">
+          <span class="ini-rotulo" id="ini-rotulo-persona">Persona</span>
+          @if (persona(); as p) {
+            <div class="ini-persona" role="group" aria-labelledby="ini-rotulo-persona">
+              <mat-icon>person</mat-icon>
+              <span class="ini-quien">{{ p.nombre || 'Sin nombre' }}</span>
+              <span class="ini-cedula">{{ p.documento }}</span>
+              <button type="button" (click)="quitarPersona()" aria-label="Quitar el filtro de persona" title="Quitar el filtro de persona">
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+          } @else {
+            <app-buscador-persona (seleccionada)="elegirPersona($event)" />
+          }
+        </div>
+
+        <div class="tsr-campo ini-campo-usuario">
+          <label for="ini-usuario">Usuario que autoriza</label>
+          <select #campoUsuario id="ini-usuario" (change)="ponerAutorizador(campoUsuario.value)">
+            <option value="" [selected]="!autorizador()">Todos</option>
+            @for (a of opciones()?.autorizadores ?? []; track a) {
+              <option [value]="a" [selected]="a === autorizador()">{{ a }}</option>
+            }
+            @if (autorizador() && !(opciones()?.autorizadores ?? []).includes(autorizador())) {
+              <option [value]="autorizador()" selected>{{ autorizador() }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      @if (errorRango(); as er) {
+        <p class="tes-error-campo" role="alert">{{ er }}</p>
+      }
+
+      <div class="ini-viendo">
+        <span><mat-icon>visibility</mat-icon> {{ descripcion() }}</span>
+        @if (puestos().length) {
+          <span class="ini-puestos" role="group" aria-label="Filtros puestos desde las gráficas">
+            @for (f of puestos(); track f.clave) {
+              <button type="button" class="ini-puesto" (click)="quitarFiltro(f.clave)" [attr.aria-label]="'Quitar ' + f.texto">
+                {{ f.texto }} <mat-icon>close</mat-icon>
+              </button>
+            }
+          </span>
+        }
+        @if (hayFiltrosExtra() || atajoActivo() !== 'mes') {
+          <button type="button" class="tes-enlace" (click)="limpiarFiltros()">Volver a este mes, sin filtros</button>
+        }
+      </div>
+    </section>
+
+    @if (error(); as e) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar el tablero' }}</span>
+          <span class="detalle">{{ textoDeError(e) }}</span>
+          <div class="tes-reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- ── Indicadores ── -->
+    <section class="ini-kpis" aria-label="Indicadores del rango" [attr.aria-busy]="cargando()" [class.ini-refrescando]="cargando() && !!tablero()">
+      @for (i of indicadores(); track i.id) {
+        <div class="ini-kpi" [attr.data-tono]="i.tono" [attr.data-kpi]="i.id">
+          <div class="ini-kpi-cabeza">
+            <span class="ini-kpi-icono" aria-hidden="true"><mat-icon>{{ i.icono }}</mat-icon></span>
+            <span class="ini-kpi-etiqueta">{{ i.etiqueta }}</span>
+          </div>
+          <span class="ini-kpi-valor">{{ i.valor }}</span>
+          @if (i.avance !== null) {
+            <span class="ini-kpi-barra" role="img" [attr.aria-label]="i.avance + ' % de lo autorizado'">
+              <span [style.width.%]="i.avance"></span>
+            </span>
+          }
+          <span class="ini-kpi-nota">{{ i.nota }}</span>
+          @if (i.enlace; as en) {
+            <a class="ini-kpi-enlace" [routerLink]="en.ruta" [queryParams]="en.params ?? {}">Ver en el historial <mat-icon>arrow_forward</mat-icon></a>
+          }
+        </div>
+      } @empty {
+        @if (cargando()) {
+          @for (n of [1, 2, 3, 4, 5]; track n) { <div class="ini-kpi ini-hueso" aria-hidden="true"></div> }
+        }
+      }
+    </section>
+
+    @if (sinMovimientos()) {
+      <p class="tes-nota"><mat-icon>info</mat-icon><span>No hubo movimientos con estos filtros. Prueba con otro rango de fechas.</span></p>
+    }
+
+    <!-- ── Lo que requiere atención ── -->
+    <section class="ini-atencion" aria-labelledby="ini-titulo-atencion" [attr.aria-busy]="cargandoResumen()">
+      <h2 id="ini-titulo-atencion"><mat-icon>notifications_active</mat-icon> Lo que requiere atención</h2>
+
+      @if (errorResumen(); as er) {
+        <p class="tes-nota"><mat-icon>cloud_off</mat-icon><span>{{ textoDeError(er) }}
+          <button type="button" class="tes-enlace" (click)="cargar()">Reintentar</button></span></p>
+      }
+
+      @if (resumen(); as r) {
+        <div class="ini-atencion-grid">
+          @if (r.pendientes; as p) {
+            <a class="ini-pendiente" data-atencion="pendientes" routerLink="/dashboard/tesoreria/historial" [queryParams]="{ estado: 'PENDIENTE' }">
+              <span class="ini-pendiente-icono" data-tono="ambar"><mat-icon>hourglass_top</mat-icon></span>
+              <span class="ini-pendiente-texto">
+                <span class="ini-pendiente-etiqueta">Sin marcar como ejecutados</span>
+                <span class="ini-pendiente-valor">{{ pesos(p.monto) }}</span>
+                <span class="ini-pendiente-nota">
+                  {{ autorizaciones(p.cantidad) }}
+                  @if (p.dias) { · últimos {{ p.dias }} días }
+                  @if ((p.vencen_hoy ?? 0) > 0) { · {{ conMiles(p.vencen_hoy) }} vencen hoy }
+                </span>
+                @if (p.fuera_de_plazo; as fp) {
+                  <!-- L-T-F11corte: de más de N días (venzan o no) y, aparte, solo las vencidas de verdad. -->
+                  @if (fp.cantidad > 0) {
+                    <span class="ini-pendiente-fuera">
+                      <mat-icon>schedule</mat-icon> <span>{{ autorizaciones(fp.cantidad) }} de más de {{ p.plazo_dias }} días
+                      · <span class="ini-sin-cortar">{{ pesos(fp.monto) }}</span></span>
+                    </span>
+                  }
+                  @if ((p.vencidas?.cantidad ?? 0) > 0) {
+                    <span class="ini-pendiente-vencidas">
+                      <mat-icon>error</mat-icon> <span>{{ conMiles(p.vencidas!.cantidad) }} ya vencidas · <span class="ini-sin-cortar">{{ pesos(p.vencidas!.monto) }}</span></span>
+                    </span>
+                  }
+                } @else if ((p.vencidas?.cantidad ?? 0) > 0) {
+                  <!-- Servidor anterior: «vencidas» contaba todas las de más de N días, vencieran o no. -->
+                  <span class="ini-pendiente-fuera">
+                    <mat-icon>schedule</mat-icon> <span>{{ autorizaciones(p.vencidas!.cantidad) }}{{ p.plazo_dias ? ' de más de ' + p.plazo_dias + ' días' : ' fuera de plazo' }}
+                    · <span class="ini-sin-cortar">{{ pesos(p.vencidas!.monto) }}</span></span>
+                  </span>
+                }
+              </span>
+            </a>
+          }
+          @if (r.programados?.en_estudio; as e) {
+            <a class="ini-pendiente" data-atencion="programados" routerLink="/dashboard/tesoreria/autorizaciones/prestamo-programado">
+              <span class="ini-pendiente-icono" data-tono="azul"><mat-icon>fact_check</mat-icon></span>
+              <span class="ini-pendiente-texto">
+                <span class="ini-pendiente-etiqueta">Préstamos programados en estudio</span>
+                <span class="ini-pendiente-valor">{{ conMiles(e.cantidad) || '0' }}</span>
+                <span class="ini-pendiente-nota">
+                  @if (e.monto) { {{ pesos(e.monto) }} solicitados } @else { Ninguno esperando decisión }
+                </span>
+              </span>
+            </a>
+          }
+          @if (r.giros?.por_aprobar; as g) {
+            <a class="ini-pendiente" data-atencion="giros" routerLink="/dashboard/tesoreria/autorizaciones/prestamo-calamidad/giros">
+              <span class="ini-pendiente-icono" data-tono="azul"><mat-icon>account_balance_wallet</mat-icon></span>
+              <span class="ini-pendiente-texto">
+                <span class="ini-pendiente-etiqueta">Giros por aprobar</span>
+                <span class="ini-pendiente-valor">{{ conMiles(g.cantidad) || '0' }}</span>
+                <span class="ini-pendiente-nota">
+                  @if (g.monto) { {{ pesos(g.monto) }} por girar } @else { Nada pendiente de girar }
+                </span>
+              </span>
+            </a>
+          }
+        </div>
+
+        @if (alertas().length) {
+          <ul class="ini-alertas" aria-label="Alertas">
+            @for (a of alertas(); track a.codigo + $index) {
+              <li class="ini-alerta" [attr.data-nivel]="nivelDe(a)">
+                <mat-icon aria-hidden="true">{{ iconoDe(a) }}</mat-icon>
+                <div class="ini-alerta-texto">
+                  <span class="ini-alerta-titulo">{{ a.titulo }}</span>
+                  @if (a.detalle) { <span class="ini-alerta-detalle">{{ a.detalle }}</span> }
+                  @if (a.monto) { <span class="ini-alerta-detalle">{{ pesos(a.monto) }}</span> }
+                </div>
+                @if (a.destino?.ruta) {
+                  <button type="button" class="tsr-boton pequeno" (click)="abrirAlerta(a)">Revisar <mat-icon>arrow_forward</mat-icon></button>
+                }
+              </li>
+            }
+          </ul>
+        } @else if (!cargandoResumen()) {
+          <p class="ini-sin-alertas"><mat-icon>task_alt</mat-icon> Sin alertas por ahora.</p>
+        }
+      } @else if (cargandoResumen()) {
+        <div class="ini-atencion-grid" aria-hidden="true">
+          <div class="ini-pendiente ini-hueso"></div><div class="ini-pendiente ini-hueso"></div><div class="ini-pendiente ini-hueso"></div>
+        </div>
+      }
+    </section>
+
+    <!-- ── Gráficas ── -->
+    <section class="ini-graficas" aria-label="Gráficas del rango">
+      <app-tes-tarjeta-grafica class="ini-ancha" titulo="Autorizado y ejecutado, día a día" icono="show_chart"
+        nota="Lo autorizado cuenta el día en que se autorizó; lo ejecutado, el día en que se recogió y por su valor real."
+        [grafica]="serieDiaria()" />
+
+      @if (sinEjecutarPorCajera().opciones) {
+        <div class="ini-ancha ini-sin-ejecutar">
+          <app-tes-tarjeta-grafica titulo="Bonos sin marcar como ejecutados, por cajera" icono="assignment_late"
+            [nota]="'Todos los que siguen sin marcar, de cualquier fecha: vigentes, fuera de plazo (más de ' + (sinEjecutar()?.plazo_dias ?? '') + ' días, no vencen) y vencidos. Toca una barra para filtrar por esa cajera.'"
+            [grafica]="sinEjecutarPorCajera()" [seleccionable]="true" (seleccion)="filtrarPor('autorizado_por', $event)" />
+          <a class="ini-ver-detalle" routerLink="/dashboard/tesoreria/informes" [queryParams]="{ vista: 'sin-ejecutar' }">
+            Ver el detalle por cajera y por punto <mat-icon>arrow_forward</mat-icon></a>
+        </div>
+      }
+
+      <app-tes-tarjeta-grafica titulo="Por concepto" icono="category"
+        nota="Mercado, feria, calamidad y programado. Toca una barra para ver solo ese concepto."
+        [grafica]="porTipo()" [seleccionable]="true" (seleccion)="filtrarPor('tipo_operacion', $event)" />
+
+      @if (pendientesPorAntiguedad().opciones) {
+        <app-tes-tarjeta-grafica titulo="Sin ejecutar, por antigüedad" icono="hourglass_bottom"
+          nota="Valor autorizado que sigue esperando a que lo recojan. Lo más viejo sigue restando cupo."
+          [grafica]="pendientesPorAntiguedad()" />
+      }
+
+      <app-tes-tarjeta-grafica titulo="Por temporal" icono="apartment"
+        nota="Valor autorizado por empresa temporal. Toca una barra para filtrar."
+        [grafica]="porTemporal()" [seleccionable]="true" (seleccion)="filtrarPor('temporal', $event)" />
+
+      <app-tes-tarjeta-grafica titulo="Por sede" icono="store"
+        nota="Las 10 sedes con más valor autorizado. Toca una para filtrar."
+        [grafica]="porSede()" [seleccionable]="true" (seleccion)="filtrarPor('sede', $event)" />
+
+      <app-tes-tarjeta-grafica titulo="Por usuario que autoriza" icono="badge" [class.ini-ancha]="!!pendientesPorAntiguedad().opciones"
+        nota="Las 10 personas que más valor autorizaron. Toca una para filtrar."
+        [grafica]="porAutorizador()" [seleccionable]="true" (seleccion)="filtrarPor('autorizado_por', $event)" />
+    </section>
+  }
+
+  <!-- ── Por revisar ── -->
+  @if (porRevisar.length) {
+    <section class="tsr-tarjeta ini-revisar" aria-labelledby="ini-titulo-revisar">
+      <h2 id="ini-titulo-revisar"><mat-icon>inventory_2</mat-icon> Por revisar</h2>
+      <p class="tes-parrafo">Las demás pantallas de tesorería que ves hoy en el menú. Siguen funcionando igual mientras se revisa dónde quedan.</p>
+      <div class="ini-revisar-grid">
+        @for (a of porRevisar; track a.id) {
+          <a class="ini-revisar-item" [routerLink]="a.ruta">
+            <mat-icon aria-hidden="true">{{ a.icono }}</mat-icon>
+            <span>
+              <span class="ini-revisar-titulo">{{ a.titulo }}</span>
+              @if (a.migaja) { <span class="ini-revisar-migaja">{{ a.migaja }}</span> }
+            </span>
+          </a>
+        }
+      </div>
+    </section>
+  }
+</div>

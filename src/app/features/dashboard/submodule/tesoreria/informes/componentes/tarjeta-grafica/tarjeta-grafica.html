@@ -1,0 +1,43 @@
+<section class="tsr-tarjeta tg" [attr.aria-labelledby]="idTitulo">
+  <header class="tg-cabecera">
+    <h2 [id]="idTitulo"><mat-icon>{{ icono() }}</mat-icon> {{ titulo() }}</h2>
+    @if (hayDatos()) {
+      <button type="button" class="tes-chip" [attr.aria-pressed]="enTabla()" (click)="alternarVista()"
+              title="Ver los mismos datos como tabla">
+        <mat-icon>table_rows</mat-icon> Ver datos
+      </button>
+    }
+  </header>
+
+  @if (nota()) { <p class="tg-nota">{{ nota() }}</p> }
+
+  @if (!hayDatos()) {
+    <p class="tg-vacio">{{ vacio() }}</p>
+  } @else if (enTabla()) {
+    <div class="tsr-scroll tg-tabla">
+      <table class="tsr-tabla">
+        <thead>
+          <tr>
+            @for (e of grafica().tabla.encabezados; track $index) {
+              <th scope="col" [class.num]="grafica().tabla.numericas[$index]">{{ e }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (fila of grafica().tabla.filas; track $index) {
+            <tr>
+              @for (celda of fila; track $index) {
+                <td [class.num]="grafica().tabla.numericas[$index]">{{ celda }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <div echarts class="tg-lienzo" role="img" [attr.aria-label]="titulo() + '. Usa «Ver datos» para leer las cifras.'"
+         [class.tg-lienzo--filtra]="seleccionable() && !!grafica().claves"
+         [options]="grafica().opciones!" [autoResize]="true" [style.height.px]="grafica().alto"
+         (chartClick)="alClic($event)"></div>
+  }
+</section>

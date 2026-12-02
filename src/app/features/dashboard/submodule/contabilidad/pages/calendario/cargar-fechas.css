@@ -1,0 +1,57 @@
+/* Diálogo de carga de la tabla de vencimientos (encima del detalle de tarea). */
+:host { display: contents; }
+
+.fd-velo { position: fixed; inset: 0; z-index: 910; background: var(--overlay); }
+.fd { position: fixed; z-index: 911; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg, 18px); box-shadow: var(--shadow-lg); }
+.fd--ancho { width: min(900px, calc(100vw - 32px)); }
+.fd__cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.fd__cab h2 { margin: 0; font: 800 17px var(--font-sans); color: var(--text); display: flex; align-items: center; gap: 8px; }
+.fd__cab h2 mat-icon { color: var(--primary); }
+.fd__cuerpo { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.fd__pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.fd__pie-ayuda { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; }
+
+.cf-rejilla { display: grid; grid-template-columns: minmax(0, 2fr) 100px auto; gap: 12px; align-items: end; }
+.cf-fuente { grid-column: 1 / -1; }
+.cf-segmento { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; height: 36px; }
+.cf-segmento button { border: 0; background: var(--surface); color: var(--text-2); font: 700 13px var(--font-sans); padding: 0 12px; cursor: pointer; }
+.cf-segmento button + button { border-left: 1px solid var(--border-strong); }
+.cf-segmento button.activo { background: var(--primary); color: #fff; }
+.cf-segmento button:focus-visible { outline: none; box-shadow: inset var(--ring); }
+
+.cf-regla { margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--text-2); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+.cf-regla mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--info-fg); flex: none; }
+
+.cf-pegar { display: flex; flex-direction: column; gap: 6px; }
+.cf-pegar__cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cf-etiqueta { font: 700 12.5px var(--font-sans); color: var(--text); display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.cf-texto { min-height: 140px; font-size: 12.5px; tab-size: 12; }
+.cf-pegar code { font-family: var(--font-mono); background: var(--surface-2); border-radius: 4px; padding: 0 4px; }
+
+.cf-resumen { display: flex; gap: 6px; flex-wrap: wrap; }
+.cf-tabla { max-height: 260px; border: 1px solid var(--border); border-radius: 12px; }
+.cf-fila--error td { background: var(--danger-bg) !important; color: var(--danger-fg); }
+.cf-bruto { white-space: pre; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.cf-aviso { font-size: 12px; color: var(--warn-fg); }
+.cf-ok { font-size: 16px; width: 16px; height: 16px; color: var(--ok-fg); }
+.cf-validar { align-items: flex-start; }
+.cf-candado { font-size: 16px; width: 16px; height: 16px; }
+
+.cf-envoltura { display: inline-flex; }
+.cf-propuestas { display: flex; flex-direction: column; gap: 6px; }
+.cf-propuestas h3 { margin: 0; font: 800 13.5px var(--font-sans); color: var(--text); display: flex; align-items: center; gap: 6px; }
+.cf-propuestas h3 mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--warn-fg); }
+.cf-propuestas__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cf-propuestas__lista > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: 10px; }
+.cf-prop__txt { flex: 1 1 280px; min-width: 0; font-size: 13px; color: var(--text); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.cf-prop__txt small { flex-basis: 100%; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.cf-prop__acciones { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cf-prop__rechazo, .cf-prop__filas { flex-basis: 100%; }
+.cf-prop__rechazo { display: flex; flex-direction: column; gap: 6px; }
+
+@media (max-width: 600px) {
+  .fd, .fd--ancho { top: auto; bottom: 0; left: 0; transform: none; width: 100vw; max-height: 94vh; border-radius: 18px 18px 0 0; }
+  .cf-rejilla { grid-template-columns: 1fr 100px; }
+  .cf-obl { grid-column: 1 / -1; }
+}

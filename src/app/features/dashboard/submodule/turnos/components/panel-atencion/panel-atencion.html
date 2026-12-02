@@ -19,6 +19,11 @@
       </button>
     </div>
 
+    @if (apiBase.sinInternet()) {
+      <div class="tn-aviso tn-aviso--advertencia" role="status"><mat-icon>wifi_off</mat-icon> Sin internet: trabajando con el servidor de la oficina</div>
+    } @else if (apiBase.reconciliando()) {
+      <div class="tn-aviso tn-aviso--advertencia" role="status"><mat-icon>cloud_upload</mat-icon> Volvió internet: subiendo lo atendido sin conexión</div>
+    }
     @if (error()) { <div class="tn-aviso tn-aviso--error flotante"><mat-icon>error</mat-icon> {{ error() }}</div> }
     @if (aviso()) { <div class="tn-aviso tn-aviso--ok flotante"><mat-icon>check_circle</mat-icon> {{ aviso() }}</div> }
     @if (avisoEscalado(); as e) {

@@ -1,5 +1,5 @@
 import { AbstractControl } from '@angular/forms';
-import { tieneValor } from './progreso.util';
+import { esObligatorio, tieneValor } from './progreso.util';
 
 /**
  * ESTADO DE COMPLETITUD DE UN CAMPO, para pintarlo en verde a medida que se llena.
@@ -80,6 +80,23 @@ export function estadoDeControl(
   if (!lleno) return 'normal';
   if (opciones?.valido && !opciones.valido(control.value)) return 'error';
   return 'completo';
+}
+
+/**
+ * Obligatorio SIN llenar: se pinta en amarillo con la clase global `fe-vacio`, la
+ * misma de la entrevista. A diferencia del rojo de Material, se ve desde que se abre
+ * la ficha, sin esperar a que toquen el campo: dice qué falta antes de "Contratar".
+ *
+ * `false` cuenta como respuesta (`tieneValor`), y los deshabilitados o los que no
+ * aplican no se pintan: no hay nada que llenar en ellos.
+ */
+export function obligatorioVacio(
+  control: AbstractControl | null | undefined,
+  opciones?: OpcionesEstado,
+): boolean {
+  if (!control || control.disabled) return false;
+  if (opciones?.aplica === false) return false;
+  return esObligatorio(control) && !tieneValor(control.value);
 }
 
 /** Número escrito con coma o punto decimal. `null` si no es un número. */

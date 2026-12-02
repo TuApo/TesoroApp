@@ -1,0 +1,143 @@
+<section class="vl" aria-labelledby="vl-titulo">
+  <header class="vl-cab">
+    <h3 id="vl-titulo"><mat-icon aria-hidden="true">receipt_long</mat-icon> Vender con libranza</h3>
+    <button type="button" class="tsr-boton pequeno" (click)="cerrar.emit()" aria-label="Cerrar venta con libranza">
+      <mat-icon aria-hidden="true">close</mat-icon> Cerrar
+    </button>
+  </header>
+  <app-comer-modo-prueba texto="La libranza es real: descuenta por nómina con el cupo de mercado de la persona. El servidor revisa el cupo en cada venta." />
+
+  @if (condiciones()?.activa === false) {
+    <div class="tsr-alerta aviso" role="status"><mat-icon aria-hidden="true">pause_circle</mat-icon>
+      <div><div class="titulo">La venta con libranza está apagada por ahora.</div><div class="detalle">Vende de contado con «Vendí 1».</div></div></div>
+  }
+
+  @if (resultado(); as r) {
+    <div class="vl-hecho" role="status">
+      <mat-icon aria-hidden="true">task_alt</mat-icon>
+      <div>
+        <div class="vl-hecho-titulo">Libranza {{ r.codigo_autorizacion }} generada</div>
+        <div class="vl-hecho-detalle">{{ r.cantidad }} × {{ r.articulo }} · {{ pesos(r.total) }} en {{ r.cuotas }} {{ r.cuotas === 1 ? 'cuota' : 'cuotas' }}
+          · {{ r.persona_nombre || ('CC ' + r.documento) }}</div>
+        @if (r.cupo_restante !== null && r.cupo_restante !== undefined) {
+          <div class="vl-hecho-detalle">Le queda de cupo: <b>{{ pesos(r.cupo_restante) }}</b></div>
+        }
+        @for (a of r.advertencias ?? []; track a) { <div class="vl-hecho-detalle">⚠ {{ a }}</div> }
+        <div class="vl-acciones">
+          <button type="button" class="tsr-boton principal" (click)="imprimir()" [disabled]="imprimiendo()">
+            <mat-icon aria-hidden="true">print</mat-icon> {{ imprimiendo() ? 'Preparando…' : 'Imprimir libranza' }}
+          </button>
+          <button type="button" class="tsr-boton" (click)="nueva()"><mat-icon aria-hidden="true">add</mat-icon> Otra venta con libranza</button>
+        </div>
+      </div>
+    </div>
+    @if (error()) { <p class="mc-error" role="alert">{{ error() }}</p> }
+  } @else {
+    <ol class="vl-pasos">
+      <!-- 1. Quién -->
+      <li class="vl-paso">
+        <span class="vl-num" aria-hidden="true">1</span>
+        <div class="vl-paso-cuerpo">
+          <label class="tsr-campo vl-cedula">
+            <span>Cédula de quien se lleva el combo</span>
+            <div class="vl-cedula-fila">
+              <input type="text" inputmode="numeric" maxlength="20" autocomplete="off" [ngModel]="documento()"
+                     (ngModelChange)="documento.set($event); persona.set(undefined); panel.set(null)" (keydown.enter)="buscar()"
+                     placeholder="Sin puntos" aria-describedby="vl-cedula-ayuda">
+              <button type="button" class="tsr-boton" (click)="buscar()" [disabled]="buscando()">
+                <mat-icon aria-hidden="true">person_search</mat-icon> {{ buscando() ? 'Buscando…' : 'Buscar' }}
+              </button>
+            </div>
+          </label>
+          <p id="vl-cedula-ayuda" class="mc-nota">El cupo es el de mercado de tesorería: lo que se lleve aquí también cuenta en el Bono mercado.</p>
+          @if (errorPersona()) { <p class="mc-error" role="alert">{{ errorPersona() }}</p> }
+          @if (persona(); as p) {
+            <div class="vl-persona">
+              <mat-icon aria-hidden="true">badge</mat-icon>
+              <div>
+                <b>{{ p.nombre || 'Sin nombre' }}</b><span class="mc-nota"> · CC {{ p.numero_documento }}</span>
+                <div class="vl-cupo">
+                  @if (mirandoCupo()) { <span class="mc-nota">Mirando el cupo…</span> }
+                  @else if (cupoDisponible() !== null) { Cupo disponible: <b>{{ pesos(cupoDisponible()!) }}</b> }
+                  @if (libranzasHoy()) { <span class="tsr-chip ambar">Hoy ya lleva {{ libranzasHoy() }} con libranza</span> }
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </li>
+
+      <!-- 2. Qué -->
+      <li class="vl-paso" [class.apagado]="!persona()">
+        <span class="vl-num" aria-hidden="true">2</span>
+        <div class="vl-paso-cuerpo">
+          <div class="vl-rotulo" id="vl-que">¿Qué se lleva?</div>
+          @if (!disponibles().length) {
+            <p class="mc-nota">No hay nada con existencias en esta oficina.</p>
+          } @else {
+            <div class="vl-combos" role="radiogroup" aria-labelledby="vl-que">
+              @for (c of disponibles(); track llave(c)) {
+                <button type="button" role="radio" class="vl-combo" [class.activo]="elegido() === llave(c)"
+                        [attr.aria-checked]="elegido() === llave(c)" (click)="elegir(c)" [disabled]="!persona()">
+                  <span class="vl-foto">
+                    @if (imagenes.url(c.articulo_tipo, c.articulo_id, c.imagen_version); as src) { <img [src]="src" [alt]="''" loading="lazy"> }
+                    @else { <mat-icon aria-hidden="true">{{ c.articulo_tipo === 'COMBO' ? 'shopping_basket' : 'sell' }}</mat-icon> }
+                  </span>
+                  <span class="vl-combo-nombre">{{ c.nombre }}</span>
+                  <app-comer-etiqueta [precio]="c.precio" tamano="chica" />
+                  <span class="mc-nota">Quedan {{ c.stock }}</span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </li>
+
+      <!-- 3. Cuánto y en cuántas cuotas -->
+      <li class="vl-paso" [class.apagado]="!caja()">
+        <span class="vl-num" aria-hidden="true">3</span>
+        <div class="vl-paso-cuerpo vl-fila">
+          <div class="mc-contador" role="group" aria-label="Cantidad">
+            <button type="button" (click)="cambiarCantidad(-1)" [disabled]="!caja() || cantidad() <= 1" aria-label="Uno menos">−</button>
+            <input type="number" inputmode="numeric" min="1" [max]="maximo()" [ngModel]="cantidad()"
+                   (ngModelChange)="ponerCantidad($event)" aria-label="Cantidad" [disabled]="!caja()">
+            <button type="button" (click)="cambiarCantidad(1)" [disabled]="!caja() || cantidad() >= maximo()" aria-label="Uno más">+</button>
+          </div>
+          <label class="tsr-campo vl-cuotas">
+            <span>Cuotas</span>
+            <select [ngModel]="cuotas()" (ngModelChange)="cuotas.set(+$event)" [disabled]="!caja()">
+              @for (n of opcionesCuotas(); track n) { <option [ngValue]="n">{{ n }} {{ n === 1 ? 'cuota' : 'cuotas' }}</option> }
+            </select>
+          </label>
+          @if (pideObservacion()) {
+            <label class="tsr-campo vl-obs">
+              <span>¿Quién autorizó más de {{ condiciones()?.cuotas_sin_observacion }} cuotas? <span class="obligatorio">*</span></span>
+              <input type="text" maxlength="300" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" placeholder="Autorizó gerencia…">
+            </label>
+          }
+        </div>
+      </li>
+    </ol>
+
+    <div class="vl-resumen" [class.rechazo]="aprobado() === false" aria-live="polite">
+      <div class="vl-total"><span>Total</span><app-comer-etiqueta [precio]="total()" tamano="grande" /></div>
+      <div class="vl-veredicto">
+        @if (!persona() || !caja()) {
+          <span class="mc-nota">Busca la cédula y escoge el combo.</span>
+        } @else if (mirandoCupo()) {
+          <span class="mc-nota">Revisando el cupo con este valor…</span>
+        } @else if (aprobado() === false) {
+          <mat-icon aria-hidden="true">block</mat-icon>
+          <span><b>No le alcanza o no puede llevarlo:</b> {{ panel()?.cupo?.motivo || 'el motor de tesorería lo rechaza.' }}</span>
+        } @else if (aprobado() === true) {
+          <mat-icon aria-hidden="true">check_circle</mat-icon>
+          <span><b>Le alcanza el cupo.</b> Al generar la libranza se descuenta en {{ cuotas() }} {{ cuotas() === 1 ? 'cuota' : 'cuotas' }}.</span>
+        }
+      </div>
+      @if (error()) { <p class="mc-error" role="alert">{{ error() }}</p> }
+      <button type="button" class="tsr-boton principal grande vl-generar" (click)="generar()" [disabled]="!puedeVender()">
+        <mat-icon aria-hidden="true">qr_code_2</mat-icon> {{ vendiendo() ? 'Generando…' : 'Generar libranza e imprimir' }}
+      </button>
+    </div>
+  }
+</section>

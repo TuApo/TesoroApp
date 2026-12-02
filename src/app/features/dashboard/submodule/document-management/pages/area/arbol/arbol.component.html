@@ -1,0 +1,136 @@
+<section class="ar">
+  <header>
+    <h1>Árbol documental</h1>
+    <p>Los tipos de documento, cómo reconocerlos y qué piezas parecen mal clasificadas.</p>
+  </header>
+
+  @if (error(); as e) { <p class="ar__error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="ar__aviso" role="status">{{ a }}</p> }
+
+  <div class="ar__cuerpo">
+    <nav class="ar__arbol" aria-label="Tipos documentales">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Buscar tipo</mat-label>
+        <input matInput [ngModel]="filtro()" (ngModelChange)="filtro.set($event)" /></mat-form-field>
+      <label class="ar__check"><input type="checkbox" [checked]="inactivos()" (change)="verInactivos($any($event.target).checked)" /> Ver inactivos</label>
+
+      <button type="button" class="ar__nodo" [class.activo]="elegido() === SIN_CLASIFICAR" (click)="elegir(SIN_CLASIFICAR)">
+        <span class="ar__nom">Sin clasificar</span><small>{{ sinClasificar() }} piezas</small>
+      </button>
+      @for (f of filas(); track f.tipo.id) {
+        <div class="ar__fila" [style.padding-left.px]="f.nivel * 14">
+          @if (f.tieneHijos) {
+            <button type="button" class="ar__plegar" [attr.aria-label]="'Plegar ' + f.tipo.nombre" (click)="alternar(f.tipo.id)">
+              <mat-icon>{{ plegados().has(f.tipo.id) ? 'chevron_right' : 'expand_more' }}</mat-icon></button>
+          } @else { <span class="ar__plegar"></span> }
+          <button type="button" class="ar__nodo" [class.activo]="elegido() === f.tipo.id" [class.inactivo]="!f.tipo.activo" (click)="elegir(f.tipo.id)">
+            <span class="ar__nom">{{ f.tipo.nombre }}</span>
+            <small>{{ f.tipo.documentos.toLocaleString('es-CO') }} doc.@if (f.tipo.dudosas) { · {{ f.tipo.dudosas }} dudosas }</small>
+          </button>
+        </div>
+      }
+      <div class="ar__crear">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo nuevo</mat-label>
+          <input matInput [(ngModel)]="nuevoNombre" /></mat-form-field>
+        <button mat-stroked-button type="button" [disabled]="ocupado() || !nuevoNombre.trim()"
+          (click)="crear(elegido() && elegido() !== SIN_CLASIFICAR ? elegido() : null)">Crear{{ tipoActual() ? ' dentro de este' : '' }}</button>
+      </div>
+    </nav>
+
+    <div class="ar__panel">
+      @if (elegido() === null) {
+        <p class="ar__nota">Elige un tipo para ver sus ejemplos, sus reglas y sus dudosos.</p>
+      } @else {
+        <div class="ar__titulo">
+          <h2>{{ tipoActual()?.nombre ?? 'Sin clasificar' }}</h2>
+          @if (tipoActual(); as t) { @if (t.codigo) { <small>Código: {{ t.codigo }}</small> } @if (t.nombre !== t.nombreBase) { <small>Nombre base: {{ t.nombreBase }}</small> } }
+          <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="reconfirmar()"><mat-icon>rule</mat-icon>Reconfirmar piezas</button>
+        </div>
+
+        <mat-tab-group>
+          <mat-tab [label]="'Dudosos (' + dudosos().length + ')'">
+            <div class="ar__pestana">
+              <app-tabla-estandar id="area-arbol-dudosos" titulo="Dudosos" modulo="Gestión Documental"
+                [datos]="dudosos()" [columnas]="colDudosos" [filaId]="idSug" [seleccionable]="false"
+                vacio="No hay piezas por revisar. Reconfirmar compara las piezas con todos los tipos; nada cambia hasta que lo apruebes.">
+                <ng-template tablaAcciones let-fila>
+                  <button mat-button type="button" [disabled]="ocupado()" (click)="aplicar(fila)">Aplicar</button>
+                  <button mat-button type="button" [disabled]="ocupado()" (click)="descartar(fila)">Descartar</button>
+                </ng-template>
+              </app-tabla-estandar>
+            </div>
+          </mat-tab>
+
+          @if (tipoActual(); as t) {
+            <mat-tab label="Ejemplos">
+              <div class="ar__pestana">
+                <app-tabla-estandar id="area-arbol-ejemplos" titulo="Ejemplos" modulo="Gestión Documental"
+                  [datos]="ejemplos()" [columnas]="colEjemplos" [filaId]="idEjemplo" [seleccionable]="false"
+                  vacio="Aún no hay piezas de este tipo en los paquetes." />
+              </div>
+            </mat-tab>
+
+            <mat-tab [label]="'Muestras (' + muestras().length + ')'">
+              <div class="ar__pestana">
+                <p class="ar__nota">Una muestra enseña cómo es el tipo; varias enseñan sus variaciones. Sube PDF, JPG o PNG.</p>
+                <input type="file" accept="application/pdf,image/jpeg,image/png" aria-label="Subir muestra" [disabled]="ocupado()" (change)="subirMuestra($event)" />
+                <ul class="ar__lista">
+                  @for (m of muestras(); track m.id) {
+                    <li><span class="ar__nom">{{ m.nombre }}</span> <small>{{ m.paginas }} h · {{ m.tieneTexto ? 'con texto' : 'sin texto' }}</small>
+                      <button mat-button type="button" [disabled]="ocupado()" (click)="quitarMuestra(m)">Quitar</button></li>
+                  } @empty { <li class="ar__nota">Sin muestras.</li> }
+                </ul>
+              </div>
+            </mat-tab>
+
+            <mat-tab label="Cómo reconocerlo">
+              <div class="ar__pestana ar__form">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Descripción</mat-label>
+                  <textarea matInput rows="2" [(ngModel)]="descripcion"></textarea></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Palabras clave (una por línea)</mat-label>
+                  <textarea matInput rows="5" [(ngModel)]="claves"></textarea></mat-form-field>
+                <div class="ar__par">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Mínimo de hojas</mat-label>
+                    <input matInput type="number" [(ngModel)]="hojasMin" /></mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Máximo de hojas</mat-label>
+                    <input matInput type="number" [(ngModel)]="hojasMax" /></mat-form-field>
+                </div>
+                <div class="ar__par">
+                  <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="guardarReglas()">Guardar reglas</button>
+                  <button mat-stroked-button type="button" [disabled]="ocupado() || !t.muestras" (click)="armarPerfil()">Armar perfil con las muestras</button>
+                </div>
+                @if (ficha()?.perfil; as p) {
+                  <dl class="ar__perfil">
+                    <dt>Títulos</dt><dd>{{ p.titulos?.join(' · ') || 'Faltan muestras' }}</dd>
+                    <dt>Frases</dt><dd>{{ p.frases?.join(' · ') || 'Faltan muestras' }}</dd>
+                    <dt>Campos</dt><dd>{{ p.campos?.join(' · ') || 'Sin campos repetidos' }}</dd>
+                  </dl>
+                }
+              </div>
+            </mat-tab>
+
+            <mat-tab label="Editar">
+              <div class="ar__pestana ar__form">
+                <p class="ar__nota">El nombre que cambias aquí es el que se ve en el Área Documental; el nombre base no cambia porque otros módulos buscan el tipo por él.</p>
+                <div class="ar__par">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre visible</mat-label>
+                    <input matInput [(ngModel)]="nombreEdit" /></mat-form-field>
+                  <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="renombrar()">Guardar nombre</button>
+                </div>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Mover dentro de</mat-label>
+                  <mat-select [ngModel]="t.padreId" (ngModelChange)="cambiarPadre($event)">
+                    <mat-option [value]="null">Raíz</mat-option>
+                    @for (o of tipos(); track o.id) { @if (o.id !== t.id) { <mat-option [value]="o.id">{{ o.nombre }}</mat-option> } }
+                  </mat-select></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Fusionar en</mat-label>
+                  <mat-select (ngModelChange)="fusionar($event)" [ngModel]="null">
+                    @for (o of tipos(); track o.id) { @if (o.id !== t.id && o.activo) { <mat-option [value]="o.id">{{ o.nombre }}</mat-option> } }
+                  </mat-select></mat-form-field>
+                <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="cambiarActivo(!t.activo)">{{ t.activo ? 'Desactivar' : 'Activar' }}</button>
+              </div>
+            </mat-tab>
+          }
+        </mat-tab-group>
+      }
+    </div>
+  </div>
+</section>

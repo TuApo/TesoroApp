@@ -25,6 +25,12 @@ export interface DatosDialogoCorreoEmpresa {
   grupo?: GrupoEmpresa;
   empresa?: string;
   empresasConocidas: string[];
+  /**
+   * Pedido 2026-11-11: el nivel 1 de Salud no retira correos. Con `true`, la casilla "Activo" no se
+   * ofrece sobre una fila ACTIVA (desmarcarla seria la misma baja que el boton Retirar); sobre una
+   * fila retirada si, porque reactivar esta permitido.
+   */
+  sinDesactivar?: boolean;
 }
 
 export const ROLES_DIRECTORIO: readonly { valor: string; etiqueta: string }[] = [
@@ -91,7 +97,7 @@ export const ROLES_DIRECTORIO: readonly { valor: string; etiqueta: string }[] = 
         <mat-form-field appearance="outline"><mat-label>Telefono</mat-label><input matInput [(ngModel)]="telefono" maxlength="60" /></mat-form-field>
         <mat-form-field appearance="outline"><mat-label>Extension</mat-label><input matInput [(ngModel)]="extension" maxlength="60" /></mat-form-field>
       </div>
-      @if (datos.fila) { <mat-checkbox [(ngModel)]="activo">Activo (recibe correos)</mat-checkbox> }
+      @if (datos.fila && !(datos.sinDesactivar && datos.fila.activo)) { <mat-checkbox [(ngModel)]="activo">Activo (recibe correos)</mat-checkbox> }
       @if (error()) { <p class="ce-error" role="alert"><mat-icon>error</mat-icon> {{ error() }}</p> }
       @if (guardando()) { <mat-progress-bar mode="indeterminate" /> }
     </mat-dialog-content>

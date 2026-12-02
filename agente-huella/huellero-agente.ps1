@@ -85,6 +85,12 @@ Set-StrictMode -Version 2.0
 # Se resuelve antes que nada: -BuscarSdk trabaja sobre la carpeta del script.
 $AquiMismo = $PSScriptRoot
 
+# Version del PAQUETE instalado (archivo VERSION que viaja en el ZIP). Va en
+# /ping para que la web la informe junto con cada falla: asi se sabe que
+# equipos siguen con un paquete viejo sin ir a mirarlos.
+$script:Paquete = '?'
+try { $script:Paquete = ([IO.File]::ReadAllText((Join-Path $AquiMismo 'VERSION'))).Trim() } catch { }
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Utilidades
 # ─────────────────────────────────────────────────────────────────────────────
@@ -640,7 +646,7 @@ try {
   exit 1
 }
 
-Escribir 'OK' "Agente de huella v22 escuchando en http://127.0.0.1:$Puerto"
+Escribir 'OK' "Agente de huella (paquete $script:Paquete) escuchando en http://127.0.0.1:$Puerto (usuario $env:USERNAME)"
 Escribir 'INFO' "Ejecutable: $rutaExe"
 
 # Se consulta AHORA, no en el primer /ping: cargar el modulo de dispositivos
@@ -751,12 +757,14 @@ try {
             Escribir 'OK' "  -> ok=true  $($l.nombre)"
             Responder $stream 200 'OK' $cors @{
               ok = $true; dispositivo = $l.nombre; version = '3.0'
-              motor = $script:Motor.etiqueta; sdk = $true; reader = $true }
+              motor = $script:Motor.etiqueta; sdk = $true; reader = $true
+              paquete = $script:Paquete; equipo = $env:COMPUTERNAME; usuario = $env:USERNAME }
           } else {
             Escribir 'AVISO' '  -> ok=false (no veo ningun lector conectado)'
             Responder $stream 200 'OK' $cors @{
               ok = $false; error = 'sin-lector'; version = '3.0'
-              motor = $script:Motor.etiqueta; sdk = $true; reader = $false }
+              motor = $script:Motor.etiqueta; sdk = $true; reader = $false
+              paquete = $script:Paquete; equipo = $env:COMPUTERNAME; usuario = $env:USERNAME }
           }
           break
         }

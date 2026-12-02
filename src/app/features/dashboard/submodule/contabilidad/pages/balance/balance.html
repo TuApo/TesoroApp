@@ -1,0 +1,215 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>balance</mat-icon> Contabilidad · Reportes</div>
+      <h1>Balance de prueba</h1>
+      <p>{{ ctx.empresa()?.nombre_corto }} · {{ descripcion() }}. Clic en una cifra para ver sus movimientos; clic en el código para ver la cuenta.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (totales(); as t) {
+        @if (t.cuadra) {
+          <span class="fin-chip fin-chip--ok bp-cuadre" matTooltip="Débitos = créditos y la suma de saldos da cero"><mat-icon>check_circle</mat-icon> Cuadra ✓</span>
+        } @else {
+          <span class="fin-chip fin-chip--danger bp-cuadre"
+                [matTooltip]="'Débitos − créditos: ' + pesos(diferencia(), { decimales: true }) + ' · Σ saldo final: ' + pesos(t.saldo_final, { decimales: true })">
+            <mat-icon>error</mat-icon> No cuadra
+          </span>
+        }
+      }
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el balance"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="exportar()" [disabled]="!cargada() || exportando() || !filas().length">
+        <mat-icon>{{ exportando() ? 'hourglass_top' : 'download' }}</mat-icon> Excel
+      </button>
+    </div>
+  </div>
+
+  <!-- ── Controles ──────────────────────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cuerpo bp-controles">
+      <div class="fin-filtros">
+        <label class="fin-campo bp-campo--corto">
+          <span>Año</span>
+          <select class="fin-select" [value]="anio()" (change)="anio.set(+$any($event.target).value)">
+            @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select>
+        </label>
+        <label class="fin-campo bp-campo--corto">
+          <span>Desde</span>
+          <select class="fin-select" (change)="cambiarDesde($any($event.target).value)">
+            @for (p of periodosOpc; track p.valor) { <option [value]="p.valor" [selected]="p.valor === desde()">{{ p.etiqueta }}</option> }
+          </select>
+        </label>
+        <label class="fin-campo bp-campo--corto">
+          <span>Hasta</span>
+          <select class="fin-select" (change)="cambiarHasta($any($event.target).value)">
+            @for (p of periodosOpc; track p.valor) { <option [value]="p.valor" [selected]="p.valor === hasta()">{{ p.etiqueta }}</option> }
+          </select>
+        </label>
+        <div class="fin-campo bp-rapidos">
+          <span>Rápido</span>
+          <div class="bp-rapidos__btns">
+            <button type="button" class="fin-btn fin-btn--sm" (click)="anioCorrido()" matTooltip="Enero hasta el período del contexto">Año corrido</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="soloPeriodo()" [matTooltip]="'Solo ' + ctx.etiquetaPeriodo()">Mes</button>
+          </div>
+        </div>
+        <div class="fin-campo bp-nivel">
+          <span>Nivel</span>
+          <div class="bp-seg" role="radiogroup" aria-label="Nivel del balance">
+            @for (n of niveles; track n.valor) {
+              <button type="button" role="radio" [attr.aria-checked]="nivel() === n.valor" [class.activo]="nivel() === n.valor"
+                      (click)="nivel.set(n.valor)" [matTooltip]="n.ayuda">{{ n.etiqueta }}</button>
+            }
+          </div>
+        </div>
+      </div>
+      <div class="bp-fila2">
+        <label class="bp-buscar">
+          <mat-icon>search</mat-icon>
+          <input #filtro type="search" class="fin-input" placeholder="Filtrar por código (prefijo), nombre, tercero o CC" [value]="texto()"
+                 (input)="texto.set($any($event.target).value)" aria-label="Filtrar el balance" />
+          <kbd>/</kbd>
+        </label>
+        <div class="bp-checks">
+          <label class="fin-check"><input type="checkbox" [checked]="porTercero()" (change)="porTercero.set($any($event.target).checked)" /> Por tercero</label>
+          <label class="fin-check"><input type="checkbox" [checked]="porCc()" (change)="porCc.set($any($event.target).checked)" /> Por centro de costo</label>
+          <label class="fin-check"><input type="checkbox" [checked]="agrupaciones()" (change)="agrupaciones.set($any($event.target).checked)" /> Agrupaciones y subtotales</label>
+          <label class="fin-check" matTooltip="Oculta las cuentas cuyo saldo final es cero"><input type="checkbox" [checked]="ocultarCero()" (change)="ocultarCero.set($any($event.target).checked)" /> Ocultar saldo final en cero</label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="bp-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Tabla ──────────────────────────────────────────────────────── -->
+  <section class="fin-card bp-tarjeta">
+    <div class="fin-card__cab">
+      <h2><mat-icon>table_rows</mat-icon>
+        @if (cargada()) { {{ hojasFiltradas().length }} {{ hojasFiltradas().length === 1 ? 'fila' : 'filas' }} }
+        @if (filtroActivo() && cargada()) { <span class="fin-mute bp-de">de {{ hojas().length }}</span> }
+      </h2>
+      @if (agrupaciones() && filas().length) {
+        <div class="bp-plegar">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plegarA(0)" matTooltip="Ver solo las clases">Clases</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plegarA(1)" matTooltip="Ver clases y grupos">Grupos</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="expandirTodo()" matTooltip="Expandir todo"><mat-icon>unfold_more</mat-icon> Todo</button>
+        </div>
+      }
+    </div>
+
+    @if (cargando() && !cargada()) {
+      <div class="bp-esqueleto">
+        @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 3 === 0 ? 70 : 100"></div> }
+      </div>
+    } @else if (cargada() && !hojas().length) {
+      <div class="fin-vacio">
+        <mat-icon>balance</mat-icon>
+        <h3>Sin saldos ni movimientos en el rango</h3>
+        <p>No hay comprobantes contabilizados entre {{ meses[consulta().desde - 1] }} y {{ meses[consulta().hasta - 1] }} de {{ consulta().anio }} ni saldos que vengan de antes.</p>
+        <button type="button" class="fin-btn" (click)="anioCorrido()"><mat-icon>date_range</mat-icon> Ver el año corrido</button>
+      </div>
+    } @else if (cargada() && !hojasFiltradas().length) {
+      <div class="fin-vacio">
+        <mat-icon>filter_alt_off</mat-icon>
+        <h3>Ninguna cuenta coincide con el filtro</h3>
+        <button type="button" class="fin-btn" (click)="texto.set(''); ocultarCero.set(false)">Quitar filtros</button>
+      </div>
+    } @else if (cargada()) {
+      @if (cargada(); as c) {
+      <div class="fin-tabla-envoltura bp-envoltura" [class.bp-recargando]="cargando()">
+        <table class="fin-tabla bp-tabla">
+          <thead>
+            <tr>
+              <th class="bp-col-cod">Código</th>
+              <th>Nombre</th>
+              @if (c.tercero) { <th>Tercero</th> }
+              @if (c.cc) { <th>CC</th> }
+              <th class="fin-cifra">Saldo inicial</th>
+              <th class="fin-cifra">Débitos</th>
+              <th class="fin-cifra">Créditos</th>
+              <th class="fin-cifra">Saldo final</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of visibles(); track f.clave) {
+              <tr [class]="f.grupo ? 'bp-g bp-g--' + (f.profundidad < 3 ? f.profundidad : 3) : ''"
+                  [class.fin-fila--sel]="seleccion() === f.clave" (click)="verMovimientos(f)">
+                <td class="bp-col-cod" [style.padding-left.px]="8 + f.profundidad * 14">
+                  <span class="bp-cod">
+                    @if (f.grupo) {
+                      <button type="button" class="bp-chevron" (click)="alternar(f, $event)"
+                              [attr.aria-label]="(plegado(f) ? 'Expandir ' : 'Plegar ') + f.codigo" [attr.aria-expanded]="!plegado(f)">
+                        <mat-icon>{{ plegado(f) ? 'chevron_right' : 'expand_more' }}</mat-icon>
+                      </button>
+                    } @else if (agrupaciones()) { <span class="bp-chevron-hueco"></span> }
+                    <button type="button" class="fin-enlace fin-mono" [class.fin-mute]="!f.grupo && (c.tercero || c.cc) && agrupaciones()"
+                            (click)="verCuenta(f, $event)" [matTooltip]="'Ver la cuenta ' + f.codigo">{{ f.codigo }}</button>
+                  </span>
+                </td>
+                <td class="bp-nom">
+                  @if (!f.grupo && (c.tercero || c.cc) && agrupaciones()) { <span class="fin-mute">{{ f.nombre }}</span> } @else { {{ f.nombre }} }
+                  @if (f.grupo && plegado(f)) { <span class="fin-mute bp-ocultas">· {{ f.hojas }} ocultas</span> }
+                </td>
+                @if (c.tercero) {
+                  <td class="bp-ter">@if (!f.grupo) { @if (f.terceroNombre) { {{ f.terceroNombre }} } @else { <span class="fin-mute">(sin tercero)</span> } }</td>
+                }
+                @if (c.cc) { <td class="fin-mono">@if (!f.grupo) { {{ f.cc ?? '—' }} }</td> }
+                <td class="fin-cifra">
+                  @if (c.desde > 1 && f.saldoInicial !== 0) {
+                    <button type="button" class="fin-drill bp-drill" [class.fin-neg]="f.saldoInicial < 0" (click)="verSaldoInicial(f, $event)"
+                            matTooltip="Movimientos de los meses anteriores del año">{{ cifra(f.saldoInicial) }}</button>
+                  } @else {
+                    <span [class.fin-neg]="f.saldoInicial < 0" [class.fin-mute]="f.saldoInicial === 0">{{ cifra(f.saldoInicial) }}</span>
+                  }
+                </td>
+                <td class="fin-cifra">
+                  @if (f.debitos !== 0) { <button type="button" class="fin-drill bp-drill" (click)="verMovimientos(f, $event)">{{ cifra(f.debitos) }}</button> }
+                </td>
+                <td class="fin-cifra">
+                  @if (f.creditos !== 0) { <button type="button" class="fin-drill bp-drill" (click)="verMovimientos(f, $event)">{{ cifra(f.creditos) }}</button> }
+                </td>
+                <td class="fin-cifra bp-final">
+                  <button type="button" class="fin-drill bp-drill" [class.fin-neg]="f.saldoFinal < 0" [class.fin-mute]="f.saldoFinal === 0"
+                          (click)="verMovimientos(f, $event)">{{ cifra(f.saldoFinal) }}</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            @if (filtroActivo()) {
+              <tr class="bp-tot-vis">
+                <td [attr.colspan]="columnas() - 4">Visibles con el filtro · {{ totalesVisibles().n }} filas</td>
+                <td class="fin-cifra">{{ cifra(totalesVisibles().saldoInicial) }}</td>
+                <td class="fin-cifra">{{ cifra(totalesVisibles().debitos) }}</td>
+                <td class="fin-cifra">{{ cifra(totalesVisibles().creditos) }}</td>
+                <td class="fin-cifra">{{ cifra(totalesVisibles().saldoFinal) }}</td>
+              </tr>
+            }
+            @if (totales(); as t) {
+              <tr>
+                <td [attr.colspan]="columnas() - 4">
+                  Totales del balance
+                  @if (t.cuadra) { <span class="fin-chip fin-chip--ok bp-chip-pie">Cuadra ✓</span> }
+                  @else { <span class="fin-chip fin-chip--danger bp-chip-pie">Diferencia {{ cifra(diferencia()) }}</span> }
+                </td>
+                <td class="fin-cifra" [class.fin-neg]="t.saldo_inicial !== 0">{{ cifra(t.saldo_inicial) }}</td>
+                <td class="fin-cifra">{{ cifra(t.debitos) }}</td>
+                <td class="fin-cifra">{{ cifra(t.creditos) }}</td>
+                <td class="fin-cifra" [class.fin-neg]="t.saldo_final !== 0">{{ cifra(t.saldo_final) }}</td>
+              </tr>
+            }
+          </tfoot>
+        </table>
+      </div>
+      }
+    }
+  </section>
+  <p class="fin-mute bp-nota">Saldo = débitos − créditos: los saldos de naturaleza crédito (pasivo, patrimonio, ingresos) aparecen entre paréntesis.</p>
+</div>

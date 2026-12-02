@@ -1,4 +1,4 @@
-import {  Component, ElementRef, OnInit, ViewChild , ChangeDetectionStrategy } from '@angular/core';
+import {  Component, ElementRef, OnInit, ViewChild , ChangeDetectionStrategy, computed, inject } from '@angular/core';
 
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
@@ -24,11 +24,17 @@ import {
 } from '../../hiring/components/generate-contracting-documents/carnet-masivo-fill';
 import { leerImpresion } from '../../hiring/components/generate-contracting-documents/carnet-impresion';
 import { UtilityServiceService } from '../../../../../shared/services/utilityService/utility-service.service';
+import { rolesDelUsuarioActual } from '../../aspirante/aspirante-acceso';
+import { tarjetasInicio } from './tarjetas-inicio';
 import { MerchandisingMerchandiseComponent } from '../components/merchandising-merchandise/merchandising-merchandise.component';
 import { MigrationPanelComponent } from '../components/migration-panel/migration-panel.component';
 import { InfoCardComponent } from '@/app/shared/components/info-card/info-card.component';
 import { HomeDashboardComponent } from '../components/home-dashboard/home-dashboard.component';
 import { CarruselHomeComponent } from '../../marketing/carrusel/carrusel-home.component';
+import { TemporadaService } from '@/app/core/services/temporada.service';
+import { Belen3dComponent } from '@/app/shared/components/belen-3d/belen-3d.component';
+import { DIAS_NOVENA, esDiaDeVelitas, estadoNovena, versiculoDe } from '@/app/shared/components/belen-3d/navidad-calendario';
+import { Velitas3dComponent } from '@/app/shared/components/velitas-3d/velitas-3d.component';
 import {
   HomeService,
   PdfKey,
@@ -76,11 +82,37 @@ type ProgresoTipoPrioridadRow = {
     InfoCardComponent,
     HomeDashboardComponent,
     CarruselHomeComponent,
+    Belen3dComponent,
+    Velitas3dComponent,
 ],
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.css'],
 } )
 export class HomeComponent implements OnInit {
+  // Navidad: solo aplica con la temporada activa. El pesebre, la novena y el versículo
+  // respetan el interruptor religioso; máximo una escena 3D en esta pantalla.
+  private readonly temporada = inject(TemporadaService);
+  private readonly hoy = new Date();
+  protected readonly navidad = computed(() => this.temporada.clave() === 'navidad');
+  protected readonly escena3d = computed<'belen' | 'velitas' | null>(() => {
+    if (!this.navidad() || !this.temporada.adornos()) return null;
+    if (esDiaDeVelitas(this.hoy)) return 'velitas';
+    return this.temporada.religioso() ? 'belen' : null;
+  });
+  protected readonly mostrarNovena = computed(() => this.navidad() && this.temporada.religioso());
+  protected readonly novena = estadoNovena(this.hoy);
+  protected readonly diasNovena = DIAS_NOVENA;
+  protected readonly versiculo = versiculoDe(this.hoy);
+
+  protected diaPrendido(dia: number): boolean {
+    if (this.novena.fase === 'despues') return true;
+    return this.novena.fase === 'en-curso' && dia - 15 <= this.novena.dia;
+  }
+
+  protected esDiaActual(dia: number): boolean {
+    return this.novena.fase === 'en-curso' && dia - 15 === this.novena.dia;
+  }
+
   user: any;
 
   general = false;
@@ -223,28 +255,13 @@ export class HomeComponent implements OnInit {
 
   private initializeUserRoles(): void {
     this.user = this.utilityService.getUser();
-
-    const rol = this.user?.rol?.nombre ?? 'SIN-ASIGNAR';
-    const correo = (this.user?.correo_electronico ?? '').toString().toLowerCase();
-
-    if (!this.user || rol === 'SIN-ASIGNAR') {
-      this.general = false;
-      this.comercializadora = false;
-      this.traslado = false;
-      this.admin = false;
-      return;
-    }
-
-    const isAdmin = rol === 'ADMIN';
-    const isGerencia = rol === 'GERENCIA';
-    const isTraslados = rol === 'TRASLADOS';
-    const isComercial = rol === 'COMERCIALIZADORA';
-    const isAliasTuAfiliacion = correo === 'tuafiliacion@tsservicios.co';
-
-    this.general = !isTraslados;
-    this.comercializadora = isComercial || isAdmin || isGerencia || isAliasTuAfiliacion;
-    this.traslado = isTraslados || isAdmin || isGerencia || isAliasTuAfiliacion;
-    this.admin = isGerencia || isAdmin;
+    // Las tarjetas Robots / Reportes / Contratación son solo para personal (18-nov-2026):
+    // ver tarjetas-inicio.ts.
+    const t = tarjetasInicio(this.user, rolesDelUsuarioActual());
+    this.general = t.general;
+    this.comercializadora = t.comercializadora;
+    this.traslado = t.traslado;
+    this.admin = t.admin;
   }
 
   // =========================================================

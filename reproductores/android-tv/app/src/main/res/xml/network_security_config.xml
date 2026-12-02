@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network Security Config no admite rangos de IP ni puertos: el nodo tiene una IP de LAN que
+  solo se conoce en cada oficina, así que aquí no se puede listar. El límite real de "HTTP solo
+  en LAN" está en código: NodoUrl rechaza http:// hacia hosts públicos y PoliticaNavegacion
+  bloquea toda petición http:// que no vaya al origen configurado.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- Los únicos terceros permitidos jamás van por HTTP. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">youtube.com</domain>
+        <domain includeSubdomains="true">youtube-nocookie.com</domain>
+        <domain includeSubdomains="true">googlevideo.com</domain>
+        <domain includeSubdomains="true">ytimg.com</domain>
+        <domain includeSubdomains="true">vimeo.com</domain>
+        <domain includeSubdomains="true">vimeocdn.com</domain>
+    </domain-config>
+</network-security-config>

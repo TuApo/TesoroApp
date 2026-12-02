@@ -84,14 +84,14 @@ export class IdentificarComponent {
       etiqueta: 'Préstamo de mercado',
       descripcion: 'Cargar mercado del trabajador',
       icono: 'shopping_basket',
-      ruta: '/dashboard/market/load-market',
+      ruta: '/dashboard/tesoreria/autorizaciones/bono-mercado', // L-T-V5rutas: la pantalla vieja sale del menú v5
       color: '#16a34a',
     },
     {
       etiqueta: 'Préstamo de dinero',
       descripcion: 'Calamidad y préstamos',
       icono: 'payments',
-      ruta: '/dashboard/money-loan/emergency-loan',
+      ruta: '/dashboard/tesoreria/autorizaciones/prestamo-calamidad', // L-T-V5rutas
       color: '#d97706',
     },
     {

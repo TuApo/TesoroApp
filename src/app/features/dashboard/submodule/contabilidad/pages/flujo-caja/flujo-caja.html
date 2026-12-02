@@ -1,0 +1,204 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>waterfall_chart</mat-icon> Operación · Proyección de tesorería</div>
+      <h1>Flujo de caja</h1>
+      <p>Proyección por semanas desde el saldo de bancos de hoy: cartera que entra, proveedores, nómina e impuestos que salen.</p>
+    </div>
+    <div class="fin-encabezado__acciones fc-controles">
+      <div class="fc-seg" role="group" aria-label="Semanas">
+        @for (n of opcionesSemanas; track n) {
+          <button type="button" [class.activo]="semanas() === n" [attr.aria-pressed]="semanas() === n" (click)="semanas.set(n)">{{ n }} sem</button>
+        }
+      </div>
+      <label class="fc-interruptor" matTooltip="Si se activa, la cartera vencida se supone recaudada en la primera semana">
+        <input type="checkbox" role="switch" [checked]="incluirVencida()" (change)="incluirVencida.set($any($event.target).checked)" />
+        <span class="fc-interruptor__pista"><i></i></span> Contar cartera vencida
+      </label>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="exportar()" [disabled]="!datos()" matTooltip="Exportar a Excel" aria-label="Exportar a Excel"><mat-icon>download</mat-icon></button>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="fc-flex">No se pudo proyectar el flujo: {{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ── Supuestos ──────────────────────────────────────────────────── -->
+  @if (datos(); as d) {
+    <section class="fin-card fc-supuestos" [class.abierta]="supuestosAbiertos()">
+      <button type="button" class="fc-supuestos__cab" (click)="supuestosAbiertos.set(!supuestosAbiertos())" [attr.aria-expanded]="supuestosAbiertos()">
+        <mat-icon>lightbulb</mat-icon><strong>Supuestos de la proyección</strong><span class="fin-mute">{{ d.supuestos.length }}</span>
+        <span class="fc-flex"></span>
+        <span class="fin-mute fc-rango">{{ fecha(d.desde) }} a {{ fecha(d.hasta) }}</span>
+        <mat-icon class="fc-chevron">expand_more</mat-icon>
+      </button>
+      @if (supuestosAbiertos()) {
+        <ul class="fc-supuestos__lista">
+          @for (s of d.supuestos; track $index) { <li>{{ s }}</li> }
+          @if (noCuentan().length) {
+            <li class="fc-nocuenta">{{ noCuentan().length }} partida(s) por {{ compacto(valorNoCuentan()) }} no cuentan en el flujo (marcadas «no cuenta» en el detalle).</li>
+          }
+        </ul>
+      }
+    </section>
+  }
+
+  <!-- ── KPI ────────────────────────────────────────────────────────── -->
+  @if (cargando() && !datos()) {
+    <section class="fc-kpis" aria-busy="true">@for (i of [1, 2, 3, 4, 5]; track i) { <div class="fin-card fc-kpi"><div class="fin-esqueleto" style="height:48px"></div></div> }</section>
+    <div class="fin-card fc-grafica"><div class="fin-esqueleto fc-grafica__lienzo"></div></div>
+  }
+  @if (kpis(); as k) {
+    <section class="fc-kpis" [class.fc-atenuado]="cargando()" aria-label="Resumen del flujo">
+      <div class="fin-card fc-kpi"><span class="fc-kpi__t">Saldo inicial</span><b class="fin-cifra" [class.fin-neg]="k.saldoInicial < 0" [matTooltip]="pesos(k.saldoInicial)">{{ compacto(k.saldoInicial) }}</b>
+        <span class="fc-kpi__p">bancos a hoy</span></div>
+      <button type="button" class="fin-card fc-kpi fc-kpi--entra" (click)="abrir({ categoria: null, tipo: 'ENTRADA', semana: null })">
+        <span class="fc-kpi__t"><mat-icon>south_west</mat-icon> Entradas</span><b class="fin-cifra" [matTooltip]="pesos(k.entradas)">{{ compacto(k.entradas) }}</b>
+        <span class="fc-kpi__p">{{ entradas().length }} categoría(s) · clic: detalle</span></button>
+      <button type="button" class="fin-card fc-kpi fc-kpi--sale" (click)="abrir({ categoria: null, tipo: 'SALIDA', semana: null })">
+        <span class="fc-kpi__t"><mat-icon>north_east</mat-icon> Salidas</span><b class="fin-cifra" [matTooltip]="pesos(k.salidas)">{{ compacto(k.salidas) }}</b>
+        <span class="fc-kpi__p">{{ salidas().length }} categoría(s) · clic: detalle</span></button>
+      <div class="fin-card fc-kpi" [class.fc-kpi--mal]="k.saldoFinal < 0"><span class="fc-kpi__t">Saldo final</span>
+        <b class="fin-cifra" [class.fin-neg]="k.saldoFinal < 0" [matTooltip]="pesos(k.saldoFinal)">{{ compacto(k.saldoFinal) }}</b>
+        <span class="fc-kpi__p">en {{ datos()!.semanas.length }} semanas · neto {{ compacto(k.entradas - k.salidas) }}</span></div>
+      @if (k.minima; as m) {
+        <button type="button" class="fin-card fc-kpi" [class.fc-kpi--mal]="m.deficit" (click)="abrir({ categoria: null, tipo: null, semana: m.semana })">
+          <span class="fc-kpi__t"><mat-icon>{{ m.deficit ? 'warning' : 'south' }}</mat-icon> Saldo mínimo</span>
+          <b class="fin-cifra" [class.fin-neg]="m.saldo_final < 0" [matTooltip]="pesos(m.saldo_final)">{{ compacto(m.saldo_final) }}</b>
+          <span class="fc-kpi__p">semana {{ m.semana }} · {{ rango(m) }}@if (k.deficit) { · <b class="fc-rojo">{{ k.deficit }} en déficit</b> }</span></button>
+      }
+    </section>
+
+    <!-- ── Gráfica ──────────────────────────────────────────────────── -->
+    <section class="fin-card fc-grafica" [class.fc-atenuado]="cargando()">
+      <div class="fc-grafica__cab"><strong>Entradas, salidas y saldo por semana</strong><span class="fin-mute fc-nota">clic en una barra: sus partidas</span></div>
+      @if (grafica(); as g) {
+        <div echarts [options]="g" class="fc-grafica__lienzo" (chartClick)="clicGrafica($event)" role="img" aria-label="Barras de entradas y salidas por semana con la línea del saldo final"></div>
+      }
+    </section>
+
+    <!-- ── Categoría × semana ────────────────────────────────────────── -->
+    @let d = datos()!;
+    <section class="fin-card fc-tabla-card" [class.fc-atenuado]="cargando()">
+      <div class="fc-tabla-cab"><strong>Por categoría y semana</strong><span class="fin-mute fc-nota">clic en una cifra: las partidas que la forman · semanas en déficit en rojo</span></div>
+      @if (!d.categorias.length) {
+        <div class="fin-vacio fc-vacio"><mat-icon>water_drop</mat-icon> No hay entradas ni salidas proyectadas en este horizonte.</div>
+      } @else {
+        <div class="fc-tabla-env">
+          <table class="fc-tabla">
+            <thead>
+              <tr>
+                <th class="fc-col-cat">Categoría</th>
+                @for (s of d.semanas; track s.semana) {
+                  <th class="fc-col-sem" [class.fc-deficit]="s.deficit">
+                    <button type="button" class="fc-sem" (click)="abrir({ categoria: null, tipo: null, semana: s.semana })" [matTooltip]="'Todas las partidas de la semana ' + s.semana">
+                      <b>S{{ s.semana }}</b><small>{{ rango(s) }}</small></button>
+                  </th>
+                }
+                <th class="fc-col-total">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="fc-fila-saldo"><th class="fc-col-cat">Saldo inicial</th>
+                @for (s of d.semanas; track s.semana) { <td class="fin-cifra" [class.fc-deficit]="s.deficit" [class.fin-neg]="s.saldo_inicial < 0">{{ cifra(s.saldo_inicial, true) }}</td> }
+                <td class="fin-cifra">{{ cifra(d.saldo_inicial) }}</td></tr>
+
+              <tr class="fc-grupo fc-grupo--entra"><th class="fc-col-cat"><button type="button" class="fc-cat" (click)="abrir({ categoria: null, tipo: 'ENTRADA', semana: null })"><mat-icon>south_west</mat-icon> Entradas</button></th>
+                @for (s of d.semanas; track s.semana) {
+                  <td class="fin-cifra" [class.fc-deficit]="s.deficit">@if (s.entradas) { <button type="button" class="fc-celda" [class.sel]="esSel(null, 'ENTRADA', s.semana)"
+                    (click)="abrir({ categoria: null, tipo: 'ENTRADA', semana: s.semana })">{{ cifra(s.entradas, true) }}</button> }</td>
+                }
+                <td class="fin-cifra"><b>{{ cifra(totalTipo('ENTRADA')) }}</b></td></tr>
+              @for (c of entradas(); track c.categoria) {
+                <tr><th class="fc-col-cat fc-sangria"><button type="button" class="fc-cat" (click)="abrir({ categoria: c.categoria, tipo: 'ENTRADA', semana: null })">{{ c.categoria }}</button></th>
+                  @for (s of d.semanas; track s.semana) {
+                    @let v = valor(c, s.semana);
+                    <td class="fin-cifra" [class.fc-deficit]="s.deficit">@if (v) { <button type="button" class="fc-celda" [class.sel]="esSel(c.categoria, 'ENTRADA', s.semana)"
+                      (click)="abrir({ categoria: c.categoria, tipo: 'ENTRADA', semana: s.semana })">{{ cifra(v, true) }}</button> }</td>
+                  }
+                  <td class="fin-cifra">{{ cifra(c.total) }}</td></tr>
+              }
+
+              <tr class="fc-grupo fc-grupo--sale"><th class="fc-col-cat"><button type="button" class="fc-cat" (click)="abrir({ categoria: null, tipo: 'SALIDA', semana: null })"><mat-icon>north_east</mat-icon> Salidas</button></th>
+                @for (s of d.semanas; track s.semana) {
+                  <td class="fin-cifra" [class.fc-deficit]="s.deficit">@if (s.salidas) { <button type="button" class="fc-celda" [class.sel]="esSel(null, 'SALIDA', s.semana)"
+                    (click)="abrir({ categoria: null, tipo: 'SALIDA', semana: s.semana })">{{ cifra(s.salidas, true) }}</button> }</td>
+                }
+                <td class="fin-cifra"><b>{{ cifra(totalTipo('SALIDA')) }}</b></td></tr>
+              @for (c of salidas(); track c.categoria) {
+                <tr><th class="fc-col-cat fc-sangria"><button type="button" class="fc-cat" (click)="abrir({ categoria: c.categoria, tipo: 'SALIDA', semana: null })">{{ c.categoria }}</button></th>
+                  @for (s of d.semanas; track s.semana) {
+                    @let v = valor(c, s.semana);
+                    <td class="fin-cifra" [class.fc-deficit]="s.deficit">@if (v) { <button type="button" class="fc-celda" [class.sel]="esSel(c.categoria, 'SALIDA', s.semana)"
+                      (click)="abrir({ categoria: c.categoria, tipo: 'SALIDA', semana: s.semana })">{{ cifra(v, true) }}</button> }</td>
+                  }
+                  <td class="fin-cifra">{{ cifra(c.total) }}</td></tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><th class="fc-col-cat">Neto</th>
+                @for (s of d.semanas; track s.semana) { <td class="fin-cifra" [class.fc-deficit]="s.deficit" [class.fin-neg]="s.neto < 0">{{ cifra(s.neto, true) }}</td> }
+                <td class="fin-cifra">{{ cifra(k.entradas - k.salidas) }}</td></tr>
+              <tr class="fc-fila-final"><th class="fc-col-cat">Saldo final</th>
+                @for (s of d.semanas; track s.semana) { <td class="fin-cifra" [class.fc-deficit]="s.deficit" [class.fin-neg]="s.saldo_final < 0"><b>{{ cifra(s.saldo_final) }}</b></td> }
+                <td class="fin-cifra" [class.fin-neg]="d.saldo_final < 0"><b>{{ cifra(d.saldo_final) }}</b></td></tr>
+            </tfoot>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Partidas (panel propio) ═════════════════════════════════════ -->
+  @if (seleccion()) {
+    <div class="fc-velo" (click)="cerrar()"></div>
+    <aside class="fc-panel" role="dialog" aria-modal="true" aria-labelledby="fc-panel-tit" (keydown.escape)="escPanel()" tabindex="-1">
+      <div class="fc-panel__cab">
+        <div class="fc-flex">
+          <span class="fc-panel__eti">Partidas</span>
+          <h2 id="fc-panel-tit">{{ tituloSel() }}</h2>
+          @let t = totalSel();
+          <div class="fc-panel__tot">
+            @if (t.entradas) { <span class="fc-verde">Entradas <b class="fin-cifra">{{ pesos(t.entradas) }}</b></span> }
+            @if (t.salidas) { <span class="fc-naranja">Salidas <b class="fin-cifra">{{ pesos(t.salidas) }}</b></span> }
+            <span class="fin-mute">{{ t.n }} partida(s)</span>
+          </div>
+        </div>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fc-panel__cuerpo">
+        @for (p of partidasSel(); track $index) {
+          @let e = enlace(p);
+          <article class="fc-partida" [class.fc-partida--nocuenta]="!p.cuenta_en_flujo">
+            <div class="fc-partida__cab">
+              <span class="fc-partida__fecha">{{ fecha(p.fecha) }} · S{{ p.semana }}</span>
+              <span class="fc-flex"></span>
+              @if (p.valor) {
+                <b class="fin-cifra" [class.fc-verde]="p.tipo === 'ENTRADA'" [class.fc-naranja]="p.tipo === 'SALIDA'">{{ p.tipo === 'ENTRADA' ? '+' : '−' }}{{ pesos(p.valor) }}</b>
+              } @else { <span class="fin-mute">sin estimar</span> }
+            </div>
+            <div class="fc-partida__desc">{{ p.descripcion }}</div>
+            <div class="fc-partida__pie">
+              <span class="fin-chip">{{ p.categoria }}</span>
+              @if (p.vencida) { <span class="fin-chip fin-chip--warn" matTooltip="Su fecha ya pasó: se ubica en la primera semana">Vencida</span> }
+              @if (!p.cuenta_en_flujo) { <span class="fin-chip fin-chip--danger" matTooltip="No suma en el flujo (active «Contar cartera vencida» para incluirla)">No cuenta</span> }
+              @if (!p.referencia && p.ruta === 'nomina') { <span class="fin-chip fin-chip--info" matTooltip="Proyección con el neto de la última liquidación">Proyectada</span> }
+              <span class="fc-flex"></span>
+              @if (tieneComprobante(p)) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verComprobante(p)"><mat-icon>receipt_long</mat-icon> Comprobante</button>
+              }
+              @if (e) {
+                <a class="fin-btn fin-btn--sm fin-btn--fantasma" [routerLink]="e.ruta" [queryParams]="e.query"><mat-icon>open_in_new</mat-icon> {{ e.texto }}</a>
+              }
+            </div>
+          </article>
+        } @empty {
+          <div class="fin-vacio fc-vacio"><mat-icon>inbox</mat-icon> Sin partidas.</div>
+        }
+      </div>
+    </aside>
+  }
+</div>

@@ -1,0 +1,53 @@
+<app-pagina-parametrizacion titulo="Perfiles documentales"
+  descripcion="Moldes de documentos (ELITE, ELITE_BLU, DEFAULT…) de cada temporal. Se aplican a una empresa desde «Documentos por empresa»."
+  icono="folder_copy">
+  <button acciones mat-icon-button (click)="recargar()" matTooltip="Recargar">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false">
+    <mat-tab label="Perfiles documentales">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-temporal-docs">
+            <mat-label>Temporal</mat-label>
+            <mat-select [value]="temporalSel()" (selectionChange)="cambiarTemporal($event.value)">
+              <mat-option [value]="null">Todas las temporales</mat-option>
+              @for (t of temporales(); track t.temporal_key) {
+                @if (t.id != null) {
+                  <mat-option [value]="t.id">{{ t.nombre_display }}</mat-option>
+                }
+              }
+            </mat-select>
+          </mat-form-field>
+          <span class="tab-hint">
+            Un perfil <strong>sustituye por completo</strong> los documentos de la empresa a la que se aplica.
+            Para aplicarlo ve a
+            <a [routerLink]="['/dashboard/parametrizacion/documentos/empresas']"
+               [queryParams]="temporalSel() != null ? { temporal: temporalSel() } : {}">Documentos por empresa</a>,
+            abre la empresa y pulsa «Aplicar perfil».
+          </span>
+        </div>
+
+        @if (!cargandoPerfiles() && !perfiles().length) {
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              @if (temporalSel() != null) {
+                Esta temporal no tiene perfiles documentales.
+              } @else {
+                No hay perfiles documentales.
+              }
+            </span>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="filas()" [columnDefinitions]="colPerfiles"
+          [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoPerfiles()"
+          tableTitle="Perfiles documentales" storageKey="param-docs-perfiles">
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

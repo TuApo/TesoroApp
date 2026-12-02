@@ -8,6 +8,18 @@ export interface BiometriaResumen {
   huella: string | null;
 }
 
+/**
+ * Lo mínimo para abrir la Entrevista: cédula cargada, correo comprobado, huella
+ * y foto. Es el 100 % del paso Cédula & Huella; firma y WhatsApp son opcionales.
+ *
+ * `resuelto` es falso mientras se pregunta al servidor si la cédula y la huella
+ * ya están en el expediente: sin eso, cada persona nueva parpadeaba bloqueada.
+ */
+export interface RequisitosIdentidad {
+  resuelto: boolean;
+  faltantes: readonly string[];
+}
+
 /** Lo que la ficha muestra de la vacante remitida. */
 export interface VacanteAsignadaResumen {
   id: number;
@@ -20,7 +32,6 @@ export interface VacanteAsignadaResumen {
 /** Sub-pestañas que viven dentro del área de trabajo de Selección. */
 export type PanelSeleccion =
   | 'entrevista'
-  | 'formacion'
   | 'remision'
   /** IA · resumen del perfil. */
   | 'ia'
@@ -30,10 +41,11 @@ export type PanelSeleccion =
 /** Cada bloque que reporta cuánto lleva llenado. */
 export type ClaveAvance =
   | 'entrevista'
-  | 'formacion'
   | 'antecedentes'
   | 'remision'
   | 'examenes'
+  /** ARL · certificado de afiliación (paso de Selección tras Exámenes). */
+  | 'arl'
   | 'pago'
   | 'obra'
   | 'referencias'
@@ -77,6 +89,16 @@ export class PipelineNavService {
   readonly avanceFicha = signal<Readonly<Record<string, Avance>>>({});
 
   /**
+   * «Formulario %» de la persona según ms-hr (InscripcionCampos: llenos / aplican), el MISMO número
+   * del módulo Aspirante y del chip de la cabecera (17-nov-2026). Lo publica `app-avance-inscripcion`
+   * y con él se mide el paso Entrevista del rail. `null` = la ficha no tiene formulario o no respondió.
+   */
+  readonly formularioInscripcion = signal<Avance | null>(null);
+
+  /** Se incrementa tras guardar la entrevista: el chip vuelve a pedir el «Formulario %» a ms-hr. */
+  readonly recargaInscripcion = signal(0);
+
+  /**
    * Bloque de la ficha que se pidió editar, o `null` cuando no hay nada pedido.
    *
    * La ficha la pinta el pipeline, pero los CAMPOS viven en el formulario de
@@ -118,6 +140,13 @@ export class PipelineNavService {
    * resolución de URLs que el pipeline ya hace.
    */
   readonly biometria = signal<BiometriaResumen>({ foto: null, firma: null, huella: null });
+
+  /**
+   * Qué falta de la identidad para abrir la Entrevista. Lo publica el paso
+   * Cédula & Huella, que es quien sabe si la cédula y la huella están guardadas;
+   * el rail del pipeline lo usa para cerrar el paso.
+   */
+  readonly requisitosIdentidad = signal<RequisitosIdentidad>({ resuelto: false, faltantes: [] });
 
   /**
    * ¿Se puede generar la documentación, y si no, por qué?
@@ -209,7 +238,9 @@ export class PipelineNavService {
     this.edicionFicha.set(null);
     this.vacanteAsignada.set(null);
     this.biometria.set({ foto: null, firma: null, huella: null });
+    this.requisitosIdentidad.set({ resuelto: false, faltantes: [] });
     this.avanceFicha.set({});
+    this.formularioInscripcion.set(null);
     this.generacion.set({ puede: false, motivo: '' });
   }
 }

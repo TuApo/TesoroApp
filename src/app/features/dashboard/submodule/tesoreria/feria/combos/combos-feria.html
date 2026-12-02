@@ -1,0 +1,240 @@
+@if (modoPrueba() !== false) { <app-comer-modo-prueba /> }
+@if (cargando()) {
+  <div class="tsr-tarjeta tsr-cargando" role="status">Cargando los combos…</div>
+} @else if (errorCarga(); as e) {
+  <section class="tsr-tarjeta">
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : (e.sinPermiso ? 'Tu usuario no puede ver los combos' : 'No se pudieron cargar los combos') }}</span>
+        <span class="detalle">{{ e.mensaje }}</span>
+      </div>
+    </div>
+    <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+  </section>
+} @else {
+
+  @if (!puedeAdministrar()) {
+    <div class="tsr-alerta info" role="status" id="fc-solo-consulta">
+      <mat-icon>lock</mat-icon>
+      <div><span class="titulo">Solo consulta</span><span class="detalle">{{ sinPermisoTexto }}</span></div>
+    </div>
+  }
+
+  @if (aviso(); as a) {
+    <div class="tsr-alerta ok" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div>
+  }
+  @if (errorAccion(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div><span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se hizo el cambio' }}</span><span class="detalle">{{ e.mensaje }}</span></div>
+    </div>
+  }
+
+  <!-- ── Crear o editar ── -->
+  @if (abierto()) {
+    <section class="tsr-tarjeta autz-formulario">
+      <h2><mat-icon>{{ editando() ? 'edit' : 'add_circle' }}</mat-icon> {{ editando() ? 'Cambiar el combo' : 'Nuevo combo' }}</h2>
+      <p class="autz-sub">
+        @if (editando()) {
+          Cambiar el precio vale desde la próxima venta: lo ya vendido conserva el precio con el que salió.
+        } @else {
+          Queda activo y al final de la lista; después lo puedes ordenar.
+        }
+      </p>
+      <form (submit)="guardar($event)" novalidate autocomplete="off">
+        <div class="tsr-fila">
+          <div class="tsr-campo" [class.con-error]="!!errorNombre()">
+            <label for="fc-nombre">Nombre <span class="obligatorio">*</span></label>
+            <input #campoNombre id="fc-nombre" type="text" [attr.maxlength]="nombreMaximo()"
+                   placeholder="Ej.: Combo aseo" [value]="nombre()" (input)="nombre.set(campoNombre.value); errorGuardar.set(null)" />
+            @if (errorNombre(); as error) { <span class="error-campo" role="alert">{{ error }}</span> }
+            @else if (nombreMaximo() !== null) { <span class="ayuda">Es lo que dice el botón al vender. Hasta {{ nombreMaximo() }} caracteres.</span> }
+          </div>
+          <div class="tsr-campo">
+            <label for="fc-categoria">Categoría</label>
+            <input #campoCategoria id="fc-categoria" type="text" list="fc-categorias" [attr.maxlength]="condiciones()?.categoria_maxima ?? null"
+                   placeholder="Aseo, Mercado, Útiles…" [value]="categoria()" (input)="categoria.set(campoCategoria.value)" />
+            <datalist id="fc-categorias">
+              @for (c of categorias(); track c) { <option [value]="c"></option> }
+            </datalist>
+          </div>
+          <div class="tsr-campo" [class.con-error]="!!errorPrecio()">
+            <label for="fc-precio">Precio <span class="obligatorio">*</span></label>
+            <div class="autz-con-prefijo">
+              <span class="prefijo">$</span>
+              <input #campoPrecio id="fc-precio" type="text" inputmode="numeric" placeholder="0"
+                     [value]="precioTexto()" (input)="alEscribirPrecio(campoPrecio)"
+                     (focus)="alEntrarAlPrecio(campoPrecio)" (blur)="alSalirDelPrecio(campoPrecio)" />
+            </div>
+            @if (errorPrecio(); as error) { <span class="error-campo" role="alert">{{ error }}</span> }
+            @else if (avisoCentavos(); as aviso) { <span class="fc-aviso-centavos" role="status">{{ aviso }}</span> }
+          </div>
+        </div>
+        <div class="tsr-campo">
+          <label for="fc-descripcion">Qué trae (opcional)</label>
+          <input #campoDescripcion id="fc-descripcion" type="text" [attr.maxlength]="condiciones()?.descripcion_maxima ?? null"
+                 placeholder="Ej.: jabón, crema dental y papel higiénico" [value]="descripcion()" (input)="descripcion.set(campoDescripcion.value)" />
+        </div>
+
+        <!-- Imagen (opcional): se ve en la lista y en el botón al vender. Se sube al guardar. -->
+        @if (conImagenes()) {
+          <div class="tsr-campo fc-imagen" role="group" aria-labelledby="fc-imagen-rotulo"
+               [attr.aria-describedby]="errorImagen() ? 'fc-imagen-error' : 'fc-imagen-ayuda'">
+            <span class="fc-imagen__rotulo" id="fc-imagen-rotulo">Imagen (opcional)</span>
+            <div class="fc-imagen__caja">
+              <div class="fc-imagen__previa" [class.vacia]="!vistaPrevia()">
+                @if (vistaPrevia(); as src) {
+                  <img id="fc-imagen-previa" [src]="src" alt="Vista previa de la imagen del combo" />
+                } @else {
+                  <mat-icon aria-hidden="true">image</mat-icon>
+                }
+              </div>
+              <div class="fc-imagen__lado">
+                <!-- En el celular deja tomar la foto con la cámara o elegirla de la galería. -->
+                <input #campoImagen id="fc-imagen" type="file" accept="image/*" hidden
+                       (change)="alElegirImagen(campoImagen)" />
+                <div class="fc-imagen__acciones">
+                  <button type="button" id="fc-imagen-elegir" class="tsr-boton pequeno"
+                          [disabled]="guardando() || preparandoImagen()" (click)="campoImagen.click()">
+                    <mat-icon>add_photo_alternate</mat-icon>
+                    {{ preparandoImagen() ? 'Preparando la imagen…' : (vistaPrevia() ? 'Cambiar imagen' : 'Elegir imagen') }}
+                  </button>
+                  @if (puedeQuitarImagen()) {
+                    <button type="button" id="fc-imagen-quitar" class="tsr-boton pequeno" [disabled]="guardando()" (click)="quitarImagen()">
+                      <mat-icon>hide_image</mat-icon> Quitar imagen
+                    </button>
+                  }
+                </div>
+                @if (errorImagen(); as error) {
+                  <span class="error-campo" id="fc-imagen-error" role="alert">{{ error }}</span>
+                } @else if (quitarImagenMarcada()) {
+                  <span class="ayuda" id="fc-imagen-ayuda" role="status">
+                    La imagen se quita al guardar.
+                    <button type="button" class="fer-enlace" id="fc-imagen-conservar" [disabled]="guardando()" (click)="conservarImagen()">No quitarla</button>
+                  </span>
+                } @else if (imagenNueva()) {
+                  <span class="ayuda" id="fc-imagen-ayuda">Lista. Se sube al guardar el combo.</span>
+                } @else {
+                  <span class="ayuda" id="fc-imagen-ayuda">Se ve en el botón al vender. Una foto JPG o PNG; se achica sola.</span>
+                }
+              </div>
+            </div>
+          </div>
+        }
+
+        @if (errorGuardar(); as e) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div><span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se guardó el combo' }}</span><span class="detalle">{{ e.mensaje }}</span></div>
+          </div>
+        }
+        @if (avisoImagen(); as a) {
+          <div class="tsr-alerta aviso" role="alert" id="fc-aviso-imagen">
+            <mat-icon>image_not_supported</mat-icon>
+            <div>
+              <span class="titulo">{{ a }}</span>
+              <span class="detalle">Puedes volver a intentarlo con «Guardar cambios» o cerrar con «Cancelar».</span>
+            </div>
+          </div>
+        }
+
+        <div class="autz-pie-formulario">
+          <button type="button" class="tsr-boton" [disabled]="guardando()" (click)="cancelar()">Cancelar</button>
+          <button type="submit" id="fc-guardar" class="tsr-boton principal grande" [disabled]="guardando() || preparandoImagen()">
+            <mat-icon>save</mat-icon>
+            {{ subiendoImagen() ? 'Subiendo imagen…' : (guardando() ? 'Guardando…' : (editando() ? 'Guardar cambios' : 'Crear combo')) }}
+          </button>
+        </div>
+      </form>
+
+      <!-- Qué productos del inventario lleva (L-T-C2c): solo para combos ya creados; se guarda aparte. -->
+      @if (editando(); as c) {
+        <app-tes-feria-composicion [combo]="c" [puedeEditar]="puedeAdministrar()" />
+      }
+    </section>
+  }
+
+  <!-- ── Lista, en el orden de los botones ── -->
+  <section class="tsr-tarjeta">
+    <h2>
+      <mat-icon>storefront</mat-icon> Combos
+      <span class="fc-cuenta">{{ activos() }} activos de {{ combos().length }}</span>
+      @if (puedeAdministrar() && !abierto()) {
+        <button #botonNuevo type="button" id="fc-nuevo" class="tsr-boton principal fer-refrescar" (click)="nuevo()">
+          <mat-icon>add</mat-icon> Nuevo combo
+        </button>
+      }
+    </h2>
+
+    @if (!combos().length) {
+      <div class="tsr-vacio">
+        <mat-icon class="icono">storefront</mat-icon>
+        <p>Todavía no hay combos.</p>
+        <p class="sugerencia">
+          {{ puedeAdministrar() ? 'Crea el primero con «Nuevo combo»: aparecerá como botón en la pestaña Venta.' : 'Quien administra la feria todavía no ha creado ninguno.' }}
+        </p>
+      </div>
+    } @else {
+      <ul class="fc-lista">
+        @for (c of combos(); track c.id; let i = $index; let ultimo = $last) {
+          <li class="fc-combo" [class.inactivo]="!c.activo" [id]="'fc-combo-' + c.id">
+            @if (puedeAdministrar()) {
+              <div class="fc-orden">
+                <button type="button" class="autz-atajo" [attr.aria-label]="'Subir ' + c.nombre" [disabled]="i === 0 || ordenando()" (click)="mover(c, -1)">
+                  <mat-icon>arrow_upward</mat-icon>
+                </button>
+                <button type="button" class="autz-atajo" [attr.aria-label]="'Bajar ' + c.nombre" [disabled]="ultimo || ordenando()" (click)="mover(c, 1)">
+                  <mat-icon>arrow_downward</mat-icon>
+                </button>
+              </div>
+            }
+            <div class="fc-miniatura" [class.vacia]="!imagenes.url(c.id)" aria-hidden="true">
+              @if (imagenes.url(c.id); as src) { <img [src]="src" alt="" /> }
+              @else { <mat-icon>inventory_2</mat-icon> }
+            </div>
+            <div class="fc-datos">
+              <span class="fc-combo__nombre">{{ c.nombre }}</span>
+              <span class="fc-combo__meta">
+                @if (c.categoria) { <span class="tsr-chip azul">{{ c.categoria }}</span> }
+                <span class="tsr-chip" [class.verde]="c.activo" [class.gris]="!c.activo">{{ c.activo ? 'Activo' : 'Inactivo' }}</span>
+              </span>
+              @if (c.descripcion) { <span class="fc-combo__descripcion">{{ c.descripcion }}</span> }
+              @if (contenidoDe(c); as x) {
+                <span class="fc-combo__lleva"><mat-icon aria-hidden="true">shopping_basket</mat-icon>
+                  <span>Lleva {{ resumenContenido(c) }} · a precio de catálogo {{ pesos(x.valor_productos) }}</span></span>
+              }
+              @if (c.actualizado_en) { <span class="fc-combo__descripcion">Último cambio: {{ fechaHora(c.actualizado_en) }}@if (c.actualizado_por) { · {{ c.actualizado_por }} }</span> }
+            </div>
+            <div class="fc-precio">{{ pesos(c.precio) }}</div>
+            @if (puedeAdministrar()) {
+              <div class="fc-acciones">
+                @if (contenidoDisponible()) {
+                  <button type="button" class="tsr-boton pequeno" [disabled]="guardando()" (click)="abrirProductos(c)">
+                    <mat-icon>shopping_basket</mat-icon> Productos y precio
+                  </button>
+                }
+                <button type="button" class="tsr-boton pequeno" [disabled]="guardando()" (click)="editar(c)">
+                  <mat-icon>edit</mat-icon> Editar
+                </button>
+                <button type="button" class="tsr-boton pequeno" [class.peligro]="c.activo" [disabled]="cambiando() !== null" (click)="cambiarEstado(c)">
+                  {{ cambiando() === c.id ? 'Guardando…' : (c.activo ? 'Desactivar' : 'Activar') }}
+                </button>
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
+}
+
+<!-- C-A5: qué lleva el combo (productos del catálogo) y su precio, en la ventana de la comercializadora. -->
+@if (editorProductos(); as c) {
+  <app-comer-editor-combo
+    modo="feria" [titulo]="'Combo de feria · ' + c.nombre"
+    subtitulo="Escoge los productos de la lista y sus cantidades. El precio es el que se cobra con el Bono feria."
+    [inicial]="inicialProductos()" [conFoto]="false" [puedeAgregarProductos]="puedeAdministrar()"
+    [guardando]="guardandoProductos()" [error]="errorProductos()"
+    (guardar)="guardarProductos($event)" (cerrar)="cerrarProductos()" />
+}

@@ -1,0 +1,98 @@
+<section class="fin-card es-seccion" aria-label="Espejos intercompañía">
+  <h2><mat-icon>content_copy</mat-icon> Espejos intercompañía de {{ ctx.empresa()?.nombre_corto }} <span class="es-hueco"></span>
+    <a class="fin-btn fin-btn--sm fin-btn--fantasma" routerLink="/dashboard/contabilidad/comprobantes" [queryParams]="{ origen: 'INTERCOMPANIA' }">Borradores intercompañía de esta empresa</a></h2>
+  <p class="es-nota" style="padding-top:10px">Se propone desde la empresa origen y queda en borrador en la destino, donde un usuario de esa empresa lo contabiliza. Sin el parámetro de la empresa no se propone nada.</p>
+  <div class="es-formulario">
+    <label>Número del comprobante <input class="fin-input" [value]="numeroOrigen()" (input)="numeroOrigen.set($any($event.target).value)" placeholder="CC-000123"></label>
+    <label>Empresa destino
+      <select class="fin-select" (change)="destino.set($any($event.target).value)">
+        <option value="">Elija una empresa</option>
+        @for (e of destinos(); track e.id) { <option [value]="e.id" [selected]="e.id === destino()">{{ e.nombre_corto || e.razon_social }}</option> }
+      </select></label>
+  </div>
+  @if (errorEspejos()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px"><mat-icon>error</mat-icon><span>{{ errorEspejos() }}</span></div> }
+  <div class="es-acciones">
+    <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+      <button type="button" class="fin-btn fin-btn--primario" (click)="proponer()" [disabled]="soloLectura() || !!ocupado() || !numeroOrigen().trim() || !destino()"><mat-icon>send</mat-icon> Proponer espejo</button>
+    </span>
+  </div>
+  <div class="fin-tabla-envoltura"><table class="fin-tabla">
+    <thead><tr><th>Origen</th><th>Comprobante origen</th><th>Destino</th><th>Comprobante destino</th><th>Estado</th><th>Motivo</th><th>Cuándo</th><th></th></tr></thead>
+    <tbody>
+      @for (e of espejos(); track e['id']) {
+        <tr>
+          <td>{{ nombreEmpresa(e['origen_company_id']) }}</td><td class="es-mono">{{ e['origen_numero'] }}</td>
+          <td>{{ nombreEmpresa(e['destino_company_id']) }}</td>
+          <td class="es-mono">@if (e['destino_entry_id'] && esDestino(e)) { <a class="fin-enlace" [routerLink]="['/dashboard/contabilidad/comprobantes', e['destino_entry_id']]">{{ e['destino_numero'] ?? 'Abrir' }}</a> } @else { {{ e['destino_numero'] }} }</td>
+          <td><span [class]="'fin-chip ' + chip(e['estado'])">{{ e['estado'] }}</span></td>
+          <td>{{ e['motivo'] }}</td><td>{{ fechaHora(e['creado_en']) }}</td>
+          <td>@if (esDestino(e) && e['estado'] === 'PROPUESTO') {
+            <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--sm" (click)="rechazar(e)" [disabled]="soloLectura() || !!ocupado()">Rechazar</button></span>
+          }</td>
+        </tr>
+      } @empty { <tr><td colspan="8"><div class="fin-vacio">Sin espejos propuestos ni recibidos.</div></td></tr> }
+    </tbody>
+  </table></div>
+</section>
+
+<section class="fin-card es-seccion" aria-label="Inversiones">
+  <h2><mat-icon>account_balance_wallet</mat-icon> Inversiones en participadas <span class="es-hueco"></span>
+    <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--sm" (click)="nueva()" [disabled]="soloLectura()"><mat-icon>add</mat-icon> Agregar</button></span></h2>
+  <div class="fin-aviso fin-aviso--warn" style="margin:12px 14px 0"><mat-icon>gpp_maybe</mat-icon><span>El método inversión-patrimonio está sin validar por un contador. Sin filas aquí no se aplica ninguna eliminación.</span></div>
+  @if (errorInversiones()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:10px 14px 0"><mat-icon>error</mat-icon><span>{{ errorInversiones() }}</span></div> }
+
+  @if (form(); as f) {
+    <div class="es-formulario">
+      <label>Participada
+        <select class="fin-select" (change)="cambiar({ participada: $any($event.target).value })">
+          <option value="">Elija una empresa</option>
+          @for (m of miembros(); track m['company_id']) { <option [value]="m['company_id']" [selected]="m['company_id'] === f.participada">{{ m['nombre_corto'] }}</option> }
+        </select></label>
+      <label>Cuenta de la inversión <app-fin-selector-cuenta [codigo]="f.cuenta_inversion" (codigoChange)="cambiar({ cuenta_inversion: $event })" placeholder="1205…" /></label>
+      <label>Cuenta de plusvalía <app-fin-selector-cuenta [codigo]="f.cuenta_plusvalia" (codigoChange)="cambiar({ cuenta_plusvalia: $event })" placeholder="Cuenta" /></label>
+      <label>Costo <input class="fin-input fin-input--num" [value]="f.costo" (input)="cambiar({ costo: $any($event.target).value })"></label>
+      <label>% adquirido <input class="fin-input fin-input--num" [value]="f.pct_adquirido" (input)="cambiar({ pct_adquirido: $any($event.target).value })"></label>
+      <label>Fecha de adquisición <input class="fin-input" type="date" [value]="f.fecha_adquisicion" (change)="cambiar({ fecha_adquisicion: $any($event.target).value })"></label>
+    </div>
+    <h3 class="es-subtitulo">Patrimonio de la participada al 100 %, por cuenta <span class="es-hueco"></span><button type="button" class="fin-btn fin-btn--sm" (click)="agregarPatrimonio()"><mat-icon>add</mat-icon> Cuenta</button></h3>
+    <div class="es-formulario">
+      @for (p of f.patrimonio; track $index; let i = $index) {
+        <label>Cuenta <app-fin-selector-cuenta [codigo]="p.cuenta" [soloMovimiento]="false" (codigoChange)="cambiarPatrimonio(i, { cuenta: $event })" placeholder="31…" /></label>
+        <label>Valor <input class="fin-input fin-input--num" [value]="p.valor" (input)="cambiarPatrimonio(i, { valor: $any($event.target).value })"></label>
+      }
+    </div>
+    @if (errorForm()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+    <div class="es-acciones">
+      <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--primario" (click)="guardarInversion()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>save</mat-icon> Guardar inversión</button></span>
+      <button type="button" class="fin-btn fin-btn--fantasma" (click)="form.set(null)">Cancelar</button>
+    </div>
+  }
+
+  <div class="fin-tabla-envoltura"><table class="fin-tabla">
+    <thead><tr><th>Participada</th><th>Cuenta inversión</th><th>Cuenta plusvalía</th><th class="fin-cifra">Costo</th><th class="fin-cifra">% adquirido</th><th>Adquisición</th><th></th></tr></thead>
+    <tbody>
+      @for (i of inversiones(); track i['id']) {
+        <tr><td>{{ nombreEmpresa(i['participada_company_id']) }}</td><td class="es-mono">{{ i['cuenta_inversion'] }}</td><td class="es-mono">{{ i['cuenta_plusvalia'] }}</td>
+          <td class="fin-cifra">{{ cifra(i['costo']) }}</td><td class="fin-cifra">{{ i['pct_adquirido'] }}</td><td>{{ fecha(i['fecha_adquisicion']) }}</td>
+          <td><span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="quitar(i)" [disabled]="soloLectura() || !!ocupado()">Quitar</button></span></td></tr>
+      } @empty { <tr><td colspan="7"><div class="fin-vacio">Este grupo no tiene inversiones registradas.</div></td></tr> }
+    </tbody>
+  </table></div>
+</section>
+
+<section class="fin-card es-seccion" aria-label="Homologación del grupo">
+  <h2><mat-icon>compare_arrows</mat-icon> Homologación del grupo</h2>
+  <p class="es-nota" style="padding-top:10px">Con una tabla, las cuentas de cada empresa se suman por su destino a la fecha de corte. Una cuenta sin destino bloquea guardar la corrida. Sin tabla, el grupo suma por código de cuenta.
+    Las tablas y sus entradas se editan en <a class="fin-enlace" routerLink="/dashboard/contabilidad/homologacion">Homologación</a>.</p>
+  <div class="es-formulario">
+    <label>Tabla de homologación
+      <select class="fin-select" (change)="tabla.set($any($event.target).value)">
+        <option value="" [selected]="!tabla()">Sin tabla (suma por código)</option>
+        @for (t of tablas(); track t['codigo']) { <option [value]="t['codigo']" [selected]="t['codigo'] === tabla()">{{ t['nombre'] }}</option> }
+      </select></label>
+  </div>
+  @if (errorTabla()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px"><mat-icon>error</mat-icon><span>{{ errorTabla() }}</span></div> }
+  <div class="es-acciones">
+    <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''"><button type="button" class="fin-btn fin-btn--primario" (click)="guardarTabla()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>save</mat-icon> Guardar</button></span>
+  </div>
+</section>

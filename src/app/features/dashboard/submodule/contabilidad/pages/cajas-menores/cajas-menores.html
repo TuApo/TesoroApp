@@ -1,0 +1,428 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>savings</mat-icon> Tesorería · Cajas menores</div>
+      <h1>Cajas menores</h1>
+      <p>Fondo fijo por sede: cada gasto con su soporte baja el disponible; el reembolso, aprobado por otra persona, lo repone desde el banco con un comprobante de egreso.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevaCaja()"><mat-icon>add</mat-icon> Nueva caja</button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="cm-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ── Tarjetas por caja ─────────────────────────────────────────── -->
+  @if (cargando() && !cajas().length) {
+    <div class="cm-cajas">@for (i of [1, 2, 3]; track i) { <div class="fin-card cm-caja"><div class="fin-esqueleto" style="height:110px"></div></div> }</div>
+  } @else if (!cajas().length && !error()) {
+    <div class="fin-card cm-vacio">
+      <mat-icon>savings</mat-icon>
+      <div><strong>Aún no hay cajas menores</strong>
+        <p class="fin-mute">Cree una por sede con su custodio, el fondo y el tope por gasto. Si la caja ya existe en libros, no la constituya de nuevo: solo regístrela.</p></div>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevaCaja()"><mat-icon>add</mat-icon> Nueva caja</button>
+    </div>
+  } @else {
+    <section class="cm-cajas" aria-label="Cajas menores">
+      @for (c of cajas(); track c.id) {
+        @let u = uso(c);
+        <button type="button" class="fin-card cm-caja" [class.activa]="c.id === selId()" [class.cm-caja--inactiva]="c.estado !== 'ACTIVA'" (click)="abrir(c.id)" [attr.aria-pressed]="c.id === selId()">
+          <span class="cm-caja__cab"><strong>{{ c.nombre }}</strong>@if (c.estado !== 'ACTIVA') { <span class="fin-chip">{{ c.estado }}</span> }</span>
+          <span class="cm-caja__sub"><mat-icon>person</mat-icon> {{ c.custodio }}@if (c.sede) { · {{ nombreDim('SEDE', c.sede) }} }</span>
+          <span class="cm-barra" [class.cm-barra--alta]="u >= 80" role="img" [attr.aria-label]="'Usado ' + pct(c.usado_pct)"><i [style.width.%]="u"></i></span>
+          <span class="cm-caja__cifras">
+            <span><small>Disponible</small><b class="fin-cifra">{{ pesos(c.disponible) }}</b></span>
+            <span class="cm-der"><small>Fondo</small><b class="fin-cifra">{{ compacto(c.fondo) }}</b></span>
+          </span>
+          <span class="cm-alertas">
+            @if (u >= 80) { <span class="cm-alerta cm-alerta--mal"><mat-icon>trending_up</mat-icon> Uso {{ pct(c.usado_pct) }}: pida reembolso</span> }
+            @if (c.por_reintegrar) { <span class="cm-alerta cm-alerta--mal" [matTooltip]="c.por_reintegrar + ' gasto(s) rechazado(s): el custodio debe devolver el efectivo'"><mat-icon>assignment_return</mat-icon> {{ pesos(c.por_reintegrar_valor) }} por reintegrar</span> }
+            @if (c.sin_soporte) { <span class="cm-alerta cm-alerta--warn"><mat-icon>no_photography</mat-icon> {{ c.sin_soporte }} sin soporte</span> }
+            @if (c.reembolso_en_curso; as r) { <span class="cm-alerta cm-alerta--info"><mat-icon>autorenew</mat-icon> {{ r.numero }} {{ textoEstadoReembolso(r.estado).toLowerCase() }}</span> }
+            @if (!c.gastos_sin_reembolso && !c.reembolso_en_curso && !c.por_reintegrar && u < 80) { <span class="cm-alerta cm-alerta--ok"><mat-icon>check</mat-icon> Al día</span> }
+          </span>
+        </button>
+      }
+    </section>
+  }
+
+  <!-- ── Detalle ───────────────────────────────────────────────────── -->
+  @if (cargandoDetalle() && !detalle()) {
+    <div class="fin-card cm-esq"><div class="fin-esqueleto" style="height:22px;width:40%"></div><div class="fin-esqueleto" style="height:180px;margin-top:12px"></div></div>
+  }
+  @if (detalle(); as d) {
+    <section class="fin-card cm-detalle" [class.cm-atenuado]="cargandoDetalle()">
+      <div class="cm-detalle__cab">
+        <div class="cm-flex">
+          <h2>{{ d.nombre }}</h2>
+          <div class="cm-meta">
+            <span>Custodio <button type="button" class="fin-enlace" (click)="verTercero(d.custodio_id, d.custodio)">{{ d.custodio }}</button></span>
+            <span>Cuenta <b class="fin-mono">{{ d.cuenta_contable }}</b></span>
+            @if (d.sede) { <span>Sede <b>{{ nombreDim('SEDE', d.sede) }}</b></span> }
+            @if (d.cc) { <span>CC <b>{{ nombreDim('CC', d.cc) }}</b></span> }
+            @if (d.tope_gasto) { <span>Tope por gasto <b>{{ pesos(d.tope_gasto) }}</b></span> }
+            @if (d.constitucion_entry_id) { <button type="button" class="fin-enlace" (click)="verComprobante(d.constitucion_entry_id, 'Constitución')"><mat-icon class="cm-ico-sm">receipt_long</mat-icon> Constitución</button> }
+            @else { <span class="fin-mute">Sin constitución en Contabilidad (caja en libros)</span> }
+          </div>
+        </div>
+        <div class="cm-kpis">
+          <div><small>Fondo</small><b class="fin-cifra">{{ pesos(d.fondo) }}</b></div>
+          <div><small>Disponible</small><b class="fin-cifra" [class.fin-neg]="d.disponible <= 0">{{ pesos(d.disponible) }}</b></div>
+          <div><small>Usado</small><b>{{ pct(d.usado_pct) }}</b></div>
+        </div>
+      </div>
+
+      @if (d.por_reintegrar) {
+        <div class="fin-aviso fin-aviso--error cm-aviso-reint" role="status">
+          <mat-icon>assignment_return</mat-icon>
+          <span class="cm-flex"><strong>{{ d.custodio }} debe reintegrar {{ pesos(d.por_reintegrar_valor) }}</strong> de {{ d.por_reintegrar }} gasto(s) rechazado(s).
+            El disponible no los incluye hasta que devuelva el efectivo; al recibirlo, márquelo como reintegrado en el gasto.</span>
+          @if (pestana() !== 'gastos') { <button type="button" class="fin-btn fin-btn--sm" (click)="verPorReintegrar()">Ver gastos</button> }
+        </div>
+      }
+
+      <div class="cm-pestanas" role="tablist" aria-label="Secciones de la caja">
+        <button type="button" role="tab" class="cm-pestana" [class.activa]="pestana() === 'gastos'" [attr.aria-selected]="pestana() === 'gastos'" (click)="pestana.set('gastos')">
+          <mat-icon>receipt</mat-icon> Gastos <span class="cm-pestana__n">{{ d.gastos.length }}</span></button>
+        <button type="button" role="tab" class="cm-pestana" [class.activa]="pestana() === 'reembolsos'" [attr.aria-selected]="pestana() === 'reembolsos'" (click)="pestana.set('reembolsos')">
+          <mat-icon>autorenew</mat-icon> Reembolsos @if (d.reembolso_en_curso) { <span class="cm-pestana__n cm-pestana__n--warn">1</span> }</button>
+        <button type="button" role="tab" class="cm-pestana" [class.activa]="pestana() === 'arqueos'" [attr.aria-selected]="pestana() === 'arqueos'" (click)="pestana.set('arqueos')">
+          <mat-icon>calculate</mat-icon> Arqueos <span class="cm-pestana__n">{{ d.arqueos.length }}</span></button>
+      </div>
+
+      <!-- ══ Gastos ══════════════════════════════════════════════════════ -->
+      @if (pestana() === 'gastos') {
+        <div class="cm-cuerpo">
+          <div class="cm-herr">
+            <button type="button" class="fin-btn fin-btn--primario cm-btn-grande" (click)="abrirGasto()" [disabled]="d.estado !== 'ACTIVA'"><mat-icon>add_a_photo</mat-icon> Registrar gasto</button>
+            <span class="cm-flex fin-mute cm-nota">{{ gastosRegistrados().length }} sin reembolsar por {{ pesos(resumenRegistrados().total) }}</span>
+            @if (gastosRegistrados().length && !d.reembolso_en_curso) {
+              <button type="button" class="fin-btn" (click)="solicitarReembolso()" [disabled]="trabajando()"><mat-icon>autorenew</mat-icon> Solicitar reembolso</button>
+            }
+          </div>
+          @if (!d.gastos.length) {
+            <div class="cm-vacio cm-vacio--sm"><mat-icon>receipt_long</mat-icon><div><strong>Sin gastos</strong><p class="fin-mute">Registre cada gasto con la foto de la factura o el recibo: el soporte queda con el gasto.</p></div></div>
+          } @else {
+            <div class="cm-tabla-env">
+              <table class="fin-tabla cm-tabla">
+                <thead><tr><th>Soporte</th><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Tercero</th><th class="fin-cifra">Valor</th><th>Estado</th></tr></thead>
+                <tbody>
+                  @for (g of d.gastos; track g.id) {
+                    @let mini = g.archivo_id ? miniaturas()[g.archivo_id] : null;
+                    <tr [class.cm-fila--pendiente]="g.estado === 'RECHAZADO'" [class.cm-fila--rechazada]="g.estado === 'REINTEGRADO'">
+                      <td class="cm-col-sop">
+                        @if (mini) {
+                          <button type="button" class="cm-mini" (click)="verSoporte(g)" [matTooltip]="'Ver soporte' + (g.soporte_ref ? ' · ' + g.soporte_ref : '')">
+                            @if (mini.imagen) { <img [src]="mini.url" alt="Soporte del gasto" /> } @else { <mat-icon>picture_as_pdf</mat-icon> }
+                          </button>
+                        } @else if (g.archivo_id) { <span class="cm-mini cm-mini--carga"><mat-icon>image</mat-icon></span> }
+                        @else { <span class="fin-chip fin-chip--warn cm-sin">Sin soporte</span> }
+                      </td>
+                      <td class="cm-nowrap">{{ fecha(g.fecha) }}</td>
+                      <td><span class="cm-concepto">{{ g.concepto }}</span>@if (g.soporte_ref) { <small class="cm-sub fin-mono">{{ g.soporte_ref }}</small> }
+                        @if (g.motivo) { <small class="cm-sub cm-rojo">Rechazado: {{ g.motivo }}</small> }
+                        @if (g.estado === 'REINTEGRADO') { <small class="cm-sub">Reintegrado {{ fechaHora(g.reintegrado_en ?? null) }}{{ g.reintegro_nota ? ' · ' + g.reintegro_nota : '' }}</small> }</td>
+                      <td class="fin-mono">{{ g.cuenta_gasto }}@if (g.cc) { <small class="cm-sub">CC {{ g.cc }}</small> }</td>
+                      <td>@if (g.tercero) { <button type="button" class="fin-enlace" (click)="verTercero(g.tercero_id, g.tercero)">{{ g.tercero }}</button> } @else { <span class="fin-mute">custodio</span> }</td>
+                      <td class="fin-cifra"><b>{{ cifra(g.valor) }}</b></td>
+                      <td class="cm-td-estado"><span [class]="claseEstadoGasto(g.estado)">{{ textoEstadoGasto(g.estado) }}</span>
+                        @if (g.estado === 'RECHAZADO') {
+                          <button type="button" class="fin-btn fin-btn--sm cm-reint" (click)="reintegrarGasto(g)" [disabled]="trabajando()"
+                            matTooltip="El custodio devolvió el efectivo de este gasto a la caja"><mat-icon>assignment_return</mat-icon> Reintegrado por el custodio</button>
+                        }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- ══ Reembolsos ══════════════════════════════════════════════════ -->
+      @if (pestana() === 'reembolsos') {
+        <div class="cm-cuerpo">
+          @let rr = resumenRegistrados();
+          @if (rr.n && !d.reembolso_en_curso) {
+            <div class="fin-card cm-solicitar">
+              <div class="cm-flex"><strong>{{ rr.n }} gasto(s) sin reembolsar por {{ pesos(rr.total) }}</strong>
+                <div class="cm-porcuenta">@for (x of rr.porCuenta; track x[0]) { <span class="fin-chip"><span class="fin-mono">{{ x[0] }}</span> {{ compacto(x[1]) }}</span> }</div>
+                @if (rr.sinSoporte) { <small class="cm-ambar">{{ rr.sinSoporte }} sin soporte: quien aprueba puede rechazarlos.</small> }</div>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="solicitarReembolso()" [disabled]="trabajando()"><mat-icon>autorenew</mat-icon> Solicitar reembolso</button>
+            </div>
+          }
+
+          @if (reembolso(); as r) {
+            <article class="fin-card cm-reembolso" [class.cm-atenuado]="cargandoReembolso()">
+              <div class="cm-reembolso__cab">
+                <div class="cm-flex">
+                  <h3>{{ r.numero }} <span [class]="claseEstadoReembolso(r.estado)">{{ textoEstadoReembolso(r.estado) }}</span></h3>
+                  <div class="cm-meta">
+                    <span>{{ r.gastos }} gasto(s) · <b>{{ pesos(r.total) }}</b></span>
+                    @if (r.solicitado_por) { <span>Solicitó <b>{{ r.solicitado_por }}</b> · {{ fechaHora(r.creado_en) }}</span> }
+                    @if (r.aprobado_por) { <span>Aprobó <b>{{ r.aprobado_por }}</b></span> }
+                  </div>
+                </div>
+                <div class="cm-acciones">
+                  @if (r.estado === 'EN_APROBACION') {
+                    @let mot = motivoNoAprobar(r);
+                    <button type="button" class="fin-btn fin-btn--fantasma cm-rechazar" (click)="rechazarReembolso(r)" [disabled]="trabajando()"><mat-icon>block</mat-icon> Rechazar reembolso</button>
+                    <span [matTooltip]="mot ?? ''"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobar(r)" [disabled]="!!mot || trabajando()"><mat-icon>verified</mat-icon> Aprobar</button></span>
+                  }
+                  @if (r.estado === 'APROBADO') {
+                    <button type="button" class="fin-btn fin-btn--primario" (click)="abrirContabilizar()" [disabled]="trabajando()"><mat-icon>account_balance</mat-icon> Contabilizar</button>
+                  }
+                  @if (r.entry_id) { <button type="button" class="fin-btn" (click)="verComprobante(r.entry_id, r.numero)"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+                </div>
+              </div>
+              @if (r.estado === 'EN_APROBACION' && motivoNoAprobar(r); as m) { <p class="cm-motivo"><mat-icon>info</mat-icon> {{ m }}</p> }
+              @if (r.estado === 'RECHAZADO') { <p class="cm-motivo cm-rojo"><mat-icon>block</mat-icon> Rechazado{{ r.motivo ? ': ' + r.motivo : '' }}. Sus gastos volvieron a la caja como registrados.</p> }
+              @if (r.detalle_gastos?.length) {
+              <div class="cm-tabla-env">
+                <table class="fin-tabla cm-tabla">
+                  <thead><tr><th>Soporte</th><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th class="fin-cifra">Valor</th><th>Estado</th><th></th></tr></thead>
+                  <tbody>
+                    @for (g of r.detalle_gastos ?? []; track g.id) {
+                      @let mini = g.archivo_id ? miniaturas()[g.archivo_id] : null;
+                      <tr [class.cm-fila--rechazada]="g.estado === 'RECHAZADO' || g.estado === 'REINTEGRADO'">
+                        <td class="cm-col-sop">
+                          @if (mini) { <button type="button" class="cm-mini" (click)="verSoporte(g)" matTooltip="Ver soporte">@if (mini.imagen) { <img [src]="mini.url" alt="Soporte" /> } @else { <mat-icon>picture_as_pdf</mat-icon> }</button> }
+                          @else if (!g.archivo_id) { <span class="fin-chip fin-chip--warn cm-sin">Sin soporte</span> }
+                        </td>
+                        <td class="cm-nowrap">{{ fecha(g.fecha) }}</td>
+                        <td>{{ g.concepto }}@if (g.soporte_ref) { <small class="cm-sub fin-mono">{{ g.soporte_ref }}</small> }@if (g.motivo) { <small class="cm-sub cm-rojo">Rechazado: {{ g.motivo }}</small> }</td>
+                        <td class="fin-mono">{{ g.cuenta_gasto }}</td>
+                        <td class="fin-cifra">{{ cifra(g.valor) }}</td>
+                        <td><span [class]="claseEstadoGasto(g.estado)">{{ textoEstadoGasto(g.estado) }}</span></td>
+                        <td class="cm-acc">
+                          @if (r.estado === 'EN_APROBACION' && r.puedo_aprobar && g.estado === 'INCLUIDO') {
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma cm-rechazar" (click)="rechazarGasto(g)" [disabled]="trabajando()"><mat-icon>block</mat-icon> Rechazar</button>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              }
+            </article>
+          } @else if (!rr.n) {
+            <div class="cm-vacio cm-vacio--sm"><mat-icon>autorenew</mat-icon><div><strong>Sin reembolsos</strong><p class="fin-mute">Cuando haya gastos registrados, solicite el reembolso para reponer el fondo.</p></div></div>
+          }
+
+          @if (d.reembolsos.length) {
+            <div class="cm-historial">
+              <h4>Historial</h4>
+              @for (x of d.reembolsos; track x.id) {
+                <button type="button" class="cm-hist" [class.activa]="reembolso()?.id === x.id" (click)="verReembolso(x.id)">
+                  <span class="fin-mono"><b>{{ x.numero }}</b></span><span [class]="claseEstadoReembolso(x.estado)">{{ textoEstadoReembolso(x.estado) }}</span>
+                  <span class="cm-flex fin-mute">{{ x.gastos }} gasto(s) · {{ fechaHora(x.creado_en) }}</span><b class="fin-cifra">{{ pesos(x.total) }}</b>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      <!-- ══ Arqueos ═════════════════════════════════════════════════════ -->
+      @if (pestana() === 'arqueos') {
+        <div class="cm-cuerpo">
+          <div class="fin-card cm-arqueo">
+            <div class="cm-arqueo__campos">
+              <label class="fin-campo"><span>Efectivo contado</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="contado()" (input)="contado.set($any($event.target).value)" placeholder="0" /></label>
+              <label class="fin-campo cm-flex"><span>Observación</span><input class="fin-input" [value]="observacion()" (input)="observacion.set($any($event.target).value)" placeholder="Billetes y monedas; vales pendientes…" /></label>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="registrarArqueo()" [disabled]="!contado().trim() || trabajando()"><mat-icon>calculate</mat-icon> Registrar arqueo</button>
+            </div>
+            <small class="fin-mute">Esperado: el disponible de la caja, <b>{{ pesos(d.disponible) }}</b>.</small>
+            @if (ultimoArqueo(); as a) {
+              <div class="cm-resultado" [class.cm-resultado--ok]="a.cuadra">
+                <mat-icon>{{ a.cuadra ? 'check_circle' : 'error' }}</mat-icon>
+                <strong>{{ a.cuadra ? 'Cuadra' : 'Diferencia de ' + pesos(a.diferencia) }}</strong>
+                <span>esperado {{ pesos(a.esperado) }} · contado {{ pesos(a.contado) }}{{ !a.cuadra ? (a.diferencia > 0 ? ' · sobra efectivo' : ' · falta efectivo') : '' }}</span>
+              </div>
+            }
+          </div>
+          @if (d.arqueos.length) {
+            <div class="cm-tabla-env">
+              <table class="fin-tabla">
+                <thead><tr><th>Fecha</th><th class="fin-cifra">Esperado</th><th class="fin-cifra">Contado</th><th class="fin-cifra">Diferencia</th><th>Resultado</th><th>Observación</th><th>Hizo</th></tr></thead>
+                <tbody>
+                  @for (a of d.arqueos; track a.id) {
+                    <tr><td class="cm-nowrap">{{ fechaHora(a.fecha) }}</td><td class="fin-cifra">{{ cifra(a.esperado) }}</td><td class="fin-cifra">{{ cifra(a.contado) }}</td>
+                      <td class="fin-cifra" [class.fin-neg]="a.diferencia < 0">{{ cifra(a.diferencia, true) || '0' }}</td>
+                      <td><span [class]="a.diferencia ? 'fin-chip fin-chip--danger' : 'fin-chip fin-chip--ok'">{{ a.diferencia ? 'Diferencia' : 'Cuadra' }}</span></td>
+                      <td>{{ a.observacion ?? '—' }}</td><td>{{ a.realizado_por ?? '—' }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else { <p class="fin-mute cm-nota">Sin arqueos registrados.</p> }
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Diálogo: nueva caja ═════════════════════════════════════════════ -->
+  @if (formCaja(); as f) {
+    @let p = previaCaja()!;
+    <div class="cm-velo" (click)="formCaja.set(null)"></div>
+    <section class="cm-dlg" role="dialog" aria-modal="true" aria-labelledby="cm-caja-tit" (keydown.escape)="formCaja.set(null)">
+      <div class="cm-dlg__cab"><h2 id="cm-caja-tit"><mat-icon>savings</mat-icon> Nueva caja menor</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formCaja.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="cm-dlg__cuerpo">
+        <div class="cm-rejilla">
+          <label class="fin-campo cm-c2"><span>Nombre</span><input class="fin-input" [value]="f.nombre" (input)="cambiarCaja({ nombre: $any($event.target).value })" placeholder="Caja menor sede Soacha" /></label>
+          <div class="fin-campo cm-c2"><span>Custodio (responde por el efectivo)</span>
+            <app-fin-selector-tercero [terceroId]="f.custodioId" (terceroIdChange)="cambiarCaja({ custodioId: $event })" placeholder="Nombre o cédula" [error]="!f.custodioId" /></div>
+          <div class="fin-campo"><span>Cuenta de la caja</span>
+            <app-fin-selector-cuenta [codigo]="f.cuenta" (codigoChange)="cambiarCaja({ cuenta: $event })" placeholder="110510" [error]="!f.cuenta" /></div>
+          <label class="fin-campo"><span>Fondo</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.fondo" (input)="cambiarCaja({ fondo: $any($event.target).value })" placeholder="1.000.000" /></label>
+          <label class="fin-campo"><span>Tope por gasto (opcional)</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.tope" (input)="cambiarCaja({ tope: $any($event.target).value })" placeholder="300.000" /></label>
+          <label class="fin-campo"><span>Sede</span>
+            <select class="fin-select" (change)="cambiarCaja({ sede: $any($event.target).value })">
+              <option value="" [selected]="!f.sede">—</option>
+              @for (v of sedes(); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.sede">{{ v.nombre }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Centro de costo</span>
+            <select class="fin-select" (change)="cambiarCaja({ cc: $any($event.target).value })">
+              <option value="" [selected]="!f.cc">—</option>
+              @for (v of ccs(); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.cc">{{ v.nombre }}</option> }
+            </select></label>
+        </div>
+        <fieldset class="cm-grupo">
+          <legend>Constitución (opcional)</legend>
+          <label class="fin-check"><input type="checkbox" [checked]="f.constituir" (change)="cambiarCaja({ constituir: $any($event.target).checked })" /> Girar el fondo desde el banco ahora (comprobante de egreso)</label>
+          @if (f.constituir) {
+            <div class="cm-rejilla">
+              <label class="fin-campo cm-c2"><span>Cuenta bancaria</span>
+                <select class="fin-select" (change)="cambiarCaja({ banco: $any($event.target).value })">
+                  @for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === f.banco">{{ b.nombre }}{{ b.numero ? ' · ' + b.numero : '' }}</option> }
+                </select></label>
+              <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarCaja({ fecha: $any($event.target).value })" /></label>
+            </div>
+            <table class="fin-tabla cm-asiento">
+              <thead><tr><th>Cuenta</th><th>Concepto</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody>
+                <tr><td class="fin-mono">{{ f.cuenta || '—' }}</td><td>Fondo de caja menor (custodio)</td><td class="fin-cifra">{{ cifra(p.fondo, true) }}</td><td></td></tr>
+                <tr><td class="fin-mono">{{ p.banco?.cuenta_contable || '—' }}</td><td>{{ p.banco?.nombre ?? 'Banco' }}</td><td></td><td class="fin-cifra">{{ cifra(p.fondo, true) }}</td></tr>
+              </tbody>
+            </table>
+          } @else {
+            <p class="fin-mute cm-nota">Sin constitución: la caja se registra con su fondo (útil si ya está en libros por la migración).</p>
+          }
+        </fieldset>
+      </div>
+      <div class="cm-dlg__pie">
+        @if (p.faltan.length) { <span class="cm-flex fin-ayuda">Falta: {{ p.faltan.join(', ') }}</span> } @else { <span class="cm-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formCaja.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crearCaja()" [disabled]="!!p.faltan.length || trabajando()"><mat-icon>save</mat-icon> {{ f.constituir ? 'Crear y constituir' : 'Crear caja' }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: registrar gasto (pensado para el móvil) ═════════════════ -->
+  @if (formGasto(); as f) {
+    @let rv = revisionGasto();
+    @let c = detalle()!;
+    <div class="cm-velo" (click)="formGasto.set(null)"></div>
+    <section class="cm-dlg cm-dlg--gasto" role="dialog" aria-modal="true" aria-labelledby="cm-gasto-tit" (keydown.escape)="formGasto.set(null)">
+      <div class="cm-dlg__cab"><h2 id="cm-gasto-tit"><mat-icon>add_a_photo</mat-icon> Gasto · {{ c.nombre }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formGasto.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="cm-dlg__cuerpo">
+        <div class="cm-saldo" [class.cm-saldo--mal]="rv.valor > c.disponible || (!!c.tope_gasto && rv.valor > c.tope_gasto)">
+          <span><small>Disponible</small><b class="fin-cifra">{{ pesos(c.disponible) }}</b></span>
+          @if (c.tope_gasto) { <span><small>Tope por gasto</small><b class="fin-cifra">{{ pesos(c.tope_gasto) }}</b></span> }
+          <span><small>Quedaría</small><b class="fin-cifra" [class.fin-neg]="rv.quedaria < 0">{{ pesos(rv.quedaria) }}</b></span>
+        </div>
+        <label class="fin-campo"><span>Valor</span><input class="fin-input fin-input--num cm-grande" inputmode="decimal" [value]="f.valor" (input)="cambiarGasto({ valor: $any($event.target).value })" placeholder="$ 0" autofocus /></label>
+        <label class="fin-campo"><span>¿En qué se gastó?</span><input class="fin-input cm-medio" [value]="f.concepto" (input)="cambiarGasto({ concepto: $any($event.target).value })" placeholder="Café y aseo de la sede" /></label>
+        <div class="fin-campo"><span>Cuenta</span>
+          <div class="cm-sugeridas">
+            @for (s of sugeridas(); track s.codigo) {
+              <button type="button" class="cm-sug" [class.activa]="f.cuenta === s.codigo" (click)="elegirSugerida(s)"><b class="fin-mono">{{ s.codigo }}</b><span>{{ s.nombre }}</span></button>
+            }
+          </div>
+          <app-fin-selector-cuenta [codigo]="f.cuenta" (codigoChange)="cambiarGasto({ cuenta: $event })" (elegida)="cuentaElegida($event)" placeholder="Otra cuenta de gasto (5…)" [error]="!!f.cuenta && !esGasto(f.cuenta)" />
+          @if (f.cuentaNombre) { <small class="fin-mute">{{ f.cuenta }} · {{ f.cuentaNombre }}</small> }
+        </div>
+        <div class="cm-rejilla">
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarGasto({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>N.º de factura o recibo</span><input class="fin-input" [value]="f.soporteRef" (input)="cambiarGasto({ soporteRef: $any($event.target).value })" placeholder="FE-1234" /></label>
+          <div class="fin-campo cm-c2"><span>Proveedor (opcional; si no, va a nombre del custodio)</span>
+            <app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="cambiarGasto({ terceroId: $event })" placeholder="NIT o nombre" /></div>
+          @if (ccs().length) {
+            <label class="fin-campo cm-c2"><span>Centro de costo</span>
+              <select class="fin-select" (change)="cambiarGasto({ cc: $any($event.target).value })">
+                <option value="" [selected]="!f.cc">— (el de la caja)</option>
+                @for (v of ccs(); track v.codigo) { <option [value]="v.codigo" [selected]="v.codigo === f.cc">{{ v.nombre }}</option> }
+              </select></label>
+          }
+        </div>
+        <div class="cm-foto">
+          @if (f.archivo) {
+            <div class="cm-foto__previa">
+              @if (f.vistaPrevia) { <img [src]="f.vistaPrevia" alt="Vista previa del soporte" /> } @else { <mat-icon>picture_as_pdf</mat-icon> }
+              <span class="cm-flex">{{ f.archivo.name }}</span>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="quitarArchivo()"><mat-icon>close</mat-icon> Quitar</button>
+            </div>
+          } @else {
+            <label class="cm-foto__btn">
+              <input type="file" accept="image/*,application/pdf" capture="environment" (change)="elegirArchivo($event)" />
+              <mat-icon>photo_camera</mat-icon><span><b>Tomar foto / adjuntar</b><small>Factura o recibo (imagen o PDF)</small></span>
+            </label>
+          }
+        </div>
+        @if (rv.errores.length && (f.valor || f.concepto || f.cuenta)) { <ul class="cm-errores">@for (e of rv.errores; track e) { <li>{{ e }}</li> }</ul> }
+      </div>
+      <div class="cm-dlg__pie">
+        @if (!f.archivo) { <span class="cm-flex fin-ayuda cm-ambar">Sin soporte: quedará marcado para el reembolso.</span> } @else { <span class="cm-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formGasto.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario cm-btn-grande" (click)="guardarGasto()" [disabled]="!!rv.errores.length || trabajando()">
+          <mat-icon>{{ trabajando() ? 'hourglass_top' : 'save' }}</mat-icon> {{ subiendo() ? 'Subiendo soporte…' : 'Registrar ' + (rv.valor ? pesos(rv.valor) : 'gasto') }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: contabilizar reembolso ═════════════════════════════════ -->
+  @if (formContab(); as f) {
+    @let pv = previaCe()!;
+    <div class="cm-velo" (click)="formContab.set(null)"></div>
+    <section class="cm-dlg" role="dialog" aria-modal="true" aria-labelledby="cm-ce-tit" (keydown.escape)="formContab.set(null)">
+      <div class="cm-dlg__cab"><h2 id="cm-ce-tit"><mat-icon>account_balance</mat-icon> Contabilizar {{ reembolso()?.numero }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formContab.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="cm-dlg__cuerpo">
+        <div class="cm-rejilla">
+          <label class="fin-campo cm-c2"><span>Cuenta bancaria que repone</span>
+            <select class="fin-select" (change)="formContab.set({ banco: $any($event.target).value, fecha: f.fecha })">
+              @for (b of bancos(); track b.id) { <option [value]="b.id" [selected]="b.id === f.banco">{{ b.nombre }}{{ b.numero ? ' · ' + b.numero : '' }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="formContab.set({ banco: f.banco, fecha: $any($event.target).value })" /></label>
+        </div>
+        <p class="cm-nota">Comprobante de egreso (CE): cada gasto a su cuenta, tercero y centro de costo; el banco paga el total y el disponible vuelve al fondo.</p>
+        <div class="cm-tabla-env">
+          <table class="fin-tabla cm-asiento">
+            <thead><tr><th>Cuenta</th><th>Tercero · detalle</th><th>CC</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+            <tbody>
+              @for (g of pv.lineas; track g.id) {
+                <tr><td class="fin-mono">{{ g.cuenta_gasto }}</td><td>{{ g.tercero ?? 'Custodio' }} · {{ g.concepto }}</td><td>{{ g.cc ?? detalle()?.cc ?? '—' }}</td>
+                  <td class="fin-cifra">{{ cifra(g.valor) }}</td><td></td></tr>
+              }
+              <tr><td class="fin-mono">{{ pv.banco?.cuenta_contable || '—' }}</td><td>{{ pv.banco?.nombre ?? 'Banco' }}</td><td></td><td></td><td class="fin-cifra">{{ cifra(pv.total) }}</td></tr>
+            </tbody>
+            <tfoot><tr><td colspan="3">Sumas</td><td class="fin-cifra">{{ cifra(pv.total) }}</td><td class="fin-cifra">{{ cifra(pv.total) }}</td></tr></tfoot>
+          </table>
+        </div>
+      </div>
+      <div class="cm-dlg__pie">
+        <span class="cm-flex"></span>
+        <button type="button" class="fin-btn" (click)="formContab.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="contabilizar()" [disabled]="!f.banco || trabajando()"><mat-icon>task_alt</mat-icon> Contabilizar {{ pesos(pv.total) }}</button>
+      </div>
+    </section>
+  }
+</div>

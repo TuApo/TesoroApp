@@ -1,0 +1,121 @@
+<section class="fin-card" aria-labelledby="re-prox-titulo">
+  <div class="fin-card__cab">
+    <h3 id="re-prox-titulo"><mat-icon>notifications_active</mat-icon> Próximos {{ dias }} días <span class="fin-chip">{{ proximos()?.length ?? 0 }}</span></h3>
+    <label class="fin-check"><input type="checkbox" [checked]="verTodos()" (change)="verTodos.set($any($event.target).checked)" /> Ver todos</label>
+  </div>
+  @if (errorProximos()) {
+    <div class="fin-aviso fin-aviso--error re-margen" role="alert"><mat-icon>error</mat-icon><span>{{ errorProximos() }}</span></div>
+  }
+  @if (!proximos()) {
+    <div class="re-margen"><div class="fin-esqueleto"></div></div>
+  } @else if (proximos()!.length) {
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Vence</th><th>Tarea</th><th class="re-oc-movil">Responsable</th><th>Estado</th><th class="re-oc-movil">Avisos</th></tr></thead>
+        <tbody>
+          @for (r of proximos(); track r.id) {
+            <tr class="re-fila" tabindex="0" (click)="abrirTarea.emit(r.id)" (keydown.enter)="abrirTarea.emit(r.id)">
+              <td class="re-vence"><strong>{{ fechaCorta(r.vence) }}</strong><small>{{ textoFaltan(r.faltan) }}</small></td>
+              <td>{{ r.nombre }}</td>
+              <td class="re-oc-movil">{{ r.asignado_nombre || textoRol(r.rol) }}</td>
+              <td><span [class]="chipEstadoTarea(r.estado)">{{ textoEstadoTarea(r.estado) }}</span></td>
+              <td class="re-oc-movil re-avisos">{{ textoAvisos(r.avisos) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <div class="fin-vacio"><mat-icon>notifications_none</mat-icon><p>{{ verTodos() ? 'Nada vence en los próximos ' + dias + ' días.' : 'Nada suyo vence en los próximos ' + dias + ' días.' }}</p></div>
+  }
+</section>
+
+<section class="fin-card" aria-labelledby="re-esc-titulo">
+  <div class="fin-card__cab">
+    <h3 id="re-esc-titulo"><mat-icon>trending_up</mat-icon> Tareas escaladas <span class="fin-chip">{{ escaladas().length }}</span>
+      @if (sinJefe()) { <span class="fin-chip fin-chip--danger">{{ sinJefe() }} sin jefe definido</span> }
+    </h3>
+  </div>
+  @if (errorEscalamiento()) {
+    <div class="fin-aviso fin-aviso--error re-margen" role="alert"><mat-icon>error</mat-icon><span>{{ errorEscalamiento() }}</span></div>
+  }
+  @if (!escalamiento() && !errorEscalamiento()) {
+    <div class="re-margen"><div class="fin-esqueleto"></div></div>
+  } @else if (escaladas().length) {
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Vence</th><th>Tarea</th><th>Escalada a</th><th class="re-oc-movil">Rol</th><th class="re-oc-movil">Responsable</th></tr></thead>
+        <tbody>
+          @for (e of escaladas(); track e.task_id + e.nivel) {
+            <tr class="re-fila" [class.re-fila--sinjefe]="e.motivo === 'SIN_JEFE_DEFINIDO'" tabindex="0" (click)="abrirTarea.emit(e.task_id)" (keydown.enter)="abrirTarea.emit(e.task_id)">
+              <td class="re-vence"><strong>{{ fechaCorta(e.vence) }}</strong><small [class.re-tarde]="e.nivel === 'VENCIDA'">{{ textoNivel(e.nivel) }}</small></td>
+              <td>{{ e.nombre }}</td>
+              <td>
+                @if (e.motivo === 'SIN_JEFE_DEFINIDO') { <span class="fin-chip fin-chip--danger"><mat-icon>person_off</mat-icon> Sin jefe definido</span> }
+                @else { {{ e.destino_nombre || e.destino_ref }} }
+              </td>
+              <td class="re-oc-movil">{{ textoRol(e.rol) }}</td>
+              <td class="re-oc-movil">{{ e.asignado_nombre || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (escalamiento()) {
+    <div class="fin-vacio"><mat-icon>task_alt</mat-icon><p>No hay tareas escaladas.</p></div>
+  }
+</section>
+
+@if (puedeEditar() && escalamiento()) {
+  <section class="fin-card" aria-labelledby="re-jefes-titulo">
+    <div class="fin-card__cab"><h3 id="re-jefes-titulo"><mat-icon>supervisor_account</mat-icon> Jefe por rol</h3></div>
+    <div class="fin-card__cuerpo re-jefes">
+      <p class="fin-ayuda">A quien avisa el calendario cuando una tarea de ese rol está a 2 días de vencer o ya venció. Sin jefe, la tarea queda marcada como «sin jefe definido».</p>
+      @if (errorJefe()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorJefe() }}</span></div>
+      }
+      @for (f of filasJefes(); track f.rol) {
+        <div class="re-jefe">
+          <label class="fin-campo">
+            <span>{{ textoRol(f.rol) }}</span>
+            <select #sel class="fin-select" [disabled]="guardandoRol() === f.rol" (change)="definirJefe(f.rol, sel, f.jefe?.jefe_ref ?? '')">
+              <option value="" [selected]="!f.jefe">Sin jefe definido</option>
+              @if (f.jefe && !enLista(f.jefe.jefe_ref)) {
+                <option [value]="f.jefe.jefe_ref" selected>{{ f.jefe.jefe_nombre || f.jefe.jefe_ref }}</option>
+              }
+              @for (a of asignables(); track a.usuario_ref) {
+                <option [value]="a.usuario_ref" [selected]="a.usuario_ref === f.jefe?.jefe_ref">{{ nombreDe(a) }}</option>
+              }
+            </select>
+          </label>
+          @if (f.jefe?.actualizado_por) { <small class="fin-ayuda">Definió {{ f.jefe!.actualizado_por }}, {{ fechaHora(f.jefe!.actualizado_en) }}</small> }
+        </div>
+      }
+    </div>
+  </section>
+}
+
+@if (puedeEditar() && asignables().length) {
+  <section class="fin-card" aria-labelledby="re-sup-titulo">
+    <div class="fin-card__cab"><h3 id="re-sup-titulo"><mat-icon>group_add</mat-icon> Suplentes</h3></div>
+    <div class="fin-card__cuerpo re-jefes">
+      <p class="fin-ayuda">Quien suple a otra persona ve como propias sus tareas. No hay reasignación automática por ausencia: el sistema no conoce las ausencias.</p>
+      @if (errorSuplente()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorSuplente() }}</span></div>
+      }
+      @for (p of asignables(); track p.usuario_ref) {
+        <label class="fin-campo re-jefe">
+          <span>{{ nombreDe(p) }} suple a</span>
+          <select #selS class="fin-select" [disabled]="guardandoSuplente() === p.usuario_ref" (change)="definirSuplente(p.usuario_ref, selS, p.suplente_de ?? '')">
+            <option value="" [selected]="!p.suplente_de">Nadie</option>
+            @for (t of asignables(); track t.usuario_ref) {
+              @if (t.usuario_ref !== p.usuario_ref) { <option [value]="t.usuario_ref" [selected]="t.usuario_ref === p.suplente_de">{{ nombreDe(t) }}</option> }
+            }
+          </select>
+        </label>
+      }
+    </div>
+  </section>
+}
+
+<app-fin-suscripcion-ics />

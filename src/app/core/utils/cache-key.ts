@@ -22,6 +22,16 @@ export function toCacheKey(url: string): string {
 }
 
 /**
+ * La búsqueda de candidatos pide `?tipo_doc=` con lo que tenga el selector (arranca en CC), que
+ * puede no ser el tipo real de la persona. Con red el backend lo resuelve reintentando sin filtro;
+ * sin red esa misma cédula tiene que salir de esta clave. Null si la URL no es de ese caso.
+ */
+export function claveCandidatoSinTipo(clave: string): string | null {
+  if (!/\/candidatos\/by-document\/[^/?]+\/\?/.test(clave) || !/[?&]tipo_doc=/.test(clave)) return null;
+  return clave.replace(/([?&])tipo_doc=[^&#]*&?/, '$1').replace(/[?&]$/, '');
+}
+
+/**
  * Reconstruye una URL absoluta para refrescar el cache. Para entradas nuevas
  * (path-only) prefija con el apiUrl actual; para entradas legacy (absolutas
  * cuyo host coincide con el actual) las devuelve tal cual.

@@ -1,0 +1,81 @@
+<app-pagina-parametrizacion titulo="Activación por temporal"
+  descripcion="Qué usa contratación para decidir los documentos de cada temporal: los perfiles de siempre (OFF), los de siempre comparando con la parametrización (SOMBRA) o solo la parametrización (ON)."
+  icono="toggle_on">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false">
+    <mat-tab label="Modo por temporal (OFF/SOMBRA/ON)">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-temporal-docs">
+            <mat-label>Temporal</mat-label>
+            <mat-select #selTemporalDocs [value]="temporalDocs()"
+                        (selectionChange)="cambiarTemporalDocs($event.value, selTemporalDocs)">
+              @for (t of temporales(); track t.temporal_key) {
+                @if (t.id != null) {
+                  <mat-option [value]="t.id">{{ t.nombre_display }}</mat-option>
+                }
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <div class="modo-docs">
+            <span class="modo-docs-label">Modo de documentos parametrizados</span>
+            <mat-button-toggle-group #grupoModoDocs="matButtonToggleGroup"
+                                     [value]="modoDocs()"
+                                     [disabled]="cambiandoModoDocs() || modoDocs() === null"
+                                     (change)="cambiarModoDocs($event.value, grupoModoDocs)"
+                                     aria-label="Modo de documentos parametrizados">
+              <mat-button-toggle value="OFF" [matTooltip]="'OFF: ' + modoDocsTxt.OFF">OFF</mat-button-toggle>
+              <mat-button-toggle value="SOMBRA" [matTooltip]="'SOMBRA: ' + modoDocsTxt.SOMBRA">SOMBRA</mat-button-toggle>
+              <mat-button-toggle value="ON" [matTooltip]="'ON: ' + modoDocsTxt.ON">ON</mat-button-toggle>
+            </mat-button-toggle-group>
+            @if (cambiandoModoDocs()) {
+              <mat-spinner diameter="16"></mat-spinner>
+            }
+            <!-- Visible además del tooltip: en táctil no hay hover. -->
+            @if (modoDocs(); as m) {
+              <span class="modo-docs-ayuda">Hoy en {{ m }}: {{ modoDocsTxt[m] }}</span>
+            }
+          </div>
+        </div>
+
+        @if (empresasDocsSinParametrizar().length) {
+          <div class="aviso aviso-warn">
+            <mat-icon>warning</mat-icon>
+            <div class="aviso-lista">
+              @for (e of empresasDocsSinParametrizar(); track e.empresa_vacante_id) {
+                <div>
+                  La empresa <strong>{{ e.empresaTxt }}</strong> no tiene documentos parametrizados:
+                  aplica un perfil o copia desde otra empresa.
+                </div>
+              }
+              @if (modoDocs() === 'ON') {
+                <div><strong>Con el modo ON, su contratación da error hasta que se parametricen.</strong></div>
+              }
+              <div>
+                <a [routerLink]="['/dashboard/parametrizacion/documentos/empresas']"
+                   [queryParams]="{ temporal: temporalDocs() }">Ir a Documentos por empresa</a>
+              </div>
+            </div>
+          </div>
+        } @else if (!cargandoEmpresasDocs() && empresasDocs().length) {
+          <div class="aviso aviso-info">
+            <mat-icon>task_alt</mat-icon>
+            <span>Las {{ empresasDocs().length }} empresa(s) de esta temporal tienen documentos parametrizados.</span>
+          </div>
+        }
+
+        <h3 class="act-subtitulo">Modo de cada temporal</h3>
+        <p class="tab-hint act-pie">Una temporal sin fila está en OFF.</p>
+        <app-standard-filter-table
+          [data]="filasModos()" [columnDefinitions]="colModos"
+          [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoModos()"
+          tableTitle="Modo de documentos por temporal" storageKey="param-docs-modos">
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

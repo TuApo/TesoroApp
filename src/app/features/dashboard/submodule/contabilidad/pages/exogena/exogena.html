@@ -1,0 +1,420 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">fact_check</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Información exógena</h1>
+      <p>Los formatos del año gravable armados desde el libro con la especificación de la DIAN (cargada como parámetro). Revise el resumen, corrija los hallazgos de los terceros,
+        guarde la versión y registre el envío.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <label class="ex-anio">
+        <span>Año gravable</span>
+        <select class="fin-select" [value]="anio()" (change)="ponerAnio($any($event.target).value)" aria-label="Año gravable">
+          @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+        </select>
+      </label>
+      <button type="button" class="fin-btn fin-btn--icono" (click)="recargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+
+  @if (errorFormatos()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorFormatos() }}</span></div> }
+
+  @if (!formato()) {
+    @if (obligacion(); as o) {
+      <div [class]="o['conclusion'] === 'OBLIGADA' ? 'fin-aviso fin-aviso--info' : 'fin-aviso fin-aviso--warn'" role="status">
+        <mat-icon>{{ o['conclusion'] === 'OBLIGADA' ? 'assignment_turned_in' : 'help' }}</mat-icon>
+        <span><strong>¿Obligada a reportar {{ anio() }}?</strong> {{ o['mensaje'] }}.
+          @for (c of o['criterios']; track $index) {
+            <small class="fin-mute"> · Num. {{ c['numeral'] }} ({{ c['anio'] }}): {{ c['numeral'] === '6' ? 'retenciones ' + pesos(c['retenciones_practicadas'])
+              : 'ingresos ' + pesos(c['ingresos_brutos']) + (c['umbral_pesos'] !== null ? ' frente a ' + pesos(c['umbral_pesos']) : ' (sin UVT)') }}</small>
+          }
+          @if (o['con_norma_pendiente']) { <span class="fin-chip fin-chip--warn">Norma o UVT pendientes de validación</span> }
+        </span>
+      </div>
+    }
+    <!-- ══ FORMATOS DEL AÑO ══════════════════════════════════════════════ -->
+    <section class="ex-formatos" aria-label="Formatos">
+      @if (cargandoFormatos() && !formatos().length) {
+        @for (i of [1, 2, 3, 4]; track i) { <div class="fin-card ex-formato ex-formato--esq"><div class="fin-esqueleto" style="width:40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:70%"></div></div> }
+      }
+      @for (f of formatos(); track f.formato) {
+        <article class="fin-card ex-formato" [class.ex-formato--pendiente]="!f.definido">
+          <header class="ex-formato__cab">
+            <span class="ex-formato__num fin-mono">{{ f.formato }}</span>
+            @if (f.definido) {
+              <span class="fin-chip fin-chip--ok"><mat-icon>verified</mat-icon> Definida{{ f.version_formato ? ' · v' + f.version_formato : '' }}</span>
+            } @else {
+              <span class="fin-chip fin-chip--warn"><mat-icon>pending</mat-icon> {{ f.estado === 'PENDIENTE_VALIDACION' ? 'Especificación pendiente' : 'Sin especificación' }}</span>
+            }
+          </header>
+          <h2>{{ nombreFormato(f) }}</h2>
+          @if (f.norma) { <p class="ex-formato__norma"><mat-icon>gavel</mat-icon> {{ f.norma }}</p> }
+          <div class="ex-formato__ultima">
+            @if (f.ultima; as u) {
+              <span [class]="chipVersion(u.estado)">v{{ u.version }} · {{ estadoVersion(u.estado).texto }}</span>
+              <span class="fin-mute">{{ u.filas }} fila(s) · {{ pesos(u.total) }} · {{ fecha(u.creado_en) }}</span>
+            } @else {
+              <span class="fin-mute">Sin versiones en {{ anio() }}</span>
+            }
+          </div>
+          <footer class="ex-formato__acciones">
+            @if (f.definido) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="abrir(f.formato)"><mat-icon>visibility</mat-icon> Ver</button>
+            } @else {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="irParametros(f.clave)"><mat-icon>upload_file</mat-icon> Cargar la especificación</button>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="abrir(f.formato)"><mat-icon>help_outline</mat-icon> Qué falta</button>
+            }
+          </footer>
+        </article>
+      }
+    </section>
+
+    @if (versiones().length) {
+      <section class="fin-card ex-seccion">
+        <div class="fin-card__cab"><h2><mat-icon>history</mat-icon> Versiones de {{ anio() }}</h2></div>
+        <app-tabla-estandar
+          id="fincore-exogena-versiones"
+          [titulo]="'Exógena ' + anio()"
+          modulo="Contabilidad"
+          entidad="versiones"
+          [datos]="versiones()"
+          [columnas]="columnasVersiones"
+          [filaId]="idVersion"
+          [filaClase]="claseVersion"
+          [seleccionable]="false"
+          [busqueda]="false"
+          textoDetalle="Abrir"
+          (filaClick)="abrirDeLista($event)">
+        </app-tabla-estandar>
+      </section>
+    }
+  } @else {
+    <!-- ══ UN FORMATO ═════════════════════════════════════════════════════ -->
+    <nav class="ex-barra">
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="volver()"><mat-icon>arrow_back</mat-icon> Formatos</button>
+      <div class="ex-barra__tit">
+        <strong><span class="fin-mono">{{ formato() }}</span> · {{ nombreFormato(info()) }} · {{ anio() }}</strong>
+        @if (mostrado(); as p) {
+          <span class="fin-chip fin-chip--info">{{ p.medida === 'SALDO' ? 'Saldos a 31 de diciembre' : 'Movimiento del año' }}</span>
+          @if (p.version_formato) { <span class="fin-chip">versión del formato {{ p.version_formato }}</span> }
+        }
+      </div>
+    </nav>
+
+    @if ((vista() === 'previa' && cargandoPrevia() && !previa()) || (vista() === 'version' && cargandoVersion() && !version())) {
+      <div class="fin-card ex-esq"><div class="fin-esqueleto" style="width:40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:70%"></div></div>
+    } @else if (pendiente() && !previa() && vista() === 'previa') {
+      <!-- Especificación pendiente: qué falta y cómo se carga -->
+      <section class="fin-card ex-pendiente">
+        <div class="ex-pendiente__cab">
+          <mat-icon>pending_actions</mat-icon>
+          <div>
+            <h2>Falta la especificación del formato {{ formato() }} para {{ anio() }}</h2>
+            <p>{{ errorPrevia()?.mensaje ?? 'La definición del formato está pendiente de validación.' }}</p>
+          </div>
+        </div>
+        <div class="ex-pendiente__cuerpo">
+          <div class="ex-pendiente__texto">
+            <p>El formato se arma con el parámetro <button type="button" class="fin-enlace fin-mono" (click)="verParametro(info()?.clave ?? 'exogena.' + formato() + '.definicion')">{{ info()?.clave ?? 'exogena.' + formato() + '.definicion' }}</button>,
+              vigente para el año gravable. Mientras esté <strong>pendiente de validación</strong> no se calcula nada: así no se reporta con una especificación supuesta.</p>
+            <ol>
+              <li>Consiga la resolución DIAN de información exógena del año y las especificaciones técnicas del formato{{ info()?.norma ? ' (' + info()!.norma + ')' : '' }}.</li>
+              <li>Traslade a la definición las <strong>columnas</strong> del formato, los <strong>códigos de concepto</strong> con las cuentas del PUC que alimentan cada columna,
+                y el <strong>umbral y el tercero genérico de cuantías menores</strong>. Todo eso sale de la resolución del año; Contabilidad no lo supone.</li>
+              <li>Cárguela como nueva versión del parámetro, con su norma, y valídela (otra persona). Al quedar vigente, aquí aparecen la previa y los hallazgos. El XML sale de la plantilla del formato, cuando esté validada.</li>
+            </ol>
+            <div class="ex-pendiente__botones">
+              <button type="button" class="fin-btn fin-btn--primario" (click)="irParametros(info()?.clave ?? 'exogena.' + formato() + '.definicion')"><mat-icon>upload_file</mat-icon> Cargar la especificación</button>
+              <button type="button" class="fin-btn" (click)="verParametro(info()?.clave ?? 'exogena.' + formato() + '.definicion')"><mat-icon>visibility</mat-icon> Ver el parámetro</button>
+            </div>
+          </div>
+          <div class="ex-estructura">
+            <div class="ex-estructura__cab">
+              <strong>Estructura esperada de la definición</strong>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="copiarEstructura()"><mat-icon>content_copy</mat-icon> Copiar</button>
+            </div>
+            <pre class="ex-pre">{{ estructura }}</pre>
+            <dl class="ex-glosario">
+              <div><dt>medida</dt><dd>MOVIMIENTO suma el año; SALDO toma el saldo al cierre (cuentas por cobrar o por pagar).</dd></div>
+              <div><dt>columnas.&lt;col&gt;</dt><dd>Prefijos del PUC que la alimentan y el lado (DEBITO o CREDITO); <span class="fin-mono">solo_lado</span> ignora el lado contrario.</dd></div>
+              <div><dt>cuantia_menor</dt><dd>Por debajo del umbral, los terceros se agrupan en una fila con el tercero genérico que indique la DIAN.</dd></div>
+              <div><dt>XML</dt><dd>No va en la definición: lo genera la plantilla del formato. Las columnas deben llamarse como los atributos de valor del XML (por ejemplo <span class="fin-mono">pago</span>, <span class="fin-mono">retp</span>).</dd></div>
+            </dl>
+          </div>
+        </div>
+      </section>
+    } @else if (errorPrevia(); as e) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="ex-hueco">{{ e.mensaje }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargarPrevia()">Reintentar</button></div>
+    }
+
+    @if (mostrado(); as p) {
+      <!-- Qué se está mirando: la previa o una versión guardada (solo lectura) -->
+      @if (soloLectura()) {
+        @let v = version()!;
+        <div class="fin-aviso fin-aviso--info ex-version-aviso">
+          <mat-icon>inventory_2</mat-icon>
+          <span class="ex-hueco"><strong>Versión {{ v.version }}</strong> <span [class]="chipVersion(v.estado)">{{ estadoVersion(v.estado).texto }}</span>
+            · guardada por {{ v.creado_por || '—' }} el {{ fechaHora(v.creado_en) }}{{ v.numero_envio ? ' · envío ' + v.numero_envio : '' }} · solo lectura: es lo que se guardó, no lo recalculado.
+            @if (sinMeta()) { <br><small>Versión anterior a que se guardara su estructura: columnas y resumen salen de la definición vigente.</small> }</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="cerrarVersion()"><mat-icon>visibility</mat-icon> Ver la previa</button>
+        </div>
+        @if (cambioLibro(); as c) {
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>sync_problem</mat-icon>
+            <span class="ex-hueco">El libro cambió desde que se guardó esta versión: la previa da {{ c.filas }} fila(s) por {{ pesos(c.total) }}.
+              @if (!presentada()) { Guarde una versión nueva antes de enviar. }</span>
+          </div>
+        }
+      }
+      <!-- KPI -->
+      <section class="ex-kpis" aria-label="Totales">
+        <div class="fin-card fin-kpi ex-kpi"><span class="fin-kpi__nombre">Filas <mat-icon>table_rows</mat-icon></span>
+          <span class="fin-kpi__valor">{{ p.filas.length }}</span><span class="fin-kpi__pie">{{ p.resumen.length }} concepto(s){{ menores().length ? ' · ' + menores().length + ' de cuantías menores' : '' }}</span></div>
+        <div class="fin-card fin-kpi ex-kpi"><span class="fin-kpi__nombre">Terceros <mat-icon>groups</mat-icon></span>
+          <span class="fin-kpi__valor">{{ p.terceros }}</span><span class="fin-kpi__pie">reportados</span></div>
+        <div class="fin-card fin-kpi ex-kpi"><span class="fin-kpi__nombre">Total <mat-icon>functions</mat-icon></span>
+          <span class="fin-kpi__valor">{{ pesos(p.total) }}</span><span class="fin-kpi__pie">suma de las columnas · {{ p.medida === 'SALDO' ? 'saldos al cierre' : 'movimiento del año' }}</span></div>
+        <div class="fin-card fin-kpi ex-kpi" [class.ex-kpi--warn]="p.hallazgos.length > 0" role="button" tabindex="0" (click)="soloHallazgos.set(true)" (keydown.enter)="soloHallazgos.set(true)">
+          <span class="fin-kpi__nombre">Hallazgos <mat-icon>rule</mat-icon></span>
+          <span class="fin-kpi__valor">{{ p.hallazgos.length }}</span><span class="fin-kpi__pie">{{ conHallazgos() }} fila(s) por revisar</span></div>
+      </section>
+
+      <div class="ex-tablero">
+        <div class="ex-col">
+          <!-- Ciclo -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>linear_scale</mat-icon> Ciclo</h2>
+              @if (presentada()) { <span class="fin-chip fin-chip--ok">Presentado</span> } @else if (borrador()) { <span class="fin-chip fin-chip--warn">Borrador</span> }
+            </div>
+            <div class="fin-card__cuerpo">
+              <ol class="ex-pasos">
+                <li class="hecho"><span class="ex-pasos__punto"><mat-icon>check</mat-icon></span><div><strong>Previa</strong><small>calculada ahora desde el libro</small></div></li>
+                <li [class.hecho]="!!borrador() || !!presentada()"><span class="ex-pasos__punto"><mat-icon>{{ borrador() || presentada() ? 'check' : 'radio_button_unchecked' }}</mat-icon></span>
+                  <div><strong>Versión guardada</strong>
+                    @if (borrador(); as b) { <small>v{{ b.version }} · {{ b.creado_por }} · {{ fechaHora(b.creado_en) }}</small> }
+                    @else if (presentada(); as pr) { <small>v{{ pr.version }} · {{ fechaHora(pr.creado_en) }}</small> }
+                    @else { <small>sellada con hash</small> }
+                  </div></li>
+                <li [class.hecho]="!!presentada()"><span class="ex-pasos__punto"><mat-icon>{{ presentada() ? 'check' : 'radio_button_unchecked' }}</mat-icon></span>
+                  <div><strong>Presentado</strong>
+                    @if (presentada(); as pr) { <small>envío <span class="fin-mono">{{ pr.numero_envio }}</span> · {{ fechaHora(pr.presentado_en) }}</small> }
+                    @else { <small>con el número del envío a la DIAN</small> }
+                  </div></li>
+              </ol>
+              @if (cambioDesdeVersion() && !soloLectura()) {
+                <div class="fin-aviso fin-aviso--warn"><mat-icon>sync_problem</mat-icon><span>El libro cambió desde la versión {{ borrador()!.version }}: guarde otra antes de enviar.</span></div>
+              }
+              <div class="ex-acciones">
+                @if (presentada()) {
+                  @if (borrador(); as b) {
+                    <p class="fin-ayuda">Corrección en curso (v{{ b.version }}): su XML va como reemplazo.</p>
+                    <button finEscritura type="button" class="fin-btn fin-btn--exito" (click)="registrarEnvio(b)" [disabled]="!!ocupado() || cambioDesdeVersion()"><mat-icon>send</mat-icon> Registrar envío</button>
+                    @if (cambioDesdeVersion()) { <button finEscritura type="button" class="fin-btn" (click)="prepararCorreccion()" [disabled]="!!ocupado()"><mat-icon>save</mat-icon> Guardar otra corrección</button> }
+                    <button finEscritura type="button" class="fin-btn fin-btn--fantasma" (click)="descartarBorrador(b)" [disabled]="!!ocupado()"><mat-icon>delete_sweep</mat-icon> Descartar la corrección</button>
+                  } @else {
+                    <p class="fin-ayuda">El formato de {{ anio() }} ya se presentó.</p>
+                    <button finEscritura type="button" class="fin-btn" (click)="prepararCorreccion()" [disabled]="!!ocupado()"><mat-icon>edit_note</mat-icon> Preparar corrección</button>
+                    <button finEscritura type="button" class="fin-btn fin-btn--fantasma" (click)="revertirEnvio(presentada()!)" [disabled]="!!ocupado()"
+                            matTooltip="Si el envío se registró por error: la versión vuelve a borrador"><mat-icon>undo</mat-icon> Revertir el registro del envío</button>
+                  }
+                } @else {
+                  <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="guardarVersion()" [disabled]="!!ocupado()">
+                    <mat-icon>{{ ocupado() === 'guardar' ? 'hourglass_top' : 'save' }}</mat-icon> Guardar versión</button>
+                  @if (borrador(); as b) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--exito" (click)="registrarEnvio(b)" [disabled]="!!ocupado() || cambioDesdeVersion()"
+                            [matTooltip]="cambioDesdeVersion() ? 'Guarde primero la versión con lo actual' : ''">
+                      <mat-icon>send</mat-icon> Registrar envío</button>
+                  }
+                }
+              </div>
+            </div>
+          </section>
+
+        </div>
+        <div class="ex-col">          <!-- Hallazgos por tipo -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>rule</mat-icon> Hallazgos</h2>
+              @if (p.hallazgos.length) { <button type="button" class="fin-enlace ex-enlace" (click)="soloHallazgos.set(true)">Filtrar filas</button> }
+            </div>
+            <div class="fin-card__cuerpo ex-grupos">
+              @for (g of grupos(); track g.codigo) {
+                <details class="ex-grupo" [open]="p.hallazgos.length <= 8">
+                  <summary>
+                    <mat-icon>{{ g.info.icono }}</mat-icon>
+                    <strong>{{ g.info.titulo }}</strong>
+                    <span class="fin-chip fin-chip--warn">{{ g.items.length }}</span>
+                  </summary>
+                  @if (g.info.ayuda) { <p class="fin-ayuda">{{ g.info.ayuda }}</p> }
+                  <ul>
+                    @for (h of g.items.slice(0, 30); track $index) {
+                      <li>
+                        @if (h.party_id) { <button type="button" class="fin-enlace" (click)="tercero(h.party_id)">{{ terceroDe(h) }}</button> }
+                        <span>{{ h.mensaje }}</span>
+                        @if (h.nivel === 'AVISO') { <small class="fin-chip">Aviso</small> }
+                        @if (h.concepto) { <small class="fin-mono fin-mute">{{ h.concepto }}</small> }
+                      </li>
+                    }
+                  </ul>
+                  @if (g.items.length > 30) { <p class="fin-ayuda">… y {{ g.items.length - 30 }} más: use «Solo con hallazgos» en la tabla.</p> }
+                </details>
+              } @empty {
+                <p class="ex-ok"><mat-icon>task_alt</mat-icon> Sin hallazgos: los terceros tienen DV, dirección, municipio y nombres completos.</p>
+              }
+            </div>
+          </section>
+
+        </div>
+        <div class="ex-col">          <!-- Versiones del formato -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>history</mat-icon> Versiones</h2></div>
+            <div class="fin-card__cuerpo ex-versiones">
+              @for (v of versionesFormato(); track v.id) {
+                <div class="ex-version" [class.ex-version--gris]="v.estado === 'REEMPLAZADO'" [class.ex-version--abierta]="soloLectura() && version()?.id === v.id">
+                  <strong>v{{ v.version }}</strong>
+                  <span [class]="chipVersion(v.estado)">{{ estadoVersion(v.estado).texto }}</span>
+                  <span class="fin-cifra">{{ pesos(v.total) }}</span>
+                  <small class="fin-mute">{{ v.filas }} fila(s) · {{ v.hallazgos }} hallazgo(s) · {{ fecha(v.creado_en) }}{{ v.numero_envio ? ' · envío ' + v.numero_envio : '' }}</small>
+                  <span class="ex-version__btn">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirVersion(v.id)" matTooltip="Abrir esta versión (solo lectura)" aria-label="Abrir versión"><mat-icon>visibility</mat-icon></button>
+                  </span>
+                </div>
+              } @empty {
+                <p class="fin-ayuda">Aún no hay versiones de este formato en {{ anio() }}.</p>
+              }
+            </div>
+          </section>
+
+          <!-- Parámetros usados -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>tune</mat-icon> Parámetros usados</h2></div>
+            <ul class="ex-params">
+              @for (pu of p.parametros; track pu.clave) {
+                <li>
+                  <button type="button" class="fin-enlace fin-mono" (click)="verParametro(pu.clave)">{{ pu.clave }}</button>
+                  <span [class]="pu.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ pu.estado === 'VIGENTE' ? 'Vigente' : pu.estado }}</span>
+                  @if (pu.norma) { <small class="fin-mute">{{ pu.norma }}</small> }
+                </li>
+              }
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="ex-principal">
+          <!-- Resumen por concepto -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>summarize</mat-icon> Resumen por concepto</h2><span class="fin-mute ex-nota">Clic en un concepto: filtra las filas</span></div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla ex-resumen">
+                <thead>
+                  <tr>
+                    <th>Concepto</th><th class="fin-cifra">Filas</th>
+                    @for (c of p.columnas; track c.codigo) { <th class="fin-cifra">{{ c.nombre }}</th> }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of p.resumen; track r.concepto) {
+                    <tr class="ex-fila-clic" [class.fin-fila--sel]="filtroConcepto() === r.concepto" (click)="filtrarConcepto(r.concepto)" tabindex="0" (keydown.enter)="filtrarConcepto(r.concepto)">
+                      <td><span class="ex-concepto"><strong class="fin-mono">{{ r.concepto }}</strong><small>{{ r.nombre }}</small></span></td>
+                      <td class="fin-cifra">{{ r.filas }}</td>
+                      @for (c of p.columnas; track c.codigo) { <td class="fin-cifra">{{ cifra(r.totales[c.codigo] ?? 0) }}</td> }
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total</td><td class="fin-cifra">{{ p.filas.length }}</td>
+                    @for (c of p.columnas; track c.codigo) { <td class="fin-cifra">{{ cifra(totalColumna(c.codigo)) }}</td> }
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+
+          <!-- Filas -->
+          <section class="fin-card ex-seccion">
+            <div class="fin-card__cab ex-filtros">
+              <h2><mat-icon>table_view</mat-icon> Filas del formato</h2>
+              <div class="ex-filtros__ctl">
+                <select class="fin-select" [value]="filtroConcepto()" (change)="filtroConcepto.set($any($event.target).value)" aria-label="Concepto">
+                  <option value="">Todos los conceptos</option>
+                  @for (r of p.resumen; track r.concepto) { <option [value]="r.concepto" [selected]="r.concepto === filtroConcepto()">{{ r.concepto }} · {{ r.nombre }}</option> }
+                </select>
+                <label class="fin-check"><input type="checkbox" [checked]="soloHallazgos()" (change)="soloHallazgos.set($any($event.target).checked)" /> Solo con hallazgos</label>
+              </div>
+            </div>
+            <app-tabla-estandar
+              id="fincore-exogena-filas"
+              [titulo]="'Exógena ' + p.formato + ' ' + p.anio"
+              modulo="Contabilidad"
+              entidad="filas"
+              [datos]="filasVisibles()"
+              [columnas]="columnasTabla()"
+              [filaId]="idFila"
+              [filaClase]="claseFila"
+              [pie]="pieFilas"
+              [seleccionable]="false"
+              [filasPorPagina]="50"
+              busqueda="Buscar tercero o documento…"
+              [vacio]="soloHallazgos() || filtroConcepto() ? 'Ninguna fila con esos filtros.' : 'El formato no tiene filas en el año.'">
+              <ng-template tablaCelda="concepto" let-f>
+                <button type="button" class="fin-enlace fin-mono" (click)="filtrarConcepto(f.concepto)" [matTooltip]="f.concepto_nombre ?? ''">{{ f.concepto }}</button>
+              </ng-template>
+              <ng-template tablaCelda="tercero" let-f>
+                <span class="ex-tercero">
+                  @if (f.cuantia_menor) {
+                    <strong>{{ nombreTercero(f.tercero) }}</strong>
+                    <small><span class="fin-chip fin-chip--info ex-chip-mini">Cuantías menores</span>
+                      {{ f.terceros_agrupados ? f.terceros_agrupados + ' tercero(s) agrupados' : '' }} · {{ documento(f.tercero) }}</small>
+                  } @else if (f.tercero?.party_id) {
+                    <button type="button" class="fin-enlace" (click)="tercero(f.tercero.party_id)" [matTooltip]="'Ficha de ' + nombreTercero(f.tercero)">{{ nombreTercero(f.tercero) }}</button>
+                    <small>{{ documento(f.tercero) }}{{ f.tercero.municipio ? ' · ' + f.tercero.departamento + f.tercero.municipio : '' }}</small>
+                  } @else {
+                    <span class="ex-sin-tercero"><mat-icon>person_off</mat-icon> Sin tercero</span>
+                  }
+                </span>
+              </ng-template>
+              <ng-template tablaCelda="hallazgos" let-f>
+                @if (f._hallazgos.length) {
+                  <span class="fin-chip fin-chip--warn" [matTooltip]="textoHallazgos(f)">
+                    <mat-icon>warning</mat-icon> {{ f._hallazgos.length }}</span>
+                } @else { <span class="fin-mute">—</span> }
+              </ng-template>
+            </app-tabla-estandar>
+          </section>
+
+          <!-- XML: solo por la plantilla del formato -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>code</mat-icon> XML para la DIAN</h2>
+              @if (previa()?.plantilla_xml; as px) { <span [class]="px.usable ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ px.usable ? 'Plantilla vigente' : 'Plantilla pendiente' }}</span> }
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (previa()?.plantilla_xml; as px) {
+                @if (!px.usable) { <p class="fin-ayuda">El XML sale de la plantilla {{ px.codigo }}, que no está lista: {{ px.motivo }}. Mientras tanto use la hoja de trabajo con el prevalidador de la DIAN.</p> }
+              }
+              @if (soloLectura() && version(); as v) {
+                <div class="ex-botones">
+                  <button type="button" class="fin-btn" (click)="vistaPreviaXml(v)" [disabled]="!!ocupado() || soloLecturaEmpresa()"
+                          [matTooltip]="soloLecturaEmpresa() ? 'Su rol en esta empresa es de solo lectura: la vista previa con datos la pide quien prepara la exógena'
+                            : 'El XML con los datos de esta versión, marcado como vista previa. Queda constancia de quién lo vio'">
+                    <mat-icon>{{ ocupado() === 'vista' ? 'hourglass_top' : 'preview' }}</mat-icon> Vista previa con datos</button>
+                </div>
+                @if (v.estado === 'BORRADOR' && previa()?.plantilla_xml?.usable) {
+                  <div class="ex-botones">
+                    <label class="fin-campo"><span>Consecutivo del MUISCA</span><input class="fin-input fin-mono" inputmode="numeric" [value]="numEnvio()" (input)="numEnvio.set($any($event.target).value)" aria-label="Consecutivo de envío" /></label>
+                    <span class="fin-mute">{{ conceptoEnvio() === 2 ? 'Reemplazo: corrige lo presentado' : 'Inserción: primer envío' }}</span>
+                    <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="generarXml(v)" [disabled]="!!ocupado()"><mat-icon>{{ ocupado() === 'xml' ? 'hourglass_top' : 'data_object' }}</mat-icon> Generar XML</button>
+                  </div>
+                }
+                @for (a of archivos(); track a['nombre'] + a['estado'] + a['creado_en']) {
+                  <div class="ex-version" [class.ex-version--gris]="a['estado'] !== 'VIGENTE'">
+                    <span class="fin-mono">{{ a['nombre'] }}</span><small class="fin-mute">{{ a['registros'] }} registro(s) · {{ a['estado'] }}</small>
+                    @if (a['estado'] === 'VIGENTE') { <span class="ex-version__btn"><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="descargarArchivo(v, a)" matTooltip="Descargar" aria-label="Descargar XML"><mat-icon>download</mat-icon></button></span> }
+                  </div>
+                } @empty { <p class="fin-ayuda">Esta versión no tiene archivos XML.</p> }
+              } @else { <p class="fin-ayuda">Los archivos se generan sobre una versión guardada: ábrala desde la lista de versiones.</p> }
+            </div>
+          </section>
+      </div>
+    }
+  }
+</div>

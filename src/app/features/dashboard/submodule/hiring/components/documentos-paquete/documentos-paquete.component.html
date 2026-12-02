@@ -216,10 +216,14 @@
 
         <ul class="dp-lista">
           @for (d of r.items; track d.typeId ?? d.titulo) {
+            <!-- Los que firma el trabajador: rojo hasta que los firma (correo u oficina),
+                 verde cuando ya están firmados para este contrato (23-nov-2026). -->
+            @let fd = firmaDe(d);
             <!-- Se puede soltar un archivo encima de cada documento: es el gesto
                  natural cuando se tienen los PDF en una carpeta al lado. El
                  botón sigue ahí para quien prefiera el diálogo. -->
             <li class="dp-item" [class.dp-item-listo]="d.listo"
+                [class.dp-item-falta-firma]="fd?.firmado === false"
                 [class.dp-item-extra]="!d.delPaquete"
                 [class.dp-item-ocupado]="subiendo() === d.titulo"
                 [class.dp-item-soltar]="arrastrando() === d.titulo"
@@ -255,6 +259,12 @@
                 </span>
               </span>
 
+              @if (fd) {
+                <span class="dp-item-firma" [class.dp-item-firma-ok]="fd.firmado" [matTooltip]="fd.texto">
+                  <mat-icon>{{ fd.firmado ? 'verified' : 'draw' }}</mat-icon>{{ fd.firmado ? 'Firmado' : 'Falta firma' }}
+                </span>
+              }
+
               @if (!d.typeId) {
                 <span class="dp-item-nota"
                       matTooltip="Todavía no tiene tipo en gestión documental: no se puede subir desde aquí">
@@ -265,10 +275,17 @@
               } @else {
                 @if (esDiligenciable(d)) {
                   <button type="button" class="dp-accion"
-                          [matTooltip]="d.bloqueado ? d.bloqueado : (requiereFirma(d) ? 'Diligenciar lo que falta (se consolida cuando el trabajador lo firma)' : 'Generar y diligenciar lo que falta')"
+                          [matTooltip]="d.bloqueado ? d.bloqueado : editableDe(d) ? 'Editar datos (ya firmado: se re-consolida con la misma firma y queda en el historial)' : (requiereFirma(d) ? 'Diligenciar lo que falta (se consolida cuando el trabajador lo firma)' : 'Generar y diligenciar lo que falta')"
                           [disabled]="!!d.bloqueado"
                           (click)="diligenciar(d)">
                     <mat-icon>edit_document</mat-icon>
+                  </button>
+                }
+                @if (versionesDe(d); as n) {
+                  <button type="button" class="dp-accion"
+                          [matTooltip]="'Historial: quién cambió qué (versión ' + n + ')'"
+                          (click)="verHistorial(d)">
+                    <mat-icon>history</mat-icon>
                   </button>
                 }
                 @if (puedeFirmar(d)) {
@@ -310,8 +327,8 @@
          "Requiere firma del empleado" se le envían al correo; al aceptar, se consolidan en el
          expediente. Siempre habilitado: si no hay nada que firmar, al pulsar se explica por qué. -->
     @let ef = estadoFirma();
-    <section class="dp-firma" [class.dp-firma-ok]="ef?.ultima?.estado === 'FIRMADA'">
-      <mat-icon class="dp-firma-icon">{{ ef?.ultima?.estado === 'FIRMADA' ? 'verified' : 'draw' }}</mat-icon>
+    <section class="dp-firma" [class.dp-firma-ok]="firmaCompleta(ef)">
+      <mat-icon class="dp-firma-icon">{{ firmaCompleta(ef) ? 'verified' : 'draw' }}</mat-icon>
       <div class="dp-firma-txt">
         <strong>Firma del candidato</strong>
         <span>{{ ef ? firmaTexto(ef) : 'Consultando los documentos que requieren firma…' }}</span>

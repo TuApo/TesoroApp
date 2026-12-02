@@ -1,0 +1,82 @@
+@if (errorTablero()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorTablero() }}</span></div> }
+
+<section class="fin-card ci-lista" [class.ci-atenuado]="cargando()">
+  <div class="ci-lista__cab">
+    <h3><mat-icon>checklist</mat-icon> Verificaciones del período 13 de {{ anio() }}</h3>
+    <span class="ci-flex"></span>
+    <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Actualizar</button>
+  </div>
+  @for (v of verificaciones(); track v['codigo']) {
+    <div [class]="'ci-verif ci-verif--' + v['estado'].toLowerCase()">
+      <mat-icon class="ci-verif__ico" [attr.aria-label]="textoVerif(v['estado'])">{{ icono(v['estado']) }}</mat-icon>
+      <div class="ci-verif__txt"><strong>{{ v['titulo'] }}</strong>@if (v['detalle']) { <span>{{ v['detalle'] }}</span> }</div>
+      <span [class]="'ci-verif__estado ci-verif__estado--' + v['estado'].toLowerCase()">{{ textoVerif(v['estado']) }}</span>
+      @if (v['ruta']) {
+        <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--primario]="v['estado'] === 'BLOQUEA'" [class.fin-btn--fantasma]="v['estado'] === 'OK'" (click)="resolver(v)">
+          {{ v['estado'] === 'OK' ? 'Ver' : 'Resolver' }} <mat-icon>arrow_forward</mat-icon></button>
+      }
+    </div>
+  } @empty {
+    @if (cargando()) { <div class="ci-grupo"><div class="fin-esqueleto" style="height:80px;margin:12px 16px"></div></div> }
+  }
+</section>
+
+<section class="fin-card es-seccion" aria-label="Previa del cierre anual">
+  <h2><mat-icon>preview</mat-icon> Previa del cierre anual <span class="es-hueco"></span>
+    @if (previa(); as p) { <span class="fin-mute">{{ fecha(p['fecha']) }} · tipo {{ p['tipo_comprobante'] }} · período {{ p['periodo'] }}</span> }</h2>
+
+  @if (errorPrevia()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:12px 14px"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div> }
+
+  @if (previa(); as p) {
+    <div class="es-kpis" style="padding:0 14px">
+      <div class="fin-card es-kpi"><span>Resultado</span><strong [class.fin-neg]="p['resultado'] < 0">{{ pesos(p['resultado']) }}</strong><small>{{ p['resultado'] < 0 ? 'Pérdida' : 'Utilidad' }}</small></div>
+      <div class="fin-card es-kpi"><span>Líneas</span><strong>{{ lineas().length }}</strong></div>
+      <div class="fin-card es-kpi"><span>Impuesto de renta</span><strong>{{ p['impuesto_registrado'] ? 'Registrado' : 'Sin registrar' }}</strong></div>
+    </div>
+
+    @if (p['cierre_existente']; as id) {
+      <div class="fin-aviso fin-aviso--info" style="margin:0 14px 10px"><mat-icon>lock</mat-icon>
+        <span>El año ya tiene su cierre. <a class="fin-enlace" [routerLink]="['/dashboard/contabilidad/comprobantes', id]">Ver el comprobante</a></span></div>
+    }
+
+    @if (errores().length) {
+      <ul class="es-hallazgos">
+        @for (h of errores(); track $index) { <li><mat-icon>block</mat-icon><span><b class="es-mono">{{ h['codigo'] }}</b>@if (h['linea']) { · línea {{ h['linea'] }} } · {{ h['mensaje'] }}</span></li> }
+      </ul>
+    }
+
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Cuenta</th><th>Descripción</th><th>CC</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+        <tbody>
+          @for (l of lineas(); track $index) {
+            <tr><td class="es-mono">{{ l['cuenta'] }}</td><td>{{ l['descripcion'] }}</td><td>{{ l['cc'] }}</td><td class="fin-cifra">{{ cifra(l['debito'], true) }}</td><td class="fin-cifra">{{ cifra(l['credito'], true) }}</td></tr>
+          } @empty { <tr><td colspan="5"><div class="fin-vacio">No hay saldos que cerrar en {{ anio() }}.</div></td></tr> }
+        </tbody>
+        @if (lineas().length) {
+          <tfoot><tr><th colspan="3">Totales</th><th class="fin-cifra">{{ cifra(totalDebito()) }}</th><th class="fin-cifra">{{ cifra(totalCredito()) }}</th></tr></tfoot>
+        }
+      </table>
+    </div>
+
+    @if (pideConstancia() && !p['cierre_existente']) {
+      <div class="fin-aviso fin-aviso--warn" style="margin:12px 14px 0"><mat-icon>gpp_maybe</mat-icon>
+        <span>El año no tiene impuesto de renta registrado. Contabilidad no lo calcula: regístrelo antes del cierre o deje constancia de que no aplica.</span></div>
+      <div class="es-formulario">
+        <label class="fin-check"><input type="checkbox" [checked]="constancia()" [disabled]="soloLectura()" (change)="constancia.set($any($event.target).checked)" /> Dejo constancia de que no aplica impuesto</label>
+        @if (constancia()) {
+          <label style="grid-column:1 / -1">Motivo (queda en la bitácora)
+            <textarea class="fin-textarea" rows="2" [value]="motivo()" (input)="motivo.set($any($event.target).value)"></textarea></label>
+        }
+      </div>
+    }
+
+    <div class="es-acciones">
+      <span [matTooltip]="bloqueo() ?? ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="!!bloqueo() || generando()">
+          <mat-icon>{{ generando() ? 'sync' : 'event_available' }}</mat-icon> Generar cierre anual</button>
+      </span>
+      @if (bloqueo() && !p['cierre_existente']) { <span class="fin-mute">{{ bloqueo() }}</span> }
+    </div>
+  }
+</section>

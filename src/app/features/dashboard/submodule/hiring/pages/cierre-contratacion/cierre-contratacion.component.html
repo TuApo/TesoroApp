@@ -1,0 +1,288 @@
+<div class="cc">
+
+  <!-- Encabezado -->
+  <header class="cc-header">
+    <div class="cc-header__texto">
+      <h1 class="cc-titulo">Cierre de contratación</h1>
+      <p class="cc-subtitulo">Revisa que cada persona contratada en el día tenga sus documentos y cierra la oficina.</p>
+    </div>
+  </header>
+
+  <!-- Qué se cierra: oficina y día -->
+  <section class="cc-filtros" aria-label="Oficina y día del cierre">
+    @if (puedeElegirOficina()) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cc-campo cc-campo--oficina">
+        <mat-label>Oficina</mat-label>
+        <mat-select [value]="oficina()" (selectionChange)="elegir($event.value, fecha())">
+          @for (o of oficinas(); track o) {
+            <mat-option [value]="o">{{ o }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    } @else {
+      <div class="cc-oficina-fija" matTooltip="Solo puedes cerrar la oficina a la que estás asignado">
+        <mat-icon>storefront</mat-icon>
+        <span class="cc-oficina-fija__texto">
+          <span class="cc-oficina-fija__label">Oficina</span>
+          <b>{{ oficina() || 'Sin oficina asignada' }}</b>
+        </span>
+      </div>
+    }
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="cc-campo cc-campo--fecha">
+      <mat-label>Día</mat-label>
+      <input matInput readonly [matDatepicker]="calendario" [value]="fechaDate()" [max]="hoyDate"
+             (dateChange)="elegirFecha($event.value)" (click)="calendario.open()">
+      <mat-datepicker-toggle matIconSuffix [for]="calendario"></mat-datepicker-toggle>
+      <mat-datepicker #calendario [dateClass]="claseDiaCalendario"></mat-datepicker>
+    </mat-form-field>
+
+    <button mat-icon-button type="button" class="cc-recargar" (click)="cargar()" [disabled]="!oficina() || cargando()"
+            matTooltip="Volver a verificar los documentos" aria-label="Volver a verificar">
+      <mat-icon [class.cc-girando]="cargando()">refresh</mat-icon>
+    </button>
+  </section>
+
+  <!-- Días anteriores sin cerrar -->
+  @if (pendientes().length) {
+    <section class="cc-pendientes" role="alert">
+      <mat-icon>event_busy</mat-icon>
+      <div class="cc-pendientes__texto">
+        <b>{{ pendientes().length === 1 ? 'Hay 1 día sin cerrar' : 'Hay ' + pendientes().length + ' días sin cerrar' }}</b>
+        <span>Tuvieron contratos y nadie los cerró. Elige uno para revisarlo:</span>
+      </div>
+      <div class="cc-pendientes__dias">
+        @for (d of pendientes(); track d.fecha + d.oficina) {
+          <button type="button" class="cc-pendiente" (click)="irAPendiente(d)"
+                  [class.cc-pendiente--activo]="d.fecha === fecha() && d.oficina === oficina()">
+            {{ fechaCorta(d.fecha) }} · {{ d.oficina }} <span class="cc-pendiente__n">{{ d.contratados }}</span>
+          </button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Estado del día: lo primero que se lee -->
+  @switch (fase()) {
+    @case ('sin-oficina') {
+      <section class="cc-vacio">
+        <mat-icon>storefront</mat-icon>
+        <h2>Elige la oficina que vas a cerrar</h2>
+        <p>Verás a cada persona contratada en el día y qué documento le falta.</p>
+      </section>
+    }
+    @case ('cargando') {
+      <section class="cc-vacio">
+        <mat-icon class="cc-girando">progress_activity</mat-icon>
+        <h2>Verificando los documentos…</h2>
+        <p>Revisando examen médico, documento de identidad, ARL, antecedentes y firmas de cada contratado del {{ fechaCorta(fecha()) }}.</p>
+      </section>
+    }
+    @case ('error') {
+      <section class="cc-vacio cc-vacio--error">
+        <mat-icon>cloud_off</mat-icon>
+        <h2>No se pudieron verificar los documentos</h2>
+        <p>{{ error() }}</p>
+        <button mat-flat-button color="primary" type="button" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+      </section>
+    }
+    @case ('sin-contratos') {
+      <section class="cc-vacio">
+        <mat-icon>event_available</mat-icon>
+        <h2>Sin contratos ese día</h2>
+        <p>El sistema no registra personas contratadas el {{ fechaCorta(fecha()) }} en {{ oficina() }}. No hay nada que cerrar.</p>
+      </section>
+    }
+    @default {
+      @if (requisitos(); as r) {
+        <section class="cc-estado" [attr.data-fase]="fase()">
+          <div class="cc-estado__icono">
+            <mat-icon>
+              @switch (fase()) {
+                @case ('cerrado') { {{ r.cierre?.forzado ? 'gpp_maybe' : 'task_alt' }} }
+                @case ('listo') { verified }
+                @case ('faltan') { pending_actions }
+                @default { info }
+              }
+            </mat-icon>
+          </div>
+          <div class="cc-estado__cuerpo">
+            <p class="cc-estado__dia">{{ fechaCorta(r.fecha) }} · {{ r.oficina }}</p>
+            <h2 class="cc-estado__titulo">
+              @switch (fase()) {
+                @case ('cerrado') { {{ r.cierre?.forzado ? 'Cerrado con faltantes' : 'Día cerrado' }} }
+                @case ('listo') { Todo listo para cerrar }
+                @case ('faltan') { {{ r.con_faltantes === 1 ? 'A 1 persona le falta documentación' : 'A ' + r.con_faltantes + ' personas les falta documentación' }} }
+                @default { Solo como referencia }
+              }
+            </h2>
+            <p class="cc-estado__detalle">
+              @switch (fase()) {
+                @case ('cerrado') {
+                  Lo cerró {{ r.cierre?.cerrado_por || '—' }} el {{ fechaHora(r.cierre?.cerrado_at ?? null) }}.
+                  Puedes volver a descargar el paquete o volver a cerrar si algo cambió.
+                }
+                @case ('listo') { Las {{ r.total }} personas contratadas tienen todo. Cierra y descarga el paquete. }
+                @case ('faltan') { Ábrelas en el Proceso de Contratación, carga lo que falta y vuelve aquí: la lista se actualiza sola al volver. }
+                @default { El cierre con documentos completos se exige desde los contratos del {{ fechaCorta(r.exigir_desde) }}. }
+              }
+            </p>
+            <div class="cc-avance" role="progressbar" [attr.aria-valuenow]="avance()" aria-valuemin="0" aria-valuemax="100"
+                 [attr.aria-label]="r.completos + ' de ' + r.total + ' completos'">
+              <div class="cc-avance__barra"><span [style.width.%]="avance()"></span></div>
+              <span class="cc-avance__texto"><b>{{ r.completos }}</b> de {{ r.total }} completos</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Requisitos: un chip por documento; al tocarlo filtra a quien le falta -->
+        <section class="cc-requisitos" aria-label="Documentos que pide el cierre">
+          @for (q of requisitosChips(); track q.id) {
+            <button type="button" class="cc-req" [class.cc-req--mal]="q.faltan > 0" [class.cc-req--activo]="filtroRequisito() === q.id"
+                    [disabled]="q.faltan === 0" (click)="ponerRequisito(q.id)"
+                    [matTooltip]="q.faltan ? 'Ver a quién le falta' : 'Todos lo tienen'">
+              <mat-icon class="cc-req__icono">{{ q.icono }}</mat-icon>
+              <span class="cc-req__texto">
+                <span class="cc-req__nombre">{{ q.texto }}</span>
+                <span class="cc-req__valor">
+                  @if (q.faltan === 0) { <mat-icon class="cc-req__ok">check_circle</mat-icon> Todos }
+                  @else { Faltan <b>{{ q.faltan }}</b> }
+                </span>
+              </span>
+            </button>
+          }
+        </section>
+
+        <!-- Personas -->
+        <section class="cc-personas">
+          <app-tabla-estandar
+            id="contratacion-cierre-personas"
+            titulo="Cierre de contratación"
+            modulo="Selección y Contratación"
+            [datos]="filasVisibles()"
+            [columnas]="columnas"
+            [filaId]="idPersona"
+            [filaClase]="clasePersona"
+            [cargando]="cargando()"
+            [filasPorPagina]="50"
+            [seleccionable]="false"
+            [ayuda]="false"
+            textoDetalle="Abrir"
+            vacio="Nadie con ese filtro."
+            (filaClick)="abrirEnProceso($event)">
+
+            <div tablaHerramientas class="cc-segmento" role="group" aria-label="Filtrar personas">
+              <button type="button" [class.activo]="filtroEstado() === 'todos'" (click)="ponerEstado('todos')">
+                Todos <span>{{ r.total }}</span>
+              </button>
+              <button type="button" [class.activo]="filtroEstado() === 'faltan'" (click)="ponerEstado('faltan')">
+                Les falta <span>{{ r.con_faltantes }}</span>
+              </button>
+              <button type="button" [class.activo]="filtroEstado() === 'completos'" (click)="ponerEstado('completos')">
+                Completos <span>{{ r.completos }}</span>
+              </button>
+              @if (filtroRequisito()) {
+                <button type="button" class="cc-segmento__quitar" (click)="quitarFiltros()" matTooltip="Quitar filtro">
+                  <mat-icon>filter_alt_off</mat-icon>
+                </button>
+              }
+            </div>
+
+            <ng-template tablaCelda="nombre" let-p>
+              <a class="cc-enlace" href="javascript:void(0)" (click)="abrirEnProceso(p); $event.stopPropagation()"
+                 matTooltip="Abrir en el Proceso de Contratación para cargar lo que falta">{{ p.nombre }}</a>
+            </ng-template>
+            <ng-template tablaCelda="examen" let-p><ng-container *ngTemplateOutlet="celdaReq; context: { $implicit: p, req: 'examen' }"></ng-container></ng-template>
+            <ng-template tablaCelda="identidad" let-p><ng-container *ngTemplateOutlet="celdaReq; context: { $implicit: p, req: 'identidad' }"></ng-container></ng-template>
+            <ng-template tablaCelda="arl" let-p><ng-container *ngTemplateOutlet="celdaReq; context: { $implicit: p, req: 'arl' }"></ng-container></ng-template>
+            <ng-template tablaCelda="antecedentes" let-p><ng-container *ngTemplateOutlet="celdaReq; context: { $implicit: p, req: 'antecedentes' }"></ng-container></ng-template>
+            <ng-template tablaCelda="firmas" let-p><ng-container *ngTemplateOutlet="celdaReq; context: { $implicit: p, req: 'firmas' }"></ng-container></ng-template>
+          </app-tabla-estandar>
+
+          <!-- Una sola celda para los cinco requisitos: «Falta» lleva al Proceso, «Sí» abre el PDF. -->
+          <ng-template #celdaReq let-p let-req="req">
+            @let c = celda(p, req);
+            @if (c.texto === '—') {
+              <span class="cc-doc cc-doc--nada" [matTooltip]="c.ayuda">—</span>
+            } @else if (c.ok && c.docs.length > 1) {
+              <button type="button" class="cc-doc cc-doc--ok" [matMenuTriggerFor]="menuDocs" (click)="$event.stopPropagation()"
+                      [matTooltip]="c.ayuda + ' · ver documentos'">
+                <mat-icon>{{ c.icono }}</mat-icon> {{ c.texto }}
+              </button>
+              <mat-menu #menuDocs="matMenu">
+                @for (d of c.docs; track d.id) {
+                  <button mat-menu-item type="button" (click)="abrirDoc(d.id)"><mat-icon>picture_as_pdf</mat-icon> {{ d.nombre }}</button>
+                }
+              </mat-menu>
+            } @else {
+              <button type="button" class="cc-doc" [class.cc-doc--ok]="c.tono === 'ok'" [class.cc-doc--falta]="c.tono === 'mal'"
+                      [class.cc-doc--aviso]="c.tono === 'aviso'" [class.cc-doc--fijo]="c.ok && !c.docs.length"
+                      (click)="tocarCelda(p, req); $event.stopPropagation()"
+                      [matTooltip]="c.ok ? (c.docs.length ? c.ayuda + ' · ver el PDF' : c.ayuda) : c.ayuda + ' · cargar en el Proceso'">
+                <mat-icon>{{ c.icono }}</mat-icon> {{ c.texto }}
+              </button>
+            }
+          </ng-template>
+        </section>
+
+        <!-- Cierre forzado (solo ADMIN) -->
+        @if (puedeForzar()) {
+          <section class="cc-forzar" [class.cc-forzar--abierto]="forzar()">
+            <mat-checkbox color="warn" [checked]="forzar()" (change)="forzar.set($event.checked)">
+              Cerrar con faltantes (solo ADMIN o GERENCIA)
+            </mat-checkbox>
+            @if (forzar()) {
+              <mat-form-field appearance="outline" class="cc-justificacion">
+                <mat-label>¿Por qué no se pudo completar la documentación?</mat-label>
+                <textarea matInput rows="3" [value]="justificacion()" (input)="justificacion.set($any($event.target).value)"></textarea>
+                <mat-hint>{{ justificacion().trim().length }} / {{ minJustificacion() }} caracteres mínimo</mat-hint>
+              </mat-form-field>
+              <div class="cc-evidencias">
+                <input #evidenciaInput type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png,.webp" (change)="onEvidencias($event)">
+                <button mat-stroked-button type="button" (click)="evidenciaInput.click()" [disabled]="evidencias().length >= maxEvidencias()">
+                  <mat-icon>attach_file</mat-icon> Adjuntar evidencias
+                </button>
+                <span class="cc-nota">Opcional · hasta {{ maxEvidencias() }} archivos (PDF o imagen, 10 MB cada uno)</span>
+              </div>
+              @if (evidencias().length) {
+                <div class="cc-chips">
+                  @for (f of evidencias(); track f.name + $index; let i = $index) {
+                    <span class="cc-chip">
+                      {{ f.name }}
+                      <button mat-icon-button type="button" (click)="quitarEvidencia(i)" aria-label="Quitar evidencia"><mat-icon>close</mat-icon></button>
+                    </span>
+                  }
+                </div>
+              }
+            }
+          </section>
+        }
+
+        <!-- Barra de acción: siempre a la vista -->
+        <footer class="cc-accion">
+          <p class="cc-accion__motivo">
+            @if (motivoBloqueo(); as m) {
+              <mat-icon>lock</mat-icon> {{ m }}
+            } @else if (r.cierre) {
+              <mat-icon>task_alt</mat-icon> Cerrado. Si algo cambió, puedes volver a cerrar.
+            } @else {
+              <mat-icon>lock_open</mat-icon> Al cerrar se descarga el paquete del día.
+            }
+          </p>
+          <div class="cc-accion__botones">
+            @if (r.cierre) {
+              <button mat-stroked-button type="button" (click)="descargarPaquete()" [disabled]="armandoPaquete() || cerrando()">
+                <mat-icon>folder_zip</mat-icon> {{ armandoPaquete() ? 'Armando…' : 'Descargar paquete' }}
+              </button>
+            }
+            <button mat-flat-button color="primary" type="button" (click)="cerrar()"
+                    [disabled]="cerrando() || armandoPaquete() || cargando() || (!!motivoBloqueo() && r.con_faltantes === 0)">
+              <mat-icon>{{ r.cierre ? 'restart_alt' : 'done_all' }}</mat-icon>
+              {{ cerrando() ? 'Cerrando…' : (r.cierre ? 'Volver a cerrar' : 'Cerrar contratación') }}
+            </button>
+          </div>
+        </footer>
+      }
+    }
+  }
+</div>

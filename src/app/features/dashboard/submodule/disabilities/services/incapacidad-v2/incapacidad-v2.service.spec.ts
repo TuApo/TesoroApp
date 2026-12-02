@@ -369,7 +369,47 @@ describe('IncapacidadV2Service', () => {
         `${API}/contratacion/datosIncapacidadContratacion/1005%20851`,
       );
       expect(req.request.method).toBe('GET');
+      // Sin ficha ni tipo no viaja ningun parametro: el endpoint se comporta como siempre.
+      expect(req.request.params.keys()).toEqual([]);
       req.flush({});
+    });
+
+    it('datosContratacion manda la ficha elegida (candidato_id) y el tipo canonico (INC-2)', () => {
+      servicio.datosContratacion('1005851', { candidatoId: 4321, tipo: 'P.P.T' }).subscribe();
+      const req = http.expectOne(
+        (r) => r.url === `${API}/contratacion/datosIncapacidadContratacion/1005851`,
+      );
+      expect(req.request.params.get('candidato_id')).toBe('4321');
+      // El tipo SIEMPRE viaja canonico: "P.P.T" -> "PPT".
+      expect(req.request.params.get('tipo')).toBe('PPT');
+      req.flush({});
+    });
+
+    it('datosContratacion no manda una ficha invalida ni un tipo que no se reconoce (INC-2)', () => {
+      const casos: { candidatoId?: number | null; tipo?: string | null }[] = [
+        { candidatoId: null, tipo: null },
+        { candidatoId: 0, tipo: '' },
+        { candidatoId: -7, tipo: 'CONT.' },
+        { candidatoId: Number.NaN, tipo: 'NIT' },
+        { candidatoId: 12.5 },
+        {},
+      ];
+      for (const opciones of casos) {
+        servicio.datosContratacion('1005851', opciones).subscribe();
+        const req = http.expectOne(
+          (r) => r.url === `${API}/contratacion/datosIncapacidadContratacion/1005851`,
+        );
+        expect(req.request.params.keys()).withContext(JSON.stringify(opciones)).toEqual([]);
+        req.flush({});
+      }
+      // Solo el tipo (modo edicion: no hay ficha, pero la incapacidad guarda su tipo).
+      servicio.datosContratacion('1005851', { tipo: 'cc' }).subscribe();
+      const soloTipo = http.expectOne(
+        (r) => r.url === `${API}/contratacion/datosIncapacidadContratacion/1005851`,
+      );
+      expect(soloTipo.request.params.keys()).toEqual(['tipo']);
+      expect(soloTipo.request.params.get('tipo')).toBe('CC');
+      soloTipo.flush({});
     });
 
     it('buscarCodigosDiagnostico usa el endpoint CIE-10 con limit por defecto', () => {
@@ -482,6 +522,34 @@ describe('IncapacidadV2Service', () => {
       const req = http.expectOne(`${BASE}/55/soportes/REGISTRO_NACIDO_VIVO`);
       expect(req.request.method).toBe('DELETE');
       req.flush(null, { status: 204, statusText: 'No Content' });
+    });
+  });
+
+  describe('crearExport', () => {
+    it('sin opciones el cuerpo queda como antes (tipo + filtros, sin la clave opciones)', () => {
+      servicio.crearExport('ZIP_SOPORTES', { desde: '2026-10-01' }).subscribe();
+      const req = http.expectOne(`${BASE}/exports`);
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({ tipo: 'ZIP_SOPORTES', filtros: { desde: '2026-10-01' } });
+      expect('opciones' in req.request.body).toBeFalse();
+      req.flush({});
+    });
+
+    it('ZIP_SEVENET manda las opciones (semana, carpeta base, solo plano) junto a los filtros', () => {
+      servicio
+        .crearExport(
+          'ZIP_SEVENET',
+          { desde: '2026-09-28', hasta: '2026-10-04' },
+          { semanaSevenet: 41, carpetaBase: 'C:\\SEVENET\\', soloPlano: true },
+        )
+        .subscribe();
+      const req = http.expectOne(`${BASE}/exports`);
+      expect(req.request.body).toEqual({
+        tipo: 'ZIP_SEVENET',
+        filtros: { desde: '2026-09-28', hasta: '2026-10-04' },
+        opciones: { semanaSevenet: 41, carpetaBase: 'C:\\SEVENET\\', soloPlano: true },
+      });
+      req.flush({});
     });
   });
 

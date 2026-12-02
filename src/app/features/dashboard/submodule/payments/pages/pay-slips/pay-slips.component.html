@@ -1,6 +1,15 @@
-<input type="file" id="fileInput" (change)="cargarExcel($event)" accept=".xlsx, .xls" style="display: none;">
-<input type="file" id="fileInputEmails" (change)="cargarCorreosMasivos($event)" accept=".xlsx, .xls"
-  style="display: none;">
+<!--
+  OCULTOS a propósito (coordinador, 12-nov; VERIFICACION-DESPRENDIBLES.md). El código sigue en el .ts para
+  volver a mostrarlos cuando se decida:
+  - «Cargar desprendibles de pago»: la carga web choca con el sincronizador del escritorio (inserta con ids que
+    el sincronizador usa para traer las filas del escritorio y lo detiene). Se cargan en el escritorio; el
+    servidor responderá 409 DESPRENDIBLES_DESDE_ESCRITORIO.
+  - «Descargar plantilla correos» y «Cambiar masivamente los correos»: ms-hr no tiene
+    POST /contratacion/candidatos/emails/bulk-update (404: no funcionaba). Crearlo cambia correos de candidatos
+    en contratación: lo decide el usuario.
+  Antes: <input type="file" id="fileInput" (change)="cargarExcel($event)">
+         <input type="file" id="fileInputEmails" (change)="cargarCorreosMasivos($event)">
+-->
 
   <mat-card class="premium-card">
     <mat-card-header class="card-header-premium">
@@ -14,31 +23,19 @@
         </div>
       </div>
 
-      <button mat-icon-button class="header-menu-btn" [matMenuTriggerFor]="accionesMenu"
-        matTooltip="Más acciones" aria-label="Más acciones">
-        <mat-icon>more_vert</mat-icon>
-      </button>
-      <mat-menu #accionesMenu="matMenu" xPosition="before">
-        @if (puedeGestionarDesprendibles) {
+      <!-- Solo queda «Descargar plantilla desprendibles» (y para los mismos correos de nómina): ver el comentario de arriba. -->
+      @if (puedeGestionarDesprendibles) {
+        <button mat-icon-button class="header-menu-btn" [matMenuTriggerFor]="accionesMenu"
+          matTooltip="Más acciones" aria-label="Más acciones">
+          <mat-icon>more_vert</mat-icon>
+        </button>
+        <mat-menu #accionesMenu="matMenu" xPosition="before">
           <button mat-menu-item (click)="descargarPlantillaDesprendibles()">
             <mat-icon>download</mat-icon>
             <span>Descargar plantilla desprendibles</span>
           </button>
-          <button mat-menu-item (click)="triggerFileInput('desprendibles')">
-            <mat-icon>upload_file</mat-icon>
-            <span>Cargar desprendibles de pago</span>
-          </button>
-          <mat-divider></mat-divider>
-        }
-        <button mat-menu-item (click)="descargarPlantillaCorreos()">
-          <mat-icon>download</mat-icon>
-          <span>Descargar plantilla correos</span>
-        </button>
-        <button mat-menu-item (click)="triggerFileInput('correos')">
-          <mat-icon>mark_email_read</mat-icon>
-          <span>Cambiar masivamente los correos</span>
-        </button>
-      </mat-menu>
+        </mat-menu>
+      }
     </mat-card-header>
     <mat-card-content class="card-content">
 

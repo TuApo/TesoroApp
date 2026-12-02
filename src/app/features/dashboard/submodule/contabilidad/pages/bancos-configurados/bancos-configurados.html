@@ -1,0 +1,488 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>settings_input_component</mat-icon> Operación · Tesorería</div>
+      <h1>Bancos configurados</h1>
+      <p>Cómo se conecta cada cuenta con su banco: por archivo o por API, con qué plantilla, qué exige el banco y qué falta pedirle.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/lotes-banco"><mat-icon>outbox</mat-icon> Lotes en el banco</a>
+      <a class="fin-btn" routerLink="/dashboard/contabilidad/extractos-bancarios"><mat-icon>upload_file</mat-icon> Carga de extractos</a>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ── Pestañas ───────────────────────────────────────────────────── -->
+  <div class="bk-pestanas" role="tablist" aria-label="Configuración de bancos">
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'cuentas'" [attr.aria-selected]="pestana() === 'cuentas'" (click)="irA('cuentas')">
+      <mat-icon>account_balance</mat-icon> Cuentas <span class="bk-pestana__n">{{ cuentas().length }}</span></button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'inscripciones'" [attr.aria-selected]="pestana() === 'inscripciones'" (click)="irA('inscripciones')">
+      <mat-icon>how_to_reg</mat-icon> Inscripciones de cuentas destino</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'consentimientos'" [attr.aria-selected]="pestana() === 'consentimientos'" (click)="irA('consentimientos')">
+      <mat-icon>verified_user</mat-icon> Consentimientos</button>
+    <button type="button" role="tab" class="bk-pestana" [class.activa]="pestana() === 'plantillas'" [attr.aria-selected]="pestana() === 'plantillas'" (click)="irA('plantillas')">
+      <mat-icon>description</mat-icon> Plantillas bancarias
+      @if (conteoPlant().pendientes) { <span class="bk-pestana__n bk-pestana__n--warn">{{ conteoPlant().pendientes }}</span> }</button>
+  </div>
+
+  <!-- ══ Cuentas y conectores ════════════════════════════════════════ -->
+  @if (pestana() === 'cuentas') {
+    @if (cargando() && !cuentas().length) {
+      <div class="bc-cuentas">@for (i of [1, 2]; track i) { <div class="fin-card bc-esq"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div> }</div>
+    } @else if (!cuentas().length && !error()) {
+      <section class="fin-card fin-vacio">
+        <mat-icon>account_balance</mat-icon>
+        <h3>Aún no hay cuentas bancarias</h3>
+        <p>Regístrelas en Tesorería y bancos: aquí se configura cómo se conecta cada una.</p>
+        <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/tesoreria"><mat-icon>account_balance</mat-icon> Ir a Tesorería y bancos</a>
+      </section>
+    } @else {
+      <section class="bc-cuentas" aria-label="Cuentas bancarias y su conector">
+        @for (c of cuentas(); track c.id) {
+          @let caps = leerCapacidades(c.capacidades);
+          <article class="fin-card bc-cuenta" [class.bc-cuenta--inactiva]="!si(c.activa)">
+            <header class="bc-cuenta__cab">
+              <div class="bk-flex">
+                <strong class="bc-cuenta__banco"><mat-icon>account_balance</mat-icon> {{ c.banco_nombre || c.banco_codigo }}</strong>
+                <span class="fin-mute">{{ tipoCuenta(c.tipo) }} <span class="fin-mono">{{ c.numero }}</span> · {{ c.moneda }} ·
+                  <button type="button" class="fin-enlace fin-mono" (click)="verCuentaContable(c.cuenta_contable)">{{ c.cuenta_contable }}</button></span>
+              </div>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="abrirForm(c)" matTooltip="Solo un administrador puede cambiarlo"><mat-icon>tune</mat-icon> Cambiar conector</button>
+            </header>
+            <div class="bk-fila">
+              @if (c.modo === 'API') { <span class="fin-chip fin-chip--violeta"><mat-icon>cloud_sync</mat-icon> API</span> }
+              @else { <span class="fin-chip"><mat-icon>description</mat-icon> Archivo</span> }
+              @if (!si(c.configurada)) { <span class="fin-chip fin-chip--warn" matTooltip="Usa el valor por defecto: archivo genérico">Sin configurar</span> }
+              @if (!si(c.activa)) { <span class="fin-chip">Inactiva</span> }
+              @if (c.lotes_en_curso > 0) { <span class="fin-chip fin-chip--info">{{ c.lotes_en_curso }} lote(s) en curso</span> }
+            </div>
+            <dl class="bc-datos">
+              <div><dt>Proveedor</dt><dd>{{ c.proveedor || '—' }}</dd></div>
+              <div><dt>Plantilla</dt><dd class="fin-mono">{{ c.plantilla_codigo || 'La genérica' }}</dd></div>
+              <div><dt>Formato asignado por el banco</dt><dd>{{ c.formato_asignado || '—' }}</dd></div>
+              <div><dt>Exige inscripción</dt><dd>
+                @if (si(c.exige_inscripcion)) { <button type="button" class="fin-enlace" (click)="verInscripciones(c)">Sí · ver inscripciones</button> } @else { No }</dd></div>
+              <div><dt>Tipos de documento</dt><dd>{{ c.tipos_documento?.length ? c.tipos_documento?.join(', ') : 'Todos' }}</dd></div>
+              <div><dt>Requiere consentimiento</dt><dd>{{ si(c.requiere_consentimiento) ? 'Sí' : 'No' }}</dd></div>
+              <div class="bc-datos__todo"><dt>Credencial (solo la referencia)</dt><dd class="fin-mono">{{ c.secreto_ref || 'Sin credencial' }}</dd></div>
+            </dl>
+            <div class="bc-bloque">
+              <span class="bc-bloque__t">Capacidades</span>
+              <div class="bk-fila">
+                @for (k of capacidadesInfo; track k.clave) {
+                  <span class="fin-chip" [class.fin-chip--ok]="caps[k.clave]" [class.bc-no]="!caps[k.clave]"><mat-icon>{{ caps[k.clave] ? 'check' : 'remove' }}</mat-icon> {{ k.nombre }}</span>
+                }
+              </div>
+              @if (caps.descripcion) { <span class="fin-ayuda">{{ caps.descripcion }}</span> }
+            </div>
+            <div class="bc-bloque">
+              <span class="bc-bloque__t">Plantillas de este banco</span>
+              <div class="bk-fila">
+                @for (p of c.plantillas; track p.codigo) {
+                  <span [class]="chipPlantilla(p.estado, si(p.definida))" [matTooltip]="(p.formato || '') + (p.version ? ' · v' + p.version : '') + (p.fuente ? ' · ' + p.fuente : '')">{{ p.nombre }}</span>
+                } @empty { <span class="fin-mute">Ninguna para este banco</span> }
+              </div>
+            </div>
+          </article>
+        }
+      </section>
+    }
+  }
+
+  <!-- ══ Inscripciones ═══════════════════════════════════════════════ -->
+  @if (pestana() === 'inscripciones') {
+    <section class="fin-card">
+      <div class="fin-card__cab bc-cab">
+        <h2><mat-icon>how_to_reg</mat-icon> Cuentas destino inscritas en el banco</h2>
+        <div class="bk-fila">
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="recargarIns()" [disabled]="cargandoIns() || !cuentaIns()" matTooltip="Actualizar" aria-label="Actualizar las inscripciones"><mat-icon>refresh</mat-icon></button>
+          <button type="button" class="fin-btn" (click)="abrirFormIns('ARCHIVO')" [disabled]="!cuentaIns()" matTooltip="Arma el archivo para subirlo al banco, con la plantilla de ese banco">
+            <mat-icon>description</mat-icon> Generar archivo de inscripción{{ marcadasIns().size ? ' (' + marcadasIns().size + ')' : '' }}</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="abrirFormIns('REGISTRAR')" [disabled]="!cuentaIns()"><mat-icon>add_task</mat-icon> Registrar lo que dijo el banco{{ marcadasIns().size ? ' (' + marcadasIns().size + ')' : '' }}</button>
+        </div>
+      </div>
+      <div class="fin-card__cuerpo bc-filtros">
+        <label class="fin-campo bc-f-cuenta"><span>Cuenta propia</span>
+          <select class="fin-select" [value]="cuentaIns()" (change)="elegirCuentaIns($any($event.target).value)">
+            @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === cuentaIns()">{{ textoCuenta(c) }}{{ si(c.exige_inscripcion) ? ' · exige inscripción' : '' }}</option> }
+          </select></label>
+        <label class="fin-campo"><span>Estado</span>
+          <select class="fin-select" [value]="filtroIns()" (change)="filtroIns.set($any($event.target).value)">
+            <option value="">Todos ({{ inscripciones().length }})</option>
+            @for (e of codigosInscripcion; track e) { <option [value]="e">{{ estadosInscripcion[e].nombre }} ({{ conteoIns()[e] }})</option> }
+          </select></label>
+        <div class="bk-buscar"><mat-icon>search</mat-icon>
+          <input class="fin-input" type="search" placeholder="Tercero, documento, cuenta, constancia" [value]="textoIns()" (input)="textoIns.set($any($event.target).value)" aria-label="Buscar inscripciones" /></div>
+      </div>
+      @if (cuentaInsActual(); as c) {
+        @if (!si(c.exige_inscripcion)) {
+          <div class="fin-aviso fin-aviso--info bc-aviso"><mat-icon>info</mat-icon>
+            <span>El conector de esta cuenta no exige inscripción: lo que registre aquí queda como constancia, pero no frena ningún pago.</span></div>
+        }
+      }
+      @if (archivoIns(); as ar) {
+        <div class="fin-aviso fin-aviso--ok bc-aviso" role="status"><mat-icon>task_alt</mat-icon>
+          <div class="bk-flex"><b>{{ ar.nombre }}</b> descargado con {{ ar.cuentas }} cuenta(s). Súbalo al banco; quedan pendientes hasta que usted registre lo que el banco responda.
+            @if (ar.sha256) { <span class="bk-sub bc-sha">sha256 <span class="fin-mono">{{ ar.sha256 }}</span></span> }</div>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="archivoIns.set(null)" aria-label="Cerrar el aviso"><mat-icon>close</mat-icon></button></div>
+      }
+      @if (errorIns()) { <div class="fin-aviso fin-aviso--error bc-aviso" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorIns() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="recargarIns()">Reintentar</button></div> }
+      <div class="fin-tabla-envoltura bk-tabla">
+        <table class="fin-tabla">
+          <thead>
+            <tr>
+              <th><input type="checkbox" class="bk-chk" aria-label="Marcar todas las visibles" [checked]="inscripcionesVisibles().length > 0 && marcadasIns().size >= inscripcionesVisibles().length"
+                         (change)="marcarTodasIns($any($event.target).checked)" /></th>
+              <th>Tercero</th><th>Banco destino</th><th>Cuenta</th><th>Estado</th><th>Constancia</th><th>Motivo</th><th>Registró</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (cargandoIns() && !inscripciones().length) {
+              @for (i of [1, 2, 3]; track i) { <tr><td colspan="8"><div class="fin-esqueleto"></div></td></tr> }
+            }
+            @for (i of inscripcionesVisibles(); track i.id) {
+              <tr>
+                <td><input type="checkbox" class="bk-chk" [checked]="marcadasIns().has(i.party_bank_account_id)" (change)="marcarIns(i.party_bank_account_id, $any($event.target).checked)"
+                           [attr.aria-label]="'Marcar la cuenta de ' + (i.tercero || '')" /></td>
+                <td>{{ i.tercero || '—' }}<span class="bk-sub fin-mono">{{ i.tipo_documento }} {{ i.documento }}</span></td>
+                <td>{{ i.banco_nombre || i.banco_codigo }}</td>
+                <td class="bk-nowrap">{{ tipoCuenta(i.tipo) }} <span class="fin-mono">{{ i.numero }}</span></td>
+                <td><span [class]="chipInscripcion(i.estado)">{{ textoInscripcion(i.estado) }}</span></td>
+                <td class="fin-mono">{{ i.lote_ref || '' }}</td>
+                <td>{{ i.motivo || '' }}</td>
+                <td class="bk-nowrap">{{ i.registrado_por || '—' }}<span class="bk-sub">{{ momento(i.registrado_en) }}</span></td>
+              </tr>
+            } @empty {
+              @if (!cargandoIns()) {
+                <tr><td colspan="8"><div class="fin-vacio"><mat-icon>how_to_reg</mat-icon>
+                  <h3>{{ inscripciones().length ? 'Nada con estos filtros' : 'Aún no hay inscripciones en esta cuenta' }}</h3>
+                  @if (!inscripciones().length) { <p>Registre aquí las cuentas destino que pidió inscribir al banco y lo que el banco respondió.</p> }
+                </div></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Consentimientos ═════════════════════════════════════════════ -->
+  @if (pestana() === 'consentimientos') {
+    <section class="fin-card">
+      <div class="fin-card__cab bc-cab">
+        <h2><mat-icon>verified_user</mat-icon> Consentimientos del titular</h2>
+        <div class="bk-fila">
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarConsentimientos()" [disabled]="cargandoCons()" matTooltip="Actualizar" aria-label="Actualizar los consentimientos"><mat-icon>refresh</mat-icon></button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="abrirFormCons()"><mat-icon>add</mat-icon> Solicitar consentimiento</button>
+        </div>
+      </div>
+      <div class="fin-card__cuerpo fin-ayuda">Sin un consentimiento vigente, con el alcance pedido y a favor de ese proveedor, una cuenta que lo requiera no opera por API.
+        Otorgarlo es de un administrador, con la constancia; revocar tiene efecto inmediato.</div>
+      @if (errorCons()) { <div class="fin-aviso fin-aviso--error bc-aviso" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorCons() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargarConsentimientos()">Reintentar</button></div> }
+      <div class="fin-tabla-envoltura bk-tabla">
+        <table class="fin-tabla">
+          <thead><tr><th>Entidad</th><th>Cuenta</th><th>Proveedor que recibe</th><th>Alcances</th><th>Finalidad</th><th>Estado</th><th>Vigencia</th><th>Evidencia</th><th></th></tr></thead>
+          <tbody>
+            @if (cargandoCons() && consentimientos() === null) {
+              @for (i of [1, 2]; track i) { <tr><td colspan="9"><div class="fin-esqueleto"></div></td></tr> }
+            }
+            @for (c of consentimientos() ?? []; track c.id) {
+              <tr>
+                <td>{{ c.entidad_nombre || c.entidad_codigo }}<span class="bk-sub fin-mono">{{ c.entidad_codigo }}</span></td>
+                <td class="bk-nowrap">@if (c.bank_account_id) { {{ c.banco_nombre }} <span class="fin-mono">{{ c.cuenta_numero }}</span> } @else { <span class="fin-mute">Toda la entidad</span> }</td>
+                <td class="fin-mono">{{ c.receptor }}</td>
+                <td><div class="bk-fila bc-alcances">@for (a of c.alcances; track a) { <span class="fin-chip">{{ nombreAlcance(a) }}</span> }</div></td>
+                <td>{{ c.finalidad || '' }}</td>
+                <td><span [class]="chipConsentimiento(c.estado_efectivo)">{{ textoConsentimiento(c.estado_efectivo) }}</span></td>
+                <td class="bk-nowrap">
+                  @if (c.vence_en) { hasta {{ dia(c.vence_en) }} } @else { <span class="fin-mute">—</span> }
+                  @if (c.otorgado_en) { <span class="bk-sub">otorgado {{ dia(c.otorgado_en) }}</span> }
+                  @if (c.revocado_en) { <span class="bk-sub">cerrado {{ dia(c.revocado_en) }}</span> }
+                </td>
+                <td>{{ c.evidencia_ref || '' }}@if (c.referencia_externa) { <span class="bk-sub fin-mono">{{ c.referencia_externa }}</span> }</td>
+                <td class="bk-nowrap">
+                  @if (c.estado === 'SOLICITADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="abrirOtorgar(c)">Otorgar</button> }
+                  @if (c.estado === 'SOLICITADO' || c.estado === 'OTORGADO') {
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="revocar(c)">{{ c.estado === 'SOLICITADO' ? 'Rechazar' : 'Revocar' }}</button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              @if (!cargandoCons()) {
+                <tr><td colspan="9"><div class="fin-vacio"><mat-icon>verified_user</mat-icon><h3>Aún no hay consentimientos</h3>
+                  <p>Solo se necesitan si una cuenta se conecta por API con un proveedor que lea datos o inicie pagos.</p></div></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Plantillas bancarias ════════════════════════════════════════ -->
+  @if (pestana() === 'plantillas') {
+    @if (errorPlant()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorPlant() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargarPlantillas()">Reintentar</button></div>
+    }
+    @if (pedidos().length) {
+      <section class="fin-card" aria-label="Lo que falta pedir a cada banco">
+        <div class="fin-card__cab"><h2><mat-icon>checklist</mat-icon> Lo que falta pedir a cada banco</h2></div>
+        <div class="fin-card__cuerpo bc-pedidos">
+          @for (p of pedidos(); track p.banco) {
+            <div class="bc-pedido">
+              <strong>{{ p.nombre }}</strong><span class="fin-mute">{{ p.sinInstructivo ? 'Sin instructivo del banco' : p.plantillas ? p.plantillas + ' plantilla(s) pendiente(s)' : 'Por confirmar con el banco' }}</span>
+              @if (p.items.length) { <ul>@for (x of p.items; track x) { <li>{{ x }}</li> }</ul> }
+            </div>
+          }
+        </div>
+      </section>
+    }
+    <section class="fin-card">
+      <div class="fin-card__cab bc-cab">
+        <h2><mat-icon>description</mat-icon> Registro de plantillas <span class="fin-mute bc-n">{{ conteoPlant().usables }} de {{ conteoPlant().total }} listas para usar</span></h2>
+        <div class="bk-fila">
+          <div class="bk-buscar"><mat-icon>search</mat-icon>
+            <input class="fin-input" type="search" placeholder="Código, nombre, banco, uso" [value]="textoPlant()" (input)="textoPlant.set($any($event.target).value)" aria-label="Buscar plantillas" /></div>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarPlantillas()" [disabled]="cargandoPlant()" matTooltip="Actualizar" aria-label="Actualizar las plantillas"><mat-icon>refresh</mat-icon></button>
+        </div>
+      </div>
+      <div class="fin-tabla-envoltura bk-tabla">
+        <table class="fin-tabla">
+          <thead><tr><th>Plantilla</th><th>Banco</th><th>Uso</th><th>Familia</th><th>Estado</th><th>Por qué</th><th>Fuente</th></tr></thead>
+          <tbody>
+            @if (cargandoPlant() && plantillas() === null) {
+              @for (i of [1, 2, 3]; track i) { <tr><td colspan="7"><div class="fin-esqueleto"></div></td></tr> }
+            }
+            @for (p of plantillasVisibles(); track $index) {
+              <tr>
+                <td>{{ p.nombre }}@if (p.codigo) { <span class="bk-sub fin-mono">{{ p.codigo }}</span> }</td>
+                <td>{{ nombreBanco(p) }}</td>
+                <td>{{ p.uso ? (usos[p.uso] || p.uso) : '—' }}</td>
+                <td class="fin-mono">{{ p.familia || '—' }}</td>
+                <td><span [class]="chipPlantilla(si(p.usable) ? 'VIGENTE' : p.estado, si(p.usable))">{{ estadoPlantilla(p.estado) }}</span></td>
+                <td>{{ p.motivo || '' }}</td>
+                <td>{{ p.fuente || '' }}</td>
+              </tr>
+            } @empty {
+              @if (!cargandoPlant()) {
+                <tr><td colspan="7"><div class="fin-vacio"><mat-icon>description</mat-icon><span>{{ (plantillas() ?? []).length ? 'Ninguna plantilla coincide.' : 'No hay plantillas en el registro.' }}</span></div></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: cambiar conector ═══════════════════════════════════ -->
+  @if (form(); as f) {
+    <div class="bk-velo" (click)="form.set(null)"></div>
+    <section class="bk-dlg" role="dialog" aria-modal="true" aria-labelledby="bc-con-tit" (keydown.escape)="form.set(null)">
+      <div class="bk-dlg__cab">
+        <h2 id="bc-con-tit"><mat-icon>tune</mat-icon> Conector · {{ f.titulo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="form.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="bk-dlg__cuerpo">
+        @if (errorForm()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+        <div class="bk-rejilla">
+          <label class="fin-campo"><span>Modo</span>
+            <select class="fin-select" [value]="f.modo" (change)="cambiarForm({ modo: $any($event.target).value })">
+              <option value="ARCHIVO" [selected]="f.modo === 'ARCHIVO'">Por archivo</option>
+              <option value="API" [selected]="f.modo === 'API'">Por API</option>
+            </select></label>
+          @if (f.modo === 'API') {
+            <label class="fin-campo"><span>Proveedor</span>
+              <select class="fin-select" [value]="f.proveedor" (change)="cambiarForm({ proveedor: $any($event.target).value })">
+                <option value="">Elija el proveedor…</option>
+                @for (p of proveedores().api; track p.codigo) { <option [value]="p.codigo" [selected]="p.codigo === f.proveedor">{{ p.nombre }}</option> }
+                @if (proveedorDesconocido(f.proveedor)) { <option [value]="f.proveedor" selected>{{ f.proveedor }}</option> }
+              </select></label>
+          }
+          <label class="fin-campo"><span>Plantilla</span>
+            <select class="fin-select" [value]="f.plantillaCodigo" (change)="cambiarForm({ plantillaCodigo: $any($event.target).value })">
+              <option value="" [selected]="!f.plantillaCodigo">La genérica</option>
+              @if (plantillaFueraDeLista(f)) { <option [value]="f.plantillaCodigo" selected>{{ f.plantillaCodigo }}</option> }
+              @for (p of f.plantillas; track p.codigo) { <option [value]="p.codigo" [selected]="p.codigo === f.plantillaCodigo">{{ p.nombre }}{{ p.estado === 'VIGENTE' && si(p.definida) ? '' : ' — pendiente' }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Formato asignado por el banco</span>
+            <input class="fin-input" type="text" [value]="f.formatoAsignado" (input)="cambiarForm({ formatoAsignado: $any($event.target).value })" placeholder="El que le dio el banco, si lo hay" /></label>
+        </div>
+        @if (f.modo === 'API' && !proveedores().api.length) {
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>Hoy no hay proveedores de API registrados en el servicio.</span></div>
+        }
+        <div class="bk-fila bc-checks">
+          <label class="fin-check"><input type="checkbox" [checked]="f.exigeInscripcion" (change)="cambiarForm({ exigeInscripcion: $any($event.target).checked })" /> El banco exige inscribir las cuentas destino</label>
+          <label class="fin-check"><input type="checkbox" [checked]="f.requiereConsentimiento" (change)="cambiarForm({ requiereConsentimiento: $any($event.target).checked })" /> Requiere consentimiento del titular</label>
+        </div>
+        <div class="fin-campo"><span>Tipos de documento que acepta el banco</span>
+          @if (tiposDocumento().length) {
+            <div class="bk-fila bc-tipos">
+              @for (t of tiposDocumento(); track t.codigo) {
+                <label class="fin-check" [matTooltip]="t.nombre"><input type="checkbox" [checked]="f.tiposDocumento.includes(t.codigo)" (change)="alternarTipo(t.codigo, $any($event.target).checked)" /> {{ t.codigo }}</label>
+              }
+            </div>
+          } @else {
+            <span class="fin-ayuda">No se pudo cargar el catálogo de tipos de documento.</span>
+          }
+          <span class="fin-ayuda">Sin marcar ninguno, se aceptan todos.</span>
+        </div>
+        <label class="fin-campo"><span>Referencia de la credencial</span>
+          <input class="fin-input fin-mono" type="text" [value]="f.secretoRef" (input)="cambiarForm({ secretoRef: $any($event.target).value })" placeholder="env:FINCORE_BANCO_NOMBRE" autocomplete="off" spellcheck="false" />
+          <span class="fin-ayuda">Solo el nombre de la variable del entorno, nunca el token ni la clave.{{ proveedorForm()?.requiere_credencial ? ' Este proveedor la necesita.' : '' }}</span></label>
+        <label class="fin-campo"><span>Notas</span>
+          <textarea class="fin-textarea" [value]="f.notas" (input)="cambiarForm({ notas: $any($event.target).value })"></textarea></label>
+      </div>
+      <div class="bk-dlg__pie">
+        <span class="fin-ayuda bk-flex">{{ f.modo === 'API' && !f.proveedor ? 'Elija el proveedor.' : '' }}</span>
+        <button type="button" class="fin-btn" (click)="form.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarConector()" [disabled]="guardando() || (f.modo === 'API' && !f.proveedor)">
+          <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> Guardar</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: registrar inscripción ══════════════════════════════ -->
+  @if (formIns(); as f) {
+    <div class="bk-velo" (click)="formIns.set(null)"></div>
+    <section class="bk-dlg" role="dialog" aria-modal="true" aria-labelledby="bc-ins-tit" (keydown.escape)="formIns.set(null)">
+      <div class="bk-dlg__cab">
+        <h2 id="bc-ins-tit"><mat-icon>{{ f.modo === 'ARCHIVO' ? 'description' : 'add_task' }}</mat-icon> {{ f.modo === 'ARCHIVO' ? 'Generar archivo de inscripción' : 'Registrar lo que dijo el banco' }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formIns.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="bk-dlg__cuerpo">
+        @if (errorFormIns()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorFormIns() }}</span></div> }
+        @if (f.modo === 'ARCHIVO') {
+          <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+            <span>Se genera con la plantilla del banco de esta cuenta. Las cuentas quedan <b>pendientes</b> hasta que el banco responda; las ya inscritas no cambian.</span></div>
+        } @else {
+          <div class="bk-opciones" role="radiogroup" aria-label="Estado de la inscripción">
+            @for (e of codigosInscripcion; track e) {
+              <label class="bk-opcion" [class.activa]="f.estado === e">
+                <input type="radio" name="bc-ins-estado" [checked]="f.estado === e" (change)="cambiarFormIns({ estado: e })" />
+                <span><b>{{ estadosInscripcion[e].nombre }}</b>
+                  <small>{{ e === 'PENDIENTE' ? 'Se pidió al banco; aún no responde.' : e === 'INSCRITA' ? 'El banco la inscribió: con esto se le puede pagar.' : 'El banco la rechazó: indique el motivo.' }}</small></span>
+              </label>
+            }
+          </div>
+        }
+        <div class="fin-campo"><span>Agregar cuentas de un tercero</span>
+          <app-fin-selector-tercero [terceroId]="f.terceroId" [etiqueta]="f.etiqueta" (elegido)="alElegirTercero($event)" placeholder="NIT o nombre" />
+          @if (f.buscandoCuentas) { <span class="fin-ayuda">Buscando sus cuentas…</span> }
+          @if (f.terceroId && !f.buscandoCuentas && !f.cuentasTercero.length) { <span class="fin-ayuda">Este tercero no tiene cuentas bancarias registradas.</span> }
+          @for (c of f.cuentasTercero; track c.id) {
+            <label class="fin-check bc-cuenta-tercero"><input type="checkbox" [checked]="f.extra.includes(c.id)" (change)="alternarExtra(c.id, $any($event.target).checked)" />
+              {{ c.banco_nombre || c.banco_codigo }} · {{ tipoCuenta(c.tipo) }} <span class="fin-mono">{{ c.numero }}</span> <span class="fin-mute">{{ c.estado }}</span></label>
+          }
+        </div>
+        <div class="fin-aviso fin-aviso--info"><mat-icon>rule</mat-icon>
+          <span><b>{{ seleccionIns().length }}</b> cuenta(s) elegida(s): {{ marcadasIns().size }} de la tabla y {{ f.extra.length }} del tercero.</span></div>
+        @if (f.modo === 'REGISTRAR') {
+          <label class="fin-campo"><span>Constancia del banco{{ f.estado === 'PENDIENTE' ? ' (opcional)' : ' (obligatoria)' }}</span>
+            <input class="fin-input" type="text" [value]="f.constancia" (input)="cambiarFormIns({ constancia: $any($event.target).value })" placeholder="Radicado, archivo de respuesta o número de la novedad" /></label>
+          <label class="fin-campo"><span>Motivo{{ f.estado === 'RECHAZADA' ? ' (obligatorio)' : ' (opcional)' }}</span>
+            <textarea class="fin-textarea" [value]="f.motivo" (input)="cambiarFormIns({ motivo: $any($event.target).value })" placeholder="Lo que dijo el banco"></textarea></label>
+        }
+      </div>
+      <div class="bk-dlg__pie">
+        <span class="fin-ayuda bk-flex">{{ faltanIns() }}</span>
+        <button type="button" class="fin-btn" (click)="formIns.set(null)">Cancelar</button>
+        @if (f.modo === 'ARCHIVO') {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="generarArchivoIns()" [disabled]="!!faltanIns() || guardando()">
+            <mat-icon>{{ guardando() ? 'hourglass_top' : 'description' }}</mat-icon> Generar archivo de inscripción</button>
+        } @else {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="guardarInscripcion()" [disabled]="!!faltanIns() || guardando()">
+            <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> Registrar</button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: solicitar consentimiento ═══════════════════════════ -->
+  @if (formCons(); as f) {
+    <div class="bk-velo" (click)="formCons.set(null)"></div>
+    <section class="bk-dlg" role="dialog" aria-modal="true" aria-labelledby="bc-cons-tit" (keydown.escape)="formCons.set(null)">
+      <div class="bk-dlg__cab">
+        <h2 id="bc-cons-tit"><mat-icon>verified_user</mat-icon> Solicitar consentimiento</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formCons.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="bk-dlg__cuerpo">
+        @if (errorFormCons()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorFormCons() }}</span></div> }
+        <div class="bk-rejilla">
+          <label class="fin-campo bk-todo"><span>Cuenta</span>
+            <select class="fin-select" [value]="f.cuentaId" (change)="elegirCuentaCons($any($event.target).value)">
+              <option value="" [selected]="!f.cuentaId">Todas las cuentas de la entidad</option>
+              @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === f.cuentaId">{{ textoCuenta(c) }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Entidad que tiene los datos</span>
+            <select class="fin-select" [value]="f.entidadCodigo" (change)="elegirEntidadCons($any($event.target).value)" [disabled]="!!f.cuentaId">
+              <option value="" [selected]="!f.entidadCodigo">Elija la entidad…</option>
+              @for (b of bancosPropios(); track b.codigo) { <option [value]="b.codigo" [selected]="b.codigo === f.entidadCodigo">{{ b.nombre }}</option> }
+            </select></label>
+          <label class="fin-campo"><span>Proveedor que recibe</span>
+            @if (receptores().length) {
+              <select class="fin-select" [value]="f.receptor" (change)="cambiarFormCons({ receptor: $any($event.target).value })">
+                <option value="" [selected]="!f.receptor">Elija el proveedor…</option>
+                @for (p of receptores(); track p.codigo) { <option [value]="p.codigo" [selected]="p.codigo === f.receptor">{{ p.nombre }}</option> }
+                @if (receptorDesconocido(f.receptor)) { <option [value]="f.receptor" selected>{{ f.receptor }}</option> }
+              </select>
+            } @else {
+              <input class="fin-input fin-mono" type="text" [value]="f.receptor" (input)="cambiarFormCons({ receptor: $any($event.target).value })" placeholder="Código del proveedor" />
+            }</label>
+        </div>
+        <div class="fin-campo"><span>Qué autoriza</span>
+          <div class="bk-fila bc-checks">
+            @for (a of alcances; track a.codigo) {
+              <label class="fin-check"><input type="checkbox" [checked]="f.alcances.includes(a.codigo)" (change)="alternarAlcance(a.codigo, $any($event.target).checked)" /> {{ a.nombre }}</label>
+            }
+          </div>
+        </div>
+        <label class="fin-campo"><span>Para qué se autoriza</span>
+          <textarea class="fin-textarea" [value]="f.finalidad" (input)="cambiarFormCons({ finalidad: $any($event.target).value })" placeholder="Ej.: conciliar los movimientos de la cuenta en Contabilidad"></textarea></label>
+        <label class="fin-campo"><span>Norma (opcional)</span>
+          <input class="fin-input" type="text" [value]="f.normaRef" (input)="cambiarFormCons({ normaRef: $any($event.target).value })" /></label>
+      </div>
+      <div class="bk-dlg__pie">
+        <span class="fin-ayuda bk-flex">{{ faltanCons() }}</span>
+        <button type="button" class="fin-btn" (click)="formCons.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="solicitarConsentimiento()" [disabled]="!!faltanCons() || guardando()">
+          <mat-icon>{{ guardando() ? 'hourglass_top' : 'send' }}</mat-icon> Solicitar</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: otorgar consentimiento ═════════════════════════════ -->
+  @if (formOtorgar(); as f) {
+    <div class="bk-velo" (click)="formOtorgar.set(null)"></div>
+    <section class="bk-dlg" role="dialog" aria-modal="true" aria-labelledby="bc-ot-tit" (keydown.escape)="formOtorgar.set(null)">
+      <div class="bk-dlg__cab">
+        <h2 id="bc-ot-tit"><mat-icon>task_alt</mat-icon> Otorgar · {{ f.c.entidad_nombre || f.c.entidad_codigo }} → {{ f.c.receptor }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formOtorgar.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="bk-dlg__cuerpo">
+        @if (errorOtorgar()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorOtorgar() }}</span></div> }
+        <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>Solo un administrador lo otorga. Vale hasta el final del día elegido; pasada la fecha se muestra vencido y el canal deja de operar.</span></div>
+        <label class="fin-campo"><span>Vence el</span>
+          <input class="fin-input" type="date" [min]="hoy" [value]="f.vence" (change)="cambiarOtorgar({ vence: $any($event.target).value })" /></label>
+        <label class="fin-campo"><span>Evidencia de la autorización (obligatoria)</span>
+          <input class="fin-input" type="text" [value]="f.evidencia" (input)="cambiarOtorgar({ evidencia: $any($event.target).value })" placeholder="Documento firmado, radicado o enlace al soporte" /></label>
+        <label class="fin-campo"><span>Referencia del proveedor (opcional)</span>
+          <input class="fin-input fin-mono" type="text" [value]="f.referencia" (input)="cambiarOtorgar({ referencia: $any($event.target).value })" /></label>
+      </div>
+      <div class="bk-dlg__pie">
+        <span class="fin-ayuda bk-flex">{{ faltanOtorgar() }}</span>
+        <button type="button" class="fin-btn" (click)="formOtorgar.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--exito" (click)="otorgar()" [disabled]="!!faltanOtorgar() || guardando()">
+          <mat-icon>{{ guardando() ? 'hourglass_top' : 'task_alt' }}</mat-icon> Otorgar</button>
+      </div>
+    </section>
+  }
+</div>

@@ -1,0 +1,235 @@
+<section class="mi" (drop)="soltar($event)" (dragover)="sobre($event, true)" (dragleave)="sobre($event, false)">
+  <header class="mi__cab">
+    <div class="mi__titulo">
+      <h1>Mesa de ingesta</h1>
+      <p>Suelta paquetes sin decir de quién son. Se analizan en el servidor; tú revisas hoja por hoja y publicas.</p>
+    </div>
+    <div class="mi__lote">
+      <label class="campo"><span>Lote</span>
+        <select [ngModel]="lote()?.id" (ngModelChange)="abrirLote($event)" aria-label="Lote de trabajo">
+          @if (!lote()) { <option [ngValue]="undefined">Ninguno</option> }
+          @for (l of lotes(); track l.id) { <option [ngValue]="l.id">{{ l.nombre || ('Lote ' + l.id) }} · {{ l.piezas }} docs</option> }
+        </select>
+      </label>
+      <button mat-stroked-button type="button" (click)="nuevoLote()"><mat-icon>add</mat-icon>Nuevo</button>
+      @if (lote(); as l) {
+        <label class="campo campo--cedula"><span>Cédula por defecto</span>
+          <input type="text" inputmode="numeric" placeholder="Opcional" [ngModel]="l.cedulaDefecto" [ngModelOptions]="{ updateOn: 'blur' }" (ngModelChange)="cambiarCedulaDefecto($event)" />
+        </label>
+        <button mat-button type="button" (click)="cerrarLote()">Cerrar lote</button>
+      }
+      @if (esAdmin()) { <button mat-button type="button" (click)="verReferencias.set(!verReferencias())"><mat-icon>tune</mat-icon>Referencias</button> }
+      <a mat-button routerLink="../upload-documents-anterior">Mesa anterior</a>
+    </div>
+  </header>
+
+  @if (error(); as e) { <p class="mi__msg mi__msg--error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="mi__msg" role="status">{{ a }}</p> }
+  @if (verReferencias() && esAdmin()) { <app-mesa-referencias /> }
+
+  @if (sinSubir().length) {
+    <div class="mi__msg mi__msg--aviso" role="status">
+      {{ sinSubir().length }} archivo(s) no alcanzaron a subir antes de recargar: {{ sinSubir().join(', ') }}. Suéltalos otra vez.
+      <button mat-button type="button" (click)="olvidarNoSubidos()">Entendido</button>
+    </div>
+  }
+
+  <div class="mi__zona" [class.mi__zona--activa]="arrastrando()" [class.mi__zona--grande]="!archivos().length && !subidas().length">
+    <input #entrada type="file" hidden multiple accept=".pdf,.jpg,.jpeg,.png,.zip" (change)="elegirArchivos($event)" />
+    <mat-icon aria-hidden="true">upload_file</mat-icon>
+    <span class="mi__zona-texto"><strong>{{ abriendo() || 'Arrastra varios PDF, imágenes o ZIP' }}</strong>
+      <small>Varios pueden ser de una persona y uno puede traer a varias. Si el nombre trae la cédula, ayuda; no hace falta.</small></span>
+    <button mat-flat-button type="button" (click)="entrada.click()">Elegir archivos</button>
+    <button mat-stroked-button type="button" (click)="abrirEscaner()"><mat-icon>document_scanner</mat-icon>Escanear</button>
+  </div>
+
+  @if (lote()) {
+    <div class="mi__conteos" role="group" aria-label="Filtrar por estado">
+      <button type="button" class="chip chip--ambar" [class.activo]="filtro() === 'revisar'" (click)="filtro.set('revisar')">Por revisar {{ conteos().revisar }}</button>
+      <button type="button" class="chip chip--azul" [class.activo]="filtro() === 'confirmadas'" (click)="filtro.set('confirmadas')">Confirmadas {{ conteos().confirmadas }}</button>
+      <button type="button" class="chip chip--verde" [class.activo]="filtro() === 'publicadas'" (click)="filtro.set('publicadas')">Publicadas {{ conteos().publicadas }}</button>
+      <button type="button" class="chip" [class.activo]="filtro() === 'todas'" (click)="filtro.set('todas')">Todas {{ conteos().total }}</button>
+      @if (analizando()) { <span class="chip chip--info" role="status">Analizando {{ analizando() }} archivo(s)</span> }
+      <span class="mi__espacio"></span>
+      <button mat-stroked-button type="button" [disabled]="ocupado() || !seguras()" (click)="confirmarSeguras()">Confirmar seguras ({{ seguras() }})</button>
+      <button mat-flat-button type="button" [disabled]="ocupado() || !conteos().confirmadas" (click)="publicar()"><mat-icon>task_alt</mat-icon>Publicar {{ conteos().confirmadas }}</button>
+    </div>
+
+    @if (acta(); as ac) {
+      <section class="mi__acta" aria-label="Acta de registro">
+        <div class="mi__acta-cab"><h2>Acta de registro</h2>
+          <button mat-stroked-button type="button" (click)="copiarActa()">Copiar</button>
+          <button mat-button type="button" (click)="acta.set(null)">Cerrar</button></div>
+        <div class="mi__acta-tabla"><table>
+          <thead><tr><th>Archivo</th><th>Hojas</th><th>Persona</th><th>Tipo</th><th>Documento</th><th>Resultado</th></tr></thead>
+          <tbody>@for (a of ac; track a.piezaId) {
+            <tr [class.mal]="!a.ok"><td>{{ a.archivo }}</td><td>{{ a.desde }}-{{ a.hasta }}</td><td>{{ a.cedula }} {{ a.persona }}</td><td>{{ a.tipo }}</td><td>{{ a.documentId }}</td>
+              <td>@if (a.ok) { {{ a.yaPublicada ? 'Ya estaba' : a.vigente === false ? 'Histórico' : 'Registrado' }} } @else { {{ a.error }} }</td></tr>
+          }</tbody></table></div>
+      </section>
+    }
+
+    <div class="mi__cuerpo">
+      <aside class="ba" aria-label="Bandeja">
+        @if (subidas().length) {
+          <div class="ba__bloque">
+            <h2>Subiendo <button mat-button type="button" (click)="reintentarTodas()">Reintentar fallidas</button></h2>
+            <ul class="ba__lista">@for (s of subidas(); track s.id) {
+              <li class="ba__sub">
+                <span class="ba__nombre">{{ s.archivo.name }}</span>
+                @if (s.estado === 'error') {
+                  <span class="ba__mal">{{ s.error }}</span>
+                  <span class="ba__sub-acc"><button mat-button type="button" (click)="reintentar(s)">Reintentar</button><button mat-button type="button" (click)="descartarSubida(s)">Descartar</button></span>
+                } @else {
+                  <small>{{ s.estado === 'espera' ? 'En espera' : s.avance + ' %' }} · {{ tamano(s.archivo.size) }}</small>
+                  <mat-progress-bar [mode]="s.estado === 'espera' ? 'buffer' : 'determinate'" [value]="s.avance" />
+                }
+              </li>
+            }</ul>
+          </div>
+        }
+        <div class="ba__vistas" role="tablist" aria-label="Cómo agrupar">
+          <button type="button" role="tab" [attr.aria-selected]="vista() === 'persona'" [class.activo]="vista() === 'persona'" (click)="vista.set('persona')">Por persona</button>
+          <button type="button" role="tab" [attr.aria-selected]="vista() === 'archivo'" [class.activo]="vista() === 'archivo'" (click)="vista.set('archivo')">Por archivo</button>
+        </div>
+
+        @if (vista() === 'persona') {
+          @for (g of grupos(); track g.cedula) {
+            <div class="ba__grupo">
+              <h3 [class.ba__sin]="!g.cedula">{{ g.cedula ? (g.nombre || 'Sin nombre en contratación') : 'Sin persona: por revisar' }}
+                @if (g.cedula) { <small>{{ g.cedula }}</small> }</h3>
+              <ul class="ba__lista">@for (x of g.piezas; track x.pieza.id) {
+                <li><button type="button" class="ba__pieza" [class.activa]="x.pieza.id === piezaId()" (click)="elegir(x.pieza, x.archivo)">
+                  <span class="punto" [attr.data-estado]="x.pieza.estado"></span>
+                  <span class="ba__nombre">{{ x.pieza.tipo || x.pieza.propTipo || 'Sin tipo' }}</span>
+                  <small>{{ rango(x.pieza) }} · {{ x.archivo.nombre }}</small>
+                </button></li>
+              }</ul>
+            </div>
+          } @empty { <p class="ba__nada">{{ analizando() ? 'Analizando…' : 'Nada con este filtro.' }}</p> }
+        }
+
+        @if (vista() === 'archivo' || analizando()) {
+          <ul class="ba__lista">@for (a of archivos(); track a.id) {
+            @if (vista() === 'archivo' || a.estado === 'COLA' || a.estado === 'ANALIZANDO' || a.estado === 'ERROR') {
+              <li class="ba__archivo" [class.activa]="a.id === archivoId()">
+                <button type="button" class="ba__pieza" (click)="elegirArchivo(a)">
+                  <span class="ba__nombre">{{ a.nombre }}</span>
+                  <small>{{ a.paginas }} hoja(s) · {{ a.piezas.length }} pieza(s)@if (a.hojasIa) { · {{ a.hojasIa }} con IA }</small>
+                </button>
+                @if (a.estado === 'COLA') { <small>En cola</small> }
+                @if (a.estado === 'ANALIZANDO') { <small>Leyendo {{ a.hojasHechas }} de {{ a.hojasTotal }}</small><mat-progress-bar mode="determinate" [value]="avance(a)" /> }
+                @if (a.estado === 'ERROR') { <span class="ba__mal">{{ a.error }}</span> }
+                @if (a.degradado) { <span class="ba__mal">IA documental caída: se clasificó con lo demás.</span> }
+                <span class="ba__sub-acc">
+                  @if (a.estado === 'LISTO' || a.estado === 'ERROR') { <button mat-button type="button" [disabled]="ocupado()" (click)="reanalizar(a)">Reintentar análisis</button> }
+                  <button mat-button type="button" [disabled]="ocupado()" (click)="quitar(a)">Quitar</button>
+                </span>
+              </li>
+            }
+          }</ul>
+        }
+      </aside>
+
+      @if (archivo(); as a) {
+        <div class="vi" aria-label="Hojas">
+          <div class="vi__barra">
+            <button mat-icon-button type="button" aria-label="Hoja anterior" [disabled]="hoja() <= 1" (click)="irAHoja(hoja() - 1)"><mat-icon>chevron_left</mat-icon></button>
+            <span>Hoja {{ hoja() }} de {{ a.paginas }}@if (a.fuentes[hoja()] === 'DOCAI') { · leída con IA }</span>
+            <button mat-icon-button type="button" aria-label="Hoja siguiente" [disabled]="hoja() >= a.paginas" (click)="irAHoja(hoja() + 1)"><mat-icon>chevron_right</mat-icon></button>
+            <button mat-stroked-button type="button" [disabled]="ocupado() || hoja() <= 1" (click)="partir()"><mat-icon>content_cut</mat-icon>Empieza otro aquí</button>
+            <button mat-button type="button" (click)="verAyuda.set(!verAyuda())"><mat-icon>keyboard</mat-icon>Teclado</button>
+          </div>
+          @if (verAyuda()) {
+            <p class="vi__ayuda"><kbd>←</kbd><kbd>→</kbd> hoja · <kbd>↑</kbd><kbd>↓</kbd> pieza · <kbd>Enter</kbd> confirmar y seguir · <kbd>C</kbd> partir · <kbd>U</kbd> unir con la anterior · <kbd>T</kbd> tipo · <kbd>P</kbd> persona · <kbd>1</kbd>-<kbd>3</kbd> otro tipo propuesto</p>
+          }
+          <div class="vi__grande"><app-mesa-hoja [archivoId]="a.id" [hoja]="hoja()" [dpi]="110" /></div>
+          <ol class="vi__tira" aria-label="Miniaturas">
+            @for (n of hojas(); track n) {
+              <li [class]="claseHoja(n)" [class.corte]="empiezaPieza(n)">
+                <button type="button" [class.actual]="n === hoja()" [attr.aria-label]="'Ir a la hoja ' + n" [attr.aria-current]="n === hoja() ? 'true' : null" (click)="irAHoja(n)">
+                  <app-mesa-hoja [archivoId]="a.id" [hoja]="n" [dpi]="40" /><span>{{ n }}</span>
+                </button>
+              </li>
+            }
+          </ol>
+        </div>
+
+        <div class="fi" aria-label="Pieza">
+          @if (a.aviso) { <p class="fi__aviso" [class.fi__aviso--mal]="a.degradado" role="status">{{ a.aviso }}</p> }
+          @if (pieza(); as p) {
+            <div class="fi__cab">
+              <strong>{{ rango(p) }}</strong>
+              <span class="estado" [attr.data-estado]="p.estado">{{ etiquetaEstado(p) }}</span>
+              @if (p.estado !== 'PUBLICADA') { <button mat-button type="button" [disabled]="ocupado() || p.desde === 1" (click)="unir()">Unir con la anterior</button> }
+            </div>
+
+            <div class="fi__bloque">
+              <h2>Tipo documental</h2>
+              <p class="prop">
+                @if (p.propTipo) {
+                  Propuso: <strong>{{ p.propTipo }}</strong> <span class="conf" [attr.data-nivel]="nivel()">{{ porcentaje(p.propConfianza) }}</span>
+                  <small>{{ p.propMotivo }}</small>
+                  @if (nivel() === 'baja') { <small>Con esta confianza no se deja puesto: elige tú.</small> }
+                } @else if (p.origen === 'manual') { Pieza armada a mano. } @else { El análisis no lo reconoce. }
+              </p>
+              @if (p.propOtros.length && p.estado !== 'PUBLICADA') {
+                <div class="fi__chips">@for (o of p.propOtros; track o.typeId; let i = $index) {
+                  <button type="button" class="chip" (click)="usarTipo(o.typeId)"><kbd>{{ i + 1 }}</kbd> {{ o.tipo }} {{ porcentaje(o.confianza) }}</button>
+                }</div>
+              }
+              <label class="campo"><span>Tipo confirmado</span>
+                <select #selectorTipo [disabled]="p.estado === 'PUBLICADA'" [ngModel]="p.typeId ?? ''" (ngModelChange)="cambiarTipo($event)">
+                  <option value="">Sin elegir</option>
+                  @for (g of tiposAgrupados(); track g.padre) { <optgroup [label]="g.padre">@for (t of g.hijos; track t.id) { <option [ngValue]="t.id">{{ t.nombre }}</option> }</optgroup> }
+                </select>
+              </label>
+            </div>
+
+            <div class="fi__bloque">
+              <h2>Persona</h2>
+              <p class="prop">
+                @if (p.propCedula) { Propuso: <strong>{{ p.propCedula }}</strong> <small>{{ fuentePersona[p.propFuente ?? ''] }}</small> }
+                @else if (p.propCandidatos.length) { Por revisar: no hay certeza suficiente. }
+                @else if (p.origen !== 'manual') { No se encontró cédula. }
+              </p>
+              @if (p.propCandidatos.length && p.estado !== 'PUBLICADA') {
+                <div class="fi__chips">@for (c of p.propCandidatos; track c.cedula) {
+                  <button type="button" class="chip" [class.chip--apagado]="!c.conocido" (click)="usarCandidato(c.cedula)">{{ c.cedula }} @if (c.nombre) { · {{ c.nombre }} } @if (!c.conocido) { · no está en contratación }</button>
+                }</div>
+              }
+              <label class="campo"><span>Cédula confirmada</span>
+                <input #campoCedula type="text" inputmode="numeric" [disabled]="p.estado === 'PUBLICADA'" [ngModel]="p.cedula" [ngModelOptions]="{ updateOn: 'blur' }" (ngModelChange)="cambiarCedula($event ?? '')" />
+              </label>
+              @if (p.cedula) {
+                @if (contexto(); as c) {
+                  <p class="prop"><strong>{{ c.nombre || 'Sin nombre' }}</strong> @if (c.finca) { <small>{{ c.finca }}</small> }
+                    @if (!c.existe) { <span class="ba__mal">{{ c.aviso }}</span> }</p>
+                  @if (c.faltantes.length) { <p class="prop"><small>Le faltan {{ c.faltantes.length }} documento(s) exigidos.</small></p> }
+                }
+                @if (reemplazaA(); as r) { <p class="fi__aviso" role="status">Ya tiene uno de este tipo ({{ r.subidoEn }}): este pasa a ser el último; el anterior no se borra.</p> }
+              }
+            </div>
+
+            <div class="fi__dos">
+              <label class="campo"><span>Año</span><input type="number" [disabled]="p.estado === 'PUBLICADA'" [ngModel]="p.anio" [ngModelOptions]="{ updateOn: 'blur' }" (ngModelChange)="cambiarDato('anio', '' + ($event ?? ''))" /></label>
+              <label class="campo"><span>Contrato</span><input type="text" [disabled]="p.estado === 'PUBLICADA'" [ngModel]="p.contrato" [ngModelOptions]="{ updateOn: 'blur' }" (ngModelChange)="cambiarDato('contrato', $event ?? '')" /></label>
+            </div>
+
+            @if (p.errorPublicar) { <p class="ba__mal" role="alert">{{ p.errorPublicar }}</p> }
+            @if (p.estado === 'PUBLICADA') {
+              <p class="prop">Documento {{ p.documentId }}@if (p.vigente === false) { · histórico, no desplaza al vigente } <small>{{ p.nombreFinal }}</small></p>
+            } @else if (p.estado === 'CONFIRMADA') {
+              <p class="prop"><small>Confirmada por quien revisó. Falta publicar.</small></p>
+              <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="desconfirmar()">Volver a revisar</button>
+            } @else {
+              <button mat-flat-button type="button" class="fi__ok" [disabled]="ocupado()" (click)="confirmar()"><mat-icon>check</mat-icon>Confirmar y seguir</button>
+            }
+          } @else { <p class="ba__nada">Elige una pieza o una hoja.</p> }
+        </div>
+      } @else if (archivos().length || analizando()) {
+        <p class="ba__nada">Elige algo de la bandeja.</p>
+      }
+    </div>
+  }
+</section>

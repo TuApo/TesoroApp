@@ -89,4 +89,17 @@ describe('elegirDocumentosAFirmar', () => {
     Swal.clickCancel();
     expect(await p).toBeNull();
   });
+
+  // 23-nov-2026: lo ya firmado en la oficina no se reenvía sin querer (se firmaría de nuevo).
+  it('los ya firmados para este contrato salen sin marcar y con su chip', async () => {
+    const p = elegirDocumentosAFirmar({ ...cuadro, documentos: [
+      { ...cuadro.documentos[0], firmado: 'en la oficina el 23/11/2026 15:52:16' },
+      cuadro.documentos[1], cuadro.documentos[2]] });
+    await espera();
+    expect(casillas().map((c) => c.checked)).toEqual([false, true, true]);
+    expect(texto('#dp-firma-cuenta')).toBe('2 de 3');
+    expect(texto('.dpf-chip.firmado')).toBe('Ya firmado en la oficina el 23/11/2026 15:52:16');
+    Swal.clickConfirm();
+    expect(await p).toEqual(['ficha-tecnica', 'tratamiento-datos']);
+  });
 });

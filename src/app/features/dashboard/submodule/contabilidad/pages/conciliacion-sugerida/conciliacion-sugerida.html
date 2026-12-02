@@ -1,0 +1,294 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>join_inner</mat-icon> Operación · Tesorería</div>
+      <h1>Conciliación con sugerencias</h1>
+      <p>El sistema propone parejas entre cada línea del extracto y los movimientos del libro, con un puntaje y el porqué.
+        Nada se concilia hasta que usted lo confirme.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando() || !cuentaId()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/extractos-bancarios" [queryParams]="cuentaId() ? { cuenta: cuentaId() } : {}"><mat-icon>upload_file</mat-icon> Cargar extracto</a>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/tesoreria" matTooltip="Conciliación manual, extracto y libro lado a lado"><mat-icon>account_balance</mat-icon> Tesorería y bancos</a>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="!cuentaId() || generando()"
+              matTooltip="Revisa las líneas del extracto sin conciliar y propone parejas del libro. No concilia nada">
+        <mat-icon>{{ generando() ? 'hourglass_top' : 'auto_awesome' }}</mat-icon> Generar sugerencias</button>
+      <button type="button" class="fin-btn fin-btn--fantasma" (click)="sugerirConIa()" [disabled]="!cuentaId() || generando()"
+              matTooltip="Para lo que las reglas no sugirieron. Deja opciones de nivel bajo que usted confirma: la IA no concilia nada">
+        <mat-icon>psychology</mat-icon> Sugerir con IA</button>
+    </div>
+  </div>
+
+  @if (errorCuentas()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ errorCuentas() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarCuentas()">Reintentar</button></div>
+  }
+
+  <!-- ── Cuenta ─────────────────────────────────────────────────────── -->
+  <section class="fin-card bk-cuenta" aria-label="Cuenta bancaria">
+    <label class="fin-campo"><span>Cuenta bancaria</span>
+      <select class="fin-select" [value]="cuentaId()" (change)="elegirCuenta($any($event.target).value)" [disabled]="cargandoCuentas() || !cuentas().length">
+        @if (cargandoCuentas()) { <option value="">Cargando cuentas…</option> }
+        @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === cuentaId()">{{ textoCuenta(c) }}</option> }
+        @if (!cargandoCuentas() && !cuentas().length) { <option value="">No hay cuentas bancarias</option> }
+      </select></label>
+    @if (cuenta(); as c) {
+      <div class="bk-cuenta__info">
+        <span>Cuenta contable</span>
+        <button type="button" class="fin-enlace fin-mono" (click)="verCuentaContable(c.cuenta_contable)">{{ c.cuenta_contable }}</button>
+        <span class="fin-mute">·</span>
+        <span class="fin-mute">{{ c.ultimo_extracto ? 'Extracto cargado hasta el ' + dia(c.ultimo_extracto) : 'Sin extractos cargados' }}</span>
+      </div>
+    }
+  </section>
+
+  @if (!cargandoCuentas() && !cuentas().length && !errorCuentas()) {
+    <section class="fin-card fin-vacio">
+      <mat-icon>account_balance</mat-icon>
+      <h3>Aún no hay cuentas bancarias</h3>
+      <p>Regístrelas en Tesorería y bancos; luego cargue el extracto y aquí verá las sugerencias.</p>
+      <a class="fin-btn fin-btn--primario" routerLink="/dashboard/contabilidad/tesoreria"><mat-icon>account_balance</mat-icon> Ir a Tesorería y bancos</a>
+    </section>
+  }
+
+  @if (cuentaId()) {
+    <!-- ── Métricas ─────────────────────────────────────────────────── -->
+    @let k = conteo();
+    @let m = metricas();
+    <section class="bk-kpis" aria-label="Resumen de la conciliación">
+      <div class="fin-card bk-kpi bk-kpi--info">
+        <span class="bk-kpi__t"><mat-icon>pending_actions</mat-icon> Sin conciliar</span>
+        <b>{{ m ? m.pendientes_extracto : '—' }}</b>
+        <span class="bk-kpi__p">líneas del extracto · {{ k.lineas }} con sugerencia</span>
+      </div>
+      <button type="button" class="fin-card bk-kpi bk-kpi--ok" [class.activo]="nivel() === 'ALTA'" (click)="filtrarNivel('ALTA')" [attr.aria-pressed]="nivel() === 'ALTA'">
+        <span class="bk-kpi__t"><mat-icon>verified</mat-icon> Nivel alto</span>
+        <b>{{ k.ALTA }}</b>
+        <span class="bk-kpi__p">se pueden marcar y confirmar en bloque</span>
+      </button>
+      <button type="button" class="fin-card bk-kpi bk-kpi--warn" [class.activo]="nivel() === 'MEDIA'" (click)="filtrarNivel('MEDIA')" [attr.aria-pressed]="nivel() === 'MEDIA'">
+        <span class="bk-kpi__t"><mat-icon>rule</mat-icon> Nivel medio</span>
+        <b>{{ k.MEDIA }}</b>
+        <span class="bk-kpi__p">revise el desglose una por una</span>
+      </button>
+      <button type="button" class="fin-card bk-kpi" [class.activo]="nivel() === 'BAJA'" (click)="filtrarNivel('BAJA')" [attr.aria-pressed]="nivel() === 'BAJA'">
+        <span class="bk-kpi__t"><mat-icon>help_outline</mat-icon> Nivel bajo</span>
+        <b>{{ k.BAJA }}</b>
+        <span class="bk-kpi__p">poca evidencia</span>
+      </button>
+      <div class="fin-card bk-kpi bk-kpi--violeta">
+        <span class="bk-kpi__t"><mat-icon>task_alt</mat-icon> Confirmadas</span>
+        <b>{{ m ? m.confirmadas : '—' }}</b>
+        <span class="bk-kpi__p">{{ m ? m.rechazadas + ' rechazada(s)' : '' }}</span>
+      </div>
+      <div class="fin-card bk-kpi" matTooltip="De las sugerencias que alguien revisó, cuántas confirmó">
+        <span class="bk-kpi__t"><mat-icon>insights</mat-icon> Acierto</span>
+        <b>{{ precision() === null ? '—' : precision() + ' %' }}</b>
+        <span class="bk-kpi__p">{{ precision() === null ? 'aún no hay revisiones' : 'confirmadas sobre revisadas' }}</span>
+      </div>
+    </section>
+
+    @if (resumen(); as r) {
+      <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>auto_awesome</mat-icon>
+        <span class="bk-flex">Se revisaron <b>{{ r.pendientes }}</b> línea(s) sin conciliar: <b>{{ r.con_sugerencia }}</b> con sugerencia
+          ({{ r.alta }} alta, {{ r.media }} media, {{ r.baja }} baja{{ r.combinaciones ? ', ' + r.combinaciones + ' combinación(es)' : '' }}). Nada quedó conciliado: revíselas abajo.</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="resumen.set(null)" aria-label="Cerrar el aviso"><mat-icon>close</mat-icon></button>
+      </div>
+    }
+
+    @if (resultadoVarias(); as rv) {
+      <section class="fin-card cs-resultado" aria-label="Resultado de la confirmación">
+        <div class="fin-card__cab">
+          <h2><mat-icon>fact_check</mat-icon> {{ rv.confirmadas }} de {{ rv.filas.length }} confirmada(s)</h2>
+          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="resultadoVarias.set(null)" aria-label="Cerrar el resultado"><mat-icon>close</mat-icon></button>
+        </div>
+        <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+          <table class="fin-tabla">
+            <thead><tr><th>Línea del extracto</th><th class="fin-cifra">Valor</th><th>Resultado</th></tr></thead>
+            <tbody>
+              @for (f of rv.filas; track f.id) {
+                <tr [class.bk-fila--roja]="!f.ok">
+                  <td>@if (f.extracto) { {{ dia(f.extracto.fecha) }} · {{ f.extracto.descripcion }} } @else { <span class="fin-mono">{{ f.id }}</span> }</td>
+                  <td class="fin-cifra">{{ f.extracto ? cifra(f.extracto.valor) : '' }}</td>
+                  <td>@if (f.ok) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Conciliada</span> }
+                    @else { <span class="fin-chip fin-chip--danger"><mat-icon>close</mat-icon> No se confirmó</span><span class="bk-sub bk-rojo">{{ f.motivo || 'Sin motivo' }}</span> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ error() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+    }
+
+    <!-- ── Barra: filtros y confirmación en bloque ──────────────────── -->
+    <section class="fin-card cs-barra" aria-label="Filtros y selección">
+      <div class="bk-fila bk-flex">
+        <div class="bk-buscar"><mat-icon>search</mat-icon>
+          <input class="fin-input" type="search" placeholder="Descripción, referencia, valor, comprobante" [value]="texto()"
+                 (input)="texto.set($any($event.target).value); pagina.set(0)" aria-label="Buscar en las sugerencias" /></div>
+        <select class="fin-select cs-nivel" [value]="nivel()" (change)="nivel.set($any($event.target).value); pagina.set(0)" aria-label="Nivel">
+          <option value="">Todos los niveles</option>
+          <option value="ALTA">Alta</option><option value="MEDIA">Media</option><option value="BAJA">Baja</option>
+        </select>
+        <span class="fin-mute cs-n">{{ filtrados().length }} línea(s)</span>
+      </div>
+      <div class="bk-fila">
+        <button type="button" class="fin-btn fin-btn--sm" (click)="marcarAltas()" [disabled]="!altasMarcables().length || !!trabajando()"
+                matTooltip="Marca las de nivel alto visibles que no son ambiguas. Revise las marcas antes de confirmar">
+          <mat-icon>checklist</mat-icon> Marcar las altas ({{ altasMarcables().length }})</button>
+        @if (seleccion().n) {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="quitarMarcas()">Quitar marcas</button>
+        }
+        <button finEscritura type="button" class="fin-btn fin-btn--exito" (click)="confirmarSeleccionadas()" [disabled]="!seleccion().n || !!trabajando()">
+          <mat-icon>{{ trabajando() === 'varias' ? 'hourglass_top' : 'done_all' }}</mat-icon>
+          Confirmar seleccionadas{{ seleccion().n ? ' (' + seleccion().n + ' · ' + compacto(seleccion().valor) + ')' : '' }}</button>
+      </div>
+    </section>
+
+    <!-- ── Sugerencias por línea del extracto ───────────────────────── -->
+    <section class="cs-lista" aria-label="Sugerencias por línea del extracto" aria-live="polite">
+      @if (cargando() && !grupos().length) {
+        @for (i of [1, 2, 3]; track i) { <div class="fin-card cs-esq"><div class="fin-esqueleto" style="width: 45%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div> }
+      }
+      @for (g of paginaGrupos(); track g.extracto.id) {
+        <article class="fin-card cs-grupo" [class.bk-atenuado]="!!trabajando() && trabajando() !== 'varias' && !g.opciones.some(o => o.id === trabajando())">
+          <header class="cs-ext">
+            <mat-icon class="cs-ext__icono">receipt</mat-icon>
+            <div class="cs-ext__txt">
+              <span class="cs-ext__t">Extracto · {{ dia(g.extracto.fecha) }}</span>
+              <strong>{{ g.extracto.descripcion || 'Sin descripción' }}</strong>
+              @if (g.extracto.referencia) { <span class="fin-mute fin-mono">ref. {{ g.extracto.referencia }}</span> }
+            </div>
+            <b class="fin-cifra cs-ext__valor" [class.fin-neg]="g.extracto.valor < 0">{{ pesos(g.extracto.valor, { decimales: true }) }}</b>
+          </header>
+
+          @for (o of g.opciones; track o.id) {
+            <div class="cs-op cs-op--{{ o.nivel.toLowerCase() }}">
+              <div class="cs-op__cab">
+                @if (o.nivel === 'ALTA') {
+                  <input type="checkbox" class="bk-chk" [checked]="marcadas().has(o.id)" (change)="marcar(o, $any($event.target).checked)"
+                         [disabled]="!!trabajando()" [attr.aria-label]="'Marcar para confirmar: ' + (g.extracto.descripcion || '')" />
+                }
+                <span [class]="niveles[o.nivel].chip" [matTooltip]="niveles[o.nivel].ayuda">{{ niveles[o.nivel].nombre }}</span>
+                <span class="cs-puntaje" [matTooltip]="'Puntaje ' + pct(o.puntaje) + (o.base !== null ? ' · sin lo aprendido: ' + pct(o.base) : '')">
+                  <span class="cs-puntaje__barra"><i [style.width.%]="o.puntaje * 100" class="cs-tono--{{ o.nivel.toLowerCase() }}"></i></span>
+                  <b>{{ pct(o.puntaje) }}</b></span>
+                <span class="fin-chip">{{ o.tipo === 'COMBINACION' ? 'Combinación de ' + o.libro.length : o.tipo === 'IA' ? 'Sugerida por IA' : 'Uno a uno' }}</span>
+                @if (o.rango > 1) { <span class="fin-mute cs-rango">opción {{ o.rango }}</span> }
+                @if (o.ambigua) { <span class="fin-chip fin-chip--warn" matTooltip="Hay otras parejas casi igual de probables: confírmela solo si está seguro"><mat-icon>call_split</mat-icon> Ambigua</span> }
+                @if (o.diferencia !== 0) {
+                  <span class="fin-chip fin-chip--danger" matTooltip="Extracto menos libro. Al confirmar debe explicarla"><mat-icon>difference</mat-icon> Diferencia {{ pesos(o.diferencia, { decimales: true }) }}</span>
+                }
+                <span class="bk-flex"></span>
+                <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="rechazar(g, o)" [disabled]="!!trabajando()"><mat-icon>close</mat-icon> Rechazar</button>
+                <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="confirmar(g, o)" [disabled]="!!trabajando()">
+                  <mat-icon>{{ trabajando() === o.id ? 'hourglass_top' : 'check' }}</mat-icon> Confirmar</button>
+              </div>
+
+              @if (o.explicacion) { <p class="cs-op__expl"><mat-icon>lightbulb</mat-icon> {{ o.explicacion }}</p> }
+
+              @if (o.reglas.length) {
+                <div class="cs-reglas" aria-label="Desglose del puntaje por regla">
+                  @for (r of o.reglas; track r.clave) {
+                    <span class="cs-regla">
+                      <span class="cs-regla__n">{{ r.nombre }}</span>
+                      <span class="cs-regla__barra"><i [style.width.%]="r.pct" class="cs-tono--{{ r.tono }}"></i></span>
+                      <b [class.fin-neg]="r.tono === 'neg'">{{ r.texto }}</b>
+                    </span>
+                  }
+                </div>
+              }
+
+              <div class="fin-tabla-envoltura cs-libro">
+                <table class="fin-tabla">
+                  <thead><tr><th>Comprobante</th><th>Fecha</th><th>Descripción</th><th>Documento</th><th class="fin-cifra">Valor</th></tr></thead>
+                  <tbody>
+                    @for (l of o.libro; track l.id) {
+                      <tr>
+                        <td class="fin-mono bk-nowrap">{{ l.numero || '—' }}</td>
+                        <td class="bk-nowrap">{{ dia(l.fecha) }}</td>
+                        <td>{{ l.descripcion || '—' }}</td>
+                        <td class="fin-mono">{{ l.documento_ref || '' }}</td>
+                        <td class="fin-cifra" [class.fin-neg]="l.valor < 0">{{ cifra(l.valor) }}</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="fin-mute">Las líneas del libro de esta opción ya no están disponibles: actualice.</td></tr>
+                    }
+                  </tbody>
+                  @if (o.libro.length > 1) {
+                    <tfoot><tr><td colspan="4">Suma del libro</td><td class="fin-cifra">{{ cifra(o.sumaLibro) }}</td></tr></tfoot>
+                  }
+                </table>
+              </div>
+            </div>
+          }
+        </article>
+      } @empty {
+        @if (!cargando()) {
+          <div class="fin-card fin-vacio">
+            <mat-icon>{{ grupos().length ? 'search_off' : 'join_inner' }}</mat-icon>
+            @if (grupos().length) {
+              <h3>Nada con estos filtros</h3>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="nivel.set(''); texto.set(''); pagina.set(0)">Limpiar filtros</button>
+            } @else if (metricas()?.pendientes_extracto) {
+              <h3>No hay sugerencias por revisar</h3>
+              <p>Quedan {{ metricas()?.pendientes_extracto }} línea(s) del extracto sin conciliar. Genere sugerencias para que el sistema busque parejas en el libro.</p>
+              <button finEscritura type="button" class="fin-btn fin-btn--primario fin-btn--sm" (click)="generar()" [disabled]="generando()"><mat-icon>auto_awesome</mat-icon> Generar sugerencias</button>
+            } @else {
+              <h3>Todo al día</h3>
+              <p>No hay líneas del extracto sin conciliar en esta cuenta. Cargue el extracto más reciente para seguir.</p>
+              <a class="fin-btn fin-btn--sm" routerLink="/dashboard/contabilidad/extractos-bancarios" [queryParams]="{ cuenta: cuentaId() }"><mat-icon>upload_file</mat-icon> Cargar extracto</a>
+            }
+          </div>
+        }
+      }
+      @if (paginas() > 1) {
+        <div class="bk-paginas">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(-1)" [disabled]="pagina() === 0" aria-label="Página anterior"><mat-icon>chevron_left</mat-icon></button>
+          <span>Página {{ pagina() + 1 }} de {{ paginas() }}</span>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(1)" [disabled]="pagina() >= paginas() - 1" aria-label="Página siguiente"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+      }
+    </section>
+
+    <!-- ── Lo aprendido ─────────────────────────────────────────────── -->
+    <details class="fin-card cs-aprendido" [open]="verAprendizaje()" (toggle)="alternarAprendizaje($any($event.target).open)">
+      <summary><mat-icon>school</mat-icon> Lo que el sistema ha aprendido de sus decisiones</summary>
+      <div class="fin-card__cuerpo">
+        <p class="fin-ayuda">Cada confirmación o rechazo refuerza o castiga un patrón (por ejemplo, una descripción del banco que corresponde a un tercero).
+          Eso suma o resta puntos en «Lo aprendido» del desglose; nunca concilia por sí solo.</p>
+        @if (errorAprendizaje()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorAprendizaje() }}</span></div> }
+        @if (aprendizaje(); as ap) {
+          @if (ap.length) {
+            <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+              <table class="fin-tabla">
+                <thead><tr><th>Patrón</th><th>Corresponde a</th><th class="fin-cifra">Confirmaciones</th><th class="fin-cifra">Rechazos</th><th>Última vez</th></tr></thead>
+                <tbody>
+                  @for (a of ap; track $index) {
+                    <tr>
+                      <td class="fin-mono">{{ a.patron }}</td>
+                      <td>{{ a.destino_nombre ?? a.destino }}</td>
+                      <td class="fin-cifra">{{ a.confirmaciones }}</td>
+                      <td class="fin-cifra" [class.fin-neg]="a.rechazos > 0">{{ a.rechazos }}</td>
+                      <td class="bk-nowrap">{{ momento(a.ultima_en) }}<span class="bk-sub">{{ a.ultima_por }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (!errorAprendizaje()) {
+            <p class="fin-mute">Todavía no hay decisiones registradas.</p>
+          }
+        } @else {
+          <div class="fin-esqueleto"></div>
+        }
+      </div>
+    </details>
+  }
+</div>

@@ -1,0 +1,435 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>request_page</mat-icon> Contabilidad · Presupuesto</div>
+      <h1>Presupuesto</h1>
+      <p>Presupuesto por cuenta de resultados (y dimensión si la tiene), doce meses, con versiones y aprobación; la ejecución lo compara con el libro.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <label class="pp-anio"><span>Año</span>
+        <select class="fin-select" [value]="anio()" (change)="cambiarAnio($any($event.target).value)" aria-label="Año">
+          @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+        </select>
+      </label>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarLista()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevo()"><mat-icon>add</mat-icon> Nuevo presupuesto</button>
+    </div>
+  </div>
+
+  @if (errorLista()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="pp-flex">{{ errorLista() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarLista()">Reintentar</button></div>
+  }
+
+  <!-- ── Presupuestos del año ───────────────────────────────────────── -->
+  @if (cargandoLista() && !lista().length) {
+    <section class="pp-lista" aria-busy="true">
+      @for (i of [1, 2]; track i) { <div class="fin-card pp-tarjeta pp-tarjeta--esq"><div class="fin-esqueleto" style="height:18px;width:60%"></div><div class="fin-esqueleto" style="height:30px"></div></div> }
+    </section>
+  } @else if (!grupos().length && !errorLista()) {
+    <div class="fin-card pp-vacio">
+      <mat-icon>request_page</mat-icon>
+      <div><strong>No hay presupuestos para {{ anio() }}</strong>
+        <p class="fin-mute">Cree uno (p. ej. «Operativo {{ anio() }}» por centro de costo) y cárguelo desde lo real del año anterior, con un CSV o a mano.</p></div>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirNuevo()"><mat-icon>add</mat-icon> Nuevo presupuesto</button>
+    </div>
+  } @else {
+    <section class="pp-lista" aria-label="Presupuestos de {{ anio() }}">
+      @for (g of grupos(); track g.clave) {
+        @let v = g.vigente;
+        @let activo = !!detalle() && detalle()!.nombre === g.nombre && detalle()!.anio === g.anio;
+        <article class="fin-card pp-tarjeta" [class.activa]="activo">
+          <button type="button" class="pp-tarjeta__cab" (click)="abrir(v.id)" [attr.aria-pressed]="activo">
+            <span class="pp-tarjeta__tit"><strong>{{ g.nombre }}</strong>@if (!g.nombre.includes('' + g.anio)) { <span class="fin-mute">{{ g.anio }}</span> }</span>
+            <span class="pp-tarjeta__chips">
+              <span [class]="claseEstado(v.estado)">{{ textoEstado(v.estado) }}</span>
+              <span class="fin-chip fin-chip--info">v{{ v.version }}</span>
+              <span class="fin-chip">{{ nombreDimension(g.dimension) }}</span>
+            </span>
+            <span class="pp-tarjeta__cifras">
+              <span><small>Ingresos</small><b class="fin-cifra" [matTooltip]="pesos(v.ingresos)">{{ compacto(v.ingresos) }}</b></span>
+              <span><small>Egresos</small><b class="fin-cifra" [matTooltip]="pesos(v.egresos)">{{ compacto(v.egresos) }}</b></span>
+              <span><small>Resultado</small><b class="fin-cifra" [class.fin-neg]="resultado(v) < 0" [matTooltip]="pesos(resultado(v))">{{ compacto(resultado(v)) }}</b></span>
+            </span>
+            <span class="pp-tarjeta__pie fin-mute">{{ v.lineas }} líneas@if (v.aprobado_por) { · aprobó {{ v.aprobado_por }} } @else if (v.creado_por) { · preparó {{ v.creado_por }} }</span>
+          </button>
+          @if (g.versiones.length > 1) {
+            <div class="pp-versiones" aria-label="Versiones">
+              @for (x of g.versiones; track x.id) {
+                <button type="button" class="pp-ver" [class.pp-ver--reemplazado]="x.estado === 'REEMPLAZADO'" [class.pp-ver--borrador]="x.estado === 'BORRADOR'"
+                        [class.activa]="seleccion() === x.id" (click)="abrir(x.id)" [matTooltip]="textoEstado(x.estado)">v{{ x.version }}</button>
+              }
+            </div>
+          }
+        </article>
+      }
+    </section>
+  }
+
+  <!-- ── Detalle ────────────────────────────────────────────────────── -->
+  @if (cargandoDetalle() && !detalle()) {
+    <div class="fin-card pp-esq"><div class="fin-esqueleto" style="height:22px;width:40%"></div><div class="fin-esqueleto" style="height:200px"></div></div>
+  }
+  @if (detalle(); as d) {
+    <section class="fin-card pp-detalle" [class.pp-atenuado]="cargandoDetalle()">
+      <div class="pp-detalle__cab">
+        <div class="pp-flex">
+          <h2>{{ conAnio(d.nombre, d.anio) }} <span class="fin-mute">· versión {{ d.version }}</span></h2>
+          <div class="pp-meta">
+            <span [class]="claseEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+            <span class="fin-chip">{{ nombreDimension(d.dimension) }}</span>
+            @if (d.creado_por) { <span>Preparó <b>{{ d.creado_por }}</b> · {{ fechaHora(d.creado_en) }}</span> }
+            @if (d.aprobado_por) { <span>Aprobó <b>{{ d.aprobado_por }}</b> · {{ fechaHora(d.aprobado_en) }}</span> }
+          </div>
+          @if (d.notas) { <p class="pp-notas">{{ d.notas }}</p> }
+        </div>
+        <div class="pp-acciones">
+          @if (editable()) {
+            <button type="button" class="fin-btn fin-btn--sm" (click)="abrirDesdeReal()" [disabled]="trabajando()" matTooltip="Arranca con el movimiento real de un año, ajustado por un %"><mat-icon>auto_fix_high</mat-icon> Desde lo real</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="abrirImportar()" [disabled]="trabajando()"><mat-icon>upload_file</mat-icon> Importar CSV</button>
+          }
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="descargarPlantilla()" [matTooltip]="d.lineas.length ? 'Descarga las líneas en el formato de carga' : 'Plantilla vacía con el formato de carga'"><mat-icon>download</mat-icon> {{ d.lineas.length ? 'CSV' : 'Plantilla' }}</button>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="nuevaVersion()" [disabled]="trabajando()" [matTooltip]="hayBorrador() ? 'Ya hay un borrador: se abre' : 'Copia esta versión a una nueva en borrador'"><mat-icon>content_copy</mat-icon> Nueva versión</button>
+          @if (d.estado === 'BORRADOR') {
+            <span class="pp-aprobar" [matTooltip]="motivoNoAprobar() ?? ''">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobar()" [disabled]="!!motivoNoAprobar() || trabajando()"><mat-icon>verified</mat-icon> Aprobar</button>
+            </span>
+          }
+        </div>
+      </div>
+      @if (d.estado === 'BORRADOR' && motivoNoAprobar(); as m) { <p class="pp-motivo"><mat-icon>info</mat-icon> Aprobar: {{ m }}</p> }
+
+      <div class="pp-pestanas" role="tablist" aria-label="Secciones del presupuesto">
+        <button type="button" role="tab" class="pp-pestana" [class.activa]="pestana() === 'lineas'" [attr.aria-selected]="pestana() === 'lineas'" (click)="elegirPestana('lineas')">
+          <mat-icon>table_rows</mat-icon> Líneas <span class="pp-pestana__n">{{ filas().length }}</span>@if (sucio()) { <span class="pp-punto" matTooltip="Cambios sin guardar"></span> }</button>
+        <button type="button" role="tab" class="pp-pestana" [class.activa]="pestana() === 'ejecucion'" [attr.aria-selected]="pestana() === 'ejecucion'" (click)="elegirPestana('ejecucion')">
+          <mat-icon>donut_large</mat-icon> Ejecución @if (ejecucion()?.alertas) { <span class="pp-pestana__n pp-pestana__n--mal">{{ ejecucion()!.alertas }}</span> }</button>
+        <button type="button" role="tab" class="pp-pestana" [class.activa]="pestana() === 'versiones'" [attr.aria-selected]="pestana() === 'versiones'" (click)="elegirPestana('versiones')">
+          <mat-icon>history</mat-icon> Versiones <span class="pp-pestana__n">{{ versiones().length }}</span></button>
+      </div>
+
+      <!-- ══ Líneas ══════════════════════════════════════════════════════ -->
+      @if (pestana() === 'lineas') {
+        <div class="pp-cuerpo">
+          @if (!editable()) {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>lock</mat-icon><span class="pp-flex">Versión {{ d.estado === 'APROBADO' ? 'aprobada' : 'reemplazada' }}: solo lectura. Para cambiarla cree una versión nueva (queda en borrador y la aprobada sigue vigente).</span></div>
+          }
+          @if (errores().length) {
+            <div class="fin-aviso fin-aviso--warn pp-errores" role="alert">
+              <mat-icon>report</mat-icon>
+              <div class="pp-flex"><strong>{{ errores().length }} línea(s) rechazada(s)</strong>
+                <ul>@for (e of errores(); track $index) { <li><b>Fila {{ e.fila }}</b>@if (e.linea) { <span class="fin-mono"> · {{ e.linea }}</span> } — {{ e.motivo }}</li> }</ul>
+                @if (sucio()) { <small>Las rechazadas siguen en la grilla (al final): corríjalas y guarde otra vez.</small> }
+              </div>
+              <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="errores.set([])" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+            </div>
+          }
+
+          <div class="pp-herr">
+            <input class="fin-input pp-buscar" type="search" placeholder="Buscar cuenta, nombre o valor…" [value]="filtroTexto()" (input)="filtroTexto.set($any($event.target).value)" aria-label="Buscar línea" />
+            <div class="pp-seg" role="group" aria-label="Tipo">
+              <button type="button" [class.activo]="filtroTipoLinea() === 'todos'" (click)="filtroTipoLinea.set('todos')">Todas</button>
+              <button type="button" [class.activo]="filtroTipoLinea() === 'ingresos'" (click)="filtroTipoLinea.set('ingresos')">Ingresos</button>
+              <button type="button" [class.activo]="filtroTipoLinea() === 'egresos'" (click)="filtroTipoLinea.set('egresos')">Egresos</button>
+            </div>
+            <span class="pp-flex fin-mute pp-nota">
+              @if (filasVisibles().length !== filas().length) { {{ filasVisibles().length }} de {{ filas().length }} líneas · }
+              @if (editable()) { Pegue desde Excel: cuenta, @if (d.dimension) { valor, } ene … dic }
+            </span>
+            @if (editable()) {
+              @if (sucio()) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="descartar()" [disabled]="trabajando()">Descartar</button> }
+              <button type="button" class="fin-btn fin-btn--sm" (click)="agregarFila()"><mat-icon>add</mat-icon> Línea</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardar()" [disabled]="!sucio() || trabajando()"><mat-icon>save</mat-icon> Guardar</button>
+            }
+          </div>
+          @if (editable() && erroresGrilla().length) {
+            <p class="pp-local"><mat-icon>error_outline</mat-icon> {{ erroresGrilla().length }} línea(s) por corregir antes de guardar (marcadas en rojo).</p>
+          }
+
+          @if (!filas().length) {
+            <div class="pp-vacio pp-vacio--grilla">
+              <mat-icon>table_rows</mat-icon>
+              <div><strong>Sin líneas</strong>
+                <p class="fin-mute">@if (editable()) { Arranque desde lo real de otro año, importe un CSV (descargue la plantilla) o agregue líneas y pegue desde Excel. } @else { Esta versión no tiene líneas. }</p></div>
+              @if (editable()) {
+                <div class="pp-vacio__acc">
+                  <button type="button" class="fin-btn fin-btn--primario" (click)="abrirDesdeReal()"><mat-icon>auto_fix_high</mat-icon> Desde lo real</button>
+                  <button type="button" class="fin-btn" (click)="abrirImportar()"><mat-icon>upload_file</mat-icon> Importar CSV</button>
+                  <button type="button" class="fin-btn fin-btn--fantasma" (click)="agregarFila()"><mat-icon>add</mat-icon> Agregar línea</button>
+                </div>
+              }
+            </div>
+          } @else {
+            <div class="pp-grilla-env">
+              <table class="pp-grilla" [class.pp-grilla--edit]="editable()">
+                <thead>
+                  <tr>
+                    <th class="pp-col-cuenta">Cuenta</th>
+                    @if (d.dimension) { <th class="pp-col-clave">{{ dimDetalle()?.nombre }}</th> }
+                    @for (m of mesesCortos; track $index) { <th class="pp-col-mes">{{ m }}</th> }
+                    <th class="pp-col-total">Total</th>
+                    @if (editable()) { <th class="pp-col-acc"><span class="pp-sr">Acciones</span></th> }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of filasVisibles(); track f.uid) {
+                    @let err = errorPorUid().get(f.uid);
+                    <tr [class.pp-fila--error]="!!err" [attr.title]="err ?? null">
+                      @if (editable()) {
+                        <td class="pp-col-cuenta" (paste)="pegar($event, f.uid, 0)">
+                          <app-fin-selector-cuenta [codigo]="f.cuenta" (codigoChange)="cambiarCuenta(f.uid, $event)" (elegida)="cuentaElegida(f.uid, $event)"
+                            [soloMovimiento]="false" placeholder="4135 · 5105…" [error]="!!err && !esResultado(f.cuenta)" />
+                          @if (f.nombre) { <small class="pp-nom">{{ f.nombre }}</small> } @else if (err) { <small class="pp-nom pp-nom--err">{{ err }}</small> }
+                        </td>
+                        @if (d.dimension) {
+                          <td class="pp-col-clave" (paste)="pegar($event, f.uid, 1)">
+                            <input class="pp-in" type="text" list="pp-valores-dim" [value]="f.clave" (change)="cambiarClave(f.uid, $any($event.target).value)"
+                              [class.pp-in--err]="!!err && !f.clave" [attr.aria-label]="'Valor de ' + (dimDetalle()?.nombre ?? '')" />
+                            @if (nombreValor(f.clave); as nv) { <small class="pp-nom">{{ nv }}</small> }
+                          </td>
+                        }
+                        @for (i of indicesMes; track i) {
+                          <td class="pp-col-mes"><input class="pp-in pp-in--num" type="text" inputmode="decimal" [value]="mesInput(f.meses[i])" placeholder="0"
+                            (change)="cambiarMes(f.uid, i, $any($event.target).value)" (focus)="$any($event.target).select()"
+                            (paste)="pegar($event, f.uid, i + (d.dimension ? 2 : 1))" [attr.aria-label]="meses[i] + ' ' + f.cuenta" /></td>
+                        }
+                        <td class="pp-col-total fin-cifra"><b>{{ cifra(totalFila(f)) }}</b></td>
+                        <td class="pp-col-acc">
+                          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono pp-mini" (click)="repartir(f)" matTooltip="Repartir un total anual en 12 meses" aria-label="Repartir"><mat-icon>calendar_view_month</mat-icon></button>
+                          <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono pp-mini" (click)="quitarFila(f.uid)" matTooltip="Quitar línea" aria-label="Quitar línea"><mat-icon>delete_outline</mat-icon></button>
+                        </td>
+                      } @else {
+                        <td class="pp-col-cuenta"><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(f.cuenta)">{{ f.cuenta }}</button>
+                          @if (f.nombre) { <small class="pp-nom">{{ f.nombre }}</small> }</td>
+                        @if (d.dimension) { <td class="pp-col-clave"><span class="fin-mono">{{ f.clave }}</span>@if (nombreValor(f.clave); as nv) { <small class="pp-nom">{{ nv }}</small> }</td> }
+                        @for (i of indicesMes; track i) { <td class="pp-col-mes fin-cifra">{{ cifra(f.meses[i], true) }}</td> }
+                        <td class="pp-col-total fin-cifra"><b>{{ cifra(totalFila(f)) }}</b></td>
+                      }
+                    </tr>
+                  } @empty {
+                    <tr><td [attr.colspan]="15 + (d.dimension ? 1 : 0) + (editable() ? 1 : 0)" class="pp-sin">Ninguna línea coincide con el filtro.</td></tr>
+                  }
+                </tbody>
+                @let t = totalesGrilla();
+                <tfoot>
+                  <tr><th class="pp-col-cuenta" [attr.colspan]="d.dimension ? 2 : 1">Ingresos (4)</th>
+                    @for (i of indicesMes; track i) { <td class="fin-cifra">{{ cifra(t.ing[i], true) }}</td> }
+                    <td class="fin-cifra"><b>{{ cifra(t.ingTotal) }}</b></td>@if (editable()) { <td></td> }</tr>
+                  <tr><th class="pp-col-cuenta" [attr.colspan]="d.dimension ? 2 : 1">Egresos (5, 6, 7)</th>
+                    @for (i of indicesMes; track i) { <td class="fin-cifra">{{ cifra(t.egr[i], true) }}</td> }
+                    <td class="fin-cifra"><b>{{ cifra(t.egrTotal) }}</b></td>@if (editable()) { <td></td> }</tr>
+                  <tr class="pp-res"><th class="pp-col-cuenta" [attr.colspan]="d.dimension ? 2 : 1">Resultado</th>
+                    @for (i of indicesMes; track i) { <td class="fin-cifra" [class.fin-neg]="t.res[i] < 0">{{ cifra(t.res[i], true) }}</td> }
+                    <td class="fin-cifra" [class.fin-neg]="t.resTotal < 0"><b>{{ cifra(t.resTotal) }}</b></td>@if (editable()) { <td></td> }</tr>
+                </tfoot>
+              </table>
+              <datalist id="pp-valores-dim">@for (v of valoresDim(); track v.codigo) { <option [value]="v.codigo">{{ v.nombre }}</option> }</datalist>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- ══ Ejecución ═══════════════════════════════════════════════════ -->
+      @if (pestana() === 'ejecucion' && !d.lineas.length) {
+        <div class="pp-cuerpo">
+          <div class="pp-vacio pp-vacio--grilla">
+            <mat-icon>donut_large</mat-icon>
+            <div><strong>Sin líneas guardadas</strong><p class="fin-mute">La ejecución compara las líneas del presupuesto con el libro: cárguelas primero en «Líneas».</p></div>
+            <button type="button" class="fin-btn" (click)="elegirPestana('lineas')"><mat-icon>table_rows</mat-icon> Ir a líneas</button>
+          </div>
+        </div>
+      }
+      @if (pestana() === 'ejecucion' && d.lineas.length) {
+        <div class="pp-cuerpo">
+          <div class="pp-herr">
+            <label class="pp-hasta"><span>Hasta</span>
+              <select class="fin-select" [value]="hasta()" (change)="cambiarHasta($any($event.target).value)" aria-label="Hasta el mes">
+                @for (i of indicesMes; track i) { <option [value]="i + 1" [selected]="i + 1 === hasta()">{{ meses[i] }} {{ d.anio }}</option> }
+              </select>
+            </label>
+            <span class="pp-flex fin-mute pp-nota">Acumulado de enero a {{ meses[hasta() - 1].toLowerCase() }} contra el libro (sin el comprobante de cierre).
+              Alerta si el gasto pasa de <button type="button" class="fin-enlace" (click)="verUmbral()">100 % + {{ pct(ejecucion()?.umbral_alerta_pct ?? 10, 0) }}</button> o el ingreso no llega a 100 % − ese umbral.</span>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarEjecucion()" matTooltip="Actualizar" aria-label="Actualizar ejecución"><mat-icon>refresh</mat-icon></button>
+          </div>
+
+          @if (errorEjec()) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="pp-flex">{{ errorEjec() }}</span>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="cargarEjecucion()">Reintentar</button></div>
+          }
+          @if (cargandoEjec() && !ejecucion()) {
+            <div class="pp-kpis">@for (i of [1, 2, 3]; track i) { <div class="fin-card pp-kpi"><div class="fin-esqueleto" style="height:44px"></div></div> }</div>
+          }
+          @if (kpisEjec(); as ks) {
+            <div class="pp-kpis" [class.pp-atenuado]="cargandoEjec()">
+              @for (k of ks; track k.id) {
+                <div class="fin-card pp-kpi" [class.pp-kpi--bien]="k.bueno" [class.pp-kpi--mal]="!k.bueno">
+                  <span class="pp-kpi__t">{{ k.titulo }} · real vs presupuesto</span>
+                  <b class="fin-cifra" [class.fin-neg]="k.real < 0" [matTooltip]="pesos(k.real)">{{ compacto(k.real) }}</b>
+                  <span class="pp-kpi__p">de {{ compacto(k.ppto) }} · <strong>{{ pct(k.pct) }}</strong>
+                    <span class="pp-kpi__dif">{{ k.real - k.ppto >= 0 ? '+' : '−' }}{{ compacto(Math.abs(k.real - k.ppto)) }}</span></span>
+                  <span class="pp-kpi__barra"><i [style.width.%]="Math.min(100, Math.max(0, (k.pct ?? 0) / 1.5))"></i><em></em></span>
+                </div>
+              }
+            </div>
+
+            <div class="fin-card pp-grafica">
+              <div class="pp-grafica__cab"><strong>Mes a mes: presupuesto vs real</strong>
+                <div class="pp-seg" role="group" aria-label="Qué graficar">
+                  <button type="button" [class.activo]="vistaGrafica() === 'egresos'" (click)="vistaGrafica.set('egresos')">Egresos</button>
+                  <button type="button" [class.activo]="vistaGrafica() === 'ingresos'" (click)="vistaGrafica.set('ingresos')">Ingresos</button>
+                  <button type="button" [class.activo]="vistaGrafica() === 'resultado'" (click)="vistaGrafica.set('resultado')">Resultado</button>
+                </div>
+              </div>
+              @if (grafica(); as g) {
+                <div echarts [options]="g" class="pp-grafica__lienzo" role="img" [attr.aria-label]="'Presupuesto vs real por mes (' + vistaGrafica() + ')'"></div>
+              } @else {
+                <p class="fin-mute pp-nota pp-sin">Sin datos por mes.</p>
+              }
+              <small class="fin-mute pp-nota">Real en verde si está del lado bueno del presupuesto (gasto por debajo, ingreso por encima); en rojo si no.</small>
+            </div>
+          }
+
+          @if (ejecucion(); as ej) {
+            @let ca = conteoAlertas();
+            <div class="pp-alertas" role="group" aria-label="Filtrar por alerta">
+              <button type="button" class="pp-chipf" [class.activo]="!filtroAlerta()" (click)="filtroAlerta.set('')">Todas <b>{{ ej.filas.length }}</b></button>
+              <button type="button" class="pp-chipf pp-chipf--mal" [class.activo]="filtroAlerta() === 'SOBREEJECUCION'" (click)="filtroAlerta.set(filtroAlerta() === 'SOBREEJECUCION' ? '' : 'SOBREEJECUCION')">Sobre-ejecución <b>{{ ca.SOBREEJECUCION }}</b></button>
+              <button type="button" class="pp-chipf pp-chipf--mal" [class.activo]="filtroAlerta() === 'SUBEJECUCION'" (click)="filtroAlerta.set(filtroAlerta() === 'SUBEJECUCION' ? '' : 'SUBEJECUCION')">Sub-ejecución <b>{{ ca.SUBEJECUCION }}</b></button>
+              <button type="button" class="pp-chipf pp-chipf--warn" [class.activo]="filtroAlerta() === 'SIN_PRESUPUESTO'" (click)="filtroAlerta.set(filtroAlerta() === 'SIN_PRESUPUESTO' ? '' : 'SIN_PRESUPUESTO')">Sin presupuesto <b>{{ ca.SIN_PRESUPUESTO }}</b></button>
+            </div>
+
+            <app-tabla-estandar id="fincore-presupuesto-ejecucion" titulo="Ejecución por línea" modulo="Contabilidad" entidad="presupuesto"
+              [datos]="filasEjec()" [columnas]="columnasEjec" [filaId]="idEjec" [filaClase]="claseFilaEjec" [cargando]="cargandoEjec()" [pie]="pieEjec"
+              textoDetalle="Movimientos" vacio="Ninguna línea con estos filtros." (filaClick)="verMovimientos($event)">
+              <div tablaHerramientas class="pp-filtros">
+                <select class="fin-select" [value]="filtroTipo()" (change)="filtroTipo.set($any($event.target).value)" aria-label="Tipo">
+                  <option value="">Todos los tipos</option><option value="INGRESO">Ingresos</option><option value="GASTO">Gastos (5)</option><option value="COSTO">Costos (6, 7)</option>
+                </select>
+                <select class="fin-select" [value]="filtroAlerta()" (change)="filtroAlerta.set($any($event.target).value)" aria-label="Alerta">
+                  <option value="">Todas</option><option value="CUALQUIERA">Con alerta</option><option value="SOBREEJECUCION">Sobre-ejecución</option>
+                  <option value="SUBEJECUCION">Sub-ejecución</option><option value="SIN_PRESUPUESTO">Sin presupuesto</option>
+                </select>
+              </div>
+              <ng-template tablaCelda="cuenta" let-f>
+                <button type="button" class="pp-cuenta" (click)="verMovimientos(f)">
+                  <span class="fin-mono">{{ f.cuenta }}</span><span class="pp-cuenta__nom">{{ f.nombre }}</span>
+                </button>
+              </ng-template>
+              <ng-template tablaCelda="clave" let-f>
+                @if (f.clave) { <span class="fin-mono">{{ f.clave }}</span>@if (nombreValor(f.clave); as nv) { <small class="pp-nom">{{ nv }}</small> } }
+              </ng-template>
+              <ng-template tablaCelda="ejecucion" let-f>
+                <span class="pp-ejec" [matTooltip]="f.ejecucion_pct === null ? (f.real_acumulado ? 'Hay movimiento real sin presupuesto' : 'Sin presupuesto ni movimiento') : pct(f.ejecucion_pct) + ' del presupuesto acumulado'">
+                  <span class="pp-ejec__barra"><i [style.width.%]="anchoBarra(f)" [class]="'pp-ejec__i--' + tonoBarra(f)"></i><em></em></span>
+                  <span [class]="'pp-ejec__n pp-ejec__n--' + tonoBarra(f)">{{ f.ejecucion_pct === null ? '—' : pct(f.ejecucion_pct, 0) }}</span>
+                </span>
+              </ng-template>
+            </app-tabla-estandar>
+          }
+        </div>
+      }
+
+      <!-- ══ Versiones ═══════════════════════════════════════════════════ -->
+      @if (pestana() === 'versiones') {
+        <div class="pp-cuerpo">
+          <div class="fin-tabla-envoltura">
+            <table class="fin-tabla pp-tabla-ver">
+              <thead><tr><th>Versión</th><th>Estado</th><th>Preparó</th><th>Aprobó</th><th class="fin-cifra">Líneas</th><th class="fin-cifra">Ingresos</th><th class="fin-cifra">Egresos</th><th class="fin-cifra">Resultado</th></tr></thead>
+              <tbody>
+                @for (v of versiones(); track v.id) {
+                  <tr class="pp-ver-fila" [class.pp-ver-fila--gris]="v.estado === 'REEMPLAZADO'" [class.activa]="v.id === d.id" (click)="abrir(v.id)">
+                    <td><button type="button" class="fin-enlace" (click)="$event.stopPropagation(); abrir(v.id)">v{{ v.version }}</button>@if (v.id === d.id) { <span class="fin-mute"> · abierta</span> }</td>
+                    <td><span [class]="claseEstado(v.estado)">{{ textoEstado(v.estado) }}</span></td>
+                    <td>{{ v.creado_por ?? '—' }}<small class="pp-nom">{{ fechaHora(v.creado_en) }}</small></td>
+                    <td>@if (v.aprobado_por) { {{ v.aprobado_por }}<small class="pp-nom">{{ fechaHora(v.aprobado_en) }}</small> } @else { — }</td>
+                    <td class="fin-cifra">{{ v.lineas }}</td>
+                    <td class="fin-cifra">{{ cifra(v.ingresos) }}</td>
+                    <td class="fin-cifra">{{ cifra(v.egresos) }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="resultado(v) < 0">{{ cifra(resultado(v)) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="fin-mute pp-nota">Solo una versión está aprobada a la vez: al aprobar otra, la anterior pasa a REEMPLAZADO. Solo se edita la versión en borrador.</p>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Diálogo: nuevo presupuesto ══════════════════════════════════ -->
+  @if (formNuevo(); as f) {
+    <div class="pp-dvelo" (click)="formNuevo.set(null)"></div>
+    <section class="pp-dlg" role="dialog" aria-modal="true" aria-labelledby="pp-nuevo-tit" (keydown.escape)="formNuevo.set(null)">
+      <div class="pp-dlg__cab"><h2 id="pp-nuevo-tit"><mat-icon>request_page</mat-icon> Nuevo presupuesto</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formNuevo.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pp-dlg__cuerpo">
+        <div class="pp-rejilla">
+          <label class="fin-campo pp-c2"><span>Nombre</span><input class="fin-input" type="text" [value]="f.nombre" (input)="cambiarNuevo({ nombre: $any($event.target).value })" placeholder="Operativo {{ f.anio }}" /></label>
+          <label class="fin-campo"><span>Año</span>
+            <select class="fin-select" [value]="f.anio" (change)="cambiarNuevo({ anio: +$any($event.target).value })">@for (a of anios(); track a) { <option [value]="a" [selected]="a === f.anio">{{ a }}</option> }</select></label>
+        </div>
+        <fieldset class="pp-grupo">
+          <legend>Dimensión (opcional)</legend>
+          <p class="fin-mute pp-nota">Con dimensión, cada línea es <b>cuenta + valor</b> (p. ej. 5105 · OPE) y la ejecución compara con el movimiento que trae ese valor. Sin dimensión, se compara con toda la empresa. No se cambia después.</p>
+          <div class="pp-dims">
+            <button type="button" class="pp-dim" [class.activo]="!f.dimension" (click)="cambiarNuevo({ dimension: '' })"><b>Toda la empresa</b><small>sin dimensión</small></button>
+            @for (x of dimensiones; track x.codigo) {
+              <button type="button" class="pp-dim" [class.activo]="f.dimension === x.codigo" (click)="cambiarNuevo({ dimension: x.codigo })"><b>{{ x.nombre }}</b><small>{{ x.ayuda }}</small></button>
+            }
+          </div>
+        </fieldset>
+        <label class="fin-campo"><span>Notas</span><textarea class="fin-textarea" rows="2" [value]="f.notas" (input)="cambiarNuevo({ notas: $any($event.target).value })" placeholder="Supuestos: inflación, nuevos contratos…"></textarea></label>
+      </div>
+      <div class="pp-dlg__pie">
+        <span class="pp-flex fin-ayuda">Queda en borrador (versión 1). Quien lo prepara no lo aprueba.</span>
+        <button type="button" class="fin-btn" (click)="formNuevo.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crear()" [disabled]="!f.nombre.trim() || trabajando()"><mat-icon>add</mat-icon> Crear</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: desde lo real ══════════════════════════════════════ -->
+  @if (formReal(); as f) {
+    <div class="pp-dvelo" (click)="formReal.set(null)"></div>
+    <section class="pp-dlg pp-dlg--angosto" role="dialog" aria-modal="true" aria-labelledby="pp-real-tit" (keydown.escape)="formReal.set(null)">
+      <div class="pp-dlg__cab"><h2 id="pp-real-tit"><mat-icon>auto_fix_high</mat-icon> Desde lo real</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formReal.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pp-dlg__cuerpo">
+        <p class="pp-nota">Toma el movimiento de resultados (4, 5, 6 y 7) de un año, mes a mes, por cuenta@if (detalle()?.dimension) { y {{ dimDetalle()?.nombre?.toLowerCase() }} } y lo ajusta por un porcentaje. <b>Reemplaza las líneas actuales.</b></p>
+        <div class="pp-rejilla pp-rejilla--2">
+          <label class="fin-campo"><span>Año base</span><input class="fin-input fin-input--num" type="number" [value]="f.anioBase" (input)="formReal.set({ anioBase: +$any($event.target).value, ajuste: f.ajuste })" /></label>
+          <label class="fin-campo"><span>Ajuste %</span><input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="f.ajuste" (input)="formReal.set({ anioBase: f.anioBase, ajuste: $any($event.target).value })" placeholder="0 (p. ej. 5 de inflación)" /></label>
+        </div>
+        @if (detalle()?.dimension) { <p class="fin-mute pp-nota">El movimiento sin {{ dimDetalle()?.nombre?.toLowerCase() }} no se puede presupuestar por ella y se omite.</p> }
+      </div>
+      <div class="pp-dlg__pie">
+        <button type="button" class="fin-btn" (click)="formReal.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="desdeReal()" [disabled]="!f.anioBase || trabajando()"><mat-icon>auto_fix_high</mat-icon> Armar líneas</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: importar CSV ═══════════════════════════════════════ -->
+  @if (formImportar(); as f) {
+    <div class="pp-dvelo" (click)="formImportar.set(null)"></div>
+    <section class="pp-dlg pp-dlg--angosto" role="dialog" aria-modal="true" aria-labelledby="pp-csv-tit" (keydown.escape)="formImportar.set(null)">
+      <div class="pp-dlg__cab"><h2 id="pp-csv-tit"><mat-icon>upload_file</mat-icon> Importar CSV</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formImportar.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="pp-dlg__cuerpo">
+        <p class="pp-nota">Columnas: <span class="fin-mono">cuenta;@if (detalle()?.dimension) {clave;}ene;feb;…;dic</span>. Separador «;» o «,»; valores como «1.000.000» o «1000000,50». La cuenta puede ser un prefijo (p. ej. 5105).</p>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma pp-plantilla" (click)="descargarPlantilla()"><mat-icon>download</mat-icon> Descargar plantilla</button>
+        <label class="pp-archivo">
+          <input type="file" accept=".csv,text/csv,text/plain" (change)="elegirArchivo($event)" />
+          <mat-icon>description</mat-icon><span>{{ f.archivo?.name ?? 'Elegir archivo .csv' }}</span>
+        </label>
+        <label class="fin-check"><input type="checkbox" [checked]="f.reemplazar" (change)="formImportar.set({ archivo: f.archivo, reemplazar: $any($event.target).checked })" /> Reemplazar las líneas actuales (si no, suma o actualiza)</label>
+      </div>
+      <div class="pp-dlg__pie">
+        <button type="button" class="fin-btn" (click)="formImportar.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="importar()" [disabled]="!f.archivo || trabajando()"><mat-icon>upload</mat-icon> Importar</button>
+      </div>
+    </section>
+  }
+</div>

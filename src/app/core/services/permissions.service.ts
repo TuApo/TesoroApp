@@ -142,6 +142,26 @@ export class PermissionsService {
    * contraseña…), se permite — solo se bloquea lo que SÍ está modelado en el
    * árbol y no es legible para el usuario.
    */
+  /**
+   * Fail-CLOSED, al revés que `canReadRoute`: true solo si en el árbol existe un módulo con
+   * EXACTAMENTE esa ruta y el usuario lo puede leer. Sin árbol o sin ese módulo → false. Para
+   * pantallas que no están en el menú pero heredan el permiso de otro módulo (p. ej. el Escáner
+   * de documento hereda el de "Proceso de Contratación").
+   */
+  canReadExactRoute(ruta: string): boolean {
+    const tree = this.loadTree();
+    if (!tree || !ruta) return false;
+    const objetivo = ruta.replace(/\/+$/, '');
+    let ok = false;
+    const visitar = (n: PermNode) => {
+      if (ok) return;
+      if (this.rutaAbsoluta(n) === objetivo && this.canRead(n)) { ok = true; return; }
+      (n.hijos ?? []).forEach(h => visitar(h));
+    };
+    tree.forEach(n => visitar(n));
+    return ok;
+  }
+
   canReadRoute(url: string): boolean {
     const tree = this.loadTree();
     if (!tree || !url) return true;

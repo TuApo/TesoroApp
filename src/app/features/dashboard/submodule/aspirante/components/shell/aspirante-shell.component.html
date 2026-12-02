@@ -1,0 +1,159 @@
+<!-- asp-v2: look del formulario público v2 en todo el módulo (components/estilo-v2/estilo-v2.css). -->
+<div class="asp asp-v2" [class.asp--aspirante]="modoAspirante">
+  <app-aspirante-estilo-v2 />
+  <header class="asp__cab">
+    <div class="asp__cab-texto">
+      <!-- Modo aspirante: la cabecera del marco ya dice «Mi formulario»; el h1 queda para lectores de pantalla. -->
+      <h1 class="asp__titulo" [class.asp__sr]="modoAspirante">
+        @if (!modoAspirante) {
+          <mat-icon aria-hidden="true">badge</mat-icon>
+        }
+        {{ titulo() }}
+      </h1>
+      @if (store.requiereSeleccion()) {
+        <p class="asp__sub">Busque al aspirante por documento o nombre para ver o completar su ficha.</p>
+      } @else if (identidad().nombre || identidad().documento) {
+        <p class="asp__sub asp__quien">
+          @if (identidad().nombre) {
+            <strong class="asp__nombre">{{ identidad().nombre }}</strong>
+          }
+          @if (identidad().documento) {
+            <span class="asp__doc">{{ identidad().documento }}</span>
+          }
+        </p>
+      } @else if (store.cargando()) {
+        <p class="asp__sub">Cargando la ficha…</p>
+      }
+    </div>
+
+    @if (!store.requiereSeleccion()) {
+      <div class="asp__cab-acciones">
+        @if (store.modo() === 'personal') {
+          <button mat-stroked-button type="button" class="asp__cambiar" (click)="cambiarAspirante()" title="Cambiar aspirante">
+            <mat-icon aria-hidden="true">person_search</mat-icon>
+            <span class="asp__cambiar-texto">Cambiar aspirante</span>
+          </button>
+        }
+        <button mat-icon-button type="button" (click)="recargar()" [disabled]="store.cargando()"
+          aria-label="Volver a cargar la ficha" title="Volver a cargar la ficha">
+          @if (store.cargando()) {
+            <mat-spinner diameter="18" />
+          } @else {
+            <mat-icon aria-hidden="true">refresh</mat-icon>
+          }
+        </button>
+      </div>
+    }
+  </header>
+
+  @if (store.requiereSeleccion()) {
+    <app-aspirante-selector />
+  } @else if (store.requiereVinculo()) {
+    @if (store.error(); as e) {
+      <div class="asp__aviso" data-tono="error" role="alert">
+        <mat-icon aria-hidden="true">error_outline</mat-icon>
+        <span>{{ e.mensaje }}</span>
+        <button mat-button type="button" (click)="recargar()" [disabled]="store.cargando()">Reintentar</button>
+      </div>
+    }
+    <app-aspirante-vincular />
+  } @else {
+    <div class="asp__avisos" aria-live="polite">
+      @if (store.error(); as e) {
+        <div class="asp__aviso" data-tono="error" role="alert">
+          <mat-icon aria-hidden="true">error_outline</mat-icon>
+          <span>{{ e.mensaje }}</span>
+          <button mat-button type="button" (click)="recargar()" [disabled]="store.cargando()">Reintentar</button>
+        </div>
+      }
+      @if (store.pendienteRevision()) {
+        <div class="asp__aviso" data-tono="pendiente">
+          <mat-icon aria-hidden="true">schedule</mat-icon>
+          <span>
+            @if (store.modo() === 'personal') {
+              Hay cambios del aspirante esperando la revisión de contratación.
+            } @else {
+              Tiene cambios enviados que la oficina todavía no ha revisado. Lo que cambie ahora también se enviará para revisión.
+            }
+          </span>
+        </div>
+      }
+      @if (store.respuesta() && !store.existe() && !enGeneral()) {
+        <div class="asp__aviso" data-tono="info">
+          <mat-icon aria-hidden="true">info</mat-icon>
+          <span>
+            @if (store.modo() === 'personal') {
+              Este aspirante todavía no tiene ficha. Se crea al guardar «{{ menuQueCrea }}».
+            } @else {
+              Todavía no tiene ficha de inscripción. Empiece por «{{ menuQueCrea }}»: la ficha se crea al guardar.
+            }
+          </span>
+        </div>
+      }
+      @if (catalogos.estado() === 'error') {
+        <div class="asp__aviso" data-tono="error">
+          <mat-icon aria-hidden="true">list_alt</mat-icon>
+          <span>No se pudieron cargar las listas de opciones (tipo de documento, ocupaciones, tallas…). Los desplegables pueden salir vacíos.</span>
+          <button mat-button type="button" (click)="reintentarCatalogos()">Reintentar</button>
+        </div>
+      }
+      @if (store.desdeCache()) {
+        <div class="asp__aviso" data-tono="info">
+          <mat-icon aria-hidden="true">cloud_off</mat-icon>
+          <span>Sin conexión: se muestran los datos guardados en este equipo. Para guardar cambios necesita internet.</span>
+        </div>
+      }
+    </div>
+
+    <div class="asp__cuerpo" [class.asp__cuerpo--movil]="esMovil()">
+      @if (esMovil()) {
+        <!-- ≤ 900 px: «Paso X de 17 · Nombre» + avance; al tocarlo, la lista de todos los pasos. -->
+        <app-aspirante-selector-paso [items]="navegacion()" [actual]="slugActual()"
+          [queryParams]="store.queryParams()" (elegido)="alElegirPaso($event)" />
+      } @else {
+        <!-- Pasos como el riel del v2: píldora con su bolita (número, o ✓ si está completa). -->
+        <nav class="asp__tabs" aria-label="Secciones de la ficha">
+          <ul class="asp__tabs-lista">
+            @for (n of navegacion(); track n.slug; let i = $index) {
+              <li>
+                @if (n.bloqueado) {
+                  <!-- Modo aspirante: primero se completa la sección anterior (no se salta hacia adelante). -->
+                  <span class="asp__tab asp__tab--bloqueada" role="link" aria-disabled="true"
+                    [attr.data-estado]="n.estado" [attr.aria-label]="n.aria" [attr.title]="n.aria">
+                    <span class="v2-bolita asp__bolita" aria-hidden="true">{{ i }}</span>
+                    <span class="asp__tab-texto">{{ n.menu }}</span>
+                  </span>
+                } @else {
+                  <a class="asp__tab" [routerLink]="n.ruta" [queryParams]="store.queryParams()"
+                    routerLinkActive="asp__tab--activa" ariaCurrentWhenActive="page"
+                    [attr.data-estado]="n.estado" [attr.aria-label]="n.aria">
+                    <span class="v2-bolita asp__bolita" aria-hidden="true">
+                      @if (n.estado === 'completa') {
+                        ✓
+                      } @else if (i === 0) {
+                        <mat-icon>dashboard</mat-icon>
+                      } @else {
+                        {{ i }}
+                      }
+                    </span>
+                    <span class="asp__tab-texto">{{ n.menu }}</span>
+                    @if (n.avance && n.estado !== 'completa') {
+                      <span class="asp__tab-avance" [attr.data-estado]="n.estado">{{ n.avance }}</span>
+                    }
+                  </a>
+                }
+              </li>
+            }
+          </ul>
+          @if (navegacion()[0]?.porcentaje; as pct) {
+            <div class="v2-progreso asp__progreso" aria-hidden="true"><span [style.width.%]="pct"></span></div>
+          }
+        </nav>
+      }
+
+      <div class="asp__contenido">
+        <router-outlet />
+      </div>
+    </div>
+  }
+</div>

@@ -1,0 +1,374 @@
+/*
+ * Look del formulario público de inscripción (Tu-Apo-Web, form-vacancies-v2.css) para TODO el
+ * módulo Aspirante (24-nov-2026). Quien llenó el formulario público reconoce aquí los mismos
+ * colores, la misma letra, los mismos campos (etiqueta arriba con *, caja redondeada, error rojo
+ * debajo), los mismos botones de píldora y las mismas banderas.
+ *
+ * Va SIN encapsulación (EstiloV2Component) y TODO cuelga de `.asp-v2`, la clase de la raíz del
+ * shell: nada sale del módulo. Cualquier componente del módulo puede usar estas clases `v2-*`
+ * (también los que no son de «estilo»: direccion-guiada, secciones/familia).
+ *
+ *   Tokens propios       --v2-*   (claro y oscuro)
+ *   Tokens de TesoroApp  --primary, --surface, --border, --danger-*, --ok-*… re-mapeados a la paleta
+ *                        del v2 dentro del módulo: los componentes que ya usan var(--…) cambian solos.
+ *   Material             botones de píldora y campos outline con el borde/radio del v2 (lo que
+ *                        sigue en Material: dirección guiada, buscador del personal, vincular).
+ *
+ * Clases (equivalencia con el v2):
+ *   .v2-campo · .v2-etiqueta · .v2-req · .v2-ayuda          ← .campo .etiqueta .req .ayuda
+ *   .v2-control (.malo .ok) · select/textarea.v2-control     ← .control
+ *   .v2-error-campo · .v2-aviso-campo · .v2-ok-campo · .v2-vista ← .error-campo .aviso-campo .ok-campo .dir-vista
+ *   .v2-combo · .v2-combo-inp · .v2-combo-flecha · .v2-combo-lista · .v2-combo-item · .v2-combo-vacio ← .combo…
+ *   .v2-chips · .v2-chip (.on)                               ← .chips .chip
+ *   .v2-trio (.malo)                                         ← .trio (fecha en tres listas)
+ *   .v2-edad · .v2-check                                     ← .edad .check
+ *   .v2-tarjeta · .v2-bloque                                 ← .tarjeta .bloque
+ *   .v2-btn · .v2-btn-sigue · .v2-btn-atras · .v2-btn-enviar ← .btn…
+ *   .v2-bandera (.v2-bandera-aviso) · .v2-bandera-ok         ← .bandera…
+ *   .v2-aviso                                                ← .aviso
+ *   .v2-paso-chip (.hecho .activo .falta) · .v2-bolita        ← .paso-chip .bolita
+ *   .v2-progreso                                             ← .progreso
+ */
+
+.asp-v2 {
+  /* ── Paleta del v2 ───────────────────────────────────────────────── */
+  --v2-verde: #8dd603;
+  --v2-verde-oscuro: #0f5e15;
+  --v2-verde-suave: #F1F9E2;
+  /* Texto o borde «de marca» (en claro es el verde oscuro; en oscuro, un lima legible). */
+  --v2-marca: #0f5e15;
+  /* Texto encima del verde corporativo (botón «Siguiente», bolita hecha). */
+  --v2-sobre-verde: #0f5e15;
+  /* Botón fuerte («Enviar»/«Guardar»). */
+  --v2-fuerte: #0f5e15;
+  --v2-sobre-fuerte: #fff;
+  --v2-tinta: #14251A;
+  --v2-gris: #5C6B63;
+  --v2-papel: #F5F7F3;
+  --v2-blanco: #fff;
+  --v2-linea: #DCE3DD;
+  --v2-linea-fina: #F1F4F1;
+  --v2-error: #B3261E;
+  --v2-error-fondo: #FDECEA;
+  --v2-error-borde: #F3C6C1;
+  --v2-ambar-fondo: #FFF8E1;
+  --v2-ambar-borde: #E6C34A;
+  --v2-ambar-tinta: #8A5A00;
+  --v2-ambar-bolita: #4A3B00;
+  --v2-ok-tinta: #1F7A48;
+  --v2-apagado-fondo: #F1F3F1;
+  --v2-apagado-tinta: #98A29B;
+  --v2-foco: 0 0 0 4px rgba(141, 214, 3, .25);
+  --v2-foco-error: 0 0 0 4px rgba(179, 38, 30, .18);
+  --v2-radio: 14px;
+  --v2-radio-control: 10px;
+  --v2-sombra: 0 1px 2px rgba(20, 37, 26, .06), 0 8px 24px rgba(20, 37, 26, .06);
+  --v2-sombra-lista: 0 12px 28px rgba(20, 37, 26, .16);
+  --v2-flecha: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%235C6B63' d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+  --v2-letra: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* ── Tokens de TesoroApp con la paleta del v2 (solo dentro del módulo) ── */
+  --primary: var(--v2-verde-oscuro);
+  --link: var(--v2-verde-oscuro);
+  --bg: var(--v2-papel);
+  --surface: var(--v2-blanco);
+  --surface-2: var(--v2-papel);
+  --surface-3: #EEF2EE;
+  --surface-4: #E3E9E4;
+  --surface-rgb: 255 255 255;
+  --text: var(--v2-tinta);
+  --text-2: #33443A;
+  --muted: var(--v2-gris);
+  --text-faint: #8A968F;
+  --navy-ink: var(--v2-tinta);
+  --border: var(--v2-linea);
+  --border-strong: #C9D3CB;
+  --ok-bg: var(--v2-verde-suave); --ok-border: var(--v2-verde); --ok-fg: var(--v2-verde-oscuro);
+  --warn-bg: var(--v2-ambar-fondo); --warn-border: var(--v2-ambar-borde); --warn-fg: var(--v2-ambar-tinta);
+  --danger-bg: var(--v2-error-fondo); --danger-border: var(--v2-error-borde); --danger-fg: var(--v2-error);
+  --info-bg: var(--v2-verde-suave); --info-border: #CFE6A8; --info-fg: var(--v2-verde-oscuro);
+  --danger: var(--v2-error);
+  --success: var(--v2-verde);
+  --r-sm: 10px;
+  --r-md: 14px;
+  --shadow-sm: var(--v2-sombra);
+  --ring: var(--v2-foco);
+
+  /* Angular Material dentro del módulo. */
+  --mat-sys-primary: var(--v2-verde-oscuro);
+  --mat-sys-on-primary: #fff;
+  --mat-sys-primary-container: var(--v2-verde-suave);
+  --mat-sys-on-primary-container: var(--v2-verde-oscuro);
+  --mat-sys-error: var(--v2-error);
+
+  /* Botones de píldora, como .btn del v2. El lleno es «Siguiente» (verde con letra verde oscuro). */
+  --mat-button-filled-container-shape: 999px;
+  --mat-button-filled-container-color: var(--v2-verde);
+  --mat-button-filled-label-text-color: var(--v2-sobre-verde);
+  --mat-button-filled-label-text-weight: 700;
+  --mat-button-filled-container-height: 44px;
+  --mat-button-filled-horizontal-padding: 20px;
+  --mat-button-outlined-container-shape: 999px;
+  --mat-button-outlined-outline-color: var(--v2-linea);
+  --mat-button-outlined-label-text-color: var(--v2-gris);
+  --mat-button-outlined-label-text-weight: 700;
+  --mat-button-outlined-container-height: 44px;
+  --mat-button-outlined-horizontal-padding: 18px;
+  --mat-button-text-container-shape: 999px;
+  --mat-button-text-label-text-color: var(--v2-marca);
+  --mat-button-text-label-text-weight: 600;
+  --mat-button-protected-container-shape: 999px;
+
+  /* Campos outline de Material con el borde, el radio y el foco del .control del v2. */
+  --mat-form-field-outlined-container-shape: var(--v2-radio-control);
+  --mat-form-field-outlined-outline-width: 1.5px;
+  --mat-form-field-outlined-focus-outline-width: 1.5px;
+  --mat-form-field-outlined-outline-color: var(--v2-linea);
+  --mat-form-field-outlined-hover-outline-color: #B9C6BC;
+  --mat-form-field-outlined-focus-outline-color: var(--v2-marca);
+  --mat-form-field-outlined-label-text-color: var(--v2-gris);
+  --mat-form-field-outlined-focus-label-text-color: var(--v2-marca);
+  --mat-form-field-outlined-input-text-color: var(--v2-tinta);
+  --mat-form-field-outlined-caret-color: var(--v2-marca);
+  --mat-form-field-outlined-error-outline-color: var(--v2-error);
+  --mat-form-field-outlined-error-hover-outline-color: var(--v2-error);
+  --mat-form-field-outlined-error-focus-outline-color: var(--v2-error);
+  --mat-form-field-outlined-error-label-text-color: var(--v2-error);
+  --mat-form-field-outlined-error-focus-label-text-color: var(--v2-error);
+  --mat-form-field-outlined-error-hover-label-text-color: var(--v2-error);
+  --mat-form-field-error-text-color: var(--v2-error);
+  --mat-progress-spinner-active-indicator-color: var(--v2-verde-oscuro);
+
+  color: var(--v2-tinta);
+  font-family: var(--v2-letra);
+}
+
+/* ── Tema oscuro (TesoroApp: html[data-theme='dark']). El v2 no tiene; se deriva de su paleta. ── */
+html[data-theme='dark'] .asp-v2 {
+  --v2-verde-suave: rgba(141, 214, 3, .13);
+  --v2-marca: #B5E86A;
+  --v2-sobre-verde: #0B2E0E;
+  --v2-fuerte: #8dd603;
+  --v2-sobre-fuerte: #0B2E0E;
+  --v2-tinta: #E6EEE8;
+  --v2-gris: #A3B3AA;
+  --v2-papel: #121915;
+  --v2-blanco: #1A231E;
+  --v2-linea: #34433A;
+  --v2-linea-fina: #26322B;
+  --v2-error: #FFB4AB;
+  --v2-error-fondo: rgba(179, 38, 30, .22);
+  --v2-error-borde: rgba(255, 180, 171, .42);
+  --v2-ambar-fondo: rgba(230, 195, 74, .14);
+  --v2-ambar-borde: rgba(230, 195, 74, .5);
+  --v2-ambar-tinta: #F2D06B;
+  --v2-ok-tinta: #8EE0A8;
+  --v2-apagado-fondo: #202A24;
+  --v2-apagado-tinta: #74827A;
+  --v2-foco: 0 0 0 4px rgba(141, 214, 3, .28);
+  --v2-foco-error: 0 0 0 4px rgba(255, 180, 171, .22);
+  --v2-sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .3);
+  --v2-sombra-lista: 0 12px 28px rgba(0, 0, 0, .5);
+  --v2-flecha: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23A3B3AA' d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+
+  --primary: var(--v2-marca);
+  --link: var(--v2-marca);
+  --surface-3: #222D27;
+  --surface-4: #2B3830;
+  --surface-rgb: 26 35 30;
+  --text-2: #C6D2CB;
+  --text-faint: #74827A;
+  --border-strong: #42534A;
+  --ok-fg: var(--v2-marca);
+  --info-border: rgba(141, 214, 3, .38);
+  --info-fg: var(--v2-marca);
+  --mat-sys-primary: var(--v2-marca);
+  --mat-sys-on-primary: #0B2E0E;
+  --mat-sys-on-primary-container: var(--v2-marca);
+  --mat-form-field-outlined-hover-outline-color: #4F6157;
+  --mat-progress-spinner-active-indicator-color: var(--v2-marca);
+}
+
+.asp-v2 *,
+.asp-v2 *::before,
+.asp-v2 *::after { box-sizing: border-box; }
+
+/* Botones de Material del módulo: misma letra que el v2 (Material trae la suya). */
+.asp-v2 .mdc-button,
+.asp-v2 .mat-mdc-button-base { font-family: var(--v2-letra); letter-spacing: 0; }
+.asp-v2 .mat-mdc-unelevated-button:not(:disabled):active,
+.asp-v2 .mat-mdc-outlined-button:not(:disabled):active { transform: scale(.99); }
+.asp-v2 .mat-mdc-outlined-button:not(:disabled):hover { background: var(--v2-verde-suave); color: var(--v2-marca); }
+/* El lleno «primary» de Material (Guardar y seguir) es el «Siguiente» del v2. */
+.asp-v2 .mat-mdc-unelevated-button.mat-primary { --mat-button-filled-container-color: var(--v2-verde); --mat-button-filled-label-text-color: var(--v2-sobre-verde); }
+.asp-v2 .mat-mdc-unelevated-button:disabled { opacity: .6; }
+/* Campos de Material: misma letra y tamaño del .control (16 px: además en iOS no hace zoom). */
+.asp-v2 .mat-mdc-form-field { font-family: var(--v2-letra); }
+.asp-v2 .mat-mdc-form-field .mat-mdc-input-element,
+.asp-v2 .mat-mdc-form-field .mat-mdc-select { font-size: 16px; }
+.asp-v2 .mat-mdc-text-field-wrapper { background: var(--v2-blanco); border-radius: var(--v2-radio-control); }
+.asp-v2 .mat-mdc-form-field.mat-form-field-invalid .mat-mdc-text-field-wrapper { background: var(--v2-error-fondo); }
+.asp-v2 .mat-mdc-form-field.mat-focused:not(.mat-form-field-invalid) .mat-mdc-text-field-wrapper { box-shadow: var(--v2-foco); }
+.asp-v2 .mat-mdc-form-field-error { font-size: 13px; font-weight: 500; }
+
+/* ── Campo ──────────────────────────────────────────────────────────── */
+.asp-v2 .v2-campo { min-width: 0; }
+.asp-v2 .v2-etiqueta { display: block; font-weight: 600; font-size: 15px; line-height: 1.3; margin-bottom: 4px; color: var(--v2-tinta); }
+.asp-v2 .v2-req { color: var(--v2-error); }
+.asp-v2 .v2-ayuda { margin: 0 0 8px; font-size: 13px; line-height: 1.4; color: var(--v2-gris); }
+
+.asp-v2 .v2-control {
+  display: block;
+  width: 100%; min-width: 0; margin: 0;
+  font: inherit; font-family: var(--v2-letra); font-size: 16px; line-height: 1.25;
+  color: var(--v2-tinta); background: var(--v2-blanco);
+  border: 1.5px solid var(--v2-linea); border-radius: var(--v2-radio-control); padding: 13px 14px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.asp-v2 .v2-control::placeholder { color: var(--v2-apagado-tinta); opacity: 1; }
+.asp-v2 .v2-control:focus { outline: none; border-color: var(--v2-marca); box-shadow: var(--v2-foco); }
+.asp-v2 .v2-control:disabled { background: var(--v2-apagado-fondo); color: var(--v2-apagado-tinta); cursor: default; }
+.asp-v2 .v2-control[readonly] { background: var(--v2-apagado-fondo); color: var(--v2-gris); }
+.asp-v2 select.v2-control {
+  appearance: none; -webkit-appearance: none; padding-right: 38px; cursor: pointer;
+  background-image: var(--v2-flecha); background-repeat: no-repeat; background-position: right 14px center;
+}
+.asp-v2 select.v2-control:disabled { cursor: default; }
+.asp-v2 textarea.v2-control { resize: vertical; min-height: 84px; }
+.asp-v2 .v2-control.v2-mayus { text-transform: uppercase; }
+.asp-v2 .v2-control.v2-mayus::placeholder { text-transform: none; }
+
+/* Con error: borde y fondo rojos, el detalle justo debajo (v2: «.control.malo»). */
+.asp-v2 .v2-control.malo,
+.asp-v2 .v2-trio.malo .v2-control {
+  border-color: var(--v2-error);
+  background-color: var(--v2-error-fondo);
+}
+.asp-v2 .v2-control.malo:focus,
+.asp-v2 .v2-trio.malo .v2-control:focus { box-shadow: var(--v2-foco-error); }
+.asp-v2 .v2-control.ok { border-color: var(--v2-verde); }
+
+.asp-v2 .v2-error-campo { margin: 6px 0 0; font-size: 13px; line-height: 1.35; color: var(--v2-error); font-weight: 500; }
+.asp-v2 .v2-aviso-campo { margin: 6px 0 0; font-size: 13px; color: var(--v2-ambar-tinta); }
+.asp-v2 .v2-ok-campo { margin: 6px 0 0; font-size: 13px; color: var(--v2-ok-tinta); }
+.asp-v2 .v2-vista { margin: 6px 0 0; font-size: 13px; color: var(--v2-gris); }
+.asp-v2 .v2-vista b { color: var(--v2-tinta); }
+
+/* Candado de los datos que no se cambian aquí. */
+.asp-v2 .v2-fijo { position: relative; }
+.asp-v2 .v2-fijo .v2-control { padding-right: 40px; }
+.asp-v2 .v2-candado {
+  position: absolute; top: 50%; right: 12px; transform: translateY(-50%);
+  font-size: 18px; width: 18px; height: 18px; color: var(--v2-gris); pointer-events: none;
+}
+
+/* ── Fecha en tres listas: día · mes · año (v2: .trio) ─────────────── */
+.asp-v2 .v2-trio { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; }
+.asp-v2 .v2-trio .v2-control { padding-left: 12px; padding-right: 32px; background-position: right 10px center; }
+.asp-v2 .v2-edad { background: var(--v2-verde-suave); border-radius: 10px; padding: 12px 14px; font-size: 15px; margin-top: 10px; color: var(--v2-tinta); }
+.asp-v2 .v2-edad b { font-size: 18px; }
+.asp-v2 .v2-check { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; color: var(--v2-gris); margin-top: 8px; }
+.asp-v2 .v2-check input { width: 20px; height: 20px; flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--v2-verde-oscuro); }
+
+/* ── Lista con búsqueda (v2: .combo): se escribe para filtrar; la flecha muestra todas ── */
+.asp-v2 .v2-combo { position: relative; }
+.asp-v2 .v2-combo-inp { padding-right: 44px; }
+.asp-v2 .v2-combo-flecha {
+  position: absolute; top: 0; right: 0; height: 100%; width: 42px;
+  border: none; background: none; color: var(--v2-gris); font: inherit; font-size: 15px;
+  cursor: pointer; border-radius: 0 10px 10px 0;
+}
+.asp-v2 .v2-combo-flecha:hover:not(:disabled) { background: var(--v2-papel); }
+.asp-v2 .v2-combo-flecha:disabled { opacity: .4; cursor: default; }
+.asp-v2 .v2-combo-lista {
+  position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px);
+  max-height: 260px; overflow-y: auto; overscroll-behavior: contain; background: var(--v2-blanco);
+  border: 1px solid var(--v2-linea); border-radius: 12px; box-shadow: var(--v2-sombra-lista);
+  margin: 0; padding: 0; list-style: none;
+}
+.asp-v2 .v2-combo-item {
+  padding: 12px 14px; font-size: 15px; line-height: 1.3; cursor: pointer; color: var(--v2-tinta);
+  border-bottom: 1px solid var(--v2-linea-fina);
+}
+.asp-v2 .v2-combo-item:last-child { border-bottom: none; }
+.asp-v2 .v2-combo-item:hover,
+.asp-v2 .v2-combo-item.activo { background: var(--v2-verde-suave); }
+.asp-v2 .v2-combo-item.elegido { font-weight: 600; color: var(--v2-marca); }
+.asp-v2 .v2-combo-item.vaciar { color: var(--v2-gris); font-style: italic; }
+.asp-v2 .v2-combo-vacio { padding: 12px 14px; font-size: 14px; color: var(--v2-gris); }
+
+/* ── Varias respuestas: casillas grandes para el dedo (v2: .chips) ── */
+.asp-v2 .v2-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.asp-v2 .v2-chip {
+  font: inherit; font-family: var(--v2-letra); font-size: 14px; line-height: 1.25;
+  border: 1.5px solid var(--v2-linea); background: var(--v2-blanco);
+  color: var(--v2-gris); border-radius: 999px; padding: 9px 15px; cursor: pointer;
+  transition: border-color .15s, background-color .15s;
+}
+.asp-v2 .v2-chip:focus-visible { outline: none; box-shadow: var(--v2-foco); }
+.asp-v2 .v2-chip.on { border-color: var(--v2-verde); background: var(--v2-verde-suave); color: var(--v2-marca); font-weight: 600; }
+.asp-v2 .v2-chip:disabled { cursor: default; opacity: .75; }
+.asp-v2 .v2-chips.malo .v2-chip:not(.on) { border-color: var(--v2-error-borde); }
+
+/* ── Tarjeta, bloque, aviso, bandera ───────────────────────────────── */
+.asp-v2 .v2-tarjeta {
+  background: var(--v2-blanco); border: 1px solid var(--v2-linea);
+  border-radius: var(--v2-radio); box-shadow: var(--v2-sombra); padding: 22px 18px;
+}
+.asp-v2 .v2-bloque { border: 1px solid var(--v2-linea); border-radius: 12px; padding: 14px; margin: 0 0 16px; }
+.asp-v2 .v2-aviso {
+  padding: 14px; border-radius: 10px; font-size: 14px;
+  border: 1px solid var(--v2-error-borde); background: var(--v2-error-fondo); color: var(--v2-error);
+}
+.asp-v2 .v2-bandera {
+  display: flex; gap: 12px; align-items: flex-start;
+  background: var(--v2-verde-suave); border: 1px solid var(--v2-verde);
+  border-radius: 12px; padding: 14px 16px; color: var(--v2-tinta);
+}
+.asp-v2 .v2-bandera-ok {
+  flex: 0 0 28px; height: 28px; border-radius: 50%;
+  background: var(--v2-verde); color: var(--v2-sobre-verde);
+  display: grid; place-items: center; font-size: 16px; font-weight: 700;
+}
+.asp-v2 .v2-bandera-ok .mat-icon,
+.asp-v2 .v2-bandera-ok mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.asp-v2 .v2-bandera b { font-size: 15px; color: var(--v2-marca); }
+.asp-v2 .v2-bandera p { margin: 4px 0 0; font-size: 13.5px; color: var(--v2-gris); }
+.asp-v2 .v2-bandera-aviso { background: var(--v2-ambar-fondo); border-color: var(--v2-ambar-borde); }
+.asp-v2 .v2-bandera-aviso .v2-bandera-ok { background: var(--v2-ambar-borde); color: var(--v2-ambar-bolita); }
+.asp-v2 .v2-bandera-aviso b { color: var(--v2-ambar-tinta); }
+.asp-v2 .v2-bandera-error { background: var(--v2-error-fondo); border-color: var(--v2-error-borde); }
+.asp-v2 .v2-bandera-error .v2-bandera-ok { background: var(--v2-error); color: #fff; }
+.asp-v2 .v2-bandera-error b { color: var(--v2-error); }
+
+/* ── Botones (v2: .btn) ─────────────────────────────────────────────── */
+.asp-v2 .v2-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; font-family: var(--v2-letra); font-weight: 700; font-size: 16px; line-height: 1.2;
+  border-radius: 999px; padding: 13px 20px; border: 1.5px solid transparent; cursor: pointer; text-decoration: none;
+}
+.asp-v2 .v2-btn:focus-visible { outline: none; box-shadow: var(--v2-foco); }
+.asp-v2 .v2-btn-atras { background: var(--v2-blanco); border-color: var(--v2-linea); color: var(--v2-gris); }
+.asp-v2 .v2-btn-sigue { background: var(--v2-verde); color: var(--v2-sobre-verde); }
+.asp-v2 .v2-btn-enviar { background: var(--v2-fuerte); color: var(--v2-sobre-fuerte); }
+.asp-v2 .v2-btn:disabled { opacity: .6; cursor: default; }
+.asp-v2 .v2-btn:active:not(:disabled) { transform: scale(.99); }
+
+/* ── Pasos (v2: .paso-chip con su bolita) ───────────────────────────── */
+.asp-v2 .v2-bolita {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--v2-papel);
+  border: 1px solid var(--v2-linea); display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; color: var(--v2-gris); font-variant-numeric: tabular-nums;
+}
+.asp-v2 .v2-bolita .mat-icon,
+.asp-v2 .v2-bolita mat-icon { font-size: 14px; width: 14px; height: 14px; }
+.asp-v2 .v2-progreso { height: 4px; background: var(--v2-linea); border-radius: 2px; overflow: hidden; }
+.asp-v2 .v2-progreso > span { display: block; height: 100%; background: var(--v2-verde); transition: width .35s ease; }
+
+@media (min-width: 900px) {
+  .asp-v2 .v2-tarjeta { padding: 30px 34px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .asp-v2 * { animation: none !important; transition: none !important; }
+}

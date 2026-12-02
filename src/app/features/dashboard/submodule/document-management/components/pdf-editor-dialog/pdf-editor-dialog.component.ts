@@ -24,6 +24,8 @@ export interface PdfEditorDialogData {
   ownerId: string;
   type: number;
   contractNumber?: string;
+  /** Tipo del titular de la fila (ADR-010): con el número forma la identidad. */
+  tipoDocumento?: string | null;
 }
 
 @Component({
@@ -126,7 +128,8 @@ export class PdfEditorDialogComponent implements OnInit {
         this.data.type,
         blob,
         'documento_editado.pdf',
-        this.data.contractNumber
+        this.data.contractNumber,
+        this.data.tipoDocumento ?? null
       )
         .subscribe({
           next: () => {
@@ -149,7 +152,8 @@ export class PdfEditorDialogComponent implements OnInit {
             Swal.fire({
               icon: 'error',
               title: 'Error al Guardar',
-              text: 'No se pudo subir el documento editado.'
+              // 409 = no está chuleado para la requisición de la persona: se dice por qué.
+              text: err?.error?.error || 'No se pudo subir el documento editado.'
             });
             reject(err);
           }

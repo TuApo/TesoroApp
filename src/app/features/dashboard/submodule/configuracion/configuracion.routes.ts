@@ -25,6 +25,12 @@ export const routes: Routes = [
           import('./pages/sede/sede.component').then((m) => m.SedeConfigComponent),
       },
       {
+        // Cuentas de correo y WhatsApp del CRM (Bandeja): vincular varias, compartirlas y guías.
+        path: 'correo-whatsapp',
+        loadComponent: () =>
+          import('./pages/correo-whatsapp/correo-whatsapp.component').then((m) => m.CorreoWhatsappConfigComponent),
+      },
+      {
         path: 'preferencias',
         loadComponent: () =>
           import('./pages/preferencias/preferencias.component').then(
@@ -46,6 +52,13 @@ export const routes: Routes = [
           import('./pages/conectores-callback/conectores-callback.component').then(
             (m) => m.ConectoresCallbackComponent,
           ),
+      },
+      {
+        // Solo administradores: proveedores externos de Capacitaciones y aulas (ElevenLabs,
+        // Higgsfield, YouTube, LiveKit, Piston). Las llaves se guardan cifradas en learning-ms.
+        path: 'interoperabilidad',
+        loadComponent: () =>
+          import('./pages/interoperabilidad/interoperabilidad.component').then((m) => m.InteroperabilidadComponent),
       },
       {
         path: 'acerca',

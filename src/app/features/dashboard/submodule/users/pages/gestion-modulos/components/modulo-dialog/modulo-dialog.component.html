@@ -183,10 +183,13 @@
       </div>
 
       @if (mostrarOrden) {
-        <!-- Orden (solo en edición) -->
+        <!-- Posición entre hermanos (solo en edición) -->
         <div class="form-field-wrapper">
           <label class="field-label" for="input-orden">
-            Orden <span class="optional">(prioridad)</span>
+            Posición
+            @if (data.totalHermanos) {
+              <span class="optional">(de 1 a {{ data.totalHermanos }})</span>
+            }
           </label>
           <mat-form-field appearance="outline" class="sf-ff field-modern">
             <mat-icon matPrefix>sort</mat-icon>
@@ -194,10 +197,19 @@
               matInput
               type="number"
               formControlName="orden"
-              placeholder="0"
+              placeholder="1"
+              min="1"
+              [attr.max]="data.totalHermanos || null"
               id="input-orden"
             />
           </mat-form-field>
+
+          <div class="ruta-hint">
+            <mat-icon>info</mat-icon>
+            <span>
+              1 lo deja de primero en el menú. Los demás módulos de este nivel se corren solos para hacerle espacio.
+            </span>
+          </div>
         </div>
       }
     </form>

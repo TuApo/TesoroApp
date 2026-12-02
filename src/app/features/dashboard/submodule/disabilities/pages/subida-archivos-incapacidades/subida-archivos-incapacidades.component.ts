@@ -310,13 +310,6 @@ export class SubidaArchivosIncapacidadesComponent {
     this.isSidebarHidden = !this.isSidebarHidden;
   }
 
-  playSound(success: boolean): void {
-    const audio = new Audio(
-      success ? 'Sounds/positivo.mp3' : 'Sounds/negativo.mp3'
-    );
-    audio.play();
-  }
-
   toggleOverlay(visible: boolean): void {
     this.overlayVisible = visible;
   }

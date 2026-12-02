@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { HistorialService } from '../../service/historial/historial.service';
 import { SharedModule } from '../../../../../../shared/shared.module';
 import { ColumnDefinition } from '@/app/shared/models/advanced-table-interface';
+import { codigoEjecucion } from '../../../tesoreria/autorizaciones/utiles/codigos';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -131,6 +132,10 @@ export class HistorialAutorizacionesComponent implements OnInit {
         if (token !== this.queryToken) return; // respuesta obsoleta
         // En caso de que el API devuelva array o paginación { results: [] }
         const rawDataList = Array.isArray(data) ? data : (data.results || data.data || []);
+        // R4-T6 (27-nov): UN solo código de ejecución en toda la plataforma = autorización + «-EJ» (también aquí).
+        for (const t of rawDataList) {
+          if (t && typeof t === 'object') t.codigo_ejecucion = codigoEjecucion(t.codigo_autorizacion, t.codigo_ejecucion);
+        }
 
         if (rawDataList.length === 0) {
           this.finalizarSinResultados();

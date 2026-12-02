@@ -1,0 +1,179 @@
+<div class="tsr-pagina">
+
+  <app-com-mini-tablero alcance="Comercializadora · Inventario" />
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Inventario por oficina</h1>
+      <p>
+        Lo que cada oficina tiene para vender: lo recibido menos lo vendido. Cada venta lo descuenta
+        y cada recepción lo suma. «En camino» es lo enviado que la oficina todavía no ha recibido.
+      </p>
+    </div>
+    @if (!sinPermiso()) {
+      <div class="tsr-acciones">
+        <button type="button" class="tsr-boton" (click)="cargar()" [disabled]="cargando()">
+          <mat-icon>refresh</mat-icon> Actualizar
+        </button>
+        <button type="button" class="tsr-boton" (click)="descargarExcel()" [disabled]="descargando() || cargando()"
+                [attr.aria-busy]="descargando()">
+          <mat-icon>download</mat-icon> {{ descargando() ? 'Descargando…' : 'Descargar Excel' }}
+        </button>
+        <a class="tsr-boton principal" routerLink="../envios">
+          <mat-icon>local_shipping</mat-icon> Registrar un envío
+        </a>
+      </div>
+    }
+  </header>
+
+  @if (sinPermiso()) {
+    <div class="tsr-tarjeta com-sin-permiso" role="alert">
+      <mat-icon class="icono">lock</mat-icon>
+      <h2>Tu usuario no puede ver el inventario</h2>
+      <p>Si te corresponde, pide el permiso a la comercializadora o a tesorería y vuelve a entrar.</p>
+      <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+    </div>
+  } @else {
+
+    @if (error(); as e) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">No se pudo cargar el inventario</span>
+          <span class="detalle">{{ e.mensaje }}</span>
+          <div class="acciones">
+            <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (errorDescarga(); as ed) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">No se descargó el Excel</span>
+          <span class="detalle">{{ ed.sinPermiso ? 'El Excel del inventario lo descargan la comercializadora y tesorería.' : ed.mensaje }}</span>
+        </div>
+      </div>
+    }
+
+    @if (cargando() && !resumen()) {
+      <div class="tsr-cargando" role="status">Cargando el inventario…</div>
+    }
+
+    @if (resumen(); as r) {
+      <!-- ── Totales ── -->
+      <div class="tsr-cifras com-separada">
+        <div class="tsr-cifra">
+          <span class="valor">{{ unidades(r.totales.disponible) }}</span>
+          <span class="etiqueta">Unidades disponibles</span>
+          <span class="nota">{{ pesos(r.totales.valor_disponible) }}</span>
+        </div>
+        <div class="tsr-cifra">
+          <span class="valor">{{ unidades(r.totales.en_transito_unidades) }}</span>
+          <span class="etiqueta">En camino</span>
+          <span class="nota">{{ pesos(r.totales.en_transito_valor) }}</span>
+        </div>
+        <div class="tsr-cifra" [class.aviso]="r.totales.por_reponer > 0">
+          <span class="valor">{{ unidades(r.totales.por_reponer) }}</span>
+          <span class="etiqueta">Productos por reponer</span>
+          <span class="nota">Con {{ r.stock_minimo }} unidades o menos</span>
+        </div>
+        <div class="tsr-cifra" [class.mala]="r.totales.agotados > 0">
+          <span class="valor">{{ unidades(r.totales.agotados) }}</span>
+          <span class="etiqueta">Agotados</span>
+          <span class="nota">Actualizado {{ fechaHora(r.generado_en) }}</span>
+        </div>
+      </div>
+
+      <!-- ── Una tarjeta por oficina ── -->
+      @if (tarjetas().length === 0) {
+        <div class="tsr-tarjeta tsr-vacio">
+          <mat-icon class="icono">inventory_2</mat-icon>
+          <p>Todavía no hay oficinas ni mercancía registrada.</p>
+          <p class="sugerencia">Registra un envío y, cuando la oficina lo reciba, aparecerá aquí.</p>
+        </div>
+      } @else {
+        <div class="com-oficinas" role="group" aria-label="Oficinas">
+          @for (t of tarjetas(); track t.destino) {
+            <button type="button" class="com-oficina" [class.elegida]="esElegida(t)" [attr.aria-pressed]="esElegida(t)"
+                    (click)="elegir(t)">
+              <span class="nombre">
+                {{ t.oficina }}
+                @if (t.sin_oficina) { <span class="tsr-chip gris">Sede sin oficina</span> }
+                @if (!t.activa) { <span class="tsr-chip gris">Desactivada</span> }
+              </span>
+              <span class="cifra">{{ unidades(t.disponible) }} <small>disponibles</small></span>
+              <!-- La cuenta simple de la reunión: «recibí 14, vendí 5, me quedan 9». -->
+              <span class="linea cuenta">Recibió {{ unidades(t.recibido) }} · vendió {{ unidades(t.vendido) }} · quedan {{ unidades(t.disponible) }}</span>
+              <span class="linea">{{ t.productos }} {{ t.productos === 1 ? 'producto' : 'productos' }} · {{ pesos(t.valor_disponible) }}</span>
+              @if (t.en_transito_unidades > 0) {
+                <span class="linea transito">{{ unidades(t.en_transito_unidades) }} en camino</span>
+              }
+              @if (t.por_reponer > 0) {
+                <span class="linea aviso">{{ t.por_reponer }} por reponer{{ t.agotados > 0 ? ' · ' + t.agotados + ' agotados' : '' }}</span>
+              }
+            </button>
+          }
+        </div>
+      }
+
+      <!-- ── Tablas ── -->
+      <section class="tsr-tarjeta">
+        <div class="com-pestanas" role="tablist" aria-label="Vista del inventario">
+          <button type="button" role="tab" class="com-pestana" [class.activa]="vista() === 'reponer'"
+                  [attr.aria-selected]="vista() === 'reponer'" (click)="vista.set('reponer')">
+            <mat-icon>production_quantity_limits</mat-icon> Por reponer <span class="cuenta">{{ porReponer().length }}</span>
+          </button>
+          <button type="button" role="tab" class="com-pestana" [class.activa]="vista() === 'todo'"
+                  [attr.aria-selected]="vista() === 'todo'" (click)="vista.set('todo')">
+            <mat-icon>inventory_2</mat-icon> Todo el inventario <span class="cuenta">{{ inventario().length }}</span>
+          </button>
+        </div>
+
+        @if (elegida(); as o) {
+          <p class="com-total">
+            Viendo solo <strong>{{ o.oficina }}</strong>.
+            <button type="button" class="tsr-boton pequeno com-boton-fila" (click)="elegir(null)">
+              <mat-icon>close</mat-icon> Ver todas las oficinas
+            </button>
+          </p>
+        }
+
+        @if (vista() === 'reponer') {
+          <app-tabla-estandar
+            id="comercializadora-por-reponer"
+            titulo="Por reponer"
+            modulo="Comercializadora"
+            busqueda="Buscar por producto, código u oficina"
+            vacio="Nada por reponer: todos los productos están por encima del mínimo."
+            [datos]="porReponer()"
+            [columnas]="columnas()"
+            [filaId]="idFila"
+            [seleccionable]="false"
+            [pegable]="false"
+            [cargando]="cargando()" />
+        } @else {
+          <label class="com-casilla">
+            <input #soloExistencias type="checkbox" [checked]="soloConExistencias()"
+                   (change)="soloConExistencias.set(soloExistencias.checked)" />
+            <span>Solo lo que tiene existencias</span>
+          </label>
+          <app-tabla-estandar
+            id="comercializadora-inventario"
+            titulo="Inventario por oficina"
+            modulo="Comercializadora"
+            busqueda="Buscar por producto, código u oficina"
+            vacio="No hay mercancía registrada con estos filtros."
+            [datos]="inventario()"
+            [columnas]="columnas()"
+            [filaId]="idFila"
+            [seleccionable]="false"
+            [pegable]="false"
+            [cargando]="cargando()" />
+        }
+      </section>
+    }
+  }
+</div>

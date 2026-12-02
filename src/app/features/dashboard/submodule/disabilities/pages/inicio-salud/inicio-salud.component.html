@@ -1,0 +1,45 @@
+<div class="ges-contenedor">
+  <div class="ges-contenido">
+    <div class="disab-card">
+      <div class="disab-hero disab-hero-salud" data-acciones="propias">
+        <div class="disab-hero-icon"><mat-icon>medical_services</mat-icon></div>
+        <div class="disab-hero-texts">
+          <h1 class="disab-hero-title">Salud</h1>
+          <p class="disab-hero-sub">
+            Entra a cualquier parte del módulo desde aquí. Solo ves lo que tiene tu usuario.
+          </p>
+        </div>
+      </div>
+
+      <div class="ges-cuerpo">
+        <!-- Ronda 3 (25-nov-2026): pantalla nueva -->
+        <p class="sal-modo-prueba" data-prueba="modo-prueba-inicio-salud">
+          <mat-icon aria-hidden="true">science</mat-icon>
+          <span><b>Modo prueba</b> · Inicio básico de Salud con los accesos de tu usuario. Las cifras siguen en «Inicio de incapacidades» e «Informes».</span>
+        </p>
+
+        @for (g of grupos; track g.titulo) {
+          <section class="sal-grupo" [attr.aria-label]="g.titulo">
+            <h2 class="ges-seccion-titulo"><mat-icon>{{ g.icono }}</mat-icon>{{ g.titulo }}</h2>
+            <nav class="sal-accesos">
+              @for (a of g.accesos; track a.ruta) {
+                <a class="sal-acceso" [routerLink]="a.ruta">
+                  <span class="sal-acceso-icono"><mat-icon>{{ a.icono }}</mat-icon></span>
+                  <span class="sal-acceso-textos">
+                    <span class="sal-acceso-nombre">
+                      {{ a.nombre }}
+                      @if (a.nueva) { <span class="sal-nueva">Modo prueba</span> }
+                    </span>
+                    @if (a.descripcion) { <span class="sal-acceso-desc">{{ a.descripcion }}</span> }
+                  </span>
+                </a>
+              }
+            </nav>
+          </section>
+        } @empty {
+          <div class="ges-aviso ges-aviso-info"><mat-icon>info_outline</mat-icon><span>Tu usuario no tiene submódulos de Salud. Pídelos a tu coordinadora.</span></div>
+        }
+      </div>
+    </div>
+  </div>
+</div>

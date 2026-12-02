@@ -1,0 +1,98 @@
+<section class="pd">
+  <a class="pd__volver" [routerLink]="['..']"><mat-icon>arrow_back</mat-icon>Paquetes</a>
+
+  @if (detalle(); as d) {
+    <header>
+      <h1>{{ d.paquete.cedula }} · {{ d.paquete.nombre || 'Sin nombre' }}</h1>
+      <p>{{ d.paquete.archivos }} archivo(s) · {{ d.paquete.piezas }} documento(s) · {{ d.paquete.publicadas }} publicado(s)
+        @if (d.paquete.sinClasificar) { · {{ d.paquete.sinClasificar }} sin clasificar }</p>
+    </header>
+
+    @if (error(); as e) { <p class="pd__error" role="alert">{{ e }}</p> }
+    @if (aviso(); as a) { <p class="pd__aviso" role="status">{{ a }}</p> }
+
+    @if (!d.archivos.length) { <p class="pd__nota">Este paquete no tiene archivos.</p> }
+
+    <div class="pd__archivos" role="tablist" aria-label="Archivos del paquete">
+      @for (a of d.archivos; track a.id) {
+        <button mat-stroked-button type="button" role="tab" [attr.aria-selected]="a.id === archivoId()" [class.activo]="a.id === archivoId()" (click)="elegir(a)">
+          <span class="pd__nombre">{{ a.nombre }}</span> <small>{{ a.paginas }} h</small>
+        </button>
+      }
+    </div>
+
+    @if (archivo(); as a) {
+      <div class="pd__cuerpo">
+        <app-area-visor-hojas [archivoId]="a.id" [paginas]="a.paginas" [irA]="irA()" (cortar)="cortar($event)" />
+
+        <div class="pd__piezas">
+          <div class="pd__acciones">
+            <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="analizar(false)"><mat-icon>auto_awesome</mat-icon>Analizar</button>
+            @if (d.iaDisponible) { <button mat-stroked-button type="button" [disabled]="ocupado() || a.lecturaEstado === 'LEYENDO'" (click)="leerIa()">Leer con IA</button> }
+            <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="mover()">Mover</button>
+            <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="quitar()">Quitar</button>
+          </div>
+
+          @if (analisis(); as r) {
+            <div class="pd__analisis">
+              <strong>Lo que parece traer ({{ r.hojasConTexto }} de {{ r.hojas }} hojas con texto)</strong>
+              @if (r.aviso) { <p class="pd__nota">{{ r.aviso }}</p> }
+              <ul>
+                @for (x of r.partes; track x.desde) {
+                  <li><button type="button" class="pd__link" (click)="irA.set(x.desde)">Hojas {{ x.desde }}-{{ x.hasta }}</button>:
+                    {{ x.tipo || 'Sin reconocer' }}@if (x.confianza != null) { ({{ (x.confianza * 100).toFixed(0) }} %) }@if (x.cedula) { · C.C. {{ x.cedula }} }</li>
+                }
+              </ul>
+              @if (!r.aplicado) { <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="analizar(true)">Usar esta partición</button> }
+            </div>
+          }
+
+          @if (a.hojasSinAsignar.length) {
+            <p class="pd__nota">Hojas sin asignar: @for (h of a.hojasSinAsignar; track h[0]) { {{ hueco(h) }} }</p>
+          }
+
+          @for (p of edicion(); track $index; let i = $index) {
+            <article class="pz" [class.pz--pub]="publicada(p)">
+              <div class="pz__fila">
+                <button type="button" class="pd__link" (click)="irA.set(p.desde)">Hojas {{ p.desde }}-{{ p.hasta }}</button>
+                <span class="pz__estado">{{ textoEstado(p.estado) }}</span>
+                @if (p.grupoHojas) { <span class="pz__estado">Un solo documento con otras hojas</span> }
+                @if (i > 0 && !publicada(p)) { <button mat-button type="button" (click)="unir(i)">Unir con la anterior</button> }
+              </div>
+              <div class="pz__campos">
+                @if (publicada(p)) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo</mat-label>
+                    <mat-select [ngModel]="p.typeId" (ngModelChange)="reclasificar(p, $event)" [ngModelOptions]="{ standalone: true }">
+                      @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+                    </mat-select></mat-form-field>
+                  <span class="pz__doc">Documento {{ p.documentId }}@if (p.anio) { · {{ p.anio }} }</span>
+                } @else {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo</mat-label>
+                    <mat-select [(ngModel)]="p.typeId" (ngModelChange)="tocar()" [ngModelOptions]="{ standalone: true }">
+                      <mat-option [value]="null">Sin clasificar</mat-option>
+                      @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+                    </mat-select></mat-form-field>
+                  <mat-form-field class="pz__corto" appearance="outline" subscriptSizing="dynamic"><mat-label>Año</mat-label>
+                    <input matInput type="number" [(ngModel)]="p.anio" (ngModelChange)="tocar()" [ngModelOptions]="{ standalone: true }" /></mat-form-field>
+                  <mat-form-field class="pz__corto" appearance="outline" subscriptSizing="dynamic"><mat-label>Contrato</mat-label>
+                    <input matInput [(ngModel)]="p.contrato" (ngModelChange)="tocar()" [ngModelOptions]="{ standalone: true }" /></mat-form-field>
+                }
+              </div>
+              @if (p.id != null) { <button mat-button type="button" (click)="enviarACorreccion(p)">Enviar a Corrección</button> }
+            </article>
+          } @empty { <p class="pd__nota">Este archivo no tiene piezas. Marca dónde empieza cada documento o analízalo.</p> }
+
+          <div class="pd__guardar">
+            <button mat-stroked-button type="button" [disabled]="ocupado() || !cambios()" (click)="guardar(false)">Guardar</button>
+            <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="guardar(true)">Marcar revisadas</button>
+            <button mat-flat-button type="button" [disabled]="ocupado() || !publicables() || cambios()" (click)="publicar()">Publicar {{ publicables() }}</button>
+          </div>
+        </div>
+      </div>
+    }
+  } @else if (error(); as e) {
+    <p class="pd__error" role="alert">{{ e }}</p>
+  } @else {
+    <p class="pd__nota">Cargando paquete…</p>
+  }
+</section>

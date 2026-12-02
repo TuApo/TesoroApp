@@ -1,0 +1,117 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>auto_awesome</mat-icon> Inteligencia · Tesorería</div>
+      <h1>Flujo de caja predictivo</h1>
+      <p>Cuándo se cobra la cartera según cómo ha pagado cada cliente, sobre las salidas programadas (proveedores, nómina, impuestos del calendario, lotes de pago).</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <div class="ci-seg" role="group" aria-label="Semanas">
+        @for (n of [8, 13, 26]; track n) { <button type="button" [class.activo]="semanas() === n" (click)="semanas.set(n)">{{ n }} sem</button> }
+      </div>
+      <div class="ci-seg" role="group" aria-label="Cuantil del escenario prudente" matTooltip="Escenario prudente: día en que ya se habría cobrado este porcentaje">
+        <button type="button" [class.activo]="cuantil() === null" (click)="cuantil.set(null)">Empresa</button>
+        @for (q of [70, 80, 90]; track q) { <button type="button" [class.activo]="cuantil() === q / 100" (click)="cuantil.set(q / 100)">P{{ q }}</button> }
+      </div>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </div>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (cargando() && !datos()) { <div class="fin-card"><div class="fin-esqueleto" style="height:160px"></div></div> }
+
+  @if (datos(); as d) {
+    <div class="fin-aviso fin-aviso--warn" role="note"><mat-icon>science</mat-icon><span><b>{{ d.naturaleza }}.</b> {{ d.aviso }}</span></div>
+    @if (!d.hay_modelo) {
+      <div class="fin-aviso fin-aviso--info" role="status"><mat-icon>hourglass_empty</mat-icon><span>Todavía no hay historia de cobros suficiente para estimar: solo se muestra el escenario por vencimiento, que es optimista.</span></div>
+    }
+
+    <section class="fp-bloques">
+      <div class="fin-card fp-bloque">
+        <div class="fp-etq fp-etq--hecho">HECHO · libros</div>
+        <div class="fp-par"><span>Efectivo antes del {{ fecha(d.corte) }}</span><b class="fin-cifra" [matTooltip]="pesos(d.hechos.saldo_inicial_libros)">{{ compacto(d.hechos.saldo_inicial_libros) }}</b></div>
+        <div class="fp-par"><span>Cartera abierta al {{ fecha(d.corte) }}</span><b class="fin-cifra">{{ compacto(d.hechos.cartera_abierta) }}</b></div>
+        <div class="fp-par"><span>Documentos de cartera</span><b class="fin-cifra">{{ d.hechos.documentos_cartera }}</b></div>
+      </div>
+      <div class="fin-card fp-bloque">
+        <div class="fp-etq fp-etq--proy">PROYECCIÓN · saldo al {{ fecha(d.hasta) }}</div>
+        @for (e of visibles(); track e.clave) {
+          <div class="fp-par" [matTooltip]="e.ayuda"><span><i class="fp-punto" [style.background]="e.color"></i>{{ e.titulo }}</span>
+            <b class="fin-cifra" [class.fin-neg]="(d.saldo_final[e.clave] ?? 0) < 0">{{ compacto(d.saldo_final[e.clave]) }}</b></div>
+        }
+        @if (d.hay_modelo) { <div class="fp-par fin-mute"><span>Cartera esperada en el horizonte</span><b class="fin-cifra">{{ compacto(d.cartera_esperada_en_horizonte) }}</b></div> }
+      </div>
+    </section>
+
+    @if (grafico(); as g) {
+      <section class="fin-card fp-graf">
+        <svg viewBox="0 0 600 180" role="img" aria-label="Saldo proyectado por escenario">
+          <line x1="10" x2="590" [attr.y1]="g.cero" [attr.y2]="g.cero" class="fp-cero" />
+          @for (l of g.lineas; track l.clave) { <polyline [attr.points]="l.puntos" fill="none" [attr.stroke]="l.color" stroke-width="2" /> }
+        </svg>
+        <div class="fp-leyenda">@for (e of visibles(); track e.clave) { <span><i class="fp-punto" [style.background]="e.color"></i>{{ e.titulo }}</span> }
+          <span class="fin-mute">línea gris: saldo cero</span></div>
+      </section>
+    }
+
+    <section class="fin-card">
+      <div class="fin-card__cab"><h3><mat-icon>lightbulb</mat-icon> Supuestos ({{ d.supuestos.length }})</h3><span class="fin-mute">Modelo {{ d.modelo }}</span></div>
+      <ul class="fp-supuestos">
+        @for (s of d.supuestos; track $index) { <li><span class="fin-chip" [class.fin-chip--info]="s.ajustable">{{ etiqueta(s.codigo) }}</span> {{ s.texto }}</li> }
+      </ul>
+      @if (d.sin_estimar.length) {
+        <div class="fin-aviso fin-aviso--warn fp-sinest"><mat-icon>report</mat-icon><span><b>Sin estimar ({{ d.sin_estimar.length }}):</b> {{ d.sin_estimar.join(' · ') }}.
+          No están en el esperado ni en el prudente (la cartera fuera de historia sí está en «por vencimiento»): si son salidas (impuestos, PILA), el saldo real será menor; si es cartera, puede ser mayor.</span></div>
+      }
+    </section>
+
+    <section class="fin-card fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead>
+          <tr><th rowspan="2">Semana</th><th rowspan="2" class="fin-cifra">Salidas</th><th [attr.colspan]="visibles().length" class="fp-grupo">Entradas</th><th [attr.colspan]="visibles().length" class="fp-grupo">Saldo final</th></tr>
+          <tr>@for (e of visibles(); track e.clave) { <th class="fin-cifra">{{ e.titulo }}</th> }@for (e of visibles(); track e.clave) { <th class="fin-cifra">{{ e.titulo }}</th> }</tr>
+        </thead>
+        <tbody>
+          @for (s of d.semanas; track s.semana) {
+            <tr>
+              <td>{{ s.semana }} <span class="fin-mute">{{ fecha(s.desde) }}</span></td>
+              <td class="fin-cifra">{{ compacto(s.salidas) }}</td>
+              @for (e of visibles(); track e.clave) { <td class="fin-cifra">{{ compacto(s.entradas[e.clave]) }}</td> }
+              @for (e of visibles(); track e.clave) { <td class="fin-cifra" [class.fin-neg]="s.deficit[e.clave]">{{ compacto(s.saldo_final[e.clave]) }}</td> }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+
+    <section class="fin-grid fin-grid--principal">
+      <div class="fin-card fin-tabla-envoltura">
+        <div class="fin-card__cab"><h3><mat-icon>request_quote</mat-icon> Cartera estimada (las 200 mayores)</h3>
+          <span class="fin-mute">{{ d.calidad_modelo['con_historia_propia'] }} con historia propia · {{ d.calidad_modelo['con_historia_empresa'] }} con la de la empresa ·
+            {{ d.calidad_modelo['fuera_de_historia'] }} fuera de la historia · {{ d.calidad_modelo['sin_modelo'] }} sin modelo</span></div>
+        <table class="fin-tabla">
+          <thead><tr><th>Cliente</th><th>Documento</th><th>Vence</th><th class="fin-cifra">Saldo</th><th>Base</th><th class="fin-cifra">P(cobro en horizonte)</th><th>Sem. prudente</th></tr></thead>
+          <tbody>@for (c of d.cartera; track $index) {
+            <tr><td>{{ c.nombre }}</td><td class="fin-mono">{{ c.documento }}</td><td>{{ fecha(c.vencimiento) }}@if (c.dias_mora > 0) { <span class="fin-chip fin-chip--warn">{{ c.dias_mora }} d</span> }</td>
+              <td class="fin-cifra">{{ pesos(c.saldo) }}</td><td><span class="fin-chip">{{ etiqueta(c.modelo) }}</span></td>
+              <td class="fin-cifra">{{ pct(c.prob_cobro_en_horizonte) }}</td><td>{{ c.semana_prudente ?? '—' }}</td></tr>
+          } @empty { <tr><td colspan="7" class="fin-vacio">Sin cartera abierta.</td></tr> }</tbody>
+        </table>
+      </div>
+      <div class="fin-card">
+        <div class="fin-card__cab"><h3><mat-icon>history</mat-icon> Error del modelo en el pasado</h3></div>
+        <div class="fin-card__cuerpo fp-bt">
+          <p class="fin-mute">Proyecta desde una fecha pasada con lo que se sabía entonces y compara con lo que se cobró de verdad (8 semanas).</p>
+          <label class="fin-campo"><span>Corte</span><input type="date" class="fin-input" [value]="corteBacktest()" (change)="corteBacktest.set($any($event.target).value)" /></label>
+          <button type="button" class="fin-btn" (click)="probar()" [disabled]="probando()"><mat-icon>play_arrow</mat-icon> Medir</button>
+          @if (backtest(); as b) {
+            <div class="fp-par"><span>Cobrado en realidad</span><b class="fin-cifra">{{ compacto(b.cobrado_real) }}</b></div>
+            @for (e of escenarios; track e.clave) { <div class="fp-par"><span>WAPE {{ e.titulo.toLowerCase() }}</span><b class="fin-cifra">{{ pct(b.wape[e.clave]) }}</b></div>
+              <div class="fp-par fin-mute"><span>Sesgo {{ e.titulo.toLowerCase() }}</span><b class="fin-cifra">{{ pct(b.sesgo[e.clave]) }}</b></div> }
+            <p class="fin-mute">{{ b.nota }}</p>
+          }
+        </div>
+      </div>
+    </section>
+  }
+</div>

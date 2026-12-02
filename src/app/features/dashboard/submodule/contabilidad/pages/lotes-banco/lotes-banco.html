@@ -1,0 +1,374 @@
+<div class="fin-pagina">
+  <input #respuestaInput type="file" accept=".csv,.txt,.xlsx,.xls,.dat,.xml" hidden (change)="alElegirRespuesta($event)" />
+
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>outbox</mat-icon> Operación · Tesorería</div>
+      <h1>Lotes en el banco</h1>
+      <p>En qué va cada lote de pago frente al banco, sea por archivo o por API: validación previa, entrega, respuesta e historia.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/bancos-configurados"><mat-icon>settings_input_component</mat-icon> Bancos configurados</a>
+      <a class="fin-btn" [routerLink]="rutaPagos"><mat-icon>payments</mat-icon> Pagos masivos</a>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bk-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ── KPI (también filtran) ──────────────────────────────────────── -->
+  <section class="bk-kpis" aria-label="Lotes por estado">
+    @for (g of grupos; track g.clave) {
+      @let c = conteo().get(g.clave);
+      <button type="button" class="fin-card bk-kpi" [class]="g.tono ? 'bk-kpi--' + g.tono : ''" [class.bk-kpi--hay]="(c?.n ?? 0) > 0" [class.activo]="filtro() === g.clave"
+              (click)="filtrar(g.clave)" [attr.aria-pressed]="filtro() === g.clave">
+        <span class="bk-kpi__t"><mat-icon>{{ g.icono }}</mat-icon> {{ g.nombre }}</span>
+        <b>{{ c?.n ?? 0 }}</b>
+        <span class="bk-kpi__p">{{ (c?.n ?? 0) > 0 ? compacto(c?.total) : g.ayuda }}</span>
+      </button>
+    }
+  </section>
+
+  <!-- ── Lotes ──────────────────────────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cab lb-cab">
+      <h2><mat-icon>list_alt</mat-icon> Lotes <span class="fin-mute lb-n">{{ visibles().length }} de {{ lotes().length }}</span></h2>
+      <div class="bk-fila">
+        <div class="bk-buscar"><mat-icon>search</mat-icon>
+          <input class="fin-input" type="search" placeholder="Número, descripción, banco" [value]="texto()" (input)="texto.set($any($event.target).value)" aria-label="Buscar lotes" /></div>
+        <select class="fin-select lb-estado" [value]="filtro()" (change)="filtro.set($any($event.target).value)" aria-label="Estado">
+          <option value="" [selected]="!filtro()">Todos los estados</option>
+          @for (g of grupoFiltro(); track g.clave) { <option [value]="g.clave" selected>{{ g.nombre }}</option> }
+          @for (e of ordenEstados; track e) { <option [value]="e" [selected]="filtro() === e">{{ estados[e].nombre }}</option> }
+        </select>
+      </div>
+    </div>
+    <div class="fin-tabla-envoltura bk-tabla">
+      <table class="fin-tabla">
+        <thead>
+          <tr><th>Lote</th><th>Fecha de pago</th><th>Cuenta de origen</th><th>Canal</th><th class="fin-cifra">Intentos</th><th class="fin-cifra">Pagos</th><th class="fin-cifra">Total</th><th>Estado frente al banco</th></tr>
+        </thead>
+        <tbody>
+          @if (cargando() && !lotes().length) {
+            @for (i of [1, 2, 3]; track i) { <tr><td colspan="8"><div class="fin-esqueleto"></div></td></tr> }
+          }
+          @for (l of visibles(); track l.id) {
+            <tr class="bk-fila-clic" [class.fin-fila--sel]="l.id === selId()" tabindex="0" (click)="abrir(l.id)" (keydown)="teclaLote($event, l.id)" [attr.aria-selected]="l.id === selId()">
+              <td><span class="fin-mono">{{ l.numero }}</span><span class="bk-sub">{{ l.descripcion }}</span></td>
+              <td class="bk-nowrap">{{ dia(l.fecha_pago) }}</td>
+              <td class="bk-nowrap">{{ l.banco_nombre }}<span class="bk-sub fin-mono">{{ l.cuenta_numero }}</span></td>
+              <td>
+                @if (l.modo === 'API') { <span class="fin-chip fin-chip--violeta">API</span><span class="bk-sub">{{ l.proveedor }}</span> }
+                @else { <span class="fin-chip">Archivo</span> }
+              </td>
+              <td class="fin-cifra">{{ l.intentos ?? '—' }}</td>
+              <td class="fin-cifra">{{ l.pagadas }}/{{ l.ordenes }}@if (l.rechazadas) { <span class="bk-sub bk-rojo">{{ l.rechazadas }} rechazada(s)</span> }</td>
+              <td class="fin-cifra"><b>{{ cifra(l.total) }}</b>@if (l.pagado > 0 && l.pagado < l.total) { <span class="bk-sub">pagado {{ compacto(l.pagado) }}</span> }</td>
+              <td>
+                <span [class]="info(l.estado_comun).chip" [matTooltip]="info(l.estado_comun).ayuda"><mat-icon>{{ info(l.estado_comun).icono }}</mat-icon>{{ info(l.estado_comun).nombre }}</span>
+                @if (l.ultima_consulta_en) { <span class="bk-sub">consultado {{ momento(l.ultima_consulta_en) }}</span> }
+                @else if (l.enviado_en) { <span class="bk-sub">enviado {{ momento(l.enviado_en) }}</span> }
+              </td>
+            </tr>
+          } @empty {
+            @if (!cargando()) {
+              <tr><td colspan="8">
+                <div class="fin-vacio">
+                  <mat-icon>outbox</mat-icon>
+                  @if (lotes().length) {
+                    <h3>Nada con estos filtros</h3>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="filtro.set(''); texto.set('')">Limpiar filtros</button>
+                  } @else {
+                    <h3>Aún no hay lotes de pago</h3>
+                    <p>Se crean en Pagos masivos: dispersión de nómina o pago a proveedores.</p>
+                    <a class="fin-btn fin-btn--primario fin-btn--sm" [routerLink]="rutaPagos"><mat-icon>payments</mat-icon> Ir a Pagos masivos</a>
+                  }
+                </div>
+              </td></tr>
+            }
+          }
+        </tbody>
+        @if (visibles().length) {
+          <tfoot><tr><td colspan="6">Total ({{ visibles().length }} lotes)</td><td class="fin-cifra">{{ cifra(totalVisibles()) }}</td><td></td></tr></tfoot>
+        }
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Detalle del lote ───────────────────────────────────────────── -->
+  <section class="lb-detalle" aria-live="polite" aria-label="Detalle del lote">
+    @if (errorDetalle()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div> }
+    @if (estado(); as e) {
+      <div class="lb-contenido" [class.bk-atenuado]="cargandoDetalle()">
+        <div class="fin-card lb-ficha">
+          <div class="lb-ficha__fila">
+            <div class="lb-ficha__tit">
+              <h2><span class="fin-mono">{{ e.numero }}</span>
+                <span [class]="info(e.estado_comun).chip"><mat-icon>{{ info(e.estado_comun).icono }}</mat-icon>{{ info(e.estado_comun).nombre }}</span>
+                @if (esBreB()) { <span class="fin-chip fin-chip--violeta"><mat-icon>bolt</mat-icon>Bre-B</span> }
+                @else if (e.modo === 'API') { <span class="fin-chip fin-chip--violeta">API{{ (e.proveedor || lote()?.proveedor) ? ' · ' + (e.proveedor || lote()?.proveedor) : '' }}</span> } @else { <span class="fin-chip">Archivo</span> }</h2>
+              <span class="fin-mute">{{ lote()?.descripcion }}{{ !esBreB() && info(e.estado_comun).ayuda ? ' · ' + info(e.estado_comun).ayuda : '' }}</span>
+            </div>
+            <div class="lb-ficha__acciones">
+              @if (puedeEntregar()) {
+                <button type="button" class="fin-btn fin-btn--primario" (click)="entregar()" [disabled]="!!trabajando() || (validacion() ? !validacion()!.puede_entregar : false)"
+                        [matTooltip]="validacion() && !validacion()!.puede_entregar ? 'Corrija los errores de la validación previa' : ''">
+                  <mat-icon>{{ trabajando() === 'entregar' ? 'hourglass_top' : (e.modo === 'API' ? 'outbox' : 'description') }}</mat-icon>
+                  {{ e.puede_reintentar ? 'Entregar de nuevo' : e.modo === 'API' ? 'Entregar al banco' : 'Generar archivo' }}</button>
+              }
+              @if (e.puede_consultar) {
+                <button type="button" class="fin-btn" (click)="consultar()" [disabled]="!!trabajando()" matTooltip="Pregunta al banco en qué va el lote">
+                  <mat-icon>{{ trabajando() === 'consultar' ? 'hourglass_top' : 'sync' }}</mat-icon> Consultar</button>
+              }
+              @if (e.puede_aplicar) {
+                <button type="button" class="fin-btn fin-btn--exito" (click)="aplicarRespuesta()" [disabled]="!!trabajando()" matTooltip="Registra en libros lo que respondió el banco y contabiliza el CE">
+                  <mat-icon>{{ trabajando() === 'aplicar' ? 'hourglass_top' : 'receipt_long' }}</mat-icon> Aplicar respuesta</button>
+              }
+              @if (e.puede_resolver) {
+                <button type="button" class="fin-btn fin-btn--peligro" (click)="abrirResolver()" [disabled]="!!trabajando()" matTooltip="Con la constancia del banco. Lo hace un administrador distinto de quien entregó">
+                  <mat-icon>gavel</mat-icon> Resolver entrega</button>
+              }
+              @if (puedeLeerRespuesta()) {
+                <button type="button" class="fin-btn" (click)="elegirRespuesta()" [disabled]="!!trabajando()" matTooltip="Lee el archivo que devolvió el banco para revisarlo. No aplica nada: una persona decide y registra">
+                  <mat-icon>{{ trabajando() === 'leer' ? 'hourglass_top' : 'upload_file' }}</mat-icon> Leer respuesta del banco</button>
+              }
+              <a class="fin-btn fin-btn--fantasma" [routerLink]="rutaPagos" [queryParams]="{ lote: e.lote_id }"><mat-icon>open_in_new</mat-icon> Ver en Pagos masivos</a>
+            </div>
+          </div>
+
+          @if (e.conflicto) {
+            <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>report</mat-icon><div class="bk-flex"><b>Conflicto entre el banco y los libros</b><div>{{ e.conflicto }}</div></div></div>
+          }
+          @if (esBreB()) {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>bolt</mat-icon>
+              <span class="bk-flex">Este lote paga a llaves Bre-B: no sale al banco ni en archivo. Se envía y se actualiza desde
+                <a class="fin-enlace" [routerLink]="rutaPagos" [queryParams]="{ lote: e.lote_id }">Pagos masivos</a>.</span></div>
+          }
+
+          <div class="bk-datos">
+            <div><span>Total</span><b class="fin-cifra">{{ pesos(e.total) }}</b></div>
+            <div><span>Pagado</span><b class="fin-cifra">{{ pesos(e.pagado) }}</b></div>
+            <div><span>Sin respuesta</span><b>{{ e.pendientes }}</b></div>
+            <div><span>Intentos</span><b>{{ e.intentos ?? '—' }}</b></div>
+            @if (e.plantilla_codigo) { <div><span>Plantilla</span><b class="fin-mono">{{ e.plantilla_codigo }}</b></div> }
+            @if (e.referencia_externa) { <div><span>Referencia en el banco</span><b class="fin-mono">{{ e.referencia_externa }}</b></div> }
+            <div><span>Entregó</span><b>{{ e.enviado_por || '—' }}</b>@if (e.enviado_en) { <span class="bk-sub">{{ momento(e.enviado_en) }}</span> }</div>
+            <div><span>Última consulta</span><b>{{ momento(e.ultima_consulta_en) }}</b></div>
+            <div><span>Respuesta aplicada</span><b>{{ momento(e.aplicado_en) }}</b></div>
+          </div>
+        </div>
+
+        @if (e.discrepancias.length) {
+          <section class="fin-card lb-rojo" aria-label="Discrepancias entre el canal y los libros">
+            <div class="fin-card__cab"><h3 class="bk-rojo"><mat-icon class="bk-rojo">report</mat-icon> {{ e.discrepancias.length }} discrepancia(s) entre el banco y los libros</h3></div>
+            <div class="fin-card__cuerpo fin-ayuda bk-rojo">Estos pagos no se aplican hasta aclararlos con el banco.</div>
+            <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+              <table class="fin-tabla">
+                <thead><tr><th>Referencia</th><th>El banco dice</th><th>Los libros dicen</th></tr></thead>
+                <tbody>
+                  @for (d of e.discrepancias; track d.referencia) {
+                    <tr class="bk-fila--roja"><td class="fin-mono">{{ d.referencia }}</td><td>{{ d.canal }}</td><td>{{ d.libro }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        <div class="lb-dos">
+          <!-- Validación previa -->
+          <section class="fin-card" aria-label="Validación previa">
+            <div class="fin-card__cab">
+              <h3><mat-icon>fact_check</mat-icon> Validación previa</h3>
+              @if (validacion(); as v) {
+                @if (v.errores.length) { <span class="fin-chip fin-chip--danger">No se puede entregar</span> }
+                @else if (v.advertencias.length) { <span class="fin-chip fin-chip--warn">Con advertencias</span> }
+                @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Sin hallazgos</span> }
+              }
+            </div>
+            <div class="fin-card__cuerpo lb-valid">
+              @if (errorValidacion()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorValidacion() }}</span></div> }
+              @if (validacion(); as v) {
+                <span class="fin-ayuda">{{ v.ordenes }} pago(s) por {{ pesos(v.total) }}: cuentas inscritas, tipos de documento, totales, repetidos y cuentas cambiadas.</span>
+                @if (v.errores.length) {
+                  <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon>
+                    <div class="bk-flex"><b>{{ v.errores.length }} error(es): impiden entregar</b>
+                      <ul class="bk-avisos">@for (h of v.errores; track $index) { <li>@if (h.referencia) { <b class="fin-mono">{{ h.referencia }}</b>: } {{ h.mensaje }}</li> }</ul></div></div>
+                }
+                @if (v.advertencias.length) {
+                  <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon>
+                    <div class="bk-flex"><b>{{ v.advertencias.length }} advertencia(s): se aceptan al entregar</b>
+                      <ul class="bk-avisos">@for (h of v.advertencias; track $index) { <li>@if (h.referencia) { <b class="fin-mono">{{ h.referencia }}</b>: } {{ h.mensaje }}</li> }</ul></div></div>
+                }
+                @if (!v.errores.length && !v.advertencias.length) {
+                  <div class="fin-aviso fin-aviso--ok"><mat-icon>check_circle</mat-icon><span>El lote pasó todas las validaciones.</span></div>
+                }
+              } @else if (!errorValidacion()) {
+                <div class="fin-esqueleto"></div>
+              }
+            </div>
+          </section>
+
+          <!-- Historia -->
+          <section class="fin-card" aria-label="Historia de la entrega">
+            <div class="fin-card__cab"><h3><mat-icon>history</mat-icon> Historia</h3></div>
+            <div class="fin-card__cuerpo">
+              @if (e.eventos.length) {
+                <ol class="bk-historia">
+                  @for (ev of e.eventos; track $index) {
+                    <li class="bk-evento">
+                      <mat-icon [class.bk-rojo]="ev.origen === 'CONFLICTO'">{{ iconoOrigen(ev.origen) }}</mat-icon>
+                      <div class="bk-evento__txt">
+                        <b>{{ textoOrigen(ev.origen) }}
+                          @if (ev.estado_anterior && ev.estado_anterior !== ev.estado) { · {{ info(ev.estado_anterior).nombre }} → {{ info(ev.estado).nombre }} }
+                          @else { · {{ info(ev.estado).nombre }} }</b>
+                        @if (ev.detalle) { <span>{{ ev.detalle }}</span> }
+                        <span class="fin-mute">{{ ev.registrado_por || 'Sistema' }} · {{ momento(ev.registrado_en) }}</span>
+                      </div>
+                    </li>
+                  }
+                </ol>
+              } @else {
+                <p class="fin-mute lb-sin">Este lote todavía no ha salido al banco.</p>
+              }
+            </div>
+          </section>
+        </div>
+
+        <!-- Respuestas del canal -->
+        @if (e.respuestas.length) {
+          <section class="fin-card" aria-label="Respuestas del banco">
+            <div class="fin-card__cab"><h3><mat-icon>mark_email_read</mat-icon> Lo que respondió el banco <span class="fin-mute">{{ resumenRespuestas().pagadas }} pagada(s) · {{ resumenRespuestas().rechazadas }} rechazada(s)</span></h3></div>
+            <div class="fin-tabla-envoltura bk-tabla bk-tabla--baja">
+              <table class="fin-tabla">
+                <thead><tr><th>Referencia</th><th>Estado</th><th>Motivo</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>
+                  @for (r of e.respuestas; track r.referencia) {
+                    <tr [class.bk-fila--roja]="referenciasEnDiscrepancia().has(r.referencia)">
+                      <td class="fin-mono">{{ r.referencia }}</td>
+                      <td><span [class]="estadoRespuestaChip(r.estado)">{{ r.estado }}</span></td>
+                      <td>{{ r.motivo || '' }}</td>
+                      <td class="fin-cifra">{{ r.valor === null ? '' : cifra(r.valor) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        <!-- Lectura del archivo de respuesta (no aplica nada) -->
+        @if (errorLectura()) {
+          <div class="fin-aviso fin-aviso--warn" role="alert"><mat-icon>warning</mat-icon><span class="bk-flex">{{ errorLectura() }}</span>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="errorLectura.set(null)" aria-label="Cerrar el aviso"><mat-icon>close</mat-icon></button></div>
+        }
+        @if (lectura(); as lec) {
+          <section class="fin-card" aria-label="Archivo de respuesta leído">
+            <div class="fin-card__cab lb-cab">
+              <h3><mat-icon>upload_file</mat-icon> Respuesta leída <span class="fin-mute fin-mono">{{ archivoLeido() }}</span></h3>
+              <div class="bk-fila">
+                @if (!lec.ok) { <span class="fin-chip fin-chip--danger">La lectura tuvo errores</span> }
+                <span class="fin-chip fin-chip--info">Solo lectura: no se aplicó nada</span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="lectura.set(null)" aria-label="Cerrar la lectura"><mat-icon>close</mat-icon></button>
+              </div>
+            </div>
+            <div class="fin-card__cuerpo lb-valid">
+              @if (resumenLectura(); as rl) {
+                <div class="bk-datos">
+                  <div><span>Plantilla</span><b class="fin-mono">{{ lec.plantilla }}</b></div>
+                  <div><span>Filas leídas</span><b>{{ rl.total }}</b></div>
+                  <div><span>Coinciden con el lote</span><b>{{ rl.coinciden }}</b></div>
+                  <div [class.lb-dato--rojo]="rl.valorDistinto"><span>Con valor distinto</span><b>{{ rl.valorDistinto }}</b></div>
+                  <div [class.lb-dato--rojo]="rl.sinOrden"><span>No son de este lote</span><b>{{ rl.sinOrden }}</b></div>
+                  <div><span>Valor leído</span><b class="fin-cifra">{{ pesos(rl.valor) }}</b></div>
+                </div>
+              }
+              @if (erroresLectura().length) {
+                <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon>
+                  <div class="bk-flex"><b>{{ erroresLectura().length }} error(es) al leer</b>
+                    <ul class="bk-avisos">@for (x of erroresLectura(); track $index) { <li>{{ x.mensaje }}@if (x.ruta) { <span class="fin-mono"> ({{ x.ruta }})</span> }</li> }</ul></div></div>
+              }
+              @if (avisosLectura().length) {
+                <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon>
+                  <div class="bk-flex"><b>{{ avisosLectura().length }} aviso(s)</b>
+                    <ul class="bk-avisos">@for (x of avisosLectura(); track $index) { <li>{{ x.mensaje }}@if (x.ruta) { <span class="fin-mono"> ({{ x.ruta }})</span> }</li> }</ul></div></div>
+              }
+              @if (lec.ordenes_no_mencionadas.length) {
+                <div class="fin-aviso fin-aviso--warn" role="alert"><mat-icon>help</mat-icon>
+                  <div class="bk-flex"><b>{{ lec.ordenes_no_mencionadas.length }} orden(es) pendiente(s) que el banco no menciona</b>
+                    <div>No las dé por pagadas sin confirmarlo: al registrar la respuesta, la casilla «El resto (no marcado) se pagó» las incluiría.</div>
+                    <ul class="bk-avisos">@for (o of lec.ordenes_no_mencionadas; track o.orden_id) { <li><span class="fin-mono">{{ o.referencia }}</span> · {{ pesos(o.valor) }}</li> }</ul></div></div>
+              }
+              <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+                <span class="bk-flex"><b>Esto solo lee el archivo: nada quedó registrado.</b> Una persona revisa estas filas, decide y registra la respuesta en Pagos masivos, donde se contabiliza el CE.</span>
+                <a class="fin-btn fin-btn--sm" [routerLink]="rutaPagos" [queryParams]="{ lote: e.lote_id }"><mat-icon>mark_email_read</mat-icon> Registrar respuesta</a></div>
+            </div>
+            <div class="fin-tabla-envoltura bk-tabla">
+              <table class="fin-tabla">
+                <thead><tr><th class="fin-cifra">Línea</th><th>Referencia</th><th>Dice el banco</th><th>Motivo</th><th class="fin-cifra">Valor</th><th>Estado en el lote</th><th>Cruce con el lote</th></tr></thead>
+                <tbody>
+                  @for (r of lec.registros; track $index) {
+                    <tr>
+                      <td class="fin-cifra">{{ r.linea ?? '' }}</td>
+                      <td class="fin-mono">{{ r.referencia }}</td>
+                      <td>{{ r.estado_banco }}</td>
+                      <td>{{ r.motivo || '' }}</td>
+                      <td class="fin-cifra">{{ r.valor === null ? '' : cifra(r.valor) }}</td>
+                      <td>{{ r.estado_orden || '—' }}</td>
+                      <td><span [class]="cruce(r).chip">{{ cruce(r).texto }}</span></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7"><div class="fin-vacio"><mat-icon>search_off</mat-icon><span>El archivo no trae filas.</span></div></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      </div>
+    } @else if (cargandoDetalle()) {
+      <div class="fin-card lb-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+    } @else if (lotes().length && !selId()) {
+      <p class="fin-mute lb-sin">Elija un lote de la tabla para ver su validación previa, su historia y lo que puede hacer con él.</p>
+    }
+  </section>
+
+  <!-- ══ Resolver entrega ════════════════════════════════════════════ -->
+  @if (resolver(); as f) {
+    <div class="bk-velo" (click)="resolver.set(null)"></div>
+    <section class="bk-dlg" role="dialog" aria-modal="true" aria-labelledby="lb-res-tit" (keydown.escape)="resolver.set(null)">
+      <div class="bk-dlg__cab">
+        <h2 id="lb-res-tit"><mat-icon>gavel</mat-icon> Resolver la entrega · {{ estado()?.numero }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="resolver.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="bk-dlg__cuerpo">
+        <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+          <span>Registre lo que el banco confirmó. Lo hace un administrador distinto de quien entregó, queda auditado y <b>no contabiliza nada</b>.</span></div>
+        <div class="bk-opciones" role="radiogroup" aria-label="Qué confirmó el banco">
+          @for (r of resultados; track r.codigo) {
+            <label class="bk-opcion" [class.activa]="f.resultado === r.codigo" [class.lb-opcion--no]="!resultadoAplica(r.codigo)">
+              <input type="radio" name="lb-resultado" [value]="r.codigo" [checked]="f.resultado === r.codigo" [disabled]="!resultadoAplica(r.codigo)"
+                     (change)="cambiarResolver({ resultado: r.codigo })" />
+              <span><b>{{ r.titulo }}</b><small>{{ r.ayuda }}</small>
+                @if (!resultadoAplica(r.codigo)) { <small class="bk-ambar">No aplica con el estado actual del lote.</small> }</span>
+            </label>
+          }
+        </div>
+        <label class="fin-campo"><span>Constancia del banco (obligatoria)</span>
+          <input class="fin-input" type="text" [value]="f.constancia" (input)="cambiarResolver({ constancia: $any($event.target).value })" placeholder="Radicado, correo o carta del banco" /></label>
+        <label class="fin-campo"><span>Motivo (obligatorio)</span>
+          <textarea class="fin-textarea" [value]="f.motivo" (input)="cambiarResolver({ motivo: $any($event.target).value })" placeholder="Qué pasó y con quién se confirmó en el banco"></textarea></label>
+      </div>
+      <div class="bk-dlg__pie">
+        <span class="fin-ayuda bk-flex">{{ !f.resultado ? 'Elija qué confirmó el banco.' : !f.constancia.trim() ? 'Falta la constancia.' : !f.motivo.trim() ? 'Falta el motivo.' : '' }}</span>
+        <button type="button" class="fin-btn" (click)="resolver.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="enviarResolucion()" [disabled]="!f.resultado || !f.constancia.trim() || !f.motivo.trim() || !!trabajando()">
+          <mat-icon>{{ trabajando() === 'resolver' ? 'hourglass_top' : 'gavel' }}</mat-icon> Registrar resolución</button>
+      </div>
+    </section>
+  }
+</div>

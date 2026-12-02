@@ -2,7 +2,10 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
+import { HttpTestingController } from '@angular/common/http/testing';
 import { PantallaSala, deletrear } from './pantalla-sala';
+import { TurnosApiBase } from '@/app/core/turnos-api-base/turnos-api-base.service';
+import { guardarCodigoAsignado, guardarFoto, leerFoto } from '@/app/core/turnos-api-base/cache-reproductor';
 
 describe('PantallaSala', () => {
   beforeEach(() => {
@@ -37,5 +40,79 @@ describe('PantallaSala', () => {
     expect(c.datosVista().en_espera).toEqual([]);
     expect(c.urlCama({ cama_media_id: 'c1' } as never)).toContain('/api/v1/public/turnos/media/c1/archivo');
     expect(c.urlCama({ cama_media_id: null } as never)).toBeNull();
+  });
+
+  describe('reproductor sin internet', () => {
+    const yt = { id: 'y', tipo: 'YOUTUBE', titulo: 'Tubo', url: 'https://youtu.be/abcdefgh', duracion_seg: 10 };
+    const img = { id: 'i', tipo: 'IMAGEN', titulo: 'Propia', url: '/api/v1/public/turnos/media/i/archivo', duracion_seg: 10 };
+
+    beforeEach(() => guardarCodigoAsignado(null));
+
+    function comoIsla(): void {
+      const b = TestBed.inject(TurnosApiBase);
+      b.nodoUrl.set('http://10.0.0.5:8787');
+      b.info.set({ nodo_id: 'n', oficina_id: 'o', oficina_nombre: 'O', modo: 'ISLA', version: '1', ip_lan: '10.0.0.5', puerto: 8787 });
+      b.alcanzable.set(true);
+    }
+
+    it('salta YouTube sin internet y reporta el faltante en el latido', () => {
+      const f = TestBed.createComponent(PantallaSala);
+      f.componentRef.setInput('codigo', 'X');
+      const c = f.componentInstance;
+      c.piezas.set([yt, img] as never);
+      expect(c.piezasVisibles().map(p => p.id)).toEqual(['y', 'i']);
+      comoIsla();
+      expect(c.piezasVisibles().map(p => p.id)).toEqual(['i']);
+      expect(c.pieza()?.id).toBe('i');
+      const est = (c as unknown as { estadoActual: (a: string[]) => { ultimo_error: string; modo: string; pieza_id: string; comandos_ok: string[] } }).estadoActual(['c1']);
+      expect(est.ultimo_error).toContain('no disponibles sin internet');
+      expect(est.pieza_id).toBe('i');
+      expect(est.comandos_ok).toEqual(['c1']);
+    });
+
+    it('la foto guardada no conserva la cola', () => {
+      guardarFoto('F', { nombre: 'TV', en_curso: [{ id: 't' }], en_espera: [{ id: 'e' }], piezas: [] } as never);
+      const foto = leerFoto('F')!;
+      expect(foto.en_curso).toEqual([]);
+      expect(foto.en_espera).toEqual([]);
+      expect(foto.nombre).toBe('TV');
+    });
+
+    it('sin código pide emparejamiento y entra al quedar asignado', () => {
+      const ctrl = TestBed.inject(HttpTestingController);
+      const f = TestBed.createComponent(PantallaSala);
+      const c = f.componentInstance;
+      f.detectChanges();
+      const r = ctrl.expectOne(q => q.url.endsWith('/reproductores/emparejar'));
+      expect(r.request.body.tipo).toBe('NAVEGADOR');
+      r.flush({ estado: 'PENDIENTE', codigo_emparejamiento: 'K7P2QX', codigo_pantalla: null, nombre_pantalla: null });
+      f.detectChanges();
+      expect((f.nativeElement as HTMLElement).textContent).toContain('K7P2QX');
+      c['pedirEmparejamiento']();
+      ctrl.expectOne(q => q.url.endsWith('/reproductores/emparejar')).flush({ estado: 'ASIGNADO', codigo_emparejamiento: 'K7P2QX', codigo_pantalla: 'PANT', nombre_pantalla: 'Sala' });
+      expect(c.codigo()).toBe('PANT');
+      guardarCodigoAsignado(null);
+      f.destroy();
+    });
+
+    it('obedece los comandos y los acusa en el latido', () => {
+      const ctrl = TestBed.inject(HttpTestingController);
+      const f = TestBed.createComponent(PantallaSala);
+      f.componentRef.setInput('codigo', 'X');
+      const c = f.componentInstance;
+      const ejecutar = (x: unknown) => (c as unknown as { evento: (n: string, d: unknown, v: unknown) => void }).evento('comando', x, null);
+      ejecutar({ id: 'a', tipo: 'identificar', args: { nombre: 'Sala norte' } });
+      expect(c.identificando()).toBe('Sala norte');
+      const r = ctrl.expectOne(q => q.url.endsWith('/pantalla/X/latido'));
+      expect(r.request.body.comandos_ok).toEqual(['a']);
+      r.flush({});
+      ejecutar({ id: 'b', tipo: 'silenciar' });
+      expect(c.silenciado()).toBeTrue();
+      const r2 = ctrl.expectOne(q => q.url.endsWith('/pantalla/X/latido'));
+      expect(r2.request.body.comandos_ok).toEqual(['b']);
+      expect(r2.request.body.volumen).toBe(0);
+      r2.flush({});
+      f.destroy();
+    });
   });
 });

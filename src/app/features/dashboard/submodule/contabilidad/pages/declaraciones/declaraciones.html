@@ -1,0 +1,800 @@
+<div class="fin-pagina dc">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>request_quote</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Declaraciones</h1>
+      <p>{{ infoForm().texto }}, armado desde el libro. Revise la previa del período, guarde una versión y llévela por revisión, aprobación y presentación.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargarPrevia(); cargarHistorial()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      @if (guardada() && vista() === 'guardada') {
+        <button type="button" class="fin-btn" (click)="descargarCsv()"><mat-icon>download</mat-icon> Hoja de trabajo (CSV)</button>
+        <button type="button" class="fin-btn" (click)="descargarPaquete()" [disabled]="descargandoPaquete()" matTooltip="Paquete de presentación: lo presenta una persona"><mat-icon>folder_zip</mat-icon> {{ descargandoPaquete() ? 'Preparando…' : 'Paquete (ZIP)' }}</button>
+      }
+      <span class="dc-envoltura" [matTooltip]="motivoNoGuardar() ?? ''">
+        <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="guardarVersion()" [disabled]="!!motivoNoGuardar() || !previa() || !!ocupado()">
+          <mat-icon>{{ ocupado() === 'generar' ? 'hourglass_top' : 'save' }}</mat-icon> Guardar versión
+        </button>
+      </span>
+    </div>
+  </header>
+
+  <nav class="dc-tabs" role="tablist" aria-label="Vistas">
+    <button type="button" role="tab" [class.activo]="pestana() === 'periodo'" [attr.aria-selected]="pestana() === 'periodo'" (click)="pestana.set('periodo')">
+      <mat-icon>event</mat-icon> Período
+    </button>
+    <button type="button" role="tab" [class.activo]="pestana() === 'historial'" [attr.aria-selected]="pestana() === 'historial'" (click)="pestana.set('historial')">
+      <mat-icon>history</mat-icon> Historial <span class="dc-n">{{ historial().length }}</span>
+    </button>
+  </nav>
+
+  @if (pestana() === 'historial') {
+    <!-- ══ HISTORIAL ═════════════════════════════════════════════════════ -->
+    <app-tabla-estandar
+      id="fincore-declaraciones-historial"
+      [titulo]="'Declaraciones formulario ' + formulario()"
+      modulo="Contabilidad"
+      entidad="declaraciones"
+      [datos]="historial()"
+      [columnas]="columnasHistorial()"
+      [filaId]="idHistorial"
+      [filaClase]="claseHistorial"
+      [cargando]="cargandoHistorial()"
+      [seleccionable]="false"
+      [filasPorPagina]="25"
+      textoDetalle="Abrir"
+      (filaClick)="irAPeriodo($event.anio, $event.periodo, $event.id)">
+      <ng-template tablaVacio>
+        <div class="fin-vacio">
+          <mat-icon>request_quote</mat-icon>
+          <h3>Aún no hay declaraciones guardadas</h3>
+          <p>En la pestaña Período revise la previa de un {{ es300() ? 'bimestre' : 'mes' }}{{ soloVistaPrevia() ? '. Se podrá guardar cuando su plantilla esté vigente.' : ' y use «Guardar versión».' }}</p>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="pestana.set('periodo')"><mat-icon>event</mat-icon> Ir al período</button>
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else {
+    <!-- ══ PERÍODO ═══════════════════════════════════════════════════════ -->
+    <section class="fin-card dc-barra" aria-label="Período">
+      <div class="dc-barra__fila">
+        <div class="dc-formularios" role="radiogroup" aria-label="Formulario">
+          @for (f of listaFormularios; track f) {
+            <button type="button" role="radio" [class.activo]="formulario() === f" [attr.aria-checked]="formulario() === f" (click)="ponerFormulario(f)"
+                    [matTooltip]="formularios[f].titulo">
+              <mat-icon>{{ formularios[f].icono }}</mat-icon><strong>{{ f }}</strong><span>{{ formularios[f].corto }}</span>
+            </button>
+          }
+        </div>
+        <div class="dc-periodo">
+          <button type="button" class="fin-btn fin-btn--icono" (click)="mover(-1)" [attr.aria-label]="unidadPeriodo() + ' anterior'"><mat-icon>chevron_left</mat-icon></button>
+          <select class="fin-select" [class.dc-bimestre]="es300()" [value]="periodo()" (change)="ponerPeriodo($any($event.target).value)" [attr.aria-label]="unidadPeriodo()">
+            @for (m of opcionesPeriodo(); track m; let i = $index) { <option [value]="i + 1" [selected]="i + 1 === periodo()">{{ m }}</option> }
+          </select>
+          <select class="fin-select dc-anio" [value]="anio()" (change)="ponerAnio($any($event.target).value)" aria-label="Año">
+            @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select>
+          <button type="button" class="fin-btn fin-btn--icono" (click)="mover(1)" [attr.aria-label]="unidadPeriodo() + ' siguiente'"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+        @if (obligacion(); as ob) {
+          <button type="button" class="dc-obligacion" (click)="irTarea(tareaAbierta())" [matTooltip]="'Abrir en el calendario' + (tareaAbierta() ? ': ' + tareaAbierta()!.nombre : '')">
+            <mat-icon>event_note</mat-icon>
+            <span [class]="chipEstadoInstancia(ob.estado)">{{ textoEstadoInstancia(ob.estado) }}</span>
+            <span>{{ ob.vencimiento ? 'vence ' + fecha(ob.vencimiento) : 'sin fecha de vencimiento' }}</span>
+            <mat-icon>open_in_new</mat-icon>
+          </button>
+        }
+        <span class="dc-hueco"></span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="avanzadas.set(!avanzadas())" [attr.aria-expanded]="avanzadas()">
+          <mat-icon>tune</mat-icon> Avanzado
+        </button>
+      </div>
+      @if (avanzadas() || asOf()) {
+        <div class="dc-barra__avanzado">
+          <label class="fin-campo dc-asof">
+            <span>Recalcular como si fuera</span>
+            <input type="date" class="fin-input" [value]="asOf()" [max]="hoy" (change)="ponerAsOf($any($event.target).value)" />
+          </label>
+          <p class="fin-ayuda">Usa los parámetros vigentes y conocidos en esa fecha (P-04): sirve para reproducir una declaración ya presentada o ver el efecto de un cambio de norma.
+            Vacío = hoy.</p>
+          @if (asOf()) { <button type="button" class="fin-btn fin-btn--sm" (click)="ponerAsOf('')"><mat-icon>close</mat-icon> Quitar</button> }
+        </div>
+      }
+    </section>
+
+    <!-- Qué se está mirando: la previa o una versión guardada -->
+    <div class="dc-fuente" role="radiogroup" aria-label="Qué mostrar">
+      <button type="button" role="radio" [class.activo]="vista() === 'previa'" [attr.aria-checked]="vista() === 'previa'" (click)="verPrevia()">
+        <mat-icon>visibility</mat-icon>
+        <span><strong>Previa del libro</strong><small>{{ asOf() ? 'como si fuera el ' + fecha(asOf()) : 'calculada ahora, sin guardar' }}</small></span>
+      </button>
+      <button type="button" role="radio" [class.activo]="vista() === 'guardada'" [attr.aria-checked]="vista() === 'guardada'" (click)="verGuardada()"
+              [disabled]="!versionesPeriodo().length">
+        <mat-icon>inventory_2</mat-icon>
+        <span>
+          @if (vista() === 'guardada' && guardada(); as g) {
+            <strong>Versión {{ g.version }} <span [class]="chipEstado(g.estado)">{{ estado(g.estado).texto }}</span></strong>
+            <small>{{ g.creado_por }} · {{ fechaHora(g.creado_en) }}</small>
+          } @else if (vigente(); as v) {
+            <strong>Versión {{ v.version }} <span [class]="chipEstado(v.estado)">{{ estado(v.estado).texto }}</span></strong><small>guardada</small>
+          } @else {
+            <strong>Sin versión guardada</strong><small>{{ versionesPeriodo().length ? versionesPeriodo().length + ' anulada(s) o reemplazada(s)' : soloVistaPrevia() ? 'solo hay vista previa' : 'guarde la previa para empezar el ciclo' }}</small>
+          }
+        </span>
+      </button>
+    </div>
+
+    @if (avisoTarea(); as r) {
+      <div [class]="tonoTarea(r)" role="status">
+        <mat-icon>{{ r.estado === 'HECHA' ? 'task_alt' : r.estado === 'ABIERTA' ? 'lock_clock' : 'info' }}</mat-icon>
+        <span class="dc-hueco">{{ textoTarea(r) }}
+          @if (r.tarea_id) { <button type="button" class="fin-enlace" (click)="irTareaResultado()">Ver en el calendario →</button> }</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="avisoTarea.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button>
+      </div>
+    }
+    @if (esPrevia() && soloVistaPrevia(); as falta) {
+      <div class="fin-aviso fin-aviso--warn" role="status">
+        <mat-icon>visibility</mat-icon>
+        <span class="dc-hueco"><strong>Vista previa, no es un formulario oficial.</strong> {{ falta }}. No se guarda versión, no se aprueba ni se registra como presentado.</span>
+      </div>
+    }
+    @if (cambioLibro(); as c) {
+      <div class="fin-aviso fin-aviso--warn">
+        <mat-icon>sync_problem</mat-icon>
+        <span class="dc-hueco">El libro cambió desde que se guardó esta versión:
+          @if (es300()) { la previa da {{ c.previaNeto < 0 ? pesos(-c.previaNeto) + ' a favor' : pesos(c.previaNeto) + ' a pagar' }}. }
+          @else { la previa da {{ pesos(c.previa) }} a pagar{{ c.dif !== 0 ? ' (' + (c.dif > 0 ? '+' : '') + pesos(c.dif, { parentesis: false }) + ')' : ', el mismo total: cambió el detalle o un parámetro' }}. }
+          @if (!motivoNoGuardar()) { Guarde una versión nueva para declarar lo actual. }</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="verPrevia()"><mat-icon>visibility</mat-icon> Ver la previa</button>
+      </div>
+    }
+    @if (soloLectura()) {
+      <div class="fin-aviso fin-aviso--info"><mat-icon>history</mat-icon>
+        <span>Versión {{ guardada()?.version }} {{ estado(guardada()?.estado).texto.toLowerCase() }}: se muestra en solo lectura.
+          @if (guardada()?.motivo) { Motivo: {{ guardada()?.motivo }} }</span></div>
+    }
+    @if (errorPrevia() && esPrevia()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="dc-hueco">{{ errorPrevia() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="cargarPrevia()">Reintentar</button></div>
+    }
+
+    @if ((esPrevia() && cargandoPrevia() && !previa()) || (!esPrevia() && cargandoGuardada() && !guardada())) {
+      <div class="dc-kpis">
+        @for (i of [1, 2, 3, 4, 5]; track i) { <div class="fin-card dc-kpi-esq"><div class="fin-esqueleto" style="width: 55%"></div><div class="fin-esqueleto dc-esq-grande"></div></div> }
+      </div>
+    }
+
+    @if (mostrado(); as m) {
+      @if (vista() === 'guardada' && guardada()) {
+        <section class="fin-card dc-comparacion" aria-labelledby="dc-comp-titulo">
+          <div class="fin-card__cab"><h2 id="dc-comp-titulo"><mat-icon>compare_arrows</mat-icon> Comparación con el período anterior</h2></div>
+          @if (errorComparacion()) {
+            <div class="fin-card__cuerpo"><p class="fin-ayuda">{{ errorComparacion() }}</p></div>
+          } @else if (comparacion(); as c) {
+            @if (c.comparable) {
+              <div class="fin-tabla-envoltura">
+                <table class="fin-tabla">
+                  <thead><tr><th>Concepto</th><th class="fin-cifra">Actual</th><th class="fin-cifra">Anterior</th><th class="fin-cifra">Diferencia</th><th class="fin-cifra">Variación</th></tr></thead>
+                  <tbody>
+                    @for (t of c.totales ?? []; track t.concepto) {
+                      <tr>
+                        <td>{{ conceptoComparacion(t.concepto) }}</td>
+                        <td class="fin-cifra">{{ cifra(t.actual) }}</td>
+                        <td class="fin-cifra">{{ cifra(t.anterior) }}</td>
+                        <td class="fin-cifra" [class.fin-neg]="t.diferencia < 0">{{ cifra(t.diferencia) }}</td>
+                        <td class="fin-cifra">{{ t.variacion_pct === null ? '—' : (t.variacion_pct + ' %').replace('.', ',') }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-card__cuerpo"><p class="fin-ayuda">{{ c.motivo }}</p></div>
+            }
+          } @else {
+            <div class="fin-card__cuerpo"><div class="fin-esqueleto" style="width: 60%"></div></div>
+          }
+        </section>
+      }
+      <!-- ── KPI ──────────────────────────────────────────────────────── -->
+      <section class="dc-kpis" [class.dc-atenuado]="(esPrevia() && cargandoPrevia()) || (!esPrevia() && cargandoGuardada())" aria-label="Totales">
+        @if (es300()) {
+          @let liq = liquidacion();
+          <div class="fin-card fin-kpi dc-kpi">
+            <div class="fin-kpi__nombre"><span>{{ generado300()?.nombre ?? 'IVA generado' }}</span><mat-icon>add_circle_outline</mat-icon></div>
+            <div class="fin-kpi__valor">{{ pesos(generado300()?.valor ?? 0) }}</div>
+            <div class="fin-kpi__pie">base gravada {{ pesos(m.total_base) }}</div>
+          </div>
+          <div class="fin-card fin-kpi dc-kpi">
+            <div class="fin-kpi__nombre"><span>A descontar</span><mat-icon>remove_circle_outline</mat-icon></div>
+            <div class="fin-kpi__valor">{{ pesos(totalDescuentos300()) }}</div>
+            <div class="fin-kpi__pie dc-kpi__desglose">
+              @for (l of descuentos300(); track l.codigo) { <span>{{ l.nombre }}: {{ pesos(l.valor) }}</span> }
+            </div>
+          </div>
+          <div class="fin-card fin-kpi dc-kpi" [class.dc-kpi--pagar]="liq.saldo >= 0" [class.dc-kpi--favor]="liq.saldo < 0">
+            <div class="fin-kpi__nombre"><span>{{ liq.saldo < 0 ? 'Saldo a favor' : 'Saldo a pagar' }}</span><mat-icon>{{ liq.saldo < 0 ? 'savings' : 'payments' }}</mat-icon></div>
+            <div class="fin-kpi__valor">{{ pesos(liq.saldo < 0 ? liq.aFavor : liq.aPagar) }}</div>
+            <div class="fin-kpi__pie">{{ fecha(m.desde) }} – {{ fecha(m.hasta) }}</div>
+          </div>
+        } @else {
+        <div class="fin-card fin-kpi dc-kpi">
+          <div class="fin-kpi__nombre"><span>Base total</span><mat-icon>account_balance</mat-icon></div>
+          <div class="fin-kpi__valor">{{ pesos(m.total_base) }}</div>
+          <div class="fin-kpi__pie">{{ m.hoja.length }} concepto(s) · {{ totalesHoja().lineas }} línea(s)</div>
+        </div>
+        <div class="fin-card fin-kpi dc-kpi">
+          <div class="fin-kpi__nombre"><span>Retenciones del período</span><mat-icon>percent</mat-icon></div>
+          <div class="fin-kpi__valor">{{ pesos(m.total_retenciones) }}</div>
+          <div class="fin-kpi__pie">{{ fecha(m.desde) }} – {{ fecha(m.hasta) }}</div>
+        </div>
+        <div class="fin-card fin-kpi dc-kpi dc-kpi--pagar">
+          <div class="fin-kpi__nombre"><span>Total a pagar</span><mat-icon>payments</mat-icon></div>
+          <div class="fin-kpi__valor">{{ pesos(m.total_a_pagar) }}</div>
+          <div class="fin-kpi__pie">{{ m.renglones ? 'según los renglones' : 'por concepto (renglones pendientes)' }}</div>
+        </div>
+        }
+        <div class="fin-card fin-kpi dc-kpi" [class.dc-kpi--rojo]="bloquean() > 0">
+          <div class="fin-kpi__nombre"><span>Hallazgos</span><mat-icon>{{ bloquean() ? 'block' : 'rule' }}</mat-icon></div>
+          <div class="fin-kpi__valor">{{ hallazgos().length }}</div>
+          <div class="fin-kpi__pie">{{ bloquean() ? bloquean() + ' impiden aprobar' : 'ninguno bloquea' }}</div>
+        </div>
+        <div class="fin-card fin-kpi dc-kpi" role="button" tabindex="0" (click)="verGuardada()" (keydown.enter)="verGuardada()">
+          <div class="fin-kpi__nombre"><span>Versión vigente</span><mat-icon>inventory_2</mat-icon></div>
+          @if (vigente(); as v) {
+            <div class="fin-kpi__valor">v{{ v.version }}</div>
+            <div class="fin-kpi__pie"><span [class]="chipEstado(v.estado)">{{ estado(v.estado).texto }}</span> {{ montoVersion(v) }}</div>
+          } @else {
+            <div class="fin-kpi__valor dc-mute">—</div>
+            <div class="fin-kpi__pie">Sin guardar todavía</div>
+          }
+        </div>
+      </section>
+
+      <div class="dc-cuerpo">
+        <!-- ══ Columna principal ═══════════════════════════════════════════ -->
+        <div class="dc-principal">
+          @if (es300()) {
+          <!-- Hoja de trabajo del 300: por sección, con subtotal y signo -->
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>table_view</mat-icon> Hoja de trabajo por sección</h2>
+              <span class="fin-mute dc-nota">{{ esPrevia() ? 'Clic en un concepto: guarde la versión para ver sus líneas' : 'Clic en un concepto: sus líneas del libro' }}</span>
+            </div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla dc-hoja dc-hoja--secciones">
+                <thead>
+                  <tr>
+                    <th>Concepto</th>
+                    <th>Cuentas</th>
+                    <th class="fin-cifra">Base</th>
+                    <th class="fin-cifra">Impuesto</th>
+                    <th class="fin-cifra">Tarifa efectiva</th>
+                    <th class="fin-cifra">Líneas</th>
+                    <th class="fin-cifra">Terceros</th>
+                  </tr>
+                </thead>
+                @for (sec of seccionesHoja(); track sec.codigo) {
+                  <tbody>
+                    <tr class="dc-seccion">
+                      <td colspan="7">
+                        <span class="dc-seccion__tit">
+                          <span [class]="sec.signo >= 0 ? 'dc-signo dc-signo--mas' : 'dc-signo dc-signo--menos'">{{ sec.signo >= 0 ? '+' : '−' }}</span>
+                          <strong>{{ sec.nombre }}</strong>
+                          <small class="fin-mute">{{ sec.lado === 'CREDITO' ? 'crédito' : 'débito' }} ·
+                            @for (c of sec.cuentas; track c) { <button type="button" class="dc-cta fin-mono" (click)="cuenta(c)" [attr.aria-label]="'Cuenta ' + c">{{ c }}</button> }</small>
+                        </span>
+                      </td>
+                    </tr>
+                    @for (g of sec.filas; track g.grupo) {
+                      <tr class="dc-fila" [class.dc-fila--sin]="g.concepto === null" [class.fin-fila--sel]="drill()?.grupo === g.grupo"
+                          (click)="abrirGrupo(g.grupo, tituloGrupo(sec.nombre, g.nombre))" tabindex="0" (keydown.enter)="abrirGrupo(g.grupo, tituloGrupo(sec.nombre, g.nombre))"
+                          [attr.aria-label]="'Líneas de ' + tituloGrupo(sec.nombre, g.nombre)">
+                        <td>
+                          <span class="dc-concepto">
+                            @if (g.concepto === null) { <mat-icon class="dc-ic-warn" matTooltip="Líneas sin concepto tributario: asígneles uno en el libro">warning</mat-icon> }
+                            <span><strong>{{ g.nombre }}</strong><small class="fin-mono fin-mute">{{ g.concepto ?? 'Sin concepto' }}{{ g.tipo ? ' · ' + g.tipo : '' }}</small></span>
+                          </span>
+                        </td>
+                        <td>
+                          @for (c of g.cuentas; track c) {
+                            <button type="button" class="dc-cta fin-mono" (click)="$event.stopPropagation(); cuenta(c)" [attr.aria-label]="'Cuenta ' + c">{{ c }}</button>
+                          }
+                        </td>
+                        <td class="fin-cifra">{{ cifra(g.base) }}@if (g.sin_base) { <small class="dc-sinbase" [matTooltip]="g.sin_base + ' línea(s) sin base'"> ({{ g.sin_base }} sin base)</small> }</td>
+                        <td class="fin-cifra"><strong>{{ cifra(g.impuesto ?? g.retencion) }}</strong></td>
+                        <td class="fin-cifra">{{ tarifa(g.tarifa_efectiva) }}</td>
+                        <td class="fin-cifra">{{ g.lineas }}</td>
+                        <td class="fin-cifra">{{ g.terceros }}</td>
+                      </tr>
+                    } @empty {
+                      <tr class="dc-seccion-vacia"><td colspan="7">Sin movimiento en {{ etiqueta().toLowerCase() }}.</td></tr>
+                    }
+                    <tr class="dc-subtotal">
+                      <td colspan="2">Subtotal · {{ sec.nombre }} ({{ sec.signo >= 0 ? '+' : '−' }})</td>
+                      <td class="fin-cifra">{{ cifra(sec.base) }}</td>
+                      <td class="fin-cifra">{{ cifra(sec.subtotal) }}</td>
+                      <td></td>
+                      <td class="fin-cifra">{{ sec.lineas }}</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                }
+                <tfoot>
+                  <tr>
+                    <td colspan="3">{{ saldo() < 0 ? 'Saldo a favor' : 'Saldo a pagar' }} <small class="fin-mute">({{ formulaSaldo() }})</small></td>
+                    <td class="fin-cifra" [class.fin-pos]="saldo() < 0">{{ cifra(saldo() < 0 ? -saldo() : saldo()) }}</td>
+                    <td colspan="3"></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+
+          <!-- Liquidación -->
+          @let liq = liquidacion();
+          <section class="fin-card dc-liq" [class.dc-liq--favor]="liq.saldo < 0" aria-label="Liquidación">
+            <div class="fin-card__cab">
+              <h2><mat-icon>calculate</mat-icon> Liquidación</h2>
+              <span [class]="liq.saldo < 0 ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--info'">{{ liq.saldo < 0 ? 'Saldo a favor' : 'Saldo a pagar' }}</span>
+            </div>
+            <div class="fin-card__cuerpo">
+              <dl class="dc-cuadre dc-liq__tabla">
+                @for (l of liq.lineas; track l.codigo; let i = $index) {
+                  <div><dt>{{ i === 0 ? '' : (l.signo >= 0 ? '+ ' : '− ') }}{{ l.nombre }}</dt><dd class="fin-cifra">{{ pesos(l.valor) }}</dd></div>
+                }
+                <div class="dc-cuadre__total" [class.dc-liq__favor]="liq.saldo < 0">
+                  <dt>= {{ liq.saldo < 0 ? 'Saldo a favor' : 'Saldo a pagar' }}</dt>
+                  <dd class="fin-cifra">{{ pesos(liq.saldo < 0 ? liq.aFavor : liq.aPagar) }}</dd>
+                </div>
+              </dl>
+              @if (liq.saldo < 0) {
+                <div class="fin-aviso fin-aviso--ok dc-liq__aviso">
+                  <mat-icon>savings</mat-icon>
+                  <span>El bimestre da <strong>saldo a favor de {{ pesos(liq.aFavor) }}</strong>. Decida si se <strong>imputa</strong> en la declaración del siguiente período
+                    o se <strong>solicita en devolución</strong> (o compensación) ante la DIAN; deje la decisión en la tarea «Presentar» del calendario.</span>
+                </div>
+              } @else if (!m.renglones) {
+                <p class="fin-ayuda">Mientras los renglones del formulario estén pendientes, la liquidación va a peso por sección.</p>
+              }
+            </div>
+          </section>
+          } @else {
+          <!-- Hoja de trabajo -->
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>table_view</mat-icon> Hoja de trabajo por concepto</h2>
+              <span class="fin-mute dc-nota">{{ esPrevia() ? 'Clic en un concepto: guarde la versión para ver sus líneas' : 'Clic en un concepto: sus líneas del libro' }}</span>
+            </div>
+            @if (m.hoja.length) {
+              <div class="fin-tabla-envoltura">
+                <table class="fin-tabla dc-hoja">
+                  <thead>
+                    <tr>
+                      <th>Concepto</th>
+                      <th>Cuentas</th>
+                      <th class="fin-cifra">Base</th>
+                      <th class="fin-cifra">Retención</th>
+                      <th class="fin-cifra">Tarifa efectiva</th>
+                      <th class="fin-cifra">Líneas</th>
+                      <th class="fin-cifra">Terceros</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (g of hojaOrdenada(); track g.grupo) {
+                      <tr class="dc-fila" [class.dc-fila--sin]="g.concepto === null" [class.fin-fila--sel]="drill()?.grupo === g.grupo"
+                          (click)="abrirGrupo(g.grupo, g.nombre)" tabindex="0" (keydown.enter)="abrirGrupo(g.grupo, g.nombre)"
+                          [attr.aria-label]="'Líneas de ' + g.nombre">
+                        <td>
+                          <span class="dc-concepto">
+                            @if (g.concepto === null) { <mat-icon class="dc-ic-warn" matTooltip="Retenciones sin concepto: asígneles uno en el libro">warning</mat-icon> }
+                            <span><strong>{{ g.nombre }}</strong><small class="fin-mono fin-mute">{{ g.concepto ?? 'Sin concepto' }}{{ g.tipo ? ' · ' + g.tipo : '' }}</small></span>
+                          </span>
+                        </td>
+                        <td>
+                          @for (c of g.cuentas; track c) {
+                            <button type="button" class="dc-cta fin-mono" (click)="$event.stopPropagation(); cuenta(c)" [attr.aria-label]="'Cuenta ' + c">{{ c }}</button>
+                          }
+                        </td>
+                        <td class="fin-cifra">{{ cifra(g.base) }}@if (g.sin_base) { <small class="dc-sinbase" [matTooltip]="g.sin_base + ' línea(s) sin base'"> ({{ g.sin_base }} sin base)</small> }</td>
+                        <td class="fin-cifra"><strong>{{ cifra(g.retencion) }}</strong></td>
+                        <td class="fin-cifra">{{ tarifa(g.tarifa_efectiva) }}</td>
+                        <td class="fin-cifra">{{ g.lineas }}</td>
+                        <td class="fin-cifra">{{ g.terceros }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colspan="2">Total</td>
+                      <td class="fin-cifra">{{ cifra(totalesHoja().base) }}</td>
+                      <td class="fin-cifra">{{ cifra(totalesHoja().retencion) }}</td>
+                      <td></td>
+                      <td class="fin-cifra">{{ totalesHoja().lineas }}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-vacio">
+                <mat-icon>inbox</mat-icon>
+                <h3>Sin retenciones en {{ etiqueta().toLowerCase() }}</h3>
+                <p>No hay líneas contabilizadas con concepto de retención en las cuentas de control
+                  ({{ m.controles.cuentas_control.join(', ') }}) entre el {{ fecha(m.desde) }} y el {{ fecha(m.hasta) }}.
+                  Si hubo compras con retención, revise que estén causadas y contabilizadas.</p>
+                <button type="button" class="fin-btn" (click)="mover(-1)"><mat-icon>chevron_left</mat-icon> Mes anterior</button>
+              </div>
+            }
+          </section>
+          }
+
+          <!-- Renglones del formulario -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>format_list_numbered</mat-icon> Renglones del formulario</h2></div>
+            @if (m.renglones; as rs) {
+              <div class="fin-tabla-envoltura">
+                <table class="fin-tabla">
+                  <thead><tr><th>Renglón</th><th>Concepto</th><th>Campo</th><th class="fin-cifra">Valor</th></tr></thead>
+                  <tbody>
+                    @for (r of rs; track r.renglon + ':' + r.campo) {
+                      <tr [class.fin-fila--grupo]="r.campo === 'TOTAL_A_PAGAR' || r.campo === 'TOTAL_RETENCIONES' || r.campo === 'SALDO_A_PAGAR' || r.campo === 'SALDO_A_FAVOR'">
+                        <td class="fin-mono">{{ r.renglon }}</td><td>{{ r.concepto ? nombreGrupo(r.concepto) : '—' }}</td>
+                        <td>{{ campoRenglon(r.campo) }}</td><td class="fin-cifra">{{ pesos(r.valor) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-card__cuerpo">
+                <div class="fin-aviso fin-aviso--warn">
+                  <mat-icon>rule</mat-icon>
+                  <div class="dc-aviso-txt">
+                    <span>Los renglones del formulario {{ formulario() }} de {{ anio() }} salen de la plantilla <span class="fin-mono">F{{ formulario() }}</span>, que no está vigente:
+                      solo hay vista previa {{ es300() ? 'por sección y concepto' : 'por concepto' }}. Cuando la plantilla se valide, aquí sale cada renglón con su valor a peso y se podrá guardar la versión.</span>
+                    @if (paramRenglones()?.norma) { <small>Norma: {{ paramRenglones()?.norma }}</small> }
+                  </div>
+                </div>
+              </div>
+            }
+          </section>
+
+          <!-- Parámetros usados -->
+          <section class="fin-card">
+            <div class="fin-card__cab"><h2><mat-icon>tune</mat-icon> Parámetros usados</h2><span class="fin-mute dc-nota">Con vigencia a {{ esPrevia() ? (asOf() ? fecha(asOf()) : 'hoy') : 'la fecha de la versión' }}</span></div>
+            <ul class="dc-params">
+              @for (p of m.parametros; track p.clave) {
+                <li>
+                  @if (esPlantilla(p.clave)) { <span class="fin-mono">{{ p.clave }}</span> } @else { <button type="button" class="fin-enlace fin-mono" (click)="parametro(p.clave)">{{ p.clave }}</button> }
+                  <span [class]="p.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : p.estado === 'PENDIENTE_VALIDACION' || p.estado === 'PLANTILLA_PENDIENTE' ? 'fin-chip fin-chip--warn' : 'fin-chip'">
+                    {{ p.estado === 'PENDIENTE_VALIDACION' || p.estado === 'PLANTILLA_PENDIENTE' ? 'Pendiente de validación' : p.estado === 'VIGENTE' ? 'Vigente' : p.estado }}</span>
+                  @if (p.version !== null && p.version !== undefined) { <small class="fin-mute">v{{ p.version }} · {{ p.alcance }}</small> }
+                  @if (p.norma) { <small class="dc-norma">{{ p.norma }}</small> }
+                </li>
+              }
+            </ul>
+          </section>
+        </div>
+
+        <!-- ══ Columna lateral ════════════════════════════════════════════ -->
+        <aside class="dc-lado">
+          <!-- Ciclo -->
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>linear_scale</mat-icon> Ciclo de la declaración</h2>
+              @if (guardada() && vista() === 'guardada') { <span [class]="chipEstado(guardada()!.estado)">{{ estado(guardada()!.estado).texto }}</span> }
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (vista() === 'guardada' && guardada(); as g) {
+                <ol class="dc-pasos">
+                  @for (p of pasos(); track p.clave) {
+                    <li [class.hecho]="p.hecho" [class.actual]="p.actual">
+                      <span class="dc-pasos__punto"><mat-icon>{{ p.hecho ? 'check' : 'radio_button_unchecked' }}</mat-icon></span>
+                      <div>
+                        <strong>{{ p.titulo }}</strong>
+                        @if (p.hecho && (p.quien || p.cuando)) { <small>{{ p.quien ?? '' }}{{ p.quien && p.cuando ? ' · ' : '' }}{{ p.cuando ? fechaHora(p.cuando) : '' }}</small> }
+                        @if (p.extra && p.hecho) { <small class="fin-mono">{{ p.extra }}</small> }
+                      </div>
+                    </li>
+                  }
+                </ol>
+                @if (g.estado === 'ANULADO' || g.estado === 'REEMPLAZADO') {
+                  <p class="fin-ayuda">Esta versión está {{ estado(g.estado).texto.toLowerCase() }}{{ g.motivo ? ': ' + g.motivo : '' }}.</p>
+                }
+                <div class="dc-acciones">
+                  @if (g.estado === 'BORRADOR') {
+                    <span class="dc-envoltura" [matTooltip]="motivoNoRevisar() ?? ''">
+                      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="revisar()" [disabled]="!g.puedo_revisar || !!ocupado()"><mat-icon>fact_check</mat-icon> Revisar</button>
+                    </span>
+                  }
+                  @if (g.estado === 'REVISADO') {
+                    <span class="dc-envoltura" [matTooltip]="motivoNoAprobar() ?? ''">
+                      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="aprobar()" [disabled]="!!motivoNoAprobar() || !!ocupado()"><mat-icon>verified</mat-icon> Aprobar</button>
+                    </span>
+                  }
+                  @if (g.estado === 'APROBADO') {
+                    <span class="dc-envoltura" [matTooltip]="motivoNoPresentar() ?? ''">
+                      <button finEscritura type="button" class="fin-btn fin-btn--exito" (click)="presentar()" [disabled]="!!motivoNoPresentar() || !!ocupado()"><mat-icon>send</mat-icon> Registrar presentación</button>
+                    </span>
+                  }
+                  @if (g.estado !== 'ANULADO' && g.estado !== 'REEMPLAZADO') {
+                    <button finEscritura type="button" class="fin-btn fin-btn--peligro" (click)="anular()" [disabled]="!!ocupado()"><mat-icon>block</mat-icon> Anular</button>
+                  }
+                </div>
+                @if (g.estado === 'BORRADOR' && motivoNoRevisar()) { <p class="fin-ayuda dc-motivo"><mat-icon>person_off</mat-icon> {{ motivoNoRevisar() }}</p> }
+                @if (g.estado === 'REVISADO' && motivoNoAprobar()) { <p class="fin-ayuda dc-motivo"><mat-icon>person_off</mat-icon> {{ motivoNoAprobar() }}</p> }
+                @if (motivoNoPresentar()) { <p class="fin-ayuda dc-motivo"><mat-icon>lock</mat-icon> {{ motivoNoPresentar() }}</p> }
+                @if (g.estado === 'PRESENTADO') {
+                  <dl class="dc-kv">
+                    <div><dt>Formulario</dt><dd class="fin-mono">{{ g.numero_formulario }}</dd></div>
+                    @if (g.acuse) { <div><dt>Acuse</dt><dd class="fin-mono">{{ g.acuse }}</dd></div> }
+                    <div><dt>Presentado</dt><dd>{{ fechaHora(g.presentado_en) }}</dd></div>
+                  </dl>
+                  <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="revertirPresentacion()" [disabled]="!!ocupado()"
+                          matTooltip="Si la presentación se registró por error: vuelve a aprobada"><mat-icon>undo</mat-icon> Revertir la presentación</button>
+                }
+                @if (g.aviso_calendario) { <p class="fin-ayuda dc-motivo"><mat-icon>event_busy</mat-icon> {{ g.aviso_calendario }}</p> }
+                @if (g.reversas?.length) {
+                  <details class="dc-reversas">
+                    <summary>{{ g.reversas!.length }} presentación(es) revertida(s)</summary>
+                    <ul>
+                      @for (x of g.reversas!; track $index) {
+                        <li><span class="fin-mono">{{ x.numero_formulario || '—' }}</span> · {{ x.motivo }} <small class="fin-mute">({{ x.revertido_por || '—' }}, {{ fechaHora(x.revertido_en) }})</small></li>
+                      }
+                    </ul>
+                  </details>
+                }
+                @if (g.hash) { <p class="dc-hash" [matTooltip]="g.hash">Sello <span class="fin-mono">{{ g.hash.substring(0, 16) }}…</span></p> }
+              } @else {
+                <p class="dc-previa-txt">Esto es la <strong>previa</strong>: se recalcula con el libro cada vez que la mira.
+                  @if (soloVistaPrevia()) { Todavía no se puede declarar: mire qué falta en el aviso de arriba. }
+                  @else { Para declararla, guárdela como versión (queda sellada con hash) y llévela por revisión y aprobación de otras personas. }</p>
+                <span class="dc-envoltura" [matTooltip]="motivoNoGuardar() ?? ''">
+                  <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="guardarVersion()" [disabled]="!!motivoNoGuardar() || !!ocupado()"><mat-icon>save</mat-icon> Guardar versión</button>
+                </span>
+                @if (motivoNoGuardar()) { <p class="fin-ayuda dc-motivo"><mat-icon>lock</mat-icon> {{ motivoNoGuardar() }}</p> }
+              }
+            </div>
+          </section>
+
+          <!-- Cuadre de las cuentas de control -->
+          @if (es300()) {
+            @if (cuadre300(); as c) {
+              <section class="fin-card">
+                <div class="fin-card__cab">
+                  <h2><mat-icon>balance</mat-icon> Cuadre</h2>
+                  @if (c.cuadra) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Cuadra</span> }
+                  @else { <span class="fin-chip fin-chip--danger">No cuadra</span> }
+                </div>
+                <div class="fin-card__cuerpo">
+                  <div class="dc-ctas">Cuentas de control:
+                    @for (k of c.cuentas_control; track k) { <button type="button" class="dc-cta fin-mono" (click)="cuenta(k)">{{ k }}</button> }
+                  </div>
+                  <dl class="dc-cuadre">
+                    <div><dt>Saldo inicial</dt><dd class="fin-cifra">{{ pesos(c.saldo_inicial) }}</dd></div>
+                    @for (f of c.filas; track f.codigo) {
+                      @if (f.dentro) { <div><dt>{{ f.signo >= 0 ? '+' : '−' }} {{ f.nombre }}</dt><dd class="fin-cifra">{{ pesos(f.valor) }}</dd></div> }
+                    }
+                    <div><dt>− Pagos y ajustes</dt><dd class="fin-cifra">{{ pesos(c.pagos_y_ajustes) }}</dd></div>
+                    <div class="dc-cuadre__total"><dt>= Saldo final</dt><dd class="fin-cifra">{{ pesos(c.saldo_final) }}</dd></div>
+                  </dl>
+                  @if (!c.cuadra) { <p class="fin-ayuda">Calculado: {{ pesos(c.calculado) }}: hay movimientos en {{ c.cuentas_control.join(', ') }} fuera de las secciones del formulario.</p> }
+                  @if (c.movimiento_del_periodo !== undefined) { <p class="fin-ayuda">Movimiento del período en las cuentas de control: {{ pesos(c.movimiento_del_periodo) }}.</p> }
+                  @for (f of c.fuera; track f.codigo) {
+                    <p class="fin-ayuda dc-fuera"><mat-icon>info</mat-icon> {{ f.nombre }} ({{ f.cuentas.join(', ') }}: {{ pesos(f.valor) }}) no pasa por {{ c.cuentas_control.join(', ') }}: se descuenta solo en la liquidación.</p>
+                  }
+                  @if (c.pagos.length) {
+                    <h3 class="dc-sub">Pagos y ajustes del período</h3>
+                    <ul class="dc-pagos">
+                      @for (p of c.pagos; track p.seccion + p.cuenta) {
+                        <li><span class="fin-mono">{{ p.cuenta }}</span> <span class="fin-mute">{{ p.seccion ? nombreSeccion(p.seccion) + ' · ' : '' }}{{ p.cuenta_nombre }}</span>
+                          <strong class="fin-cifra">{{ pesos(p.valor) }}</strong><small class="fin-mute">{{ p.lineas }} línea(s)</small></li>
+                      }
+                    </ul>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="abrirGrupo('PAGOS', 'Pagos y ajustes del período')"><mat-icon>list</mat-icon> Ver las líneas de los pagos</button>
+                  } @else {
+                    <p class="fin-ayuda">Sin pagos ni ajustes a las cuentas del IVA en el período.</p>
+                  }
+                </div>
+              </section>
+            }
+          } @else {
+          @if (cuadre(); as c) {
+            <section class="fin-card">
+              <div class="fin-card__cab">
+                <h2><mat-icon>balance</mat-icon> Cuadre</h2>
+                @if (c.cuadra) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Cuadra</span> }
+                @else { <span class="fin-chip fin-chip--danger">No cuadra</span> }
+              </div>
+              <div class="fin-card__cuerpo">
+                <div class="dc-ctas">Cuentas de control:
+                  @for (k of c.cuentas_control; track k) { <button type="button" class="dc-cta fin-mono" (click)="cuenta(k)">{{ k }}</button> }
+                </div>
+                <dl class="dc-cuadre">
+                  <div><dt>Saldo inicial</dt><dd class="fin-cifra">{{ pesos(c.saldo_inicial) }}</dd></div>
+                  <div><dt>+ Retenciones del período</dt><dd class="fin-cifra">{{ pesos(c.retenciones_del_periodo) }}</dd></div>
+                  <div><dt>− Pagos y ajustes</dt><dd class="fin-cifra">{{ pesos(c.pagos_y_ajustes) }}</dd></div>
+                  <div class="dc-cuadre__total"><dt>= Saldo final</dt><dd class="fin-cifra">{{ pesos(c.saldo_final) }}</dd></div>
+                </dl>
+                @if (!c.cuadra) { <p class="fin-ayuda">Calculado: {{ pesos(c.calculado) }}.</p> }
+                @if (c.pagos.length) {
+                  <h3 class="dc-sub">Pagos del período</h3>
+                  <ul class="dc-pagos">
+                    @for (p of c.pagos; track p.cuenta) {
+                      <li><span class="fin-mono">{{ p.cuenta }}</span> <span class="fin-mute">{{ p.cuenta_nombre }}</span>
+                        <strong class="fin-cifra">{{ pesos(p.valor) }}</strong><small class="fin-mute">{{ p.lineas }} línea(s)</small></li>
+                    }
+                  </ul>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="abrirGrupo('PAGOS', 'Pagos y ajustes del período')"><mat-icon>list</mat-icon> Ver las líneas de los pagos</button>
+                } @else {
+                  <p class="fin-ayuda">Sin pagos ni ajustes a las cuentas de control en el período.</p>
+                }
+              </div>
+            </section>
+          }
+          }
+
+          <!-- Hallazgos -->
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>rule</mat-icon> Hallazgos</h2>
+              @if (bloquean()) { <span class="fin-chip fin-chip--danger">{{ bloquean() }} bloquean</span> }
+            </div>
+            <div class="fin-card__cuerpo">
+              @for (h of hallazgos(); track h.codigo + ':' + h.grupo + ':' + $index) {
+                <div [class]="claseHallazgo(h)">
+                  <mat-icon>{{ iconoHallazgo(h) }}</mat-icon>
+                  <div class="dc-aviso-txt">
+                    <span>{{ h.mensaje }}</span>
+                    <span class="dc-botones">
+                      <small class="fin-mono fin-mute">{{ h.codigo }}{{ h.bloquea ? ' · impide aprobar' : '' }}</small>
+                      @if (h.grupo) { <button type="button" class="fin-enlace" (click)="abrirGrupo(h.grupo, nombreGrupo(h.grupo))">{{ nombreGrupo(h.grupo) }} →</button> }
+                      @if (paramDe(h); as clave) {
+                        <button type="button" class="fin-enlace" (click)="parametro(clave)">Ver el parámetro →</button>
+                        @if (h.codigo === 'RENGLONES_PENDIENTES' || h.codigo === 'REDONDEO_PENDIENTE') { <button type="button" class="fin-enlace" (click)="irParametros(clave)">Cargarlo →</button> }
+                      }
+                      @if (h.codigo === 'SALDO_ANTERIOR') { <button type="button" class="fin-enlace" (click)="mover(-1)">Ver el período anterior →</button> }
+                    </span>
+                  </div>
+                </div>
+              } @empty {
+                <p class="dc-ok"><mat-icon>task_alt</mat-icon> Sin hallazgos.</p>
+              }
+            </div>
+          </section>
+
+          <!-- Tareas del calendario -->
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h2><mat-icon>event_note</mat-icon> Calendario</h2>
+              <button type="button" class="fin-enlace dc-enlace" (click)="irTarea(tareaAbierta())">Abrir <mat-icon>chevron_right</mat-icon></button>
+            </div>
+            <div class="fin-card__cuerpo">
+              @if (pasosDesfasados().length) {
+                <div class="fin-aviso fin-aviso--warn dc-sinc">
+                  <mat-icon>sync_problem</mat-icon>
+                  <div class="dc-aviso-txt">
+                    <span>{{ pasosDesfasados().length === 1 ? 'Un paso que la declaración ya cumplió sigue abierto' : pasosDesfasados().length + ' pasos que la declaración ya cumplió siguen abiertos' }}
+                      en el calendario ({{ pasosDesfasadosTexto() }}), p. ej. porque esperaban el cierre del mes.</span>
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="sincronizarTareas()" [disabled]="!!ocupado()">
+                      <mat-icon>{{ ocupado() === 'sincronizar' ? 'hourglass_top' : 'sync' }}</mat-icon> Sincronizar pasos del calendario</button>
+                  </div>
+                </div>
+              }
+              @if (sincronizacion(); as sr) {
+                <ul class="dc-sinc-res" aria-live="polite">
+                  @for (r of sr; track r.paso) {
+                    <li [class]="'dc-sinc-res__item dc-sinc-res__item--' + r.estado.toLowerCase()">
+                      <mat-icon>{{ iconoPaso(r.estado) }}</mat-icon>
+                      <span><span><strong>{{ nombrePaso(r.paso) }}</strong> · {{ r.estado === 'HECHA' ? 'completado ahora' : r.estado === 'YA_HECHA' ? 'ya estaba hecho'
+                        : r.estado === 'ABIERTA' ? 'sigue abierto' : r.estado === 'SIN_TAREA' ? 'sin paso en el calendario' : 'sin obligación' }}</span>
+                        @if (r.mensaje) { <small>{{ r.mensaje }}</small> }</span>
+                    </li>
+                  } @empty { <li class="dc-sinc-res__item"><mat-icon>info</mat-icon><span>Nada que sincronizar.</span></li> }
+                </ul>
+              }
+              @for (t of tareas(); track t.id) {
+                <button type="button" class="dc-tarea" (click)="irTarea(t)">
+                  <mat-icon [class.dc-hecha]="t.estado === 'HECHA'">{{ iconoEstadoTarea(t.estado) }}</mat-icon>
+                  <span class="dc-tarea__txt">{{ t.nombre.split(' · ')[0] }}<small class="fin-mute">{{ t.asignado_nombre ?? 'sin asignar' }}{{ t.vence ? ' · vence ' + fecha(t.vence) : '' }}</small></span>
+                  <span [class]="chipEstadoTarea(t.estado)">{{ textoEstadoTarea(t.estado) }}</span>
+                </button>
+              } @empty {
+                <p class="fin-ayuda">{{ obligacion() ? 'Sin pasos cargados para esta obligación.' : 'El período no tiene la obligación en el calendario.' }}</p>
+              }
+            </div>
+          </section>
+
+          <!-- Versiones -->
+          @if (versionesPeriodo().length) {
+            <section class="fin-card">
+              <div class="fin-card__cab"><h2><mat-icon>history</mat-icon> Versiones de {{ etiqueta().toLowerCase() }}</h2></div>
+              <div class="fin-card__cuerpo dc-versiones">
+                @for (v of versionesPeriodo(); track v.id) {
+                  <button type="button" class="dc-version" [class.activa]="vista() === 'guardada' && selId() === v.id" (click)="abrirVersion(v.id)">
+                    <strong>v{{ v.version }}</strong>
+                    <span [class]="chipEstado(v.estado)">{{ estado(v.estado).texto }}</span>
+                    <span class="fin-cifra">{{ montoVersion(v) }}</span>
+                    <small class="fin-mute">{{ v.creado_por }} · {{ fecha(v.creado_en) }}</small>
+                  </button>
+                }
+              </div>
+            </section>
+          }
+        </aside>
+      </div>
+    }
+  }
+</div>
+
+<!-- ══ Drill-down: líneas del libro de un grupo ═══════════════════════════ -->
+@if (drill(); as d) {
+  <div class="dc-velo" (click)="cerrarDrill()"></div>
+  <aside class="dc-drill" role="dialog" aria-modal="true" aria-labelledby="dc-drill-tit">
+    <header class="dc-drill__cab">
+      <div>
+        <small>Líneas del libro · {{ etiqueta() }}{{ !esPrevia() && guardada() ? ' · versión ' + guardada()!.version : '' }}</small>
+        <h2 id="dc-drill-tit">{{ d.titulo }}</h2>
+      </div>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cerrarDrill()" aria-label="Cerrar (Esc)"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="dc-drill__cuerpo">
+      @if (esPrevia()) {
+        <div class="fin-aviso fin-aviso--info">
+          <mat-icon>inventory_2</mat-icon>
+          <div class="dc-aviso-txt">
+            <span>Las líneas se consultan sobre una versión guardada: así lo que ve es exactamente lo que se declara.
+              @if (soloVistaPrevia()) { Este período solo tiene vista previa, así que el detalle está en el libro de cada cuenta. }</span>
+            <span class="dc-botones">
+              @if (!motivoNoGuardar()) {
+                <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardarYVer()" [disabled]="!!ocupado()"><mat-icon>save</mat-icon> Guardar versión y ver las líneas</button>
+              }
+              @if (vigente(); as v) {
+                <button type="button" class="fin-btn fin-btn--sm" (click)="verEnVigente()"><mat-icon>inventory_2</mat-icon> Ver en la versión {{ v.version }}</button>
+              }
+            </span>
+          </div>
+        </div>
+      } @else if (errorLineas()) {
+        <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorLineas() }}</span></div>
+      } @else {
+        <app-tabla-estandar
+          id="fincore-declaracion-lineas"
+          [titulo]="'Líneas ' + d.titulo + ' ' + etiqueta()"
+          modulo="Contabilidad"
+          entidad="líneas"
+          [datos]="lineas()"
+          [columnas]="columnasLineas"
+          [filaId]="idLinea"
+          [cargando]="cargandoLineas()"
+          [seleccionable]="false"
+          [filasPorPagina]="50"
+          [pie]="pieLineas"
+          textoDetalle="Comprobante"
+          (filaClick)="comprobante($event)">
+          <ng-template tablaCelda="numero" let-l>
+            <button type="button" class="fin-enlace fin-mono" (click)="comprobante(l)" [attr.aria-label]="'Vista previa del comprobante ' + l.numero">{{ l.numero }}</button>
+          </ng-template>
+          <ng-template tablaCelda="tercero" let-l>
+            <span class="dc-tercero">
+              @if (l.party_id) { <button type="button" class="fin-enlace" (click)="tercero(l.party_id)">{{ l.tercero }}</button> } @else { — }
+              <small class="fin-mono fin-mute">{{ l.tercero_documento }}</small>
+            </span>
+          </ng-template>
+          <ng-template tablaAcciones let-l>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="abrirComprobantePagina(l)" matTooltip="Abrir el comprobante en página"
+                    aria-label="Abrir el comprobante en página"><mat-icon>open_in_new</mat-icon></button>
+          </ng-template>
+          <ng-template tablaVacio>
+            <div class="fin-vacio"><mat-icon>inbox</mat-icon><h3>Sin líneas</h3><p>No hay líneas del libro para este grupo en el período.</p></div>
+          </ng-template>
+        </app-tabla-estandar>
+        @if (hayMasLineas()) {
+          <button type="button" class="fin-btn fin-btn--sm dc-mas" (click)="cargarLineas(lineas().length)" [disabled]="cargandoLineas()"><mat-icon>expand_more</mat-icon> Cargar más líneas</button>
+        }
+        <p class="fin-ayuda">Clic en un comprobante: su vista previa con el soporte; <mat-icon class="dc-ic-inline">open_in_new</mat-icon> lo abre en página.</p>
+      }
+    </div>
+  </aside>
+}

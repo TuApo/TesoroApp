@@ -3,7 +3,7 @@ import {
   Component,
   effect, input, output, computed, signal, inject, DestroyRef, LOCALE_ID,
   OnInit
-, ChangeDetectionStrategy } from '@angular/core';
+, ChangeDetectionStrategy, untracked } from '@angular/core';
 import {
   FormGroup, FormBuilder, Validators
 } from '@angular/forms';
@@ -14,18 +14,20 @@ import { toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, startWith } from 'rxjs/operators';
 import { of, firstValueFrom, merge } from 'rxjs';
 import Swal from 'sweetalert2';
+import type { MatSelect } from '@angular/material/select';
 
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { VacantesService } from '../../service/vacantes/vacantes.service';
 import { GestionParametrizacionService } from '../../../users/services/gestion-parametrizacion/gestion-parametrizacion.service';
 import { FormEntrevistaComponent } from '../form-entrevista/form-entrevista.component';
-import { ProcesoUpdateByDocumentRequest, RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
+import { DetalleCargoConteoItem, ProcesoUpdateByDocumentRequest, RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { SeleccionEstadoService } from '../../service/seleccion/seleccion-estado.service';
 import { MatDialog } from '@angular/material/dialog';
 import { RemisionDialogComponent, RemisionDialogData } from './remision-dialog.component';
 import { TemporalRemision } from './remision-fill';
-import { procesoDelContrato } from '../../pages/recruitment-pipeline/contrato.rules';
+import { procesoContratoEnCurso } from '../../pages/recruitment-pipeline/contrato.rules';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
+import { CodigoCentroVacanteService, ResolverCodigoCentro } from '../../service/vacantes/codigo-centro-vacante.service';
 import {
   VacanteAsignarDialogComponent,
   VacanteAsignarResultado,
@@ -36,7 +38,13 @@ import {
 } from '../../shared/busqueda-vacantes.util';
 import { Avance, tieneValor } from '../../shared/progreso.util';
 import { AutoGuardado, GuardadoIncompleto } from '../../shared/auto-guardado';
+import { salarioAcordado } from '../generate-contracting-documents/salario.util';
 import { AutoGuardadoEstadoComponent } from '../auto-guardado-estado/auto-guardado-estado.component';
+import { PreguntasUsuario } from '../../shared/preguntas-usuario';
+import { obligatorioVacio } from '../../shared/completitud.util';
+import { FarmsService } from '../../../farms/services/farms/farms.service';
+import { ParametrizacionVacantesService } from '../../../users/services/parametrizacion-vacantes/parametrizacion-vacantes.service';
+import { TarjetasService } from '../../service/tarjetas.service';
 
 // ================== Constantes ==================
 export const MY_DATE_FORMATS = {
@@ -78,6 +86,45 @@ interface PublicacionDTO {
   auxilio_transporte: string | null;
   conteo_estados?: any;
   activo?: boolean;
+  /** Reparto del total solicitado: [{detalle, cantidad}]. Array o texto JSON según el serializador. */
+  detallesCargo?: unknown;
+  detalles_cargo?: unknown;
+}
+
+/** Nombres de los detalles del cargo de una vacante, sin vacíos ni repetidos. */
+function detallesDeVacante(v: PublicacionDTO | null): string[] {
+  let raw: unknown = v?.detallesCargo ?? v?.detalles_cargo;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const d of raw) {
+    const s = String((d as any)?.detalle ?? '').trim();
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/** Para comparar detalles del cargo: sin tildes, sin mayúsculas y con espacios colapsados. */
+function claveDetalle(v: unknown): string {
+  return normalizarBusqueda(v).replace(/\s+/g, ' ').trim();
+}
+
+/** Cantidad ofertada por detalle del cargo (clave normalizada → personas). */
+function cantidadesDeVacante(v: PublicacionDTO | null): Map<string, number> {
+  let raw: unknown = v?.detallesCargo ?? v?.detalles_cargo;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { return new Map(); }
+  }
+  const out = new Map<string, number>();
+  if (!Array.isArray(raw)) return out;
+  for (const d of raw) {
+    const k = claveDetalle((d as any)?.detalle);
+    const n = Number((d as any)?.cantidad);
+    if (k) out.set(k, (out.get(k) ?? 0) + (Number.isFinite(n) && n > 0 ? n : 0));
+  }
+  return out;
 }
 
 /** Una dirección que se le ofrece al operador en Remisión, y de dónde sale. */
@@ -169,12 +216,35 @@ export class HelpInformationComponent implements OnInit {
   private fb = inject(FormBuilder);
   private gp = inject(GestionParametrizacionService);
   private vacantesService = inject(VacantesService);
+  private codigosCentro = inject(CodigoCentroVacanteService);
   public utilService = inject(UtilityServiceService);
   private destroyRef = inject(DestroyRef);
   private readonly nav = inject(PipelineNavService);
   private gc = inject(RegistroProcesoContratacion);
   private seleccionEstado = inject(SeleccionEstadoService);
   private dialog = inject(MatDialog);
+  private farmsService = inject(FarmsService);
+  private parametrizacion = inject(ParametrizacionVacantesService);
+  private tarjetasService = inject(TarjetasService);
+
+  /**
+   * "Preguntas al usuario": forma de pago, cuenta y seguro funerario (pedido 29-oct,
+   * antes en Contratación › Pago y Transporte). Obligatorias: cuentan en el avance de
+   * la Remisión, que es el que abre los Exámenes de ingreso. Se guardan con la remisión
+   * en el contrato, de donde las leen los documentos.
+   */
+  readonly preguntas = new PreguntasUsuario(this.fb, {
+    resolverCentro: (finca, empresa) => this.farmsService.resolverPorVacante(finca, empresa),
+    segurosDeCentro: (centro) => this.parametrizacion.segurosDeCentro(centro),
+    resolverTarjeta: (identificacion, documento) =>
+      this.tarjetasService.resolverAsignacion({ identificacion, documento: documento || undefined }),
+    documento: () => String(this.candidatoSeleccionado()?.numero_documento ?? '').trim() || null,
+  }, this.destroyRef);
+
+  /** Obligatoria sin responder: amarillo, como en la entrevista. */
+  preguntaVacia(nombre: string): boolean {
+    return obligatorioVacio(this.preguntas.form.get(nombre));
+  }
 
   /**
    * El candidato quedó EN ESPERA de vacante o marcado NO APLICA (observación del
@@ -318,6 +388,49 @@ export class HelpInformationComponent implements OnInit {
   // ========= Derivados (computed) =========
   private tipoCtrl = this.fb.control<string>('', { nonNullable: true });
   tipoSig = toSignal(this.tipoCtrl.valueChanges.pipe(startWith(this.tipoCtrl.value)));
+  /** Detalles del cargo que declara la vacante elegida (lista del selector). */
+  readonly detallesCargoVacante = computed(() => detallesDeVacante(this.vacanteSeleccionada()));
+
+  /**
+   * Sugerencias del autocompletado de "Cargo específico": los detalles de la vacante
+   * que coinciden con lo escrito (todas sus palabras, sin tildes). El campo acepta
+   * texto libre, así que lo guardado se ve aunque ya no esté en la lista.
+   */
+  sugerenciasDetalleCargo(): string[] {
+    const lista = this.detallesCargoVacante();
+    const actual = String(this.vacantesForm.get('detalleCargo')?.value ?? '');
+    const tokens = tokensDeConsulta(actual);
+    if (!tokens.length || lista.includes(actual.trim())) return lista;
+    return lista.filter((d) => coincidenTodas(normalizarBusqueda(d), tokens));
+  }
+
+  /**
+   * Personas de la vacante elegida con detalle del cargo (último proceso de cada una),
+   * para contar cuántas van en cada detalle. Solo informativo: no limita nada.
+   */
+  private readonly asignadosVacante = signal<DetalleCargoConteoItem[]>([]);
+  private readonly cantidadesDetalle = computed(() => cantidadesDeVacante(this.vacanteSeleccionada()));
+
+  /**
+   * Contador de un detalle del cargo: cuántas personas van (las demás de la vacante
+   * con ese detalle, más esta si lo tiene elegido) sobre la cantidad ofertada.
+   * Null si la vacante no declara ese detalle.
+   */
+  conteoDetalle(detalle: unknown): { va: number; de: number } | null {
+    const k = claveDetalle(detalle);
+    const de = this.cantidadesDetalle().get(k);
+    if (!k || de == null) return null;
+    const doc = String(this.candidatoSeleccionado()?.numero_documento ?? '').trim();
+    let va = 0;
+    for (const c of this.asignadosVacante()) {
+      if (String(c.numero_documento ?? '').trim() === doc) continue;
+      if (c.descartado) continue;
+      if (claveDetalle(c.vacante_detalle_cargo) === k) va++;
+    }
+    if (claveDetalle(this.vacantesForm.get('detalleCargo')?.value) === k) va++;
+    return { va, de };
+  }
+
   isAutorizacion = computed(() => this.tipoSig() === 'Autorización de ingreso');
   isPrueba = computed(() => this.tipoSig() === 'Prueba técnica');
 
@@ -327,16 +440,28 @@ export class HelpInformationComponent implements OnInit {
     return ofs.reduce((acc, o) => acc + this.toInt(o?.numeroDeGenteRequerida), 0);
   });
 
-  // ── Árbol de vacantes agrupadas (Empresa → Finca → Vacantes) ──
+  // ── Abreviatura (código de costo del centro) de cada vacante ──
+  /** Resuelve el código del centro (AR2INV, PRIPOM…); null mientras carga o si no hay uno seguro. */
+  private codigoCentro = toSignal(this.codigosCentro.resolver(), { initialValue: (() => null) as ResolverCodigoCentro });
+  abreviatura(v: any): string | null {
+    return this.codigoCentro()(v);
+  }
+
+  /** Hay texto en el buscador del desplegable. */
+  buscandoVacante = computed(() => tokensDeConsulta(this.searchVacanteSig()).length > 0);
+
+  // ── Árbol de vacantes agrupadas (Empresa → Vacantes, cada fila con su finca) ──
   vacantesAgrupadas = computed(() => {
     const list = this.vacantes();
-    const map = new Map<string, Map<string, PublicacionDTO[]>>();
+    const resolver = this.codigoCentro();
+    const map = new Map<string, PublicacionDTO[]>();
 
     const currentSelectedId = this.selectedVacanteId();
     // Mismo criterio que el selector de la ficha: cada palabra por separado y
-    // tienen que estar TODAS. Antes esto exigía que lo tecleado apareciera
-    // seguido dentro de UN campo, así que "jardines rosa cosecha" no encontraba
-    // nada aunque las tres palabras estuvieran en la vacante.
+    // tienen que estar TODAS. Con búsqueda escrita SOLO salen las que coinciden,
+    // también la ya elegida: antes se colaba siempre y parecía que el filtro
+    // traía vacantes que no tenían nada que ver. La elegida se sigue viendo en
+    // el campo (ver `seleccionFueraDeLista`).
     const tokens = tokensDeConsulta(this.searchVacanteSig());
 
     for (const v of list) {
@@ -348,58 +473,49 @@ export class HelpInformationComponent implements OnInit {
       if (this.falt(v) === 0 && !isSelected) continue;
 
       const emp = v.empresa_usuaria_solicita || 'Sin Empresa';
-      const finca = v.finca || 'Sin Finca';
-      const cargo = v.cargo || 'Sin Cargo';
 
       // 3) Búsqueda por varias palabras sobre TODOS los datos de la vacante:
-      //    empresa, finca, cargo, código, temporal y las oficinas que contratan.
-      if (tokens.length && !isSelected) {
+      //    empresa, finca, abreviatura, cargo, código, temporal y oficinas.
+      if (tokens.length) {
         const texto = textoBuscableVacante([
-          emp, finca, cargo, v.codigo_elite, v.temporal,
+          emp, v.finca, resolver(v), v.cargo, v.codigo_elite, v.temporal,
           this.oficinasResumen(v.oficinas_que_contratan),
-          // La fecha de creación también se busca (p. ej. "2026-09-12" o "09-12").
-          String(v.fecha_publicado ?? ''),
+          // Las fechas de creación e ingreso también se buscan (p. ej. "2026-09-12" o "09-12").
+          String(v.fecha_publicado ?? ''), String(v.fechadeIngreso ?? ''),
         ]);
         if (!coincidenTodas(texto, tokens)) continue;
       }
 
-      if (!map.has(emp)) {
-        map.set(emp, new Map());
-      }
-      const fincasMap = map.get(emp)!;
-
-      if (!fincasMap.has(finca)) {
-        fincasMap.set(finca, []);
-      }
-      fincasMap.get(finca)!.push(v);
+      if (!map.has(emp)) map.set(emp, []);
+      map.get(emp)!.push(v);
     }
 
-    const result = [];
+    const cmp = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' });
+    const result: { empresa: string; vacantes: PublicacionDTO[] }[] = [];
     let totalItems = 0;
     const MAX_ITEMS = 60;
 
-    for (const [empresa, fincasMap] of map.entries()) {
+    for (const empresa of [...map.keys()].sort(cmp)) {
       if (totalItems >= MAX_ITEMS) break;
-      const fincas = [];
-      for (const [finca, vacs] of fincasMap.entries()) {
-        if (totalItems >= MAX_ITEMS) break;
-
-        let sortedVacs = vacs.sort((a, b) => (a.cargo || '').localeCompare(b.cargo || '', 'es', { sensitivity: 'base' }));
-        if (totalItems + sortedVacs.length > MAX_ITEMS) {
-          sortedVacs = sortedVacs.slice(0, MAX_ITEMS - totalItems);
-        }
-
-        fincas.push({
-          finca,
-          vacantes: sortedVacs
-        });
-        totalItems += sortedVacs.length;
-      }
-      fincas.sort((a, b) => a.finca.localeCompare(b.finca, 'es', { sensitivity: 'base' }));
-      if (fincas.length > 0) result.push({ empresa, fincas });
+      const vacs = map.get(empresa)!
+        .sort((a, b) => cmp(a.finca || '', b.finca || '') || cmp(a.cargo || '', b.cargo || ''))
+        .slice(0, MAX_ITEMS - totalItems);
+      totalItems += vacs.length;
+      result.push({ empresa, vacantes: vacs });
     }
+    return result;
+  });
 
-    return result.sort((a, b) => a.empresa.localeCompare(b.empresa, 'es', { sensitivity: 'base' }));
+  /**
+   * La vacante elegida no está entre las opciones visibles (la búsqueda no la
+   * incluye). Se pinta una opción oculta con su valor: sin ella el mat-select
+   * perdería la selección y el campo se quedaría en blanco mientras se busca.
+   */
+  seleccionFueraDeLista = computed(() => {
+    const id = this.selectedVacanteId();
+    if (id == null || id === this.SIN_VACANTE) return null;
+    const visible = this.vacantesAgrupadas().some((e) => e.vacantes.some((v) => Number(v.id) === id));
+    return visible ? null : id;
   });
 
   // ── Turno en cola de antecedentes ──
@@ -465,7 +581,13 @@ export class HelpInformationComponent implements OnInit {
    * Guarda por el mismo camino de siempre (`onVacanteIdChange` +
    * `guardarVacantes`): no hay una segunda ruta de persistencia.
    */
-  private abrirSelectorVacante(): void {
+  private async abrirSelectorVacante(): Promise<void> {
+    // Lista al día antes de ofrecerla; si el backend tarda, se abre con la que
+    // hay (y el refresco, al llegar, sirve para la próxima vez).
+    await Promise.race([
+      this.refrescarVacantes(),
+      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+    ]);
     const opciones: VacanteOpcion[] = this.vacantes().map((v) => ({
       id: Number(v.id),
       empresa: v.empresa_usuaria_solicita || '',
@@ -502,9 +624,9 @@ export class HelpInformationComponent implements OnInit {
         },
       })
       .afterClosed()
-      .subscribe((r: VacanteAsignarResultado | undefined) => {
+      .subscribe(async (r: VacanteAsignarResultado | undefined) => {
         if (!r) return;
-        this.onVacanteIdChange('quitar' in r ? this.SIN_VACANTE : r.id);
+        if (!(await this.elegirVacante('quitar' in r ? this.SIN_VACANTE : r.id))) return;
         void this.autoRemision.ahora();
       });
   }
@@ -530,6 +652,10 @@ export class HelpInformationComponent implements OnInit {
     if (this.isAutorizacion() || this.isPrueba()) {
       casillas.push(val('empresaUsuaria'), val('cargo'));
     }
+    // Pedido #12: con detalles declarados en la vacante, el cargo específico falta.
+    if (this.detallesCargoVacante().length) {
+      casillas.push(val('detalleCargo'));
+    }
     if (this.isAutorizacion()) {
       casillas.push(val('fechaIngreso'), val('salario'));
     }
@@ -540,6 +666,11 @@ export class HelpInformationComponent implements OnInit {
         val('horaPruebaEntrevista'),
         val('direccionEmpresa'),
       );
+    }
+    // Preguntas al usuario (forma de pago, cuenta, seguro funerario): sin ellas la
+    // Remisión no está completa y los Exámenes de ingreso siguen cerrados.
+    if (this.vacanteSeleccionada()) {
+      casillas.push(...this.preguntas.casillas());
     }
 
     const avance: Avance = {
@@ -573,14 +704,58 @@ export class HelpInformationComponent implements OnInit {
       salario: [''],
       fechaPruebaEntrevista: [''],
       horaPruebaEntrevista: [''],
-      direccionEmpresa: ['']
+      direccionEmpresa: [''],
+      detalleCargo: ['']
     });
 
     this.autoRemision.vigilar(this.vacantesForm, this.destroyRef);
+    this.autoRemision.vigilar(this.preguntas.form, this.destroyRef);
+
+    // Los seguros funerarios son del centro de costo de la vacante elegida.
+    effect(() => {
+      const v = this.vacanteSeleccionada();
+      untracked(() => this.preguntas.usarVacante(v));
+    });
+
+    // Pedido #12: el cargo específico es obligatorio si la vacante declara detalles.
+    // Solo marca el campo (mat-error) y cuenta en el avance: el guardado automático
+    // sigue guardando a medias; lo que no deja es imprimir la remisión sin él.
+    effect(() => {
+      const obligatorio = this.detallesCargoVacante().length > 0;
+      const ctrl = this.vacantesForm.get('detalleCargo');
+      ctrl?.setValidators(obligatorio ? Validators.required : null);
+      ctrl?.updateValueAndValidity({ emitEvent: false });
+    });
+
+    // Contador por detalle del cargo: quiénes de la vacante van en cada uno. Se
+    // recarga también al cambiar de candidato, para contar al que se acaba de remitir.
+    let consultaConteo: string | null = null;
+    effect(() => {
+      const id = this.vacanteSeleccionada()?.id;
+      const n = id != null ? Number(id) : null;
+      const doc = String(this.candidatoSeleccionado()?.numero_documento ?? '').trim();
+      const clave = `${n}|${doc}`;
+      if (clave === consultaConteo) return;
+      consultaConteo = clave;
+      this.asignadosVacante.set([]);
+      if (n == null || !Number.isFinite(n)) return;
+      this.gc.getDetalleCargoConteo(n)
+        .pipe(catchError(() => of([] as DetalleCargoConteoItem[])), takeUntilDestroyed(this.destroyRef))
+        .subscribe((lista) => {
+          if (consultaConteo === clave) this.asignadosVacante.set(Array.isArray(lista) ? lista : []);
+        });
+    });
 
     // --- Effect: reaccionar a inputs (candidato)
+    // Solo el candidato y la consulta del buscador disparan la rehidratación. El
+    // resto va `untracked`: `onInputsChanged` termina publicando el avance, que lee
+    // la vacante elegida, el tipo y "quitar vacante"; sin esto, ELEGIR una vacante
+    // re-ejecutaba el efecto y lo guardado en el proceso volvía a pisar la
+    // elección (la vacante "se borraba" o volvía a la anterior al remitir).
     effect(() => {
-      this.onInputsChanged(this.candidatoSeleccionado());
+      const candidato = this.candidatoSeleccionado();
+      this.consultaSeq();
+      untracked(() => this.onInputsChanged(candidato));
     });
 
     // La ficha del pipeline muestra la vacante; aquí es donde se sabe cuál es.
@@ -600,7 +775,7 @@ export class HelpInformationComponent implements OnInit {
       const n = this.nav.pedidoVacante();
       if (n === this.pedidoVacanteAtendido) return;
       this.pedidoVacanteAtendido = n;
-      if (n > 0) this.abrirSelectorVacante();
+      if (n > 0) void this.abrirSelectorVacante();
     });
 
     // --- Avance de la Remisión para el rail del pipeline.
@@ -618,7 +793,10 @@ export class HelpInformationComponent implements OnInit {
       this.publicarAvanceRemision();
     });
 
-    merge(this.vacantesForm.valueChanges, this.vacantesForm.statusChanges)
+    merge(
+      this.vacantesForm.valueChanges, this.vacantesForm.statusChanges,
+      this.preguntas.form.valueChanges, this.preguntas.form.statusChanges,
+    )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.publicarAvanceRemision());
 
@@ -645,7 +823,9 @@ export class HelpInformationComponent implements OnInit {
           area: currentVals.area || (v.area ?? ''),
           fechaPruebaEntrevista: currentVals.fechaPruebaEntrevista || toDate(v.fechadePruebatecnica),
           horaPruebaEntrevista: currentVals.horaPruebaEntrevista || toTime(v.horade_pruebatecnica),
-          direccionEmpresa: currentVals.direccionEmpresa || this.direccionPorDefecto(v)
+          direccionEmpresa: currentVals.direccionEmpresa || this.direccionPorDefecto(v),
+          // Con un único detalle no hay nada que elegir.
+          detalleCargo: currentVals.detalleCargo || this.detalleUnico(v)
         }, { emitEvent: true }); // emitEvent true para que los signals de visibilidad (como isAutorizacion) reaccionen
       }
     });
@@ -662,16 +842,52 @@ export class HelpInformationComponent implements OnInit {
       // principal por nombre exacto: de 46 activas, a BOSA le salían 2, y las 17
       // sin oficina no le salían a nadie. Además esta lista trae el conteo de
       // contratados, sin el cual una vacante completa nunca se ocultaba.
-      this.vacantesService.listarVacantes().pipe(
-        takeUntilDestroyed(this.destroyRef)
-      ).subscribe({
-        next: (vacantes: any) => {
-          this.vacantes.set(Array.isArray(vacantes) ? vacantes : []);
-        },
-        error: (err) => {
-          // Sin este aviso, un backend caído se veía igual que "no hay
-          // vacantes": el operador no sabía que era un error.
-          console.warn('[help-information] No se pudieron cargar las vacantes:', err?.status, err?.error);
+      void this.refrescarVacantes();
+    }
+  }
+
+  /** Petición de vacantes en curso: dos refrescos seguidos comparten la misma. */
+  private vacantesEnVuelo: Promise<boolean> | null = null;
+
+  /**
+   * Vuelve a pedir las vacantes activas y reemplaza la lista.
+   *
+   * La lista se cargaba UNA vez al entrar y vivía mientras la pestaña siguiera
+   * abierta, y en Selección la pestaña está abierta todo el día. Cuando alguien
+   * inactivaba una vacante y publicaba otra en su lugar, quien ya estaba dentro
+   * seguía remitiendo a la inactiva (27-oct: tres personas a la publicación
+   * 1775 una hora después de inactivarla) y esas personas no aparecían en el
+   * cumplimiento de la nueva. Por eso se refresca al abrir el desplegable y el
+   * selector, y cuando ms-hr rechaza una remisión por vacante inactiva.
+   *
+   * La vacante que la persona ya tiene asignada se conserva aunque el backend
+   * ya no la devuelva (inactiva o completa): el selector la sigue mostrando como
+   * la actual, igual que antes; lo que no se ofrece es elegirla para otro.
+   *
+   * Devuelve false si no se pudo (se conserva la lista que había). El aviso
+   * solo sale cuando no hay nada que mostrar: un refresco fallido con la lista
+   * anterior en pantalla no es un error para el operador.
+   */
+  refrescarVacantes(): Promise<boolean> {
+    if (this.vacantesEnVuelo) return this.vacantesEnVuelo;
+    const vuelo = firstValueFrom(
+      this.vacantesService.listarVacantes().pipe(takeUntilDestroyed(this.destroyRef)),
+    )
+      .then((vacantes: any) => {
+        const frescas: PublicacionDTO[] = Array.isArray(vacantes) ? vacantes : [];
+        const idActual = this.selectedVacanteId();
+        const actual = idActual != null && idActual !== this.SIN_VACANTE
+          && !frescas.some((v) => Number(v.id) === Number(idActual))
+          ? this.vacantes().find((v) => Number(v.id) === Number(idActual))
+          : undefined;
+        this.vacantes.set(actual ? [...frescas, { ...actual, activo: false }] : frescas);
+        return true;
+      })
+      .catch((err: any) => {
+        // Sin este aviso, un backend caído se veía igual que "no hay
+        // vacantes": el operador no sabía que era un error.
+        console.warn('[help-information] No se pudieron cargar las vacantes:', err?.status, err?.error);
+        if (!this.vacantes().length) {
           Swal.fire({
             icon: 'warning',
             title: 'No se pudieron cargar las vacantes',
@@ -682,12 +898,30 @@ export class HelpInformationComponent implements OnInit {
             showConfirmButton: false,
           });
         }
-      });
-    }
+        return false;
+      })
+      .finally(() => { this.vacantesEnVuelo = null; });
+    this.vacantesEnVuelo = vuelo;
+    return vuelo;
+  }
+
+  /**
+   * ms-hr rechazó la remisión porque la vacante ya está inactiva (409
+   * VACANTE_INACTIVA): la lista que se ve está vieja. Se refresca y se vuelve
+   * a la vacante que el proceso tenía guardada, para no dejar elegida una que
+   * ya no se puede usar.
+   */
+  private siVacanteInactiva(err: any): void {
+    if (err?.status !== 409 || err?.error?.error !== 'VACANTE_INACTIVA') return;
+    void this.refrescarVacantes();
+    const proceso = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso;
+    if (proceso) this.patchProcesoSeleccionToForms(proceso, true);
   }
 
   /** Última cédula pintada en esta pestaña (para limpiar solo al cambiar). */
   private cedulaVista: string | null = null;
+  /** Proceso vigente que pinta la pestaña (ver onInputsChanged). */
+  private procesoVista: string | null = null;
 
   // ===== Handlers =====
   private onInputsChanged(candidato: any | null) {
@@ -711,8 +945,18 @@ export class HelpInformationComponent implements OnInit {
     const ced = candidato?.numero_documento
       ? `${String(candidato?.tipo_doc || 'CC').trim().toUpperCase()}|${String(candidato.numero_documento)}#${this.consultaSeq()}`
       : null;
-    const cambioPersona = ced !== this.cedulaVista;
+    const cambioTitular = ced !== this.cedulaVista;
     this.cedulaVista = ced;
+    // Proceso NUEVO de la misma persona (p.ej. tras "Dar de baja", que abre entrevista y
+    // proceso en blanco): la remisión arranca vacía, como si nunca se hubiera contratado.
+    // La recarga tras la baja es interna (no sube consultaSeq) y sin esto la pestaña seguía
+    // con vacante, empresa, cargo y fechas del contrato anterior. Solo cuenta el paso de un
+    // proceso a OTRO: el primero nace al remitir y limpiar ahí pisaría lo recién guardado.
+    const procId = candidato?.entrevistas?.[0]?.proceso?.id;
+    const proc = procId == null ? null : String(procId);
+    const procesoNuevo = !cambioTitular && this.procesoVista != null && proc != null && proc !== this.procesoVista;
+    if (cambioTitular || proc != null) this.procesoVista = proc;
+    const cambioPersona = cambioTitular || procesoNuevo;
     if (cambioPersona) {
       this.autoRemision.cancelar();
       this.selectedVacanteId.set(null);
@@ -720,7 +964,7 @@ export class HelpInformationComponent implements OnInit {
       this.vacantesForm.reset({
         tipo: '', empresaUsuaria: '', cargo: '', area: '', fechaIngreso: '',
         salario: '', fechaPruebaEntrevista: '', horaPruebaEntrevista: '',
-        direccionEmpresa: '',
+        direccionEmpresa: '', detalleCargo: '',
       }, { emitEvent: false });
     }
 
@@ -733,6 +977,72 @@ export class HelpInformationComponent implements OnInit {
       // dejó la pestaña limpia. (El fallback anterior era código muerto: leía
       // proceso.publicacion cuando `proceso` ya se sabía falsy.)
     }
+
+    // Preguntas al usuario: lo guardado en el contrato del proceso que escribe esta
+    // pestaña. Como el resto de la remisión, el formulario solo se rellena al cambiar de
+    // persona; en las recargas tras guardar solo se refresca lo que dice el servidor.
+    const procesoGuardado = candidato?.entrevistas?.[0]?.proceso ?? null;
+    const vacanteGuardada = procesoGuardado?.publicacion ?? procesoGuardado?.vacante ?? null;
+    const guardadoPreguntas = {
+      vacante: vacanteGuardada != null && Number.isFinite(Number(vacanteGuardada)) ? Number(vacanteGuardada) : null,
+      contratado: procesoGuardado?.contratado === true,
+    };
+    const contratoGuardado = procesoGuardado?.contrato ?? null;
+    if (cambioPersona) this.preguntas.cargar(contratoGuardado, guardadoPreguntas);
+    else this.preguntas.actualizarGuardado(contratoGuardado, guardadoPreguntas);
+    // El reset de arriba no emite: sin esto, el avance (que cierra Exámenes de
+    // ingreso hasta tener la remisión completa) se quedaba con el de la persona anterior.
+    this.publicarAvanceRemision();
+  }
+
+  /** Selector de vacantes: confirma si hace falta y, si se aplica, programa el guardado. */
+  async cambiarVacanteDesdeSelector(id: number | string, selector: MatSelect): Promise<void> {
+    if (await this.elegirVacante(id, selector)) this.autoRemision.programar();
+  }
+
+  /**
+   * Cambio de vacante pedido por la persona (selector o diálogo). Con el proceso YA
+   * contratado pide confirmación antes: cambiar la remisión de un contratado dejaba el
+   * contrato mezclado sin que nadie se enterara —la obra de la vacante nueva y el centro de
+   * costo, el carné y los documentos firmados de la anterior— (CC 1050456854, 2026-11-11:
+   * contratado con FLORES DEL RÍO a las 16:08 y remitido a SAGARO a las 16:32). No lo
+   * prohíbe: a veces hay que cambiar de finca después de contratar.
+   *
+   * @returns si el cambio se aplicó; si no, el selector vuelve a la vacante que tenía.
+   */
+  async elegirVacante(id: number | string, selector?: MatSelect): Promise<boolean> {
+    if (!(await this.confirmarCambioTrasContratar(Number(id)))) {
+      if (selector) selector.value = this.selectedVacanteId();
+      return false;
+    }
+    this.onVacanteIdChange(id);
+    return true;
+  }
+
+  private async confirmarCambioTrasContratar(nueva: number): Promise<boolean> {
+    const proceso = this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso;
+    if (proceso?.contratado !== true) return true;
+    const actual = this.selectedVacanteId();
+    if (actual == null || Number(actual) === nueva) return true;
+    const contrato = proceso?.contrato ?? {};
+    const donde = [contrato.empresa_usuaria, contrato.carnet_centro_costo || contrato.centro_costo_obra]
+      .map((x: unknown) => String(x ?? '').trim()).filter(Boolean).join(' · ');
+    const quitar = nueva === this.SIN_VACANTE;
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Esta persona ya está contratada',
+      text: `Se contrató con ${donde || 'la remisión actual'}. `
+        + (quitar
+          ? 'Si quitas la vacante, el contrato y los documentos firmados siguen siendo de esa remisión.'
+          : 'Si cambias la vacante, el contrato toma la obra de la nueva, pero el centro de costo, el carné '
+            + 'y los documentos ya firmados siguen siendo de la anterior: tendrás que revisarlos y volver a firmar.'),
+      showCancelButton: true,
+      confirmButtonText: quitar ? 'Sí, quitar la vacante' : 'Sí, cambiar la vacante',
+      cancelButtonText: 'No, dejarla',
+      reverseButtons: true,
+      focusCancel: true,
+    });
+    return r.isConfirmed;
   }
 
   onVacanteIdChange(id: number | string): void {
@@ -786,6 +1096,7 @@ export class HelpInformationComponent implements OnInit {
         fechaPruebaEntrevista: '',
         horaPruebaEntrevista: '',
         direccionEmpresa: '',
+        detalleCargo: '',
       },
       { emitEvent: true }
     );
@@ -824,8 +1135,16 @@ export class HelpInformationComponent implements OnInit {
       horaPruebaEntrevista: toTime(v.horade_pruebatecnica),
       // Una dirección escrita a mano o guardada en el proceso no queda pisada
       // por la de la publicación; la que venía de la vacante anterior, sí.
-      direccionEmpresa: this.direccionAlElegirVacante(v, anterior)
+      direccionEmpresa: this.direccionAlElegirVacante(v, anterior),
+      // Otra vacante trae otros detalles: el elegido antes ya no aplica.
+      detalleCargo: this.detalleUnico(v)
     }, { emitEvent: true });
+  }
+
+  /** El detalle del cargo si la vacante declara uno solo; si no, vacío. */
+  private detalleUnico(v: PublicacionDTO): string {
+    const d = detallesDeVacante(v);
+    return d.length === 1 ? d[0] : '';
   }
 
   private patchProcesoSeleccionToForms(p: any, cambioPersona = true): void {
@@ -851,14 +1170,18 @@ export class HelpInformationComponent implements OnInit {
       if (tipoGuardado) patch['tipo'] = tipoGuardado;
       const fechaGuardada = toDate(p?.vacante_fecha_prueba);
       if (fechaGuardada) patch['fechaPruebaEntrevista'] = fechaGuardada;
-      if (p?.vacante_salario !== '' && p?.vacante_salario != null) {
-        const n = Number(p.vacante_salario);
-        if (Number.isFinite(n)) patch['salario'] = n;
-      }
+      // `vacante_salario` es VARCHAR: además de "1750905" trae "0.00" y, en los
+      // procesos migrados, la frase entera ("S.M.M.L.V $ 1.423.500 Un Millón…").
+      // Con `Number()` esos salían NaN/0 y el campo quedaba vacío.
+      const salarioGuardado = salarioAcordado(p?.vacante_salario);
+      if (salarioGuardado != null) patch['salario'] = salarioGuardado;
       // La dirección SÍ se guarda en el proceso (V55): si hay una guardada
       // manda sobre la de la vacante, que es solo el punto de partida.
       if (p?.vacante_direccion != null && String(p.vacante_direccion).trim() !== '') {
         patch['direccionEmpresa'] = String(p.vacante_direccion);
+      }
+      if (p?.vacante_detalle_cargo != null && String(p.vacante_detalle_cargo).trim() !== '') {
+        patch['detalleCargo'] = String(p.vacante_detalle_cargo);
       }
       // Los demás (empresa, cargo, área, hora) no se guardan en el proceso: los
       // completa el effect de la vacante SOLO donde estén vacíos.
@@ -1002,6 +1325,7 @@ export class HelpInformationComponent implements OnInit {
     // 3) Payload para /procesos/update-by-document
     const fechaPruebaControl = this.vacantesForm.get('fechaPruebaEntrevista')?.value;
     const vacanteFechaPrueba = this.toYMD(fechaPruebaControl);
+    const detallePreguntas = this.preguntas.detalleContrato() as ProcesoUpdateByDocumentRequest['contrato_detalle'] | null;
 
     const payload: ProcesoUpdateByDocumentRequest = {
       numero_documento: numeroDocumento,
@@ -1016,18 +1340,35 @@ export class HelpInformationComponent implements OnInit {
       // se perdía sin aviso. Se manda siempre —también vacía— para que borrarla
       // a propósito también quede guardado.
       vacante_direccion: (this.vacantesForm.get('direccionEmpresa')?.value ?? '').toString().trim(),
+      // Detalle del cargo elegido (solo informativo). Se manda siempre para que
+      // quitarlo también quede guardado.
+      vacante_detalle_cargo: (this.vacantesForm.get('detalleCargo')?.value ?? '').toString().trim().slice(0, 255) || null,
       vacante_salario,
       ...(tipo === 'Prueba técnica' ? { prueba_tecnica: true } : {}),
       ...(tipo === 'Autorización de ingreso' ? { autorizado: true } : {}),
+      // Preguntas al usuario (pago y seguro funerario) al contrato del mismo proceso.
+      // ms-hr aplica este detalle DESPUÉS de soltar lo de la vacante anterior, así que
+      // el importe del seguro del centro nuevo no se pierde al cambiar de vacante.
+      ...(detallePreguntas ? { contrato_detalle: detallePreguntas } : {}),
     } as ProcesoUpdateByDocumentRequest;
+    // Una tarjeta que el pool rechaza no viaja (ms-hr rechazaría la remisión entera):
+    // el resto se guarda y el indicador dice qué falta.
+    const errorTarjeta = this.preguntas.errorAsignacionTarjeta();
 
 
     // 4) Llamar al backend
     if (silencioso) {
-      await firstValueFrom(this.gc.updateProcesoByDocumento(this.withOverride(payload), 'PATCH'));
+      try {
+        await firstValueFrom(this.gc.updateProcesoByDocumento(this.withOverride(payload), 'PATCH'));
+      } catch (err: any) {
+        this.siVacanteInactiva(err);
+        throw err; // el indicador del autoguardado muestra el `detail` del backend
+      }
       this.vacantesForm.markAsPristine();
+      this.preguntas.form.markAsPristine();
       // El pipeline recarga: la vacante alimenta "Datos de obra" y las píldoras.
       this.guardado.emit();
+      if (errorTarjeta) throw new GuardadoIncompleto(`La tarjeta no se guardó: ${errorTarjeta}`);
       return;
     }
     try {
@@ -1055,7 +1396,8 @@ export class HelpInformationComponent implements OnInit {
 
       console.log('Proceso actualizado:', res?.proceso);
     } catch (err: any) {
-      const msg = err?.error?.detail || 'No se pudo actualizar el proceso.';
+      const msg = err?.error?.detail || err?.error?.message || 'No se pudo actualizar el proceso.';
+      this.siVacanteInactiva(err);
       await Swal.fire({
         title: 'Error',
         text: msg,
@@ -1113,6 +1455,7 @@ export class HelpInformationComponent implements OnInit {
       vacante_tipo: null,
       vacante_salario: null,
       vacante_fecha_prueba: null,
+      vacante_detalle_cargo: null,
       prueba_tecnica: false,
       autorizado: false,
     };
@@ -1443,6 +1786,11 @@ export class HelpInformationComponent implements OnInit {
     const hace = dias === null ? '' : dias === 0 ? ' · hoy' : dias === 1 ? ' · hace 1 día' : ` · hace ${dias} días`;
     return `Creada ${f}${hace}`;
   }
+  /** "Ingreso aaaa-mm-dd" de la vacante: la fecha de ingreso que llevará la remisión. */
+  fechaIngresoVacante(v: any): string {
+    const f = this.formatShortDate(v?.fechadeIngreso);
+    return f === '—' ? 'Sin fecha de ingreso' : `Ingreso ${f}`;
+  }
   formatShortDate(d: any): string {
     if (!d) return '—';
 
@@ -1497,12 +1845,32 @@ export class HelpInformationComponent implements OnInit {
     const exp = cand?.experiencia_resumen ?? {};
     const anios = exp?.anios_experiencia;
 
+    // Pedido #12: si la vacante declara detalles del cargo, no se imprime sin él.
+    const cargoEspecifico = String(f.detalleCargo ?? '').trim();
+    const cargoEspecificoObligatorio = this.detallesCargoVacante().length > 0;
+    if (cargoEspecificoObligatorio && !cargoEspecifico) {
+      this.vacantesForm.get('detalleCargo')?.markAsTouched();
+      Swal.fire({
+        icon: 'info',
+        title: 'Falta el cargo específico',
+        text: 'La vacante tiene detalles del cargo: elige o escribe el cargo específico antes de generar la remisión.',
+        toast: true,
+        position: 'top-end',
+        timer: 5000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
+      return;
+    }
+
     const t = this.temporalDeVacante(v);
     const data: RemisionDialogData = {
       temporal: t.temporal,
       fecha: this.hoyDDMMAAAA(),
       empresaUsuaria: f.empresaUsuaria || v.empresa_usuaria_solicita || '',
       cargo: f.cargo || v.cargo || '',
+      cargoEspecifico,
+      cargoEspecificoObligatorio,
       experienciaSector: exp?.tiene_experiencia === true ? 'SI'
         : exp?.tiene_experiencia === false ? 'NO' : '',
       tiempoExperiencia: anios != null ? anios + ' año(s)' : (exp?.area_experiencia || ''),
@@ -1564,10 +1932,11 @@ export class HelpInformationComponent implements OnInit {
   /**
    * El número del recuadro del formato es el código de contrato. Se busca en el
    * proceso que TIENE el contrato, no en la primera entrevista: si la persona
-   * volvió y se le abrió un turno nuevo, el contrato vive en la anterior.
+   * volvió y se le abrió un turno nuevo, el contrato vive en la anterior. Tras una baja es
+   * el del contrato nuevo: el código del contrato retirado no se vuelve a imprimir.
    */
   private codigoContratoDe(cand: any): string {
-    const proc = procesoDelContrato(cand);
+    const proc = procesoContratoEnCurso(cand);
     return String(proc?.contrato?.codigo_contrato ?? proc?.contrato_codigo ?? '').trim();
   }
 

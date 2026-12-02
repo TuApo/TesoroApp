@@ -1,5 +1,6 @@
 
 import {  Component, ElementRef, OnDestroy, OnInit, ViewChild, inject , ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialogModule, MatDialogRef, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -7,9 +8,53 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
+import { Subscription } from 'rxjs';
+
 import { DeteccionRostroService, LecturaRostro } from '../../service/rostro/deteccion-rostro.service';
+import { FotoDocumentoService, FotoProcesada } from '../../service/rostro/foto-documento.service';
+import { CajaRostro, TEXTO_AVISO, espejarCaja } from '../../service/rostro/foto-documento.util';
+import { ValidacionFotoIa, ValidacionFotoIaService } from '../../service/rostro/validacion-foto-ia.service';
 
 export type CameraDialogResult = { file: File; previewUrl: string };
+
+/** Lo que puede recibir el diálogo. Todo opcional. */
+export interface CameraDialogData {
+  /** Foto que ya tiene la persona: se muestra al abrir. */
+  initialPreviewUrl?: string | null;
+  /** Cédula de la persona: solo viaja a la verificación por IA, para el registro. */
+  numeroDocumento?: string | null;
+  /**
+   * `false` = foto LIBRE: sin recorte, sin fondo blanco y sin IA (el fotograma
+   * tal cual, como antes). Por defecto es foto tipo documento.
+   */
+  fotoDocumento?: boolean;
+  /**
+   * `true` = disparo A VOLUNTAD, como el formulario de vacantes: sin parpadeo ni cuenta atrás y
+   * con el obturador siempre activo (moverse no corta nada). Lo de después no cambia: recorte a
+   * la cara, fondo blanco y verificación por IA. Lo usa el Escáner de documento (2026-11-04);
+   * el pipeline sigue con el disparo automático.
+   */
+  disparoLibre?: boolean;
+}
+
+/** Qué está pasando con la foto. */
+export type FaseFoto =
+  /** Cámara (o selector de archivo) a la espera. */
+  | 'captura'
+  /** Recortando, poniendo el fondo blanco. */
+  | 'procesando'
+  /** Foto en pantalla para aprobarla o repetirla. */
+  | 'revision';
+
+/** Veredicto de la IA sobre la foto en pantalla. */
+export type EstadoIa =
+  /** La foto no pasó por la IA (la que ya tenía la persona, o foto libre). */
+  | 'nada'
+  | 'verificando'
+  | 'apta'
+  | 'no-apta'
+  /** La IA no respondió: se puede continuar, con los chequeos locales como guía. */
+  | 'sin-ia';
 
 /** Pasos de la comprobación de que hay una persona delante. */
 export type PasoRostro =
@@ -37,16 +82,22 @@ export type PasoRostro =
     MatButtonModule,
     // El `matTooltip` del obturador dice POR QUÉ está esperando; sin el módulo
     // el binding ni siquiera compila.
-    MatTooltipModule
+    MatTooltipModule,
+    // La foto en revisión es la misma pieza para la cámara y el adjunto.
+    NgTemplateOutlet,
 ],
   templateUrl: './camera-dialog.component.html',
   styleUrl: './camera-dialog.component.css'
 } )
 export class CameraDialogComponent implements OnInit, OnDestroy {
   private dialogRef = inject(MatDialogRef<CameraDialogComponent>);
-  private dialogData = inject(MAT_DIALOG_DATA, { optional: true }) as { initialPreviewUrl?: string | null } | null;
+  private dialogData = inject(MAT_DIALOG_DATA, { optional: true }) as CameraDialogData | null;
+  /** Ver `CameraDialogData.disparoLibre`. */
+  readonly disparoLibre = this.dialogData?.disparoLibre === true;
   private cdr = inject(ChangeDetectorRef);
   private rostro = inject(DeteccionRostroService);
+  private fotoDoc = inject(FotoDocumentoService);
+  private validadorIa = inject(ValidacionFotoIaService);
 
   @ViewChild('videoEl', { static: false }) videoEl?: ElementRef<HTMLVideoElement>;
   @ViewChild('canvasEl', { static: false }) canvasEl?: ElementRef<HTMLCanvasElement>;
@@ -95,9 +146,15 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
   // sigue habilitado: esto no puede dejar a nadie sin poder tomar la foto.
   // ══════════════════════════════════════════════════════════════════════
 
-  /** Alto de la cara respecto al del óvalo: fuera de este rango, no encuadra. */
-  private static readonly LLENADO_MIN = 0.52;
-  private static readonly LLENADO_MAX = 0.95;
+  /**
+   * Alto de la cara (frente-barbilla) respecto al del óvalo. Desde el 4-nov el
+   * óvalo es la CABEZA de una foto de carné (como en el formulario de
+   * Tu-Apo-Web) y la cara es ~77 % de la cabeza: fuera de este rango no encuadra.
+   * Antes el óvalo se llenaba con la cara y la persona quedaba tan cerca que
+   * el recorte 3x4 no alcanzaba a meter los hombros.
+   */
+  private static readonly LLENADO_MIN = 0.62;
+  private static readonly LLENADO_MAX = 0.90;
   /** Desvío tolerado del centro de la cara, en fracción del óvalo. */
   private static readonly DESVIO_X = 0.20;
   private static readonly DESVIO_Y = 0.18;
@@ -133,9 +190,136 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
    * seguiría corriendo durante esos milisegundos y dispararía varias veces.
    */
   private capturaEnCurso = false;
+  /**
+   * La última lectura del detector. Su caja es de donde sale el recorte de la
+   * foto: el disparo ocurre en el mismo fotograma (o el siguiente) que se leyó.
+   */
+  private ultimaLectura: LecturaRostro | null = null;
+
+  // ══════════════════════════════════════════════════════════════════════
+  // FOTO TIPO DOCUMENTO (pedidos #4 y #5 del 24-sep)
+  //
+  // Tras el disparo —o al elegir un archivo— la foto se RECORTA 3:4 alrededor
+  // de la cara, se mide su luz y su nitidez, se pone sobre FONDO BLANCO y sale
+  // en JPEG 600×800. Después la revisa la IA de visión: si dice que no sirve,
+  // Confirmar queda apagado y se explica por qué; si no contesta, se avisa y
+  // se deja continuar —una IA caída no puede dejar a nadie sin foto—.
+  //
+  // "que la IA confirme de que quedó bien y ya puede continuar"
+  // ══════════════════════════════════════════════════════════════════════
+
+  fase: FaseFoto = 'captura';
+  /** Qué se está haciendo mientras `fase === 'procesando'`. */
+  pasoProceso = '';
+  /** La foto procesada en pantalla; null = foto que no pasó por aquí (la que ya tenía). */
+  procesada: FotoProcesada | null = null;
+  /** Comparar: mostrar el recorte ANTES del fondo blanco. */
+  verAntes = false;
+  estadoIa: EstadoIa = 'nada';
+  ia: ValidacionFotoIa | null = null;
+  /** Error que impide usar la foto (p. ej., un adjunto sin cara). */
+  errorFoto = '';
+
+  /**
+   * Cada foto nueva (o "Repetir") incrementa la sesión. Lo asíncrono —el
+   * procesado, la respuesta de la IA— comprueba que sigue siendo la suya antes
+   * de pintar: sin esto, la respuesta tardía de la foto anterior aprobaba la
+   * que la persona acababa de repetir.
+   */
+  private sesionFoto = 0;
+  private iaSub?: Subscription;
+
+  /** Foto tipo documento (recorte + fondo + IA) o foto libre. */
+  private get modoDocumento(): boolean {
+    return this.dialogData?.fotoDocumento !== false;
+  }
+
+  /** La imagen que se ve en la revisión: el antes o el después. */
+  get imagenVisible(): string | null {
+    return this.verAntes && this.procesada?.urlAntes ? this.procesada.urlAntes : this.previewUrl;
+  }
+
+  /**
+   * Confirmar exige que la foto cumpla TODO lo de una foto de carné (pedido del
+   * 4-nov: "sino cumple estos parámetros debe ser descartada y no permitir su
+   * cargue"): cara encontrada y recortada, fondo blanco puesto, luz y nitidez
+   * suficientes y la IA conforme. Si la IA no contesta, bastan los chequeos
+   * locales —que entonces son los únicos y por eso bloquean—; ms-hr vuelve a
+   * comprobar 3:4 y fondo blanco al subirla.
+   *
+   * La foto que ya tenía la persona (sin procesar) se puede "confirmar", pero
+   * no se vuelve a subir (ver `confirm`).
+   */
+  get puedeConfirmar(): boolean {
+    if (!this.capturedFile || !this.previewUrl || this.fase === 'procesando') return false;
+    if (!this.procesada) return true;
+    if (this.modoDocumento && this.bloqueosLocales.length) return false;
+    return this.estadoIa === 'apta' || this.estadoIa === 'sin-ia';
+  }
+
+  /** Por qué Confirmar está apagado (tooltip). */
+  get motivoSinConfirmar(): string {
+    if (this.modoDocumento && this.bloqueosLocales.length) return 'La foto no cumple las condiciones de carné: vuelve a tomarla';
+    if (this.estadoIa === 'verificando') return 'Esperando la verificación con IA…';
+    if (this.estadoIa === 'no-apta') return 'La IA indicó que la foto no sirve: vuelve a tomarla';
+    return '';
+  }
+
+  /**
+   * Lo que deja la foto FUERA sin preguntarle a nadie: no se encontró la cara
+   * para recortarla al encuadre de carné, o no se pudo poner el fondo blanco.
+   * (Luz y nitidez siguen siendo solo aviso: pedido del 29-oct por los
+   * celulares con cámara sencilla.)
+   */
+  get bloqueosLocales(): string[] {
+    const p = this.procesada;
+    if (!p) return [];
+    const b: string[] = [];
+    if (p.recorte !== 'rostro') b.push('No se encontró la cara para recortar la foto de carné');
+    else if (p.muyCerca) b.push('Muy cerca de la cámara: aléjate hasta que toda la cabeza quepa en el óvalo y se vean los hombros');
+    if (p.fondo !== 'aplicado') b.push('No se pudo poner el fondo blanco');
+    return b;
+  }
+
+  /** Avisos de luz y nitidez medidos en el equipo (no bloquean). */
+  get avisosCalidad(): string[] {
+    const p = this.procesada;
+    return p ? p.calidad.avisos.map((a) => TEXTO_AVISO[a]) : [];
+  }
+
+  /** Lo que se muestra en chips: primero lo que bloquea. */
+  get avisosLocales(): string[] {
+    return [...this.bloqueosLocales, ...(this.estadoIa === 'apta' ? [] : this.avisosCalidad)];
+  }
+
+  get mostrarAvisosLocales(): boolean {
+    return this.avisosLocales.length > 0;
+  }
+
+  /** Pasos de la revisión, como en el formulario: recorte, fondo blanco, IA. */
+  estadoPaso(paso: 'recorte' | 'fondo' | 'ia'): 'pendiente' | 'activo' | 'ok' | 'mal' {
+    const p = this.procesada;
+    if (!p) return 'pendiente';
+    if (paso === 'recorte') return p.recorte === 'rostro' && !p.muyCerca ? 'ok' : 'mal';
+    if (paso === 'fondo') return p.fondo === 'aplicado' ? 'ok' : 'mal';
+    switch (this.estadoIa) {
+      case 'verificando': return 'activo';
+      case 'apta': return 'ok';
+      case 'no-apta': return 'mal';
+      default: return 'pendiente';
+    }
+  }
+
+  /** La foto en pantalla quedó descartada (por la IA o por los chequeos locales). */
+  get fotoDescartada(): boolean {
+    return this.estadoIa === 'no-apta' || (!!this.procesada && this.modoDocumento && this.bloqueosLocales.length > 0);
+  }
 
   /** ¿Se puede disparar la foto a mano? */
   get puedeCapturar(): boolean {
+    // Disparo libre: siempre que haya cámara. Las guías siguen diciendo cómo mejorar la foto,
+    // pero no bloquean; la revisión de después (recorte, fondo, IA) es la que decide.
+    if (this.disparoLibre) return !!this.stream && !this.capturaEnCurso;
     return this.pasoRostro === 'listo' || this.pasoRostro === 'sin-validador';
   }
 
@@ -143,15 +327,45 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
   get mensajeRostro(): string {
     switch (this.pasoRostro) {
       case 'cargando': return 'Preparando la cámara…';
-      case 'buscando': return 'Ubica la cara dentro del óvalo';
+      case 'buscando': return 'Ubica toda la cabeza dentro del óvalo, con los hombros abajo';
       case 'acercate': return 'Acércate un poco más';
-      case 'alejate': return 'Aléjate un poco';
+      case 'alejate': return 'Aléjate: toda la cabeza debe caber en el óvalo';
       case 'centra': return 'Centra la cara en el óvalo';
       case 'frente': return 'Mira de frente a la cámara';
       case 'parpadea': return 'Ahora parpadea';
-      case 'listo': return this.cuenta > 0 ? 'No te muevas…' : '¡Listo!';
+      case 'listo': return this.disparoLibre ? '¡Listo! Toma la foto' : this.cuenta > 0 ? 'No te muevas…' : '¡Listo!';
       default: return '';
     }
+  }
+
+  /** El detector y su bucle ya se arrancaron (una sola vez por diálogo). */
+  private validacionArrancada = false;
+
+  /**
+   * Arranca la validación si todavía no corre; si ya corre, la reinicia.
+   *
+   * Hacía falta porque el diálogo que ABRE con la foto que ya tenía la persona
+   * no enciende la cámara ni el detector, y "Repetir" solo reiniciaba un bucle
+   * que nunca había arrancado: la guía se quedaba en "Ubica la cara" y el
+   * obturador apagado para siempre.
+   */
+  private asegurarValidacion(): void {
+    if (this.validacionArrancada) {
+      // Quedó sin detector (falló la carga dos veces): «Repetir» lo vuelve a intentar. Con
+      // 'sin-validador' el bucle no está corriendo, así que no se duplica.
+      if (this.pasoRostro === 'sin-validador') {
+        void this.iniciarValidacion();
+        return;
+      }
+      this.reiniciarValidacion();
+      return;
+    }
+    this.validacionArrancada = true;
+    // El del fondo blanco (16 MB) va DESPUÉS del detector, no a la vez: los dos
+    // compiten por la misma CPU y el que hace falta primero es el de la guía.
+    void this.iniciarValidacion().then(() => {
+      if (this.modoDocumento) this.fotoDoc.precargar();
+    });
   }
 
   /** Arranca el detector y el bucle de lectura. */
@@ -159,15 +373,30 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
     this.pasoRostro = 'cargando';
     this.cdr.markForCheck();
 
-    const ok = await this.rostro.iniciar();
-    if (!ok) {
+    let ok = await this.rostro.iniciar();
+    if (!ok && !this.cerrado) {
+      // Un segundo intento con la cámara ya abierta: el primero suele caer por la red móvil.
+      // Mientras tanto el óvalo sigue en pantalla y se puede tomar la foto a mano.
+      this.pasoRostro = 'sin-validador';
+      this.cdr.markForCheck();
+      await new Promise((r) => setTimeout(r, CameraDialogComponent.REINTENTO_DETECTOR_MS));
+      if (!this.cerrado) ok = await this.rostro.iniciar();
+    }
+    if (!ok || this.cerrado) {
       this.pasoRostro = 'sin-validador';
       this.cdr.markForCheck();
       return;
     }
+    this.pasoRostro = 'buscando';
     this.reiniciarValidacion();
     this.bucle();
+    this.cdr.markForCheck();
   }
+
+  /** Espera antes de reintentar el detector (más que la espera mínima del servicio). */
+  static readonly REINTENTO_DETECTOR_MS = 4000;
+  /** El diálogo ya se cerró: nada de reintentos ni bucles colgando de él. */
+  private cerrado = false;
 
   /** Vuelve a pedir encuadre + parpadeo (cambio de cámara, repetir foto). */
   private reiniciarValidacion(): void {
@@ -202,6 +431,7 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
     const ahora = performance.now();
     const lectura = this.rostro.leer(video, ahora);
     if (!lectura) return;
+    this.ultimaLectura = lectura;
 
     const antes = this.pasoRostro;
     const cercaAntes = this.cercania;
@@ -229,6 +459,10 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
         this.ojosCerrados = false;
         this.desarmar();
         this.pasoRostro = encuadre.motivo;
+      } else if (this.disparoLibre) {
+        // A voluntad: con la cara bien puesta se dice "listo", sin pedir parpadeo ni disparar solo.
+        this.desarmar();
+        this.pasoRostro = 'listo';
       } else {
         // Parpadeo = los dos ojos se cierran y se vuelven a abrir. Exigir los
         // dos evita contar un guiño o una sombra sobre un ojo.
@@ -339,7 +573,7 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
           await this.startCamera();
           // El detector se carga en paralelo: pesa, y la cámara no debe
           // esperarlo para encenderse.
-          void this.iniciarValidacion();
+          this.asegurarValidacion();
         } catch {
           this.cameraError = 'No fue posible acceder a la cámara. Puedes adjuntar una imagen.';
         }
@@ -350,8 +584,12 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    // Lo que siga en vuelo (procesado, IA) ya no pinta nada ni deja URLs vivas.
+    this.cerrado = true;
+    this.sesionFoto++;
     this.detenerValidacion();
     this.stopCamera();
+    this.descartarProcesado();
     this.revokePreview();
   }
 
@@ -540,6 +778,20 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
     }
     ctx.drawImage(video, 0, 0, w, h);
 
+    if (this.modoDocumento) {
+      // La caja viene del fotograma CRUDO; si la foto va en espejo, la caja
+      // también. Sin lectura con cara (detector no disponible) → recorte
+      // centrado, y que decida la IA.
+      const l = this.ultimaLectura;
+      const caja: CajaRostro | null = l?.hayCara && l.caja
+        ? (this.isMirror ? espejarCaja(l.caja) : l.caja)
+        : null;
+      this.personaVerificada = verificada;
+      void this.procesar(canvas, caja, ++this.sesionFoto);
+      return;
+    }
+
+    // Foto libre: el fotograma tal cual, como siempre.
     canvas.toBlob((blob) => {
       if (!blob) {
         // Sin archivo no hay nada que revisar: devolver la cámara al bucle.
@@ -554,16 +806,139 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
     }, 'image/png', 0.92);
   }
 
-  onFileSelected(ev: Event): void {
+  /**
+   * "Adjuntar": la imagen pasa por lo mismo que la foto de la cámara. Antes
+   * se aceptaba cualquier imagen —una cédula, un paisaje— como foto de perfil.
+   * Ahora se busca la cara (detector en modo IMAGE) y, si no hay, se dice.
+   */
+  async onFileSelected(ev: Event): Promise<void> {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
     // Un archivo del disco no pasó por la cámara: nadie parpadeó delante.
     this.personaVerificada = false;
-    this.setPreviewFile(file);
+    if (!this.modoDocumento) {
+      this.setPreviewFile(file);
+      return;
+    }
+
+    const sesion = ++this.sesionFoto;
+    this.errorFoto = '';
+    this.fase = 'procesando';
+    this.pasoProceso = 'Buscando el rostro…';
+    this.cdr.markForCheck();
+
+    let lienzo: HTMLCanvasElement;
+    try {
+      lienzo = await this.fotoDoc.cargarArchivo(file);
+    } catch {
+      return this.fallarAdjunto(sesion, 'No se pudo abrir la imagen. Prueba con otra en JPG o PNG.');
+    }
+    const det = await this.rostro.detectarEnImagen(lienzo);
+    if (sesion !== this.sesionFoto) return;
+    // det === null: no hay detector. No se bloquea: recorte centrado y la IA decide.
+    if (det && det.caras === 0) {
+      return this.fallarAdjunto(sesion,
+        'No se encontró un rostro en la imagen. Elige una foto donde se vea la cara de frente.');
+    }
+    if (det && det.caras > 1) {
+      return this.fallarAdjunto(sesion,
+        'En la imagen hay más de una persona. Elige una foto donde salga solo quien se va a registrar.');
+    }
+    await this.procesar(lienzo, det?.caja ?? null, sesion);
+  }
+
+  private fallarAdjunto(sesion: number, mensaje: string): void {
+    if (sesion !== this.sesionFoto) return;
+    this.fase = 'captura';
+    this.errorFoto = mensaje;
+    if (this.fileInput?.nativeElement) this.fileInput.nativeElement.value = '';
+    this.cdr.markForCheck();
+  }
+
+  /**
+   * Recorte → calidad → fondo blanco → JPEG, y después la IA. Si algo del
+   * procesado falla (navegador sin canvas, memoria), se dice y se vuelve a la
+   * cámara: no se entrega una foto a medias.
+   */
+  private async procesar(fuente: HTMLCanvasElement, caja: CajaRostro | null, sesion: number): Promise<void> {
+    this.capturaEnCurso = true;
+    this.errorFoto = '';
+    this.fase = 'procesando';
+    this.pasoProceso = 'Recortando la foto…';
+    this.cdr.markForCheck();
+
+    let r: FotoProcesada;
+    try {
+      r = await this.fotoDoc.procesar(fuente, caja, (paso) => {
+        if (sesion !== this.sesionFoto) return;
+        this.pasoProceso = paso;
+        this.cdr.markForCheck();
+      });
+    } catch (e) {
+      console.warn('[camara] No se pudo preparar la foto:', e);
+      if (sesion !== this.sesionFoto) return;
+      this.fase = 'captura';
+      this.capturaEnCurso = false;
+      this.errorFoto = 'No se pudo preparar la foto. Intenta de nuevo.';
+      this.cdr.markForCheck();
+      return;
+    }
+
+    if (sesion !== this.sesionFoto) {
+      // Se repitió o se cerró mientras tanto: esta foto ya no es de nadie.
+      URL.revokeObjectURL(r.urlDespues);
+      if (r.urlAntes) URL.revokeObjectURL(r.urlAntes);
+      return;
+    }
+
+    this.descartarProcesado();
+    this.procesada = r;
+    this.verAntes = false;
+    this.setPreviewFile(r.archivo, r.urlDespues);
+    this.fase = 'revision';
+    // Ya descartada en el equipo (sin cara, sin fondo blanco, muy cerca): no se
+    // gasta una consulta a la IA en una foto que no se puede usar.
+    if (this.modoDocumento && this.bloqueosLocales.length) {
+      this.cdr.markForCheck();
+      return;
+    }
+    this.verificarConIa(r.dataUrl, sesion);
+  }
+
+  private verificarConIa(dataUrl: string, sesion: number): void {
+    this.iaSub?.unsubscribe();
+    this.ia = null;
+    this.estadoIa = 'verificando';
+    this.cdr.markForCheck();
+    this.iaSub = this.validadorIa
+      .validar(dataUrl, this.dialogData?.numeroDocumento ?? null)
+      .subscribe((res) => {
+        if (sesion !== this.sesionFoto) return;
+        this.ia = res;
+        this.estadoIa = !res.disponible || res.apta === null ? 'sin-ia' : res.apta ? 'apta' : 'no-apta';
+        this.cdr.markForCheck();
+      });
+  }
+
+  /** Suelta la foto procesada: la verificación en vuelo y la URL del "antes". */
+  private descartarProcesado(): void {
+    this.iaSub?.unsubscribe();
+    this.iaSub = undefined;
+    if (this.procesada?.urlAntes) URL.revokeObjectURL(this.procesada.urlAntes);
+    // La URL del "después" es `previewUrl`: la revoca revokePreview().
+    this.procesada = null;
+    this.ia = null;
+    this.estadoIa = 'nada';
+    this.verAntes = false;
   }
 
   clearSelection(): void {
+    // Invalida lo que esté en vuelo (procesado, IA) de la foto anterior.
+    this.sesionFoto++;
+    this.descartarProcesado();
+    this.fase = 'captura';
+    this.errorFoto = '';
     this.capturedFile = null;
     this.revokePreview();
     this.previewUrl = null;
@@ -577,27 +952,43 @@ export class CameraDialogComponent implements OnInit, OnDestroy {
       this.startCamera();
       // Repetir la foto vuelve a exigir encuadre y parpadeo: si no, la segunda
       // toma se colaría con la validación de la primera —y se dispararía sola
-      // en el acto, sin dar tiempo ni a recolocarse—.
-      this.reiniciarValidacion();
+      // en el acto, sin dar tiempo ni a recolocarse—. Si el diálogo abrió con
+      // la foto anterior, aquí es donde arranca el detector por primera vez.
+      this.asegurarValidacion();
     }
     this.cdr.markForCheck();
   }
 
   confirm(): void {
-    if (!this.capturedFile || !this.previewUrl) return; // exige archivo para “Usar esta imagen”
+    // Exige archivo para "Usar esta imagen" y, si la foto es nueva, que la IA
+    // la haya aprobado (o que no haya podido opinar).
+    if (!this.puedeConfirmar || !this.capturedFile || !this.previewUrl) return;
     this.stopCamera();
+    // La foto que ya tenía la persona no pasó por la validación de carné: se
+    // conserva tal cual (cerrar sin resultado) y no se vuelve a subir.
+    if (this.modoDocumento && !this.procesada) {
+      this.dialogRef.close(undefined);
+      return;
+    }
     this.dialogRef.close({ file: this.capturedFile, previewUrl: this.previewUrl } satisfies CameraDialogResult);
   }
 
   cancel(): void {
+    this.sesionFoto++;
     this.stopCamera();
     this.dialogRef.close(undefined);
   }
 
-  private setPreviewFile(file: File): void {
+  /** Cambia la vista de la revisión entre el recorte original y el de fondo blanco. */
+  mostrarAntes(antes: boolean): void {
+    this.verAntes = antes;
+    this.cdr.markForCheck();
+  }
+
+  private setPreviewFile(file: File, url?: string): void {
     this.revokePreview();
     this.capturedFile = file;
-    this.previewUrl = URL.createObjectURL(file);
+    this.previewUrl = url ?? URL.createObjectURL(file);
     this.capturaEnCurso = false;
     this.cdr.markForCheck();
   }

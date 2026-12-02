@@ -1,6 +1,6 @@
 import { FormControl, Validators } from '@angular/forms';
 import {
-  aNumero, esImporteValido, esPorcentajeValido, estadoDeControl, estadoDeValor,
+  aNumero, esImporteValido, esPorcentajeValido, estadoDeControl, estadoDeValor, obligatorioVacio,
 } from './completitud.util';
 
 /**
@@ -156,5 +156,34 @@ describe('helpers numéricos', () => {
     expect(esPorcentajeValido(100)).toBeTrue();
     expect(esPorcentajeValido(100.1)).toBeFalse();
     expect(esPorcentajeValido(-0.1)).toBeFalse();
+  });
+});
+
+describe('obligatorioVacio (amarillo de lo que falta)', () => {
+  it('obligatorio sin valor: sí, aunque no lo hayan tocado', () => {
+    const c = new FormControl<string | null>(null, Validators.required);
+    expect(c.touched).toBeFalse();
+    expect(obligatorioVacio(c)).toBeTrue();
+    c.setValue('   ');
+    expect(obligatorioVacio(c)).toBeTrue();
+  });
+
+  it('con valor no; `false` también es valor', () => {
+    expect(obligatorioVacio(new FormControl('CARROS', Validators.required))).toBeFalse();
+    expect(obligatorioVacio(new FormControl(false, Validators.required))).toBeFalse();
+  });
+
+  it('opcional, deshabilitado o que no aplica: nunca amarillo', () => {
+    expect(obligatorioVacio(new FormControl(null))).toBeFalse();
+    expect(obligatorioVacio(new FormControl({ value: null, disabled: true }, Validators.required))).toBeFalse();
+    expect(obligatorioVacio(new FormControl(null, Validators.required), { aplica: false })).toBeFalse();
+    expect(obligatorioVacio(null)).toBeFalse();
+  });
+
+  it('sigue valiendo cuando el obligatorio se pone en caliente con setValidators', () => {
+    const c = new FormControl<string | null>(null);
+    c.setValidators([Validators.required]);
+    c.updateValueAndValidity();
+    expect(obligatorioVacio(c)).toBeTrue();
   });
 });

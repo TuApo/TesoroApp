@@ -1,0 +1,193 @@
+<div class="ges-contenedor">
+  <div class="ges-contenido">
+    <mat-card class="disab-card">
+      <div class="disab-hero disab-hero-arl" data-acciones="propias">
+        <div class="disab-hero-icon"><mat-icon>fact_check</mat-icon></div>
+        <div class="disab-hero-texts">
+          <h1 class="disab-hero-title">Carga masiva ARL</h1>
+          <p class="disab-hero-sub">
+            Sube el archivo de activos de la ARL. El sistema compara la fecha de ingreso que reporta la ARL con la
+            del contrato que tiene la plataforma (contratación, o nómina si su ingreso es posterior) y te muestra
+            las diferencias para revisarlas.
+          </p>
+        </div>
+        <div class="hero-acciones">
+          <a mat-stroked-button class="hero-btn hero-btn-secundario" [routerLink]="rutaRadicacion">
+            <mat-icon>arrow_back</mat-icon><span>Radicación</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="ges-cuerpo">
+        <!-- Ronda 3 (25-nov-2026): pantalla nueva, la plantilla de la ARL aun no llega -->
+        <p class="arl-modo-prueba" data-prueba="modo-prueba-arl">
+          <mat-icon aria-hidden="true">science</mat-icon>
+          <span>
+            <b>Modo prueba</b> · La plantilla de la ARL aún no llega: elige qué columna es el documento y cuál la
+            fecha de ingreso (o sube el PDF de la ARL). <b>No se guarda nada</b>: el archivo se lee en tu navegador y el cruce solo consulta
+            contratación y nómina.
+          </span>
+        </p>
+
+        <!-- ════════ 1. Archivo ════════ -->
+        <section class="arl-bloque">
+          <header class="arl-bloque-cabecera">
+            <span class="arl-paso">1</span>
+            <h2 class="arl-bloque-titulo">Archivo de la ARL</h2>
+          </header>
+          <div class="arl-archivo">
+            <label class="arl-subir" [class.arl-subir-lleno]="nombreArchivo()">
+              <input type="file" accept=".xlsx,.xls,.csv,.pdf,application/pdf" (change)="elegirArchivo($event)" data-prueba="archivo-arl" />
+              <mat-icon>upload_file</mat-icon>
+              <span>{{ nombreArchivo() || 'Elegir archivo (Excel, .csv o PDF de la ARL)' }}</span>
+            </label>
+            @if (nombreArchivo()) {
+              <button type="button" mat-button (click)="quitarArchivo()"><mat-icon>close</mat-icon> Quitar</button>
+            }
+          </div>
+          @if (leyendo()) { <mat-progress-bar mode="indeterminate" /> }
+          @if (errorArchivo()) {
+            <div class="ges-aviso ges-aviso-peligro" role="alert"><mat-icon>error_outline</mat-icon><span>{{ errorArchivo() }}</span></div>
+          }
+        </section>
+
+        @if (hayArchivo()) {
+          <!-- ════════ 2. Columnas ════════ -->
+          <section class="arl-bloque">
+            <header class="arl-bloque-cabecera">
+              <span class="arl-paso">2</span>
+              <h2 class="arl-bloque-titulo">Columnas</h2>
+            </header>
+            @if (filasPdf()) {
+              <div class="ges-aviso ges-aviso-info" data-prueba="aviso-pdf"><mat-icon>picture_as_pdf</mat-icon>
+                <span>PDF de la ARL: se tomaron las cédulas del texto y la fecha de inicio de afiliación de la fila de cada una,
+                  igual que en Selección y Contratación › Carga masiva de ARL. Revisa la vista previa.</span>
+              </div>
+            } @else {
+            <div class="ges-filtros arl-mapeo">
+              @if (hojas().length > 1) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Hoja</mat-label>
+                  <mat-select [value]="hoja()" (selectionChange)="cambiarHoja($event.value)">
+                    @for (h of hojas(); track h) { <mat-option [value]="h">{{ h }}</mat-option> }
+                  </mat-select>
+                </mat-form-field>
+              }
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ges-filtro-ancho">
+                <mat-label>Fila de encabezados</mat-label>
+                <mat-select [value]="filaEncabezado()" (selectionChange)="cambiarEncabezado($event.value)">
+                  @for (o of opcionesEncabezado(); track o.indice) { <mat-option [value]="o.indice">{{ o.texto }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              @for (c of campos; track c.campo) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic" [attr.data-prueba]="'campo-' + c.campo">
+                  <mat-label>{{ c.etiqueta }}{{ c.obligatorio ? ' *' : '' }}</mat-label>
+                  <mat-select [value]="mapeo()[c.campo]" (selectionChange)="cambiarCampo(c.campo, $event.value)">
+                    @if (!c.obligatorio) { <mat-option [value]="null">(ninguna)</mat-option> }
+                    @for (e of encabezados(); track e.indice) { <mat-option [value]="e.indice">{{ e.texto }}</mat-option> }
+                  </mat-select>
+                </mat-form-field>
+              }
+            </div>
+            }
+
+            <p class="arl-resumen" data-prueba="resumen-archivo">
+              <b>{{ resumen().total }}</b> filas con datos ·
+              <span class="ges-chip ges-chip-ok">{{ resumen().validas }} listas para cruzar</span>
+              @if (resumen().sinDocumento) { <span class="ges-chip ges-chip-aviso">{{ resumen().sinDocumento }} sin documento</span> }
+              @if (resumen().sinFecha) {
+                <span class="ges-chip ges-chip-aviso" matTooltip="Revisa que la columna de fecha sea la correcta: se aceptan fechas de Excel, dd/mm/aaaa y aaaa-mm-dd">
+                  {{ resumen().sinFecha }} con fecha que no se entiende
+                </span>
+              }
+            </p>
+
+            <div class="arl-previa-envoltura">
+              <table class="arl-previa" aria-label="Vista previa del archivo">
+                <thead>
+                  <tr><th>Fila</th><th>Documento</th><th>Fecha de ingreso ARL</th><th>Nombre</th><th>Tipo</th></tr>
+                </thead>
+                <tbody>
+                  @for (f of vistaPrevia(); track f.filaExcel) {
+                    <tr>
+                      <td>{{ f.filaExcel }}</td>
+                      <td [class.arl-falta]="!f.documento">{{ f.documento || 'falta' }}</td>
+                      <td [class.arl-falta]="!f.fechaIngreso">
+                        {{ f.fechaIngreso ? fechaLegible(f.fechaIngreso) : (f.fechaCruda ? 'no se entiende: ' + f.fechaCruda : 'falta') }}
+                      </td>
+                      <td>{{ f.nombre }}</td>
+                      <td>{{ f.tipoDocumento }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (!mapeoCompleto()) {
+              <div class="ges-aviso ges-aviso-info"><mat-icon>info_outline</mat-icon><span>Elige la columna del documento y la de la fecha de ingreso para poder cruzar.</span></div>
+            }
+          </section>
+
+          <!-- ════════ 3. Cruzar ════════ -->
+          <section class="arl-bloque">
+            <header class="arl-bloque-cabecera">
+              <span class="arl-paso">3</span>
+              <h2 class="arl-bloque-titulo">Cruzar con la plataforma</h2>
+            </header>
+            <div class="arl-acciones">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Tolerancia</mat-label>
+                <mat-select [value]="tolerancia()" (selectionChange)="tolerancia.set($event.value)">
+                  @for (t of tolerancias; track t.valor) { <mat-option [value]="t.valor">{{ t.texto }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              <button type="button" mat-flat-button color="primary" (click)="cruzar()" [disabled]="!puedeCruzar()" data-prueba="cruzar-arl">
+                <mat-icon>compare_arrows</mat-icon>
+                <span>Cruzar {{ resumen().total }} filas</span>
+              </button>
+            </div>
+            @if (cruzando()) {
+              <mat-progress-bar [mode]="progreso() ? 'determinate' : 'indeterminate'" [value]="progreso()" />
+              <p class="arl-nota">Cruzando… {{ progreso() }} %</p>
+            }
+            @if (errorCruce()) {
+              <div class="ges-aviso ges-aviso-peligro" role="alert"><mat-icon>error_outline</mat-icon><span>{{ errorCruce() }}</span></div>
+            }
+          </section>
+        }
+
+        @if (resultado(); as r) {
+          <!-- ════════ 4. Resultado ════════ -->
+          <section class="arl-bloque" data-prueba="resultado-arl">
+            <header class="arl-bloque-cabecera">
+              <span class="arl-paso">4</span>
+              <h2 class="arl-bloque-titulo">Resultado</h2>
+            </header>
+            <p class="arl-nota">
+              {{ r.length }} filas cruzadas{{ toleranciaUsada() ? ' con tolerancia de ' + toleranciaUsada() + ' día(s)' : ' (fecha exacta)' }}.
+              <b>{{ aRevisar() }}</b> para revisar. La fecha de la plataforma es la del contrato más reciente de contratación,
+              o la de nómina cuando su ingreso es más de 7 días posterior (la misma regla del registro de incapacidades).
+            </p>
+            <div class="arl-chips" role="group" aria-label="Filtrar el resultado">
+              @for (c of chips; track c.filtro) {
+                <button type="button" [class]="'ges-chip arl-chip ges-chip-' + c.tono"
+                        [class.arl-chip-activo]="filtro() === c.filtro" [attr.aria-pressed]="filtro() === c.filtro"
+                        (click)="filtro.set(c.filtro)">
+                  {{ c.texto }} <b>{{ cuantas(c.filtro) }}</b>
+                </button>
+              }
+            </div>
+            <app-tabla-estandar
+              id="incapacidades-carga-arl-resultado"
+              titulo="Cruce ARL"
+              modulo="Incapacidades"
+              vacio="No hay filas con este filtro."
+              [datos]="filasVisibles()"
+              [columnas]="columnas"
+              [filaId]="idFila"
+              [filasPorPagina]="50" />
+          </section>
+        }
+      </div>
+    </mat-card>
+  </div>
+</div>

@@ -1,7 +1,7 @@
 <div class="visor">
   <header class="cabecera">
     <div class="titulo">
-      <mat-icon>picture_as_pdf</mat-icon>
+      <mat-icon [class.es-imagen]="data.esImagen">{{ data.esImagen ? 'image' : 'picture_as_pdf' }}</mat-icon>
       <div>
         <strong>{{ titulo() }}</strong>
         @if (data.cedula) { <div class="tenue">Cédula {{ data.cedula }}</div> }
@@ -24,6 +24,13 @@
     <div class="estado error">
       <mat-icon>error_outline</mat-icon>
       <span>{{ e }}</span>
+    </div>
+  } @else if (data.esImagen) {
+    <!-- La URL va cruda: a un <img> no se le puede pasar un SafeResourceUrl
+         (Angular lo rechaza por ser otro contexto) y `blob:`/`data:` pasan el
+         saneado normal. -->
+    <div class="lienzo">
+      <img class="imagen" [src]="data.url" [alt]="titulo()" referrerpolicy="no-referrer" />
     </div>
   } @else if (urlSegura(); as url) {
     <!-- object URL local: ya no pasa por el gateway, así que no necesita JWT. -->

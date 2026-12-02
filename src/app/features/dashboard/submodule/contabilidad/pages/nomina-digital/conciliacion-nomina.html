@@ -1,0 +1,153 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>badge</mat-icon> Operación · Nómina digital</div>
+      <h1>Conciliación de la nómina</h1>
+      <p>La misma liquidación produce el asiento, la dispersión, la nómina electrónica y la PILA. Aquí se comparan por trabajador y en pesos, cada
+        uno leído de su propia tabla. Una diferencia de redondeo se muestra con su posible causa, no se da por buena.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Ver la última" aria-label="Actualizar">
+        <mat-icon>refresh</mat-icon></button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="conciliar()" [disabled]="ocupado()">
+        <mat-icon>{{ ocupado() ? 'hourglass_top' : 'rule_folder' }}</mat-icon> Conciliar el mes</button>
+    </div>
+  </div>
+
+  <nav class="nd-nav" aria-label="Nómina digital">
+    <a routerLink="../../nomina"><mat-icon>badge</mat-icon> Liquidaciones y asiento</a>
+    <a routerLink="../electronica" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>receipt</mat-icon> Nómina electrónica</a>
+    <a routerLink="../pila" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>health_and_safety</mat-icon> PILA</a>
+    <a routerLink="../conciliacion" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>rule_folder</mat-icon> Conciliación</a>
+  </nav>
+
+  <div class="nd-filtros">
+    <label>Mes
+      <input class="fin-input" type="month" [value]="mes()" (change)="cambiarMes($any($event.target).value)" />
+    </label>
+    <label>Mostrar
+      <select class="fin-select" [value]="filtro()" (change)="filtro.set($any($event.target).value)">
+        <option value="PROBLEMAS">Solo trabajadores con diferencias, faltantes o en preliminar</option>
+        <option value="TODOS">Todos los trabajadores</option>
+      </select>
+    </label>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+  }
+
+  @if (datos(); as d) {
+    @if (d.liquidaciones_sin_fecha_pago?.length) {
+      <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>event_busy</mat-icon>
+        <span>{{ d.liquidaciones_sin_fecha_pago!.length === 1 ? 'Una liquidación laborada en el mes no trae' : d.liquidaciones_sin_fecha_pago!.length + ' liquidaciones laboradas en el mes no traen' }}
+          fecha de pago ({{ d.liquidaciones_sin_fecha_pago!.join(', ') }}). Sin esa fecha no cuenta en ningún mes de nómina electrónica ni de neto, y el mes no se da por cuadrado.</span></div>
+    }
+    @if (d.asiento_sin_tercero) {
+      <div class="fin-aviso fin-aviso--error" role="status"><mat-icon>error</mat-icon>
+        <span>El asiento tiene {{ pesos(d.asiento_sin_tercero) }} en la cuenta por pagar de nómina sin tercero: no se puede atribuir a ningún trabajador.</span></div>
+    }
+    @if (hayPreliminar()) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>science</mat-icon>
+        <span>Parte de lo que cuadra es preliminar porque algún producto no es definitivo: nómina electrónica sin transmitir o aceptada solo por el simulador, PILA en vista
+          previa o dispersión sin aprobar. No es un cuadre contra productos reales.</span></div>
+    }
+    <div class="nd-kpis">
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Resultado</span>
+        <span class="nd-kpi__v"><span [class]="ESTADO[d.estado].chip"><mat-icon>{{ ESTADO[d.estado].icono }}</mat-icon>{{ ESTADO[d.estado].texto }}</span></span>
+        @if (d.creado_en) { <span class="nd-kpi__p">Conciliado el {{ fechaHora(d.creado_en) }}</span> }
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Trabajadores</span>
+        <span class="nd-kpi__v">{{ d.trabajadores ?? 0 }}</span>
+        <span class="nd-kpi__p">{{ d.con_diferencias ?? 0 }} con diferencias · {{ d.incompletos ?? 0 }} incompletos · {{ conPreliminar() }} con algo en preliminar</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Liquidaciones</span>
+        <span class="nd-kpi__v">{{ (d.liquidaciones_pagadas ?? []).length }}</span>
+        <span class="nd-kpi__p">pagadas en el mes · {{ (d.liquidaciones_laboradas ?? []).length }} laboradas</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Planilla PILA</span>
+        <span class="nd-kpi__p">{{ planillaTexto(d) }}</span>
+      </div>
+    </div>
+
+    @if (d.totales) {
+      <section class="fin-card nd-bloque" aria-label="Totales por producto">
+        <h2><mat-icon>compare_arrows</mat-icon> Totales por producto</h2>
+        <div class="nd-productos">
+          @for (p of productos(); track p.nombre) {
+            <div class="nd-producto" [class.difiere]="difiere(p.valor, p.base)">
+              <span>{{ p.nombre }}</span>
+              <b>{{ p.valor === null || p.valor === undefined ? 'no disponible' : pesos(n(p.valor)) }}</b>
+              @if (difiere(p.valor, p.base)) { <small class="nd-obs--error"><mat-icon inline>error</mat-icon> difiere en {{ pesos(diferencia(p.valor, p.base)) }}</small> }
+            </div>
+          }
+        </div>
+        @if (controles().length) {
+          <ul class="nd-lista">
+            @for (c of controles(); track c.control + c.estado) {
+              <li><b>{{ c.n }}</b><span>{{ c.control }}: <span [class]="chip(c.estado)">{{ textoEstado(c.estado) }}</span></span></li>
+            }
+          </ul>
+        }
+      </section>
+    }
+
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead><tr><th>Trabajador</th><th>Estado</th><th>Controles</th></tr></thead>
+        <tbody>
+          @for (t of trabajadores(); track clave(t)) {
+            <tr class="nd-fila" tabindex="0" (click)="alternar(t)" (keydown.enter)="alternar(t)" (keydown.space)="$event.preventDefault(); alternar(t)"
+                [attr.aria-expanded]="abierto() === clave(t)" [class.fin-fila--sel]="abierto() === clave(t)">
+              <td><strong>{{ t.nombre ?? t.empleado_numero }}</strong> <span class="fin-mute fin-mono">{{ t.empleado_numero }}</span>
+                @if (!t.en_liquidacion) { <span class="fin-chip fin-chip--danger">no está en la liquidación</span> }</td>
+              <td><span [class]="ESTADO[t.estado].chip"><mat-icon>{{ ESTADO[t.estado].icono }}</mat-icon>{{ ESTADO[t.estado].texto }}</span></td>
+              <td>
+                @for (c of t.controles; track c.control) {
+                  @if (estadoControl(c) !== 'CUADRA') { <span [class]="chip(estadoControl(c))" [matTooltip]="c.motivo ?? c.explicacion ?? c.preliminar.join(' · ')">{{ CONTROLES[c.control] }}</span> }
+                }
+              </td>
+            </tr>
+            @if (abierto() === clave(t)) {
+              <tr class="nd-detalle"><td colspan="3">
+                <table class="nd-mini">
+                  <thead><tr><th>Control</th><th>Estado</th><th>Valores por producto</th><th class="nd-num">Diferencia</th><th>Causa</th></tr></thead>
+                  <tbody>
+                    @for (c of t.controles; track c.control) {
+                      <tr>
+                        <td>{{ CONTROLES[c.control] }}</td>
+                        <td><span [class]="chip(estadoControl(c))">{{ textoEstado(estadoControl(c)) }}</span></td>
+                        <td>
+                          @if (c.control !== 'FECHA_PAGO') {
+                            @for (v of valores(c.valores); track v[0]) {
+                              <div>{{ producto(v[0]) }}: <b>{{ v[1] === null ? 'no disponible' : pesos(n(v[1])) }}</b></div>
+                            }
+                          }
+                        </td>
+                        <td class="nd-num">{{ pesos(n(c.diferencia)) }}</td>
+                        <td>{{ c.motivo ?? c.explicacion ?? '' }}
+                          @for (m of c.preliminar; track $index) { <div class="nd-obs--advertencia">Preliminar: {{ m }}</div> }</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </td></tr>
+            }
+          } @empty {
+            <tr><td colspan="3" class="fin-vacio">
+              @if (d.estado === 'SIN_CONCILIAR') { Aún no se ha conciliado {{ mes() }}. }
+              @else if (!d.trabajadores) { No hay trabajadores en las liquidaciones ni en los productos de {{ mes() }}. }
+              @else { Ningún trabajador con diferencias ni faltantes. Use «Todos los trabajadores» para ver el detalle. }
+            </td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (cargando()) {
+    <div class="fin-card nd-bloque"><div class="fin-esqueleto"></div></div>
+  }
+</div>

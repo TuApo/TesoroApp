@@ -8,6 +8,7 @@ import { ChangeDetectorRef } from '@angular/core';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { ModuloDialogComponent } from './components/modulo-dialog/modulo-dialog.component';
+import { forkJoin } from 'rxjs';
 import Swal from 'sweetalert2';
 
 interface ModuloNode {
@@ -33,6 +34,19 @@ export class GestionModulosComponent implements OnInit {
   allData = signal<ModuloNode[]>([]);
   loading = signal(false);
   searchTerm = signal('');
+  /** Mientras se guarda un reordenamiento no se acepta otro: se pisarían los números. */
+  guardandoOrden = signal(false);
+
+  /** Puesto de cada nodo entre sus hermanos, para habilitar subir/bajar. */
+  private posiciones = computed(() => {
+    const mapa = new Map<string, { indice: number; total: number }>();
+    const visitar = (hermanos: ModuloNode[]) => hermanos.forEach((n, indice) => {
+      mapa.set(n.id, { indice, total: hermanos.length });
+      visitar(n.submodulos ?? []);
+    });
+    visitar(this.allData());
+    return mapa;
+  });
 
   /** El árbol visible deriva de los datos + la búsqueda; no hay que sincronizarlo a mano. */
   dataSource = computed<ModuloNode[]>(() => {
@@ -56,7 +70,7 @@ export class GestionModulosComponent implements OnInit {
     this.loading.set(true);
     this.modulosService.tree().subscribe({
       next: (modulos: any) => {
-        this.allData.set(Array.isArray(modulos) ? modulos : []);
+        this.allData.set(this.ordenar(Array.isArray(modulos) ? modulos : []));
         this.loading.set(false);
         this.expandAllSoon();
       },
@@ -169,6 +183,7 @@ export class GestionModulosComponent implements OnInit {
         this.allData.update(d => this.withUpdatedNode(d, tmpId, n => ({ ...n, id: real.id })));
         this.expandAllSoon();
         this.flashNode(real.id);
+        this.avisarMenu();
         Swal.fire({ icon: 'success', title: 'Creado', text: 'Módulo creado correctamente', timer: 1500, showConfirmButton: false });
       },
       error: (err) => {
@@ -181,7 +196,12 @@ export class GestionModulosComponent implements OnInit {
 
   async editar(node: ModuloNode): Promise<void> {
     const original: ModuloNode = { ...node };
-    const padre = node.modulo_padre ? this.findNode(this.allData(), node.modulo_padre) : null;
+    // El árbol llega con `moduloPadre` (camelCase), así que `node.modulo_padre` no sirve
+    // para ubicar al padre: se busca en el propio árbol.
+    const padreId = this.findParentId(this.allData(), node.id);
+    const padre = padreId ? this.findNode(this.allData(), padreId) : null;
+    const hermanos = this.hermanos(padreId);
+    const posicion = hermanos.findIndex(h => h.id === node.id) + 1;
     const vals = await this.promptModulo({
       title: 'Editar módulo',
       parentName: padre?.nombre,
@@ -189,32 +209,45 @@ export class GestionModulosComponent implements OnInit {
       nombre: node.nombre,
       ruta: node.ruta ?? '',
       icono: node.icono ?? 'widgets',
-      orden: node.orden ?? 0,
+      orden: posicion,
+      totalHermanos: hermanos.length,
       autoOrden: false
     });
     if (!vals) return;
+
+    // El campo es la posición pedida, no un número suelto: se acota al nivel (0 o
+    // menos = primero) y el reordenamiento corre a los demás.
+    const destino = vals.orden == null || `${vals.orden}` === ''
+      ? posicion
+      : Math.min(Math.max(Math.round(Number(vals.orden)) || 1, 1), hermanos.length);
 
     this.allData.update(d => this.withUpdatedNode(d, node.id, n => ({
       ...n,
       nombre: vals.nombre,
       ruta: vals.ruta || null,
-      icono: vals.icono || 'widgets',
-      orden: vals.orden ?? 0
+      icono: vals.icono || 'widgets'
     })));
     this.flashNode(node.id);
 
+    // Sin `orden`: el backend conserva el actual y la posición la guarda aplicarOrden().
     const dto: ModuloCreateDTO = {
       nombre: vals.nombre,
       ruta: vals.ruta || null,
       icono: vals.icono || 'widgets',
-      orden: vals.orden ?? 0,
-      modulo_padre: node.modulo_padre ?? null
+      modulo_padre: padreId
     };
 
     this.modulosService.update(node.id, dto).subscribe({
       next: () => {
         this.expandAllSoon();
         this.flashNode(node.id);
+        if (destino !== posicion) {
+          const ids = hermanos.map(h => h.id).filter(id => id !== node.id);
+          ids.splice(destino - 1, 0, node.id);
+          this.aplicarOrden(ids, node.id);
+          return;
+        }
+        this.avisarMenu();
         Swal.fire({ icon: 'success', title: 'Actualizado', text: 'Módulo actualizado', timer: 1500, showConfirmButton: false });
       },
       error: (err) => {
@@ -243,6 +276,7 @@ export class GestionModulosComponent implements OnInit {
 
       this.modulosService.remove(node.id).subscribe({
         next: () => {
+          this.avisarMenu();
           Swal.fire({ icon: 'success', title: 'Eliminado', text: 'Módulo eliminado', timer: 1500, showConfirmButton: false });
         },
         error: (err) => {
@@ -252,6 +286,79 @@ export class GestionModulosComponent implements OnInit {
         }
       });
     });
+  }
+
+  // ===== Orden entre hermanos =====
+  esPrimero(node: ModuloNode): boolean {
+    return (this.posiciones().get(node.id)?.indice ?? 0) === 0;
+  }
+
+  esUltimo(node: ModuloNode): boolean {
+    const p = this.posiciones().get(node.id);
+    return !p || p.indice === p.total - 1;
+  }
+
+  /** Sube (-1) o baja (+1) un módulo un puesto dentro de su nivel. */
+  mover(node: ModuloNode, paso: -1 | 1): void {
+    if (this.guardandoOrden()) return;
+    const ids = this.hermanos(this.findParentId(this.allData(), node.id)).map(h => h.id);
+    const desde = ids.indexOf(node.id);
+    const hasta = desde + paso;
+    if (desde < 0 || hasta < 0 || hasta >= ids.length) return;
+    ids.splice(desde, 1);
+    ids.splice(hasta, 0, node.id);
+    this.aplicarOrden(ids, node.id);
+  }
+
+  /**
+   * Renumera 1..N a los hermanos en el orden dado y guarda solo los que cambian.
+   * Así mover uno corre a los demás, y se acaban los órdenes repetidos que dejaron
+   * las migraciones (con dos hermanos en el mismo número decidía el nombre).
+   */
+  private aplicarOrden(ids: string[], movido: string): void {
+    const antes = this.allData();
+    const cambios = ids
+      .map((id, i) => ({ id, orden: i + 1 }))
+      .filter(c => this.findNode(antes, c.id)?.orden !== c.orden);
+    if (!cambios.length) return;
+
+    const ordenes = new Map(cambios.map(c => [c.id, c.orden]));
+    this.allData.set(this.ordenar(this.conOrdenes(antes, ordenes)));
+    this.flashNode(movido);
+
+    this.guardandoOrden.set(true);
+    forkJoin(cambios.map(c => this.modulosService.patch(c.id, { orden: c.orden }))).subscribe({
+      next: () => {
+        this.guardandoOrden.set(false);
+        this.avisarMenu();
+      },
+      error: () => {
+        this.guardandoOrden.set(false);
+        // Algunos PATCH pudieron entrar y otros no: se relee el árbol en vez de adivinar.
+        this.cargar();
+        Swal.fire({ icon: 'error', title: 'Error', text: 'No se pudo guardar el nuevo orden' });
+      }
+    });
+  }
+
+  /** Mismo criterio que el backend (orden y, a igualdad, nombre): lo que se ve aquí es el menú. */
+  private ordenar(nodes: ModuloNode[]): ModuloNode[] {
+    return [...nodes]
+      .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0) || (a.nombre || '').localeCompare(b.nombre || '', 'es'))
+      .map(n => n.submodulos?.length ? { ...n, submodulos: this.ordenar(n.submodulos) } : n);
+  }
+
+  private conOrdenes(nodes: ModuloNode[], ordenes: Map<string, number>): ModuloNode[] {
+    return nodes.map(n => ({
+      ...n,
+      orden: ordenes.get(n.id) ?? n.orden,
+      submodulos: n.submodulos?.length ? this.conOrdenes(n.submodulos, ordenes) : n.submodulos
+    }));
+  }
+
+  /** El menú lateral cachea el árbol; este evento le pide releerlo sin recargar la página. */
+  private avisarMenu(): void {
+    window.dispatchEvent(new Event('menu-modulos-actualizado'));
   }
 
   // ===== UI helpers =====
@@ -270,11 +377,15 @@ export class GestionModulosComponent implements OnInit {
   }
 
   private nextOrdenForParent(parentId: string | null): number {
-    const siblings = parentId == null
-      ? this.allData()
-      : (this.findNode(this.allData(), parentId)?.submodulos ?? []);
+    const siblings = this.hermanos(parentId);
     if (!siblings.length) return 0;
     return Math.max(...siblings.map(s => s.orden ?? 0)) + 1;
+  }
+
+  private hermanos(parentId: string | null): ModuloNode[] {
+    return parentId == null
+      ? this.allData()
+      : (this.findNode(this.allData(), parentId)?.submodulos ?? []);
   }
 
   private findNode(nodes: ModuloNode[], id: string): ModuloNode | null {
@@ -355,6 +466,7 @@ export class GestionModulosComponent implements OnInit {
     ruta?: string;
     icono?: string;
     orden?: number;
+    totalHermanos?: number;
     autoOrden?: boolean;
   }): Promise<{ nombre: string; ruta?: string; icono?: string; orden?: number } | null> {
     const dialogRef = this.dialog.open(ModuloDialogComponent, {

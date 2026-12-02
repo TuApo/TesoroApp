@@ -1,0 +1,173 @@
+<app-pagina-parametrizacion titulo="Centros de costo" descripcion="Datos del centro, gestor y correos, carga masiva de gestores." icono="location_city">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <!-- Selector de empresas usuarias (cascada empresa → centro). UNA sola selección para
+       «Alcance de vacantes» y «Gestor y correos»: se pinta con ngTemplateOutlet. -->
+  <ng-template #selectorEmpresas>
+    <mat-form-field appearance="outline" class="filtro-empresas">
+      <mat-label>Empresas usuarias</mat-label>
+      <mat-select multiple [value]="empresasSel()"
+                  panelClass="panel-empresas"
+                  (selectionChange)="seleccionarEmpresas($event.value)"
+                  (openedChange)="alAbrirSelector($event, inputBuscador)">
+        <!-- El trigger resume la selección: con 19 empresas, la lista de nombres
+             separada por comas desborda el campo y no se lee nada. -->
+        <mat-select-trigger>{{ resumenSeleccion() }}</mat-select-trigger>
+
+        <!-- Buscador fijo arriba del panel. stopPropagation en click y keydown
+             para que mat-select no lea las teclas como navegación de opciones. -->
+        <div class="select-buscador" (click)="$event.stopPropagation()">
+          <div class="buscador-campo">
+            <mat-icon class="buscador-icono">search</mat-icon>
+            <input #inputBuscador type="text" class="buscador-input"
+                   placeholder="Buscar por nombre o NIT…"
+                   [value]="buscadorEmpresa()"
+                   (input)="buscadorEmpresa.set($any($event.target).value)"
+                   (keydown)="$event.stopPropagation()">
+            @if (buscadorEmpresa()) {
+              <button type="button" class="buscador-limpiar"
+                      (click)="buscadorEmpresa.set('')" matTooltip="Limpiar búsqueda">
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+          <div class="select-acciones">
+            <button mat-button type="button" (click)="seleccionarTodas()">
+              Seleccionar {{ empresasFiltradas().length }}
+            </button>
+            <button mat-button type="button" (click)="limpiarSeleccion()"
+                    [disabled]="!empresasSel().length">Limpiar</button>
+            <span class="grow"></span>
+            <span class="select-contador">{{ empresasSel().length }} sel.</span>
+          </div>
+        </div>
+
+        @for (e of empresasFiltradas(); track e.id) {
+          <mat-option [value]="e.empresa_usuaria_ref" class="opt-empresa">
+            <span class="opt-nombre">{{ e.nombre ?? e.nombre_excel }}</span>
+            @if (e.nit) { <span class="opt-nit">{{ e.nit }}</span> }
+          </mat-option>
+        }
+        @if (!empresasFiltradas().length) {
+          <div class="select-vacio">
+            Ninguna empresa coincide con «{{ buscadorEmpresa() }}»
+          </div>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    <mat-slide-toggle [checked]="verNoHabilitados()"
+                      (change)="alternarNoHabilitados($event.checked)">
+      Ver también los no habilitados
+    </mat-slide-toggle>
+  </ng-template>
+
+  <!-- Estados de la cascada (sin empresa, cargando, vacío). Comunes a las dos tablas. -->
+  <ng-template #estadoCentros>
+    @if (!empresasSel().length) {
+      <div class="aviso aviso-info">
+        <mat-icon>arrow_upward</mat-icon>
+        <span>
+          Selecciona una o varias empresas usuarias para ver sus centros de costo.
+          Puedes buscar por nombre o NIT dentro del selector. El filtro lo resuelve
+          el backend por la relación, no comparando nombres.
+        </span>
+      </div>
+    } @else if (cargandoCentros()) {
+      <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+    } @else if (!centros().length) {
+      <div class="aviso aviso-warn">
+        <mat-icon>info</mat-icon>
+        <span>
+          <strong>{{ empresaSelNombre() }}</strong> no tiene centros parametrizados.
+          Es un estado válido: la empresa está habilitada para vacantes pero aún no
+          se han cargado sus centros. Créalos en Vacantes › Centros habilitados o espera la carga oficial.
+        </span>
+      </div>
+    }
+  </ng-template>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="tabActivo()" (selectedIndexChange)="tabActivo.set($event)">
+
+    <!-- ─────────────── DATOS DEL CENTRO ─────────────── -->
+    <!-- Maestro de centros de costo (pantalla /dashboard/farms/management-farms embebida).
+         Crear/editar/habilitar el centro PARA VACANTES vive en un solo sitio:
+         Vacantes › Centros habilitados (CORRECTOR, 27-nov-2026: antes estaba también aquí). -->
+    <mat-tab label="Datos del centro">
+      <ng-template matTabContent>
+        <div class="tab-body">
+          <p class="tab-hint cadena-intro">
+            El <strong>maestro completo</strong> de centros de costo (todas las fincas, también
+            las que no están en vacantes): salario, auxilio, ruta, carga desde archivo.
+            Es la misma pantalla de <em>Centros de costos</em>. Crear, editar o habilitar un centro
+            para vacantes se hace en
+            <a [routerLink]="rutaVacantesCentros" [queryParams]="{ pestana: 'habilitados' }">Vacantes › Centros habilitados</a>.
+          </p>
+          <app-farms></app-farms>
+        </div>
+      </ng-template>
+    </mat-tab>
+
+    <!-- ─────────────── GESTOR Y CORREOS ─────────────── -->
+    <mat-tab label="Gestor y correos">
+      <ng-template matTabContent>
+        <div class="tab-body">
+          <div class="tab-actions">
+            <ng-container [ngTemplateOutlet]="selectorEmpresas"></ng-container>
+            <span class="grow"></span>
+            @if (!puedeEditarContactos()) {
+              <span class="tab-hint">Solo lectura: editar gestor y correos exige rol ADMIN o GERENCIA.</span>
+            }
+          </div>
+
+          <ng-container [ngTemplateOutlet]="estadoCentros"></ng-container>
+
+          @if (empresasSel().length && centros().length) {
+            <app-standard-filter-table
+              [data]="centros()" [columnDefinitions]="colGestorVisibles()"
+              [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoCentros()"
+              tableTitle="Gestor y correos de los centros" storageKey="param-org-centros-gestor">
+              <ng-template #actionsTemplate let-row>
+                <div class="row-actions">
+                  <button mat-icon-button (click)="gestorYCorreos(row)"
+                          [matTooltip]="puedeEditarContactos() ? 'Gestor y correos' : 'Ver gestor y correos'">
+                    <mat-icon>contact_mail</mat-icon>
+                  </button>
+                </div>
+              </ng-template>
+            </app-standard-filter-table>
+          }
+        </div>
+      </ng-template>
+    </mat-tab>
+
+    <!-- ─────────────── CARGA MASIVA DE GESTORES ─────────────── -->
+    <mat-tab label="Carga masiva de gestores">
+      <ng-template matTabContent>
+        <div class="tab-body">
+          <div class="tab-actions">
+            <span class="tab-hint">
+              Plantilla, vista previa y aplicación de gestores y correos de <strong>muchos centros
+              a la vez</strong>. Nada se escribe hasta que confirmes en el último paso.
+            </span>
+            @if (puedeEditarContactos()) {
+              <button mat-stroked-button (click)="cargaMasivaGestores()"
+                      matTooltip="Plantilla, vista previa y aplicación de gestores y correos de muchos centros a la vez">
+                <mat-icon>upload_file</mat-icon><span>Carga masiva de gestores y correos</span>
+              </button>
+            }
+          </div>
+          @if (!puedeEditarContactos()) {
+            <div class="aviso aviso-info">
+              <mat-icon>lock</mat-icon>
+              <span>La carga masiva de gestores y correos exige rol ADMIN o GERENCIA.</span>
+            </div>
+          }
+        </div>
+      </ng-template>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

@@ -1,0 +1,250 @@
+<app-pagina-parametrizacion titulo="Centros para vacantes"
+  descripcion="Centros de costo habilitados para vacantes, sus áreas permitidas y los cargos autorizados en cada centro (Centro + Cargo)."
+  icono="account_tree">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo" class="btn-refresh">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group class="param-tabs" animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="pestanas.indice()" (selectedIndexChange)="pestanas.cambiar($event)">
+
+    <!-- ─────────────── CENTROS HABILITADOS (vieja «Centros de costo») ─────────────── -->
+    <mat-tab label="Centros habilitados">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-empresas">
+            <mat-label>Empresas usuarias</mat-label>
+            <mat-select multiple [value]="empresasSel()"
+                        panelClass="panel-empresas"
+                        (selectionChange)="seleccionarEmpresas($event.value)"
+                        (openedChange)="alAbrirSelector($event)">
+              <!-- El trigger resume la selección: con 19 empresas la lista de nombres desborda. -->
+              <mat-select-trigger>{{ resumenSeleccion() }}</mat-select-trigger>
+
+              <!-- Buscador fijo arriba del panel. stopPropagation en click y keydown
+                   para que mat-select no lea las teclas como navegación de opciones. -->
+              <div class="select-buscador" (click)="$event.stopPropagation()">
+                <div class="buscador-campo">
+                  <mat-icon class="buscador-icono">search</mat-icon>
+                  <input #inputBuscador type="text" class="buscador-input"
+                         placeholder="Buscar por nombre o NIT…"
+                         [value]="buscadorEmpresa()"
+                         (input)="buscadorEmpresa.set($any($event.target).value)"
+                         (keydown)="$event.stopPropagation()">
+                  @if (buscadorEmpresa()) {
+                    <button type="button" class="buscador-limpiar"
+                            (click)="buscadorEmpresa.set('')" matTooltip="Limpiar búsqueda">
+                      <mat-icon>close</mat-icon>
+                    </button>
+                  }
+                </div>
+                <div class="select-acciones">
+                  <button mat-button type="button" (click)="seleccionarTodas()">
+                    Seleccionar {{ empresasFiltradas().length }}
+                  </button>
+                  <button mat-button type="button" (click)="limpiarSeleccion()"
+                          [disabled]="!empresasSel().length">Limpiar</button>
+                  <span class="grow"></span>
+                  <span class="select-contador">{{ empresasSel().length }} sel.</span>
+                </div>
+              </div>
+
+              @for (e of empresasFiltradas(); track e.id) {
+                <mat-option [value]="e.empresa_usuaria_ref" class="opt-empresa">
+                  <span class="opt-nombre">{{ e.nombre ?? e.nombre_excel }}</span>
+                  @if (e.nit) { <span class="opt-nit">{{ e.nit }}</span> }
+                </mat-option>
+              }
+              @if (!empresasFiltradas().length) {
+                <div class="select-vacio">
+                  Ninguna empresa coincide con «{{ buscadorEmpresa() }}»
+                </div>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-slide-toggle [checked]="verNoHabilitados()"
+                            (change)="alternarNoHabilitados($event.checked)">
+            Ver también los no habilitados
+          </mat-slide-toggle>
+
+          <span class="grow"></span>
+          <!-- Gestor y correos (y su carga masiva) viven en Organización › Centros. -->
+          <a mat-stroked-button [routerLink]="rutaOrgCentros" [queryParams]="{ pestana: 'gestor' }"
+             matTooltip="Gestor, correos por rol y carga masiva de gestores se administran en Organización › Centros">
+            <mat-icon>contact_mail</mat-icon><span>Gestor y correos</span>
+          </a>
+          <button mat-flat-button class="btn-managerial" (click)="nuevoCentro()"
+                  [disabled]="empresasSel().length !== 1">
+            <mat-icon>add</mat-icon><span>Nuevo centro</span>
+          </button>
+        </div>
+
+        @if (!empresasSel().length) {
+          <div class="aviso aviso-info">
+            <mat-icon>arrow_upward</mat-icon>
+            <span>
+              Selecciona una o varias empresas usuarias para ver sus centros de costo.
+              Puedes buscar por nombre o NIT dentro del selector. El filtro lo resuelve
+              el backend por la relación, no comparando nombres.
+            </span>
+          </div>
+        } @else if (cargandoCentros()) {
+          <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+        } @else if (!centros().length) {
+          <div class="aviso aviso-warn">
+            <mat-icon>info</mat-icon>
+            <span>
+              <strong>{{ empresaSelNombre() }}</strong> no tiene centros parametrizados.
+              Es un estado válido: la empresa está habilitada para vacantes pero aún no
+              se han cargado sus centros. Créalos con «Nuevo centro» o espera la carga oficial.
+            </span>
+          </div>
+        }
+
+        @if (empresasSel().length && centros().length) {
+          <app-standard-filter-table
+            [data]="centros()" [columnDefinitions]="colCentrosVisibles()"
+            [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoCentros()"
+            tableTitle="Centros de costo" storageKey="param-vacantes-centros">
+            <ng-template #actionsTemplate let-row>
+              <div class="row-actions">
+                <button mat-icon-button (click)="editarCentro(row)" matTooltip="Editar">
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <a mat-icon-button [routerLink]="rutaOrgCentros" [queryParams]="paramsGestor(row)"
+                   matTooltip="Gestor y correos (Organización › Centros)">
+                  <mat-icon>contact_mail</mat-icon>
+                </a>
+                <button mat-icon-button (click)="areasDeCentro(row)" matTooltip="Áreas permitidas">
+                  <mat-icon>category</mat-icon>
+                </button>
+                <button mat-icon-button (click)="segurosDeCentro(row)"
+                        matTooltip="Seguros funerarios del centro">
+                  <mat-icon>health_and_safety</mat-icon>
+                </button>
+                <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.habilitado_vacantes"
+                                  (change)="toggleCentro(row)" [matTooltip]="row.habilitado_vacantes ? 'Excluir de vacantes' : 'Habilitar para vacantes'">
+                </mat-slide-toggle>
+              </div>
+            </ng-template>
+          </app-standard-filter-table>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── ÁREAS DEL CENTRO ─────────────── -->
+    <mat-tab label="Áreas del centro">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <app-smart-select class="filtro-centro"
+            label="Centro de costo" icono="agriculture"
+            [formControl]="ctrlCentroAreas"
+            [opciones]="opcionesCentro()"
+            [valor]="valorCentro" [etiqueta]="etiquetaCentro"
+            placeholderBuscar="Buscar por finca o empresa…"
+            vacio="No hay centros habilitados para vacantes."
+            (cambio)="elegirCentroAreas($event)">
+          </app-smart-select>
+          <span class="tab-hint">
+            Las áreas operativas que el centro trabaja realmente. Un centro sin áreas no puede
+            llegar a tener cargos ni resolver labor. Se ofrecen solo las áreas activas del catálogo.
+          </span>
+        </div>
+
+        @if (centroAreasSel() === null) {
+          <div class="aviso aviso-info">
+            <mat-icon>arrow_upward</mat-icon>
+            <span>Elige un centro de costo para ver y editar sus áreas permitidas.</span>
+          </div>
+        } @else if (cargandoAreasCentro()) {
+          <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+        } @else {
+          @if (!areasCentro().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>info</mat-icon>
+              <span>No hay áreas operativas activas en el catálogo. Créalas en Vacantes › Labor › Áreas operativas.</span>
+            </div>
+          } @else {
+            @if (!areasMarcadas().size) {
+              <div class="aviso aviso-warn">
+                <mat-icon>warning</mat-icon>
+                <span><strong>{{ centroAreasNombre() }}</strong> no tiene áreas permitidas.</span>
+              </div>
+            }
+            <ul class="areas-centro">
+              @for (a of areasCentro(); track a.area_id) {
+                <li>
+                  <mat-checkbox [checked]="areasMarcadas().has(a.area_id)"
+                                (change)="marcarArea(a.area_id, $event.checked)">
+                    <strong>{{ a.codigo }}</strong> · {{ a.nombre ?? 'sin nombre' }}
+                  </mat-checkbox>
+                </li>
+              }
+            </ul>
+            <div class="tab-actions">
+              <span class="grow"></span>
+              <button mat-button (click)="descartarAreasCentro()" [disabled]="!areasSucio() || guardandoAreasCentro()">
+                <mat-icon>undo</mat-icon><span>Descartar</span>
+              </button>
+              <button mat-flat-button class="btn-managerial" (click)="guardarAreasCentro()"
+                      [disabled]="!areasSucio() || guardandoAreasCentro()">
+                <mat-icon>save</mat-icon><span>Guardar áreas</span>
+              </button>
+            </div>
+          }
+        }
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── CARGOS DEL CENTRO (vieja «Centro + Cargo») ─────────────── -->
+    <mat-tab label="Cargos del centro">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Combinaciones <strong>autorizadas</strong> para crear una vacante. Está vacía a
+            propósito: sus datos vienen del Excel de negocio, no del histórico de contratación.
+          </span>
+          <app-smart-select class="filtro-centro"
+            label="Centro de costo" icono="agriculture"
+            [formControl]="ctrlCentroCargos"
+            [opciones]="opcionesCentroCargos()"
+            [valor]="valorCentro" [etiqueta]="etiquetaCentro"
+            placeholderBuscar="Buscar por finca o empresa…"
+            vacio="No hay centros con ese filtro."
+            (cambio)="filtrarCentroCargos($event)">
+          </app-smart-select>
+          <button mat-flat-button class="btn-managerial" (click)="nuevaConfiguracion()">
+            <mat-icon>add</mat-icon><span>Nueva configuración</span>
+          </button>
+        </div>
+
+        @if (!configuraciones().length) {
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              Todavía no hay combinaciones configuradas. Mientras esté vacía, el resolutor
+              responde <code>CONFIGURACION_NO_ENCONTRADA</code> para cualquier centro + cargo.
+            </span>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="configuracionesVisibles()" [columnDefinitions]="colConfig"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Configuración centro + cargo"
+          storageKey="param-vacantes-config">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarConfiguracion(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleConfiguracion(row)" [matTooltip]="row.activo ? 'Desactivar' : 'Activar'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

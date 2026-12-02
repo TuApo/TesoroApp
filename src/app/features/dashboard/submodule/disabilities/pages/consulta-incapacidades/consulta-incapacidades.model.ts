@@ -281,7 +281,8 @@ export type ClaveKpi =
   | 'validadas'
   | 'prescritas'
   | 'noCumplen'
-  | 'soportesIncompletos';
+  | 'soportesIncompletos'
+  | 'fechasPorRevisar';
 
 /** Conteos del backend (NO de la pagina cargada). */
 export type ConteosKpi = Record<ClaveKpi, number | null>;
@@ -293,6 +294,7 @@ export const CONTEOS_KPI_VACIOS: ConteosKpi = {
   prescritas: null,
   noCumplen: null,
   soportesIncompletos: null,
+  fechasPorRevisar: null,
 };
 
 /** Definicion visual de cada KPI + el filtro que aplica al pulsarlo. */
@@ -347,6 +349,14 @@ export const KPIS: readonly DefinicionKpi[] = [
     icono: 'attach_file_off',
     ayuda: 'Les falta al menos un soporte obligatorio',
     filtro: { soportesCompletos: 'false' },
+  },
+  // Reunion 2026-11-24 (S-8): duracion imposible (Modo prueba). Criterio en utils/fechas-por-revisar.
+  {
+    clave: 'fechasPorRevisar',
+    etiqueta: 'Fechas por revisar',
+    icono: 'event_busy',
+    ayuda: 'Modo prueba · No son licencia y duran más de 180 días, o terminan más de un año después de hoy',
+    filtro: { fechasPorRevisar: true },
   },
 ];
 

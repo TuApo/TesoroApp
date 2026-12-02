@@ -19,16 +19,32 @@ export interface CorreoConfig {
   envioModo: ModoEnvioCorreo;
   envioHora: string;
   ventanaDias: number;
+  /** `yyyy-MM-dd` del ultimo envio de la hora (lote DIARIO o resumen INMEDIATO); '' si nunca. */
   ultimaCorrida: string;
+  /**
+   * Solo en INMEDIATO (respuesta de la funcional 2026-10-07): ademas del correo al registrar, a
+   * `envioHora` sale el resumen del dia por finca. El backend da `true` si la clave no existe.
+   */
+  resumenDiario: boolean;
   /** off | prueba | activo — en prueba TODO sale a `destinoPrueba`. */
   modoPlataforma: 'off' | 'prueba' | 'activo';
   destinoPrueba: string | null;
+  /** 2026-10-26: correos (separados por coma) en CC de todo envio real; '' = ninguno. */
+  copiaVerificacion?: string | null;
+  /** Ultimo dia (aaaa-mm-dd, inclusive) en que se agrega la copia; null = sin vencimiento. */
+  copiaVerificacionHasta?: string | null;
+  copiaVerificacionVigente?: boolean;
 }
 
 export interface CorreoConfigRequest {
   envioModo?: ModoEnvioCorreo;
   envioHora?: string;
   ventanaDias?: number;
+  resumenDiario?: boolean;
+  /** undefined = no se toca; '' = se borra. */
+  copiaVerificacion?: string;
+  /** undefined = no se toca; '' = sin vencimiento. */
+  copiaVerificacionHasta?: string;
   actor?: string;
 }
 
@@ -93,6 +109,7 @@ export interface GrupoLotePreview {
   incapacidades: FilaIncapacidadCorreo[];
 }
 
+/** Previsualizacion del lote (DIARIO) y del resumen del dia (INMEDIATO): misma forma. */
 export interface LotePreview {
   fecha: string;
   modoEnvio: ModoEnvioCorreo;
@@ -115,6 +132,8 @@ export interface NotificacionCorreo {
   tieneCuerpo: boolean;
   empresaMatch: string | null;
   documentId: number | null;
+  /** V79 (2026-10-25): la copia de la historia clinica que viajo adjunta; null si no fue. */
+  historiaDocumentId?: number | null;
   mensajeError: string | null;
   creadoEn: string | null;
   /** Cuenta de correspondencia que lo envio (null en envios anteriores a que se guardara). */
@@ -141,6 +160,7 @@ export interface LoteCorreo {
   incapacidades: NotificacionCorreo[];
 }
 
+/** Resultado del envio del lote y del resumen del dia (misma forma). */
 export interface ResultadoEnvioLote {
   fecha: string;
   grupos: number;
@@ -154,6 +174,78 @@ export interface ResultadoEnvioLote {
 export interface EnvioHistorial {
   notificacion: NotificacionCorreo;
   incapacidad: FilaIncapacidadCorreo;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Memorandos de remision (pedido funcional 2026-10-25, ms-hr V79)
+// ─────────────────────────────────────────────────────────────────────────
+
+/** Una incapacidad tal como quedo congelada en el memorando. */
+export interface FilaMemorando {
+  incapacidadId: number;
+  codigoConsecutivo: string | null;
+  codigoUnico: string | null;
+  cedula: string;
+  tipoDocumento: string | null;
+  nombreCompleto: string;
+  empresa: string | null;
+  centroCosto: string | null;
+  temporal: string | null;
+  grupo: GrupoEmpresa | null;
+  oficina: string | null;
+  /** EPS, o la ARL en accidente/enfermedad laboral. */
+  entidad: string | null;
+  tipoIncapacidad: TipoIncapacidad | null;
+  tipoIncapacidadEtiqueta: string | null;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+  dias: number | null;
+  estado: string | null;
+  soportes: string[];
+  recibidoPor: string | null;
+  registradoEn: string | null;
+}
+
+/** Un memorando: uno por usuario y por dia. `filas` solo viene en el detalle y al generar. */
+export interface Memorando {
+  id: number;
+  numero: string;
+  fecha: string;
+  usuario: string;
+  usuarioNombre: string | null;
+  oficina: string | null;
+  grupo: 'APOYO' | 'ALIANZA' | 'MIXTO' | null;
+  totalIncapacidades: number;
+  version: number;
+  generadoPor: string | null;
+  generadoEn: string | null;
+  actualizadoEn: string | null;
+  nombreArchivo: string;
+  filas: FilaMemorando[] | null;
+}
+
+/** Un usuario que registro incapacidades ese dia, con su memorando si ya lo genero. */
+export interface UsuarioDiaMemorando {
+  usuario: string;
+  usuarioNombre: string | null;
+  oficina: string | null;
+  totalIncapacidades: number;
+  memorando: Memorando | null;
+  /** Hay memorando pero ya no cuadra con lo registrado: hay que regenerarlo. */
+  desactualizado: boolean;
+}
+
+export interface ResumenDiaMemorandos {
+  fecha: string;
+  totalIncapacidades: number;
+  usuarios: UsuarioDiaMemorando[];
+}
+
+export interface PreviewMemorando {
+  fecha: string;
+  usuario: string;
+  totalIncapacidades: number;
+  filas: FilaMemorando[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -493,4 +585,6 @@ export interface AdjuntoCorreo {
   documentId: number;
   nombre: string;
   incapacidadId: number;
+  /** NOTIFICACION (primera pagina) | HISTORIA_CLINICA (V79). */
+  tipo?: 'NOTIFICACION' | 'HISTORIA_CLINICA';
 }

@@ -1,0 +1,144 @@
+/* Verificador de deuda por lista de cédulas (R4-T2): tokens del tema (claro y oscuro) + tesoreria-comun.css. */
+
+:host { display: block; min-width: 0; }
+
+.vd, .vd-resultado { min-width: 0; }
+.vd-intro { margin-top: 4px; }
+.vd-bloque { margin-top: 12px; margin-bottom: 0; }
+
+/* ── La lista ── */
+.vd-campo { margin-bottom: 6px; }
+.vd-campo textarea {
+  width: 100%; box-sizing: border-box; min-height: 132px; max-height: 50vh; resize: vertical;
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 14px; line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.vd-campo textarea:disabled { opacity: .7; }
+
+.vd-conteo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; font-size: 13px; color: var(--muted); }
+.vd-dato { display: inline-flex; align-items: center; gap: 4px; }
+.vd-dato mat-icon { font-size: 16px; width: 16px; height: 16px; }
+.vd-dato--ok { color: var(--ok-fg, var(--text-2)); }
+.vd-dato--ok strong { color: var(--text); }
+
+.vd-invalidas { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.vd-invalidas code {
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px;
+  padding: 1px 6px; border-radius: 4px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--warn-border, var(--border)); overflow-wrap: anywhere;
+}
+
+.vd-botones { margin-top: 14px; }
+
+/* ── Avance ── */
+.vd-avance {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; padding: 10px 12px;
+  border: 1px solid var(--info-border, var(--border)); border-radius: 8px; background: var(--info-bg);
+}
+.vd-avance__texto { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13.5px; font-weight: 600; color: var(--info-fg); }
+.vd-avance__texto .vd-tenue { color: var(--text-2); font-weight: 400; }
+.vd-barra { flex: 1 1 160px; min-width: 120px; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.vd-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--info-fg); transition: width .25s ease; }
+@media (prefers-reduced-motion: reduce) { .vd-barra > span { transition: none; } }
+.vd-aviso .detalle { display: block; }
+.vd-accion-aviso { margin-top: 8px; }
+
+/* ── Resultado ── */
+.vd-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
+.vd-cabecera h2 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.vd-cabecera h2 mat-icon { font-size: 19px; width: 19px; height: 19px; color: var(--tsr-verde); color: light-dark(var(--tsr-verde), #99f5e2); }
+
+.vd-cifras { margin-bottom: 10px; }
+.vd-totales {
+  display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 4px; font-size: 13px; color: var(--text-2);
+}
+.vd-totales strong { font-variant-numeric: tabular-nums; color: var(--text); }
+.vd-totales .vd-difiere { color: var(--warn-fg); }
+
+.vd-filtros { margin: 12px 0 10px; }
+/* Contador de cada filtro: texto en --text sobre la superficie (≥ 4,5:1 en claro y oscuro, también en el activo). */
+.vd-cuenta {
+  display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; text-align: center;
+  font-size: 11.5px; font-weight: 700; line-height: 18px; background: var(--surface-3); color: var(--text);
+}
+.vd-filtros .tes-chip[aria-pressed='true'] .vd-cuenta { background: var(--surface); color: var(--text); }
+
+/* ── La tabla ── */
+.vd-ayuda-tabla { margin: 0 0 8px; }
+.vd-tabla { min-width: 0; }
+/*
+ * Los títulos largos de pesos («Saldo del desprendible», «Deuda calculada») se parten en dos líneas para que las
+ * columnas clave quepan a 1366 px sin desplazar de lado. Solo en ESTA tabla (`:host` + `.vd-tabla`): la tabla
+ * estándar compartida no se toca y las demás pantallas siguen igual.
+ */
+:host ::ng-deep .vd-tabla .te-th.vd-th-envuelve { white-space: normal; }
+:host ::ng-deep .vd-tabla .te-th.vd-th-envuelve .te-th__titulo { white-space: normal; line-height: 1.25; }
+
+.vd-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vd-mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.vd-tenue { color: var(--muted); font-size: 12.5px; }
+
+/* El nombre despliega el detalle de la fila. */
+.vd-persona {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 6px; max-width: 100%; min-height: 0;
+  padding: 2px 0; border: 0; background: none; cursor: pointer; text-align: left;
+  font: inherit; font-weight: 600; color: var(--text);
+}
+.vd-persona__nombre { overflow-wrap: anywhere; }
+.vd-persona__nota { font-size: 11.5px; font-weight: 400; color: var(--text-2); }
+.vd-persona mat-icon { font-size: 18px; width: 18px; height: 18px; color: var(--text-2); }
+.vd-persona:hover .vd-persona__nombre { text-decoration: underline; }
+.vd-persona:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; border-radius: 4px; }
+
+/* ── Detalle de la fila ── */
+.vd-detalle {
+  margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2, var(--surface)); scroll-margin-top: 16px; outline: none; min-width: 0;
+}
+.vd-detalle:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+.vd-detalle__cabeza { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
+.vd-detalle__cabeza h3 {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; margin: 0;
+  font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere;
+}
+.vd-detalle__cabeza h3 mat-icon { font-size: 19px; width: 19px; height: 19px; color: var(--text-2); }
+.vd-detalle__estado { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 4px 0 10px; font-size: 12.5px; color: var(--text-2); }
+.vd-detalle__retirado { color: var(--warn-fg); font-weight: 600; }
+
+.vd-detalle__datos {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 1px; margin: 10px 0;
+  background: var(--border); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+}
+.vd-detalle__datos > div { background: var(--surface); padding: 8px 10px; min-width: 0; }
+.vd-detalle__datos dt { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.vd-detalle__datos dd { margin: 3px 0 0; font-size: 15px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.vd-detalle__datos dd small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--text-2); white-space: normal; }
+.vd-detalle__datos .vd-detalle__deuda { background: var(--info-bg); }
+.vd-detalle__datos .vd-detalle__deuda dd { color: var(--info-fg); }
+.vd-detalle__datos .vd-detalle__difiere { background: var(--warn-bg); }
+.vd-detalle__datos .vd-detalle__difiere dd { color: var(--warn-fg); }
+
+.vd-detalle__explica {
+  display: flex; gap: 8px; align-items: flex-start; margin: 0 0 6px; padding: 8px 10px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--border); font-size: 13.5px; line-height: 1.5; color: var(--text);
+  overflow-wrap: anywhere;
+}
+.vd-detalle__explica mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; color: var(--warn-fg); }
+.vd-detalle__resumen { margin: 0 0 6px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.vd-detalle h4 { margin: 12px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--text); }
+.vd-operaciones { min-width: 480px; }
+
+@media (max-width: 600px) {
+  .vd-botones .tsr-boton { flex: 1 1 auto; justify-content: center; }
+  .vd-cabecera .tes-botonera { width: 100%; }
+  .vd-cabecera .tes-botonera .tsr-boton { flex: 1 1 auto; justify-content: center; }
+  .vd-avance .tsr-boton { flex: 1 1 100%; justify-content: center; }
+  .vd-cifras .tsr-cifra { padding: 10px 12px; }
+  .vd-cifras .tsr-cifra .valor { font-size: 19px; }
+}
+
+@media (max-width: 600px) {
+  .vd-detalle { padding: 12px 10px; }
+  .vd-detalle__botones { width: 100%; }
+  .vd-detalle__botones .tsr-boton { flex: 1 1 auto; justify-content: center; }
+}

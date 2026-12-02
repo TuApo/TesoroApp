@@ -1,0 +1,297 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">workspace_premium</mat-icon> Impuestos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Certificados de retención</h1>
+      <p>Lo retenido a cada tercero en el año, tomado del libro. Emita los certificados (quedan numerados y sellados con hash; si nada cambió no se repiten)
+        y consulte el historial con lo que se certificó.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="emitirSeleccionados()" [disabled]="!nSeleccion() || !!ocupado()">
+        <mat-icon>checklist</mat-icon> Emitir seleccionados{{ nSeleccion() ? ' (' + nSeleccion() + ')' : '' }}
+      </button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="emitirTodos()" [disabled]="!filas().length || !!ocupado()">
+        <mat-icon>{{ ocupado() === 'emitir' ? 'hourglass_top' : 'workspace_premium' }}</mat-icon> Emitir a todos
+      </button>
+    </div>
+  </header>
+
+  <!-- ══ Tipo y año ═══════════════════════════════════════════════════════ -->
+  <section class="fin-card ce-barra" aria-label="Tipo y año">
+    <div class="ce-tipos" role="radiogroup" aria-label="Tipo de certificado">
+      @for (t of listaTipos; track t) {
+        <button type="button" role="radio" [class.activo]="tipo() === t" [attr.aria-checked]="tipo() === t" (click)="ponerTipo(t)">
+          <mat-icon>{{ tipos[t].icono }}</mat-icon> {{ tipos[t].titulo }}
+        </button>
+      }
+    </div>
+    <label class="ce-anio">
+      <span>Año gravable</span>
+      <select class="fin-select" [value]="anio()" (change)="ponerAnio($any($event.target).value)" aria-label="Año">
+        @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+      </select>
+    </label>
+  </section>
+
+  <!-- ══ KPI ══════════════════════════════════════════════════════════════ -->
+  <section class="ce-kpis" aria-label="Indicadores">
+    <div class="fin-card fin-kpi ce-kpi">
+      <span class="fin-kpi__nombre">Terceros con retención <mat-icon>groups</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : filas().length }}</span>
+      <span class="fin-kpi__pie">{{ tipos[tipo()].titulo.toLowerCase() }} · {{ anio() }}</span>
+    </div>
+    <div class="fin-card fin-kpi ce-kpi">
+      <span class="fin-kpi__nombre">Total retenido <mat-icon>savings</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : pesos(totalRetenido()) }}</span>
+      <span class="fin-kpi__pie">según el libro, hoy</span>
+    </div>
+    <div class="fin-card fin-kpi ce-kpi" [class.ce-kpi--ok]="!cargando() && filas().length > 0 && sinEmitir() === 0">
+      <span class="fin-kpi__nombre">Emitidos <mat-icon>verified</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : conEmision() }}<small> / {{ filas().length }}</small></span>
+      <span class="fin-kpi__pie">{{ sinEmitir() }} sin emitir</span>
+    </div>
+    <div class="fin-card fin-kpi ce-kpi" [class.ce-kpi--warn]="cambiaron() > 0">
+      <span class="fin-kpi__nombre">Cambiaron desde la emisión <mat-icon>published_with_changes</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : cambiaron() }}</span>
+      <span class="fin-kpi__pie">{{ cambiaron() ? 'vuelva a emitirlos' : 'lo emitido sigue al día' }}</span>
+    </div>
+  </section>
+
+  <!-- ══ Pestañas ═════════════════════════════════════════════════════════ -->
+  <nav class="ce-tabs" role="tablist" aria-label="Vistas">
+    <button type="button" role="tab" [class.activo]="pestana() === 'terceros'" [attr.aria-selected]="pestana() === 'terceros'" (click)="pestana.set('terceros')">
+      <mat-icon>groups</mat-icon> Terceros <span class="ce-n">{{ filas().length }}</span>
+    </button>
+    <button type="button" role="tab" [class.activo]="pestana() === 'emitidos'" [attr.aria-selected]="pestana() === 'emitidos'" (click)="pestana.set('emitidos')">
+      <mat-icon>history</mat-icon> Emitidos <span class="ce-n">{{ emitidos().length }}</span>
+    </button>
+  </nav>
+
+  @if (pestana() === 'terceros') {
+    @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+    <app-tabla-estandar
+      id="fincore-certificados-terceros"
+      [titulo]="'Certificados ' + tipos[tipo()].titulo.toLowerCase() + ' ' + anio()"
+      modulo="Contabilidad"
+      entidad="terceros"
+      [datos]="filas()"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [filaClase]="claseFila"
+      [cargando]="cargando()"
+      [seleccion]="seleccion"
+      [pegable]="false"
+      [filasPorPagina]="50"
+      busqueda="Buscar tercero, NIT o número de certificado…"
+      textoDetalle="Ver"
+      (filaClick)="abrir($event)">
+      <ng-template tablaCelda="nombre" let-f>
+        <span class="ce-tercero">
+          <button type="button" class="fin-enlace" (click)="abrir(f)" [matTooltip]="'Ver el certificado de ' + f.nombre">{{ f.nombre }}</button>
+          <small>{{ documento(f.tipo_documento, f.documento) }}{{ f.email ? ' · ' + f.email : '' }}</small>
+        </span>
+      </ng-template>
+      <ng-template tablaCelda="retenido" let-f><strong class="fin-cifra">{{ cifra(f.retenido) }}</strong></ng-template>
+      <ng-template tablaCelda="emitido" let-f>
+        @if (f.ultimo_emitido; as u) {
+          <span class="ce-emitido">
+            <span><span class="fin-mono">{{ u.numero }}</span> <small class="fin-mute">{{ fecha(u.emitido_en) }}</small></span>
+            @if (f.cambio_desde_emision) {
+              <span class="fin-chip fin-chip--warn" [matTooltip]="'Se certificaron ' + pesos(u.total_retenido) + '; hoy el libro da ' + pesos(f.retenido)">
+                <mat-icon>published_with_changes</mat-icon> Cambió desde la emisión</span>
+            }
+          </span>
+        } @else {
+          <span class="fin-mute">Sin emitir</span>
+        }
+      </ng-template>
+      <ng-template tablaVacio>
+        <div class="fin-vacio">
+          <mat-icon>workspace_premium</mat-icon>
+          <h3>Sin {{ tipos[tipo()].titulo.toLowerCase() }} en {{ anio() }}</h3>
+          <p>No hay retenciones contabilizadas a terceros en el año. Cambie el tipo o el año.</p>
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+    <p class="fin-ayuda ce-ayuda">Marque terceros con las casillas y use «Emitir seleccionados», o «Emitir a todos». Clic en un tercero: su certificado para revisar e imprimir.</p>
+  } @else {
+    <app-tabla-estandar
+      id="fincore-certificados-emitidos"
+      [titulo]="'Certificados emitidos ' + anio()"
+      modulo="Contabilidad"
+      entidad="certificados"
+      [datos]="emitidos()"
+      [columnas]="columnasEmitidos"
+      [filaId]="idEmitido"
+      [filaClase]="claseEmitido"
+      [cargando]="cargandoEmitidos()"
+      [seleccionable]="false"
+      [filasPorPagina]="50"
+      busqueda="Buscar número, tercero o NIT…"
+      textoDetalle="Ver"
+      (filaClick)="abrirEmitido($event.id)">
+      <ng-template tablaCelda="numero" let-e>
+        <button type="button" class="fin-enlace fin-mono ce-nowrap" (click)="abrirEmitido(e.id)">{{ e.numero }}</button>
+      </ng-template>
+      <ng-template tablaCelda="tercero" let-e>
+        <span class="ce-tercero">
+          <button type="button" class="fin-enlace" (click)="tercero(e.party_id)">{{ e.nombre }}</button>
+          <small>{{ e.documento }}</small>
+        </span>
+      </ng-template>
+      <ng-template tablaVacio>
+        <div class="fin-vacio">
+          <mat-icon>history</mat-icon>
+          <h3>Aún no hay certificados emitidos</h3>
+          <p>En la pestaña Terceros marque a quién emitir, o use «Emitir a todos».</p>
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+    <p class="fin-ayuda ce-ayuda">Los reemplazados (en gris) son versiones anteriores de un certificado que se volvió a emitir porque cambió el libro. Al abrir uno se ve exactamente lo que se certificó.</p>
+  }
+</div>
+
+<!-- ══ Vista del certificado ═════════════════════════════════════════════ -->
+@if (vista(); as v) {
+  <div class="ce-velo" (click)="cerrar()"></div>
+  <aside class="ce-drill" role="dialog" aria-modal="true" aria-labelledby="ce-drill-tit">
+    <header class="ce-drill__cab">
+      <div class="ce-drill__tit">
+        <small>{{ v.modo === 'emitido' ? 'Certificado emitido' : 'Certificado · contenido de hoy' }}</small>
+        <h2 id="ce-drill-tit">
+          @if (v.modo === 'emitido') {
+            <span class="fin-mono">{{ emision()?.numero ?? '…' }}</span>
+            @if (emision(); as e) { <span [class]="e.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ e.estado === 'VIGENTE' ? 'Vigente' : 'Reemplazado' }}</span> }
+          } @else {
+            {{ v.fila.nombre }}
+          }
+        </h2>
+      </div>
+      <div class="ce-drill__acciones">
+        <button type="button" class="fin-btn fin-btn--sm" (click)="imprimir()" [disabled]="!contenido()"><mat-icon>print</mat-icon> Imprimir / PDF</button>
+        <button type="button" class="fin-btn fin-btn--icono fin-btn--fantasma" (click)="cerrar()" aria-label="Cerrar (Esc)"><mat-icon>close</mat-icon></button>
+      </div>
+    </header>
+
+    <div class="ce-drill__cuerpo">
+      @if (v.modo === 'actual') {
+        @if (cambioAbierto(); as u) {
+          <div class="fin-aviso fin-aviso--warn">
+            <mat-icon>published_with_changes</mat-icon>
+            <span class="ce-hueco">Cambió desde la emisión: <strong>{{ u.numero }}</strong> certificó {{ pesos(u.total_retenido) }} y hoy el libro da {{ pesos(v.fila.retenido) }}.
+              Vuelva a emitir para reemplazarlo.</span>
+          </div>
+        }
+        <div class="ce-barra-vista">
+          @if (emision(); as e) {
+            <span class="fin-chip fin-chip--ok"><mat-icon>verified</mat-icon> Emitido {{ e.numero }}</span>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="verEmitidoDeAbierto()"><mat-icon>history</mat-icon> Ver lo certificado</button>
+          } @else {
+            <span class="fin-chip fin-chip--warn"><mat-icon>edit_note</mat-icon> Sin emitir · vista previa</span>
+          }
+          <span class="ce-hueco"></span>
+          @if (!emision() || cambioAbierto()) {
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="emitirAbierto()" [disabled]="!!ocupado() || !contenido()">
+              <mat-icon>{{ ocupado() === 'emitir' ? 'hourglass_top' : 'workspace_premium' }}</mat-icon> {{ emision() ? 'Volver a emitir' : 'Emitir este certificado' }}
+            </button>
+          }
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="tercero(v.fila.party_id)"><mat-icon>badge</mat-icon> Ficha del tercero</button>
+        </div>
+      } @else {
+        <div class="ce-barra-vista">
+          @if (emision()?.estado === 'REEMPLAZADO') {
+            <span class="fin-chip"><mat-icon>history</mat-icon> Reemplazado por una emisión posterior</span>
+          } @else {
+            <span class="fin-chip fin-chip--ok"><mat-icon>lock</mat-icon> Contenido guardado al emitir</span>
+          }
+          <span class="ce-hueco"></span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="verActualDeEmitido()"><mat-icon>refresh</mat-icon> Ver el contenido de hoy</button>
+        </div>
+      }
+
+      @if (errorVista()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorVista() }}</span></div> }
+      @if (cargandoVista() && !contenido()) {
+        <div class="ce-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:60%"></div></div>
+      }
+
+      @if (contenido(); as c) {
+        <!-- Hoja imprimible -->
+        <article #hoja class="ce-hoja" [class.ce-hoja--previa]="!emisionHoja()">
+          <header class="ce-hoja__cab">
+            <div>
+              <h3>{{ c.titulo }}</h3>
+              <p>Año gravable {{ c.anio }} · período {{ fecha(c.desde) }} a {{ fecha(c.hasta) }}</p>
+            </div>
+            <div class="ce-hoja__num">
+              @if (emisionHoja(); as e) {
+                <strong class="fin-mono">{{ e.numero }}</strong>
+                <span>Emitido {{ fechaHora(e.emitido_en) }}</span>
+                <span class="fin-mono ce-hash" [matTooltip]="e.hash">Sello {{ hashCorto(e.hash) }}</span>
+              } @else {
+                <strong>Vista previa</strong>
+                <span>{{ emision() ? 'difiere de ' + emision()!.numero + ': sin número hasta reemitir' : 'sin número: aún no se ha emitido' }}</span>
+              }
+            </div>
+          </header>
+
+          <section class="ce-partes">
+            <div class="ce-parte">
+              <h4>Agente retenedor</h4>
+              <strong>{{ c.agente.razon_social }}</strong>
+              <span>{{ documento('31', c.agente.nit, c.agente.dv) }}</span>
+              <span>{{ c.agente.direccion || 'Dirección no registrada' }}</span>
+              <span>{{ municipio(c.agente.municipio_dane) }}</span>
+            </div>
+            <div class="ce-parte">
+              <h4>Retenido a</h4>
+              <strong>{{ c.retenido_a.nombre }}</strong>
+              <span>{{ documento(c.retenido_a.tipo_documento, c.retenido_a.numero, c.retenido_a.dv) }}</span>
+              <span>{{ c.retenido_a.direccion || 'Dirección no registrada' }}</span>
+              <span>{{ municipio(c.retenido_a.municipio_dane) }}{{ c.retenido_a.email ? ' · ' + c.retenido_a.email : '' }}</span>
+            </div>
+          </section>
+
+          <table class="ce-tabla">
+            <thead>
+              <tr><th>Concepto</th><th class="fin-cifra">Base</th><th class="fin-cifra">Tarifa</th><th class="fin-cifra">Valor retenido</th></tr>
+            </thead>
+            <tbody>
+              @for (k of c.conceptos; track k.concepto) {
+                <tr>
+                  <td>{{ k.nombre }}<small class="fin-mono">{{ k.concepto }}</small></td>
+                  <td class="fin-cifra">{{ pesos(k.base) }}</td>
+                  <td class="fin-cifra">{{ tarifa(k.tarifa) }}</td>
+                  <td class="fin-cifra">{{ pesos(k.retenido) }}</td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td class="fin-cifra">{{ pesos(c.total_base) }}</td><td></td><td class="fin-cifra">{{ pesos(c.total_retenido) }}</td></tr>
+            </tfoot>
+          </table>
+
+          @if (c.meses.length > 1) {
+            <details class="ce-meses" open>
+              <summary>Detalle por mes</summary>
+              <table class="ce-tabla ce-tabla--meses">
+                <thead><tr><th>Mes</th><th class="fin-cifra">Base</th><th class="fin-cifra">Retenido</th></tr></thead>
+                <tbody>
+                  @for (m of c.meses; track m.mes) {
+                    <tr><td>{{ mesCapital(m.nombre) }}</td><td class="fin-cifra">{{ pesos(m.base) }}</td><td class="fin-cifra">{{ pesos(m.retenido) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </details>
+          }
+
+          <footer class="ce-hoja__pie">
+            <p>Ciudad donde se consignó la retención: <strong>{{ municipio(c.ciudad_consignacion) }}</strong>.</p>
+            <p>Fecha de expedición: <strong>{{ fecha(emisionHoja()?.emitido_en ?? ahora) }}</strong>.</p>
+            @if (c.norma) { <p class="ce-norma"><mat-icon>rule</mat-icon> {{ c.norma }}</p> }
+          </footer>
+        </article>
+      }
+    </div>
+  </aside>
+}

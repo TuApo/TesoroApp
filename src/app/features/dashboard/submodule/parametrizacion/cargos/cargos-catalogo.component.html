@@ -1,0 +1,71 @@
+<app-pagina-parametrizacion titulo="Cargos"
+  descripcion="Maestro de cargos y cargos habilitados para vacantes (% ARL)." icono="badge">
+  <button acciones mat-icon-button (click)="cargarCargos()" matTooltip="Recargar cargos habilitados"
+          aria-label="Recargar cargos habilitados">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="tabActivo()" (selectedTabChange)="alCambiarTab($event)">
+
+    <!-- ─────────────── MAESTRO DE CARGOS (pantalla existente, embebida) ─────────────── -->
+    <mat-tab label="Maestro de cargos">
+      <div class="tab-body">
+        <span class="tab-hint maestro-hint">
+          Maestro completo de cargos (contratación y nómina). Lo que se habilita para vacantes
+          se elige en la pestaña <em>Habilitados para vacantes / % ARL</em>.
+        </span>
+        <app-manage-positions />
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── CARGOS DEL ALCANCE (catálogo) ─────────────── -->
+    <mat-tab label="Habilitados para vacantes / % ARL">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Catálogo de cargos habilitados para vacantes. Es el <strong>alcance</strong>,
+            no el maestro completo: los demás siguen existiendo para contratación y nómina.
+            Independiente de centros y áreas.
+          </span>
+          <mat-slide-toggle [checked]="verCargosNoHabilitados()"
+                            (change)="alternarCargosNoHabilitados($event.checked)">
+            Ver todo el maestro
+          </mat-slide-toggle>
+          <span class="grow"></span>
+          <button mat-flat-button class="btn-managerial" (click)="nuevoCargo()">
+            <mat-icon>add</mat-icon><span>Nuevo cargo</span>
+          </button>
+        </div>
+
+        @if (cargosSinArl()) {
+          <div class="aviso aviso-warn">
+            <mat-icon>warning</mat-icon>
+            <span>
+              <strong>{{ cargosSinArl() }}</strong> cargos habilitados no tienen porcentaje
+              de ARL. Ese valor se copia al contrato como snapshot, así que una vacante
+              creada con ellos arrastraría <strong>0 %</strong> hasta nómina. Asígnaselo
+              antes de usarlos en producción.
+            </span>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="cargos()" [columnDefinitions]="colCargos"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Cargos"
+          storageKey="param-vacantes-cargos">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarCargo(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.habilitado_vacantes"
+                                (change)="toggleCargo(row)" [matTooltip]="row.habilitado_vacantes ? 'Excluir de vacantes' : 'Habilitar para vacantes'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

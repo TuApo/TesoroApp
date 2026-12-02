@@ -1,0 +1,704 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>payments</mat-icon> Operación · Tesorería</div>
+      <h1>Pagos masivos</h1>
+      <p>Dispersión de nómina y lotes de pago: quien arma el lote no lo aprueba, el archivo del banco sale del lote aprobado
+        y la respuesta del banco contabiliza un comprobante CE con lo pagado.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/tesoreria"><mat-icon>account_balance</mat-icon> Tesorería y bancos</a>
+      <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/lotes-banco"><mat-icon>outbox</mat-icon> Lotes en el banco</a>
+      <button type="button" class="fin-btn" (click)="abrirLibre()"><mat-icon>storefront</mat-icon> Pago a proveedores</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirAsistente()"><mat-icon>badge</mat-icon> Dispersar nómina</button>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="pm-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ── KPI (también filtran) ──────────────────────────────────────── -->
+  @let k = kpis();
+  <section class="pm-kpis" aria-label="Resumen de pagos">
+    <button type="button" class="fin-card pm-kpi pm-kpi--warn" [class.activo]="filtroEstado() === 'EN_APROBACION'" (click)="filtroEstado.set(filtroEstado() === 'EN_APROBACION' ? '' : 'EN_APROBACION')">
+      <span class="pm-kpi__t"><mat-icon>how_to_reg</mat-icon> Por aprobar</span>
+      <b>{{ k.porAprobar }}</b>
+      <span class="pm-kpi__p">@if (k.porAprobar) { {{ k.puedo }} {{ k.puedo === 1 ? 'la puede' : 'las puede' }} aprobar usted · {{ compacto(k.totalPorAprobar) }} } @else { nada pendiente }</span>
+    </button>
+    <button type="button" class="fin-card pm-kpi pm-kpi--info" [class.activo]="filtroEstado() === 'APROBADO'" (click)="filtroEstado.set(filtroEstado() === 'APROBADO' ? '' : 'APROBADO')">
+      <span class="pm-kpi__t"><mat-icon>outbox</mat-icon> Por enviar</span>
+      <b>{{ k.porEnviar }}</b>
+      <span class="pm-kpi__p">{{ k.porEnviar ? 'aprobados, sin enviar · ' + compacto(k.totalPorEnviar) : 'ninguno' }}</span>
+    </button>
+    <button type="button" class="fin-card pm-kpi pm-kpi--violeta" [class.activo]="filtroEstado() === 'ENVIADO'" (click)="filtroEstado.set(filtroEstado() === 'ENVIADO' ? '' : 'ENVIADO')">
+      <span class="pm-kpi__t"><mat-icon>hourglass_top</mat-icon> Esperando al banco</span>
+      <b>{{ k.enviados }}</b>
+      <span class="pm-kpi__p">{{ k.enviados ? 'enviados sin respuesta · ' + compacto(k.totalEnviados) : 'ninguno' }}</span>
+    </button>
+    <div class="fin-card pm-kpi pm-kpi--ok">
+      <span class="pm-kpi__t"><mat-icon>task_alt</mat-icon> Pagado en {{ ctx.etiquetaPeriodo() }}</span>
+      <b class="fin-cifra" [matTooltip]="pesos(k.pagadoMes, { decimales: true })">{{ compacto(k.pagadoMes) }}</b>
+      <span class="pm-kpi__p">{{ k.lotesMes }} {{ k.lotesMes === 1 ? 'lote' : 'lotes' }} con respuesta del banco</span>
+    </div>
+    <div class="fin-card pm-kpi" [class.pm-kpi--ambar]="k.excluidos > 0">
+      <span class="pm-kpi__t"><mat-icon>person_off</mat-icon> Excluidos</span>
+      <b>{{ k.excluidos }}</b>
+      <span class="pm-kpi__p">{{ k.excluidos ? 'sin cuenta o llave pagable (revisar en Terceros)' : 'todos con destino pagable' }}</span>
+    </div>
+  </section>
+
+  <!-- ── Lotes ──────────────────────────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cab pm-lotes-cab">
+      <h2><mat-icon>list_alt</mat-icon> Lotes <span class="fin-mute pm-n">{{ visibles().length }} de {{ lotes().length }}</span></h2>
+      <div class="pm-filtros">
+        <div class="pm-buscar"><mat-icon>search</mat-icon>
+          <input class="fin-input" type="search" placeholder="Número, descripción, banco" [value]="texto()" (input)="texto.set($any($event.target).value)" aria-label="Buscar lotes" /></div>
+        <select class="fin-select" [value]="filtroEstado()" (change)="filtroEstado.set($any($event.target).value)" aria-label="Estado">
+          <option value="">Todos los estados</option>
+          <option value="ABIERTOS">Abiertos (por aprobar, enviar o responder)</option>
+          @for (e of estados; track e.codigo) { <option [value]="e.codigo">{{ e.nombre }}</option> }
+        </select>
+        <select class="fin-select" [value]="filtroTipo()" (change)="filtroTipo.set($any($event.target).value)" aria-label="Tipo">
+          <option value="">Todos los tipos</option><option value="NOMINA">Nómina</option><option value="PROVEEDORES">Proveedores</option><option value="OTRO">Otro</option>
+        </select>
+      </div>
+    </div>
+    <div class="fin-tabla-envoltura pm-tabla-lotes">
+      <table class="fin-tabla">
+        <thead>
+          <tr><th>Lote</th><th>Tipo</th><th>Fecha de pago</th><th>Cuenta de origen</th><th>Aprobaciones</th><th class="fin-cifra">Pagos</th><th class="fin-cifra">Excluidos</th><th class="fin-cifra">Total</th><th>Estado</th></tr>
+        </thead>
+        <tbody>
+          @if (cargando() && !lotes().length) {
+            @for (i of [1, 2, 3]; track i) { <tr><td colspan="9"><div class="fin-esqueleto"></div></td></tr> }
+          }
+          @for (l of visibles(); track l.id) {
+            <tr class="pm-fila" [class.fin-fila--sel]="l.id === selId()" [class.pm-fila--anulada]="l.estado === 'ANULADO'" tabindex="0"
+                (click)="abrirLote(l.id)" (keydown)="teclaLote($event, l.id)" [attr.aria-selected]="l.id === selId()">
+              <td><span class="fin-mono pm-num">{{ l.numero }}</span>
+                @if (l.canal === 'BRE_B') { <span class="fin-chip fin-chip--violeta pm-chip-breb" matTooltip="Se paga a la llave Bre-B de cada beneficiario"><mat-icon>bolt</mat-icon>Bre-B</span> }
+                <span class="pm-sub">{{ l.descripcion }}</span></td>
+              <td><span class="fin-chip">{{ tipos[l.tipo] }}</span></td>
+              <td class="pm-nowrap">{{ fecha(l.fecha_pago) }}</td>
+              <td class="pm-nowrap">{{ l.banco_nombre }}<span class="pm-sub fin-mono">{{ l.cuenta_numero }}</span></td>
+              <td>
+                <span class="pm-aprob" [matTooltip]="l.aprobaciones + ' de ' + l.aprobaciones_requeridas + ' aprobaciones'">
+                  <span class="pm-aprob__barra"><i [style.width.%]="progreso(l)" [class.pm-aprob__i--ok]="l.aprobaciones >= l.aprobaciones_requeridas"></i></span>
+                  <span class="pm-aprob__n">{{ l.aprobaciones }}/{{ l.aprobaciones_requeridas }}</span>
+                </span>
+              </td>
+              <td class="fin-cifra">{{ l.ordenes }}</td>
+              <td class="fin-cifra">@if (l.excluidos > 0) { <span class="fin-chip fin-chip--warn">{{ l.excluidos }}</span> } @else { <span class="fin-mute">0</span> }</td>
+              <td class="fin-cifra"><b>{{ cifra(l.total) }}</b>@if (l.pagado > 0 && l.pagado < l.total) { <span class="pm-sub">pagado {{ compacto(l.pagado) }}</span> }</td>
+              <td><span [class]="estadoChip(l.estado)"><mat-icon>{{ estadoIcono(l.estado) }}</mat-icon>{{ estadoTextoLote(l.estado, l.canal) }}</span>
+                @if (l.estado === 'PAGADO_PARCIAL' && l.pendientes > 0) { <span class="pm-sub pm-pend">{{ l.pendientes }} sin respuesta</span> }
+                @else if (l.rechazadas > 0) { <span class="pm-sub">{{ l.rechazadas }} rechazada(s)</span> }
+                @if (l.puedo_aprobar) { <span class="pm-sub pm-puedo">puede aprobarlo usted</span> }</td>
+            </tr>
+          } @empty {
+            @if (!cargando()) {
+              <tr><td colspan="9">
+                <div class="fin-vacio">
+                  <mat-icon>payments</mat-icon>
+                  @if (lotes().length) {
+                    <h3>Nada con estos filtros</h3>
+                    <button type="button" class="fin-btn fin-btn--sm" (click)="filtroEstado.set(''); filtroTipo.set(''); texto.set('')">Limpiar filtros</button>
+                  } @else {
+                    <h3>Aún no hay lotes de pago</h3>
+                    <p>Disperse una nómina contabilizada o arme un lote de pago a proveedores.</p>
+                    <button type="button" class="fin-btn fin-btn--primario fin-btn--sm" (click)="abrirAsistente()"><mat-icon>badge</mat-icon> Dispersar nómina</button>
+                  }
+                </div>
+              </td></tr>
+            }
+          }
+        </tbody>
+        @if (visibles().length) {
+          <tfoot><tr><td colspan="5">Total ({{ visibles().length }} lotes)</td><td class="fin-cifra">{{ totalesVisibles().ordenes }}</td><td></td><td class="fin-cifra">{{ cifra(totalesVisibles().total) }}</td><td></td></tr></tfoot>
+        }
+      </table>
+    </div>
+  </section>
+
+  <!-- ── Detalle del lote ───────────────────────────────────────────── -->
+  <section class="pm-detalle" aria-live="polite" aria-label="Detalle del lote">
+    @if (errorDetalle()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div> }
+    @if (detalle(); as d) {
+      <div class="pm-detalle__contenido" [class.pm-atenuado]="cargandoDetalle() || trabajando()">
+        <!-- Cabecera + acción principal -->
+        <div class="fin-card pm-cab">
+          <div class="pm-cab__fila">
+            <div class="pm-cab__tit">
+              <h2><span class="fin-mono">{{ d.numero }}</span> <span [class]="estadoChip(d.estado)"><mat-icon>{{ estadoIcono(d.estado) }}</mat-icon>{{ estadoTextoLote(d.estado, d.canal) }}</span>
+                @if (esBreB()) { <span class="fin-chip fin-chip--violeta" matTooltip="Cada pago sale a la llave Bre-B de su beneficiario, sin archivo"><mat-icon>bolt</mat-icon>Bre-B</span> }</h2>
+              <span class="fin-mute">{{ d.descripcion }}</span>
+            </div>
+            <div class="pm-cab__acciones">
+              @switch (d.estado) {
+                @case ('EN_APROBACION') {
+                  <button finEscritura type="button" class="fin-btn fin-btn--exito" (click)="aprobar()" [disabled]="!d.puedo_aprobar || trabajando()"
+                          [matTooltip]="motivoNoAprobar() || 'Registrar mi aprobación'"><mat-icon>how_to_reg</mat-icon> Aprobar</button>
+                }
+                @case ('APROBADO') {
+                  @if (esBreB()) {
+                    <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="enviarBreB()" [disabled]="trabajando()"
+                            matTooltip="Valida el lote y envía cada pago a la llave de su beneficiario. El lote queda ENVIADO"><mat-icon>bolt</mat-icon> Enviar por Bre-B</button>
+                  } @else {
+                    <select class="fin-select pm-plantilla" [value]="plantillaSel()" (change)="plantillaSel.set($any($event.target).value)" aria-label="Plantilla del banco">
+                      @for (p of plantillasLote(); track p.codigo) {
+                        <option [value]="p.codigo" [disabled]="!plantillaUsable(p)" [selected]="p.codigo === plantillaSel()">{{ p.nombre }}{{ plantillaUsable(p) ? '' : ' — pendiente de especificación' }}</option>
+                      }
+                    </select>
+                    <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="generarArchivo()" [disabled]="!plantillaActual() || !plantillaUsable(plantillaActual()!) || trabajando()"
+                            [matTooltip]="plantillaActual() ? (razonPlantilla(plantillaActual()!) || 'El lote queda ENVIADO') : ''"><mat-icon>description</mat-icon> Generar archivo</button>
+                  }
+                }
+                @case ('ENVIADO') {
+                  @if (!esBreB()) {
+                    <button type="button" class="fin-btn" (click)="descargarArchivo()"><mat-icon>download</mat-icon> Descargar archivo</button>
+                    <button type="button" class="fin-btn fin-btn--primario" (click)="abrirRespuesta()"><mat-icon>mark_email_read</mat-icon> Registrar respuesta del banco</button>
+                  }
+                }
+                @case ('PAGADO') {
+                  @if (d.entry_id) {
+                    <button type="button" class="fin-btn" (click)="verComprobante(d.entry_id)"><mat-icon>visibility</mat-icon> Ver comprobante CE</button>
+                    <a class="fin-btn fin-btn--fantasma" [routerLink]="[rutaComprobante, d.entry_id]"><mat-icon>open_in_new</mat-icon> Abrir</a>
+                  }
+                }
+                @case ('PAGADO_PARCIAL') {
+                  @if (d.entry_id) {
+                    <button type="button" class="fin-btn" (click)="verComprobante(d.entry_id)"><mat-icon>visibility</mat-icon> Ver comprobante CE</button>
+                    <a class="fin-btn fin-btn--fantasma" [routerLink]="[rutaComprobante, d.entry_id]"><mat-icon>open_in_new</mat-icon> Abrir</a>
+                  }
+                }
+              }
+              @if (puedeActualizarBreB()) {
+                <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="actualizarBreB()" [disabled]="trabajando()"
+                        [matTooltip]="pendientesLote() + ' pago(s) sin respuesta final: pregunta al proveedor y reenvía, con la misma clave, solo lo que nunca salió'">
+                  <mat-icon>sync</mat-icon> Actualizar Bre-B</button>
+              }
+              @if (d.estado === 'PAGADO_PARCIAL' && respondible()) {
+                <button type="button" class="fin-btn fin-btn--primario" (click)="abrirRespuesta()" [matTooltip]="pendientesLote() + ' pago(s) sin respuesta: se registra otra entrega con su propio CE'">
+                  <mat-icon>mark_email_read</mat-icon> Registrar respuesta ({{ pendientesLote() }} pendientes)</button>
+              }
+              @if (complementoPosible()) {
+                <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="pagarPendientes()"
+                        matTooltip="Arma un lote nuevo de la misma liquidación con los rechazados por el banco y los excluidos que ya tengan cuenta pagable">
+                  <mat-icon>replay</mat-icon> Pagar pendientes (lote complementario)</button>
+              }
+              @if (anulable(d)) {
+                <button finEscritura type="button" class="fin-btn fin-btn--peligro" (click)="anular()" [disabled]="trabajando()"><mat-icon>block</mat-icon> Anular</button>
+              }
+              @if (d.estado !== 'EN_APROBACION') {
+                <a class="fin-btn fin-btn--fantasma" routerLink="/dashboard/contabilidad/lotes-banco" [queryParams]="{ lote: d.id }" matTooltip="Validación previa, historia y estado frente al banco"><mat-icon>outbox</mat-icon> Estado en el banco</a>
+              }
+            </div>
+          </div>
+          @if (motivoNoAprobar(); as m) {
+            <div class="fin-aviso fin-aviso--info pm-aviso"><mat-icon>info</mat-icon><span>{{ m }}</span></div>
+          }
+          <div class="pm-cab__datos">
+            <div><span>Total</span><b class="fin-cifra">{{ pesos(d.total) }}</b></div>
+            <div><span>Pagos</span><b>{{ d.ordenes }}</b></div>
+            <div><span>Fecha de pago</span><b>{{ fecha(d.fecha_pago) }}</b></div>
+            <div><span>Cuenta de origen</span><b>{{ d.banco_nombre }} <span class="fin-mono">{{ d.cuenta_numero }}</span></b>
+              @if (d.cuenta_contable) { <button type="button" class="fin-enlace fin-mono pm-cta" (click)="verCuenta(d.cuenta_contable)">{{ d.cuenta_contable }}</button> }</div>
+            <div><span>Origen</span><b>
+              @if (d.tipo === 'NOMINA' && d.origen_ref) { <a class="fin-enlace" [routerLink]="rutaNomina" [queryParams]="{ liquidacion: d.origen_ref }">Liquidación de nómina</a> }
+              @else { {{ tipos[d.tipo] }} }</b></div>
+          </div>
+        </div>
+
+        <!-- Ciclo del lote -->
+        <ol class="fin-card pm-pasos" aria-label="Ciclo del lote">
+          @for (p of pasos(); track p.titulo; let i = $index) {
+            <li class="pm-paso pm-paso--{{ p.estado }}">
+              <span class="pm-paso__punto"><mat-icon>{{ p.estado === 'hecho' ? 'check' : p.estado === 'anulado' ? 'block' : p.icono }}</mat-icon></span>
+              <span class="pm-paso__txt"><b>{{ p.titulo }}</b><span>{{ p.detalle }}</span></span>
+            </li>
+          }
+        </ol>
+
+        @if (d.archivo_nombre) {
+          <div class="fin-card pm-archivo">
+            <mat-icon>description</mat-icon>
+            <div class="pm-flex"><strong>{{ d.archivo_nombre }}</strong>
+              <span class="fin-mute fin-mono" [matTooltip]="'sha256 ' + d.archivo_sha256">sha256 {{ corto(d.archivo_sha256) }}</span></div>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(d.archivo_sha256, 'sha256')" aria-label="Copiar sha256" matTooltip="Copiar sha256"><mat-icon>content_copy</mat-icon></button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="descargarArchivo()"><mat-icon>download</mat-icon> Descargar</button>
+            @if (d.estado === 'ENVIADO') {
+              <select class="fin-select pm-plantilla pm-plantilla--sm" [value]="plantillaSel()" (change)="plantillaSel.set($any($event.target).value)" aria-label="Plantilla para regenerar">
+                @for (p of plantillasLote(); track p.codigo) { <option [value]="p.codigo" [disabled]="!plantillaUsable(p)" [selected]="p.codigo === plantillaSel()">{{ p.nombre }}</option> }
+              </select>
+              <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="generarArchivo()" [disabled]="trabajando()" matTooltip="Genera de nuevo el archivo (p. ej. con otra plantilla)"><mat-icon>refresh</mat-icon> Regenerar</button>
+            }
+          </div>
+        }
+
+        @if (entregas().length) {
+          <div class="fin-card pm-ces" aria-label="Comprobantes de egreso por entrega">
+            <div class="pm-ces__cab"><mat-icon>receipt_long</mat-icon><strong>Comprobantes de egreso</strong>
+              <span class="fin-mute">una entrega de respuesta del {{ esBreB() ? 'proveedor' : 'banco' }} = un CE{{ pendientesLote() ? ' · ' + pendientesLote() + ' pago(s) aún sin respuesta' : '' }}</span></div>
+            @for (e of entregas(); track e.id) {
+              <div class="pm-ce">
+                <span class="pm-ce__n">Entrega {{ e.n }}</span>
+                <span class="pm-flex">{{ e.pagos }} pago(s)</span>
+                <b class="fin-cifra">{{ pesos(e.valor) }}</b>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(e.id)"><mat-icon>visibility</mat-icon> Ver CE</button>
+                <a class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" [routerLink]="[rutaComprobante, e.id]" aria-label="Abrir el comprobante" matTooltip="Abrir el comprobante"><mat-icon>open_in_new</mat-icon></a>
+              </div>
+            }
+          </div>
+        }
+
+        <!-- Pestañas -->
+        <div class="pm-pestanas" role="tablist" aria-label="Contenido del lote">
+          <button type="button" role="tab" class="pm-pestana" [class.activa]="pestana() === 'pagos'" [attr.aria-selected]="pestana() === 'pagos'" (click)="pestana.set('pagos')">
+            <mat-icon>list</mat-icon> Pagos <span class="pm-pestana__n">{{ d.pagos.length }}</span></button>
+          @if (esBreB()) {
+            <button type="button" role="tab" class="pm-pestana" [class.activa]="pestana() === 'breb'" [attr.aria-selected]="pestana() === 'breb'" (click)="pestana.set('breb')">
+              <mat-icon>bolt</mat-icon> Envío Bre-B
+              @if (hayInciertas()) { <span class="pm-pestana__n pm-pestana__n--warn" matTooltip="Pagos inciertos: no se sabe si llegaron">{{ nInciertas() }}</span> }</button>
+          }
+          <button type="button" role="tab" class="pm-pestana" [class.activa]="pestana() === 'excluidos'" [attr.aria-selected]="pestana() === 'excluidos'" (click)="pestana.set('excluidos')">
+            <mat-icon>person_off</mat-icon> Excluidos <span class="pm-pestana__n" [class.pm-pestana__n--warn]="d.excluidos.length">{{ d.excluidos.length }}</span></button>
+          <button type="button" role="tab" class="pm-pestana" [class.activa]="pestana() === 'aprobaciones'" [attr.aria-selected]="pestana() === 'aprobaciones'" (click)="pestana.set('aprobaciones')">
+            <mat-icon>how_to_reg</mat-icon> Aprobaciones <span class="pm-pestana__n">{{ d.aprobaciones.length }}/{{ d.aprobaciones_requeridas }}</span></button>
+        </div>
+
+        <!-- Pagos -->
+        @if (pestana() === 'pagos') {
+          <section class="fin-card">
+            <div class="pm-pagos-barra">
+              <div class="pm-estados">
+                <button type="button" class="pm-est" [class.activo]="filtroPago() === ''" (click)="filtroPago.set(''); pagina.set(0)">
+                  <span>Todos</span><b>{{ d.pagos.length }}</b><small>{{ compacto(d.total) }}</small></button>
+                @for (e of ['PENDIENTE', 'PAGADA', 'RECHAZADA']; track e) {
+                  @let pe = porEstado($any(e));
+                  @if (pe.n) {
+                    <button type="button" class="pm-est pm-est--{{ e.toLowerCase() }}" [class.activo]="filtroPago() === e" (click)="filtroPago.set(filtroPago() === e ? '' : $any(e)); pagina.set(0)">
+                      <span>{{ pagoTexto($any(e)) }}</span><b>{{ pe.n }}</b><small>{{ compacto(pe.valor) }}</small></button>
+                  }
+                }
+              </div>
+              <div class="pm-buscar pm-buscar--pagos"><mat-icon>search</mat-icon>
+                <input class="fin-input" type="search" placeholder="Beneficiario, documento, referencia, cuenta" [value]="textoPago()" (input)="textoPago.set($any($event.target).value); pagina.set(0)" aria-label="Buscar pagos" /></div>
+            </div>
+            <div class="fin-tabla-envoltura pm-tabla-pagos">
+              <table class="fin-tabla">
+                <thead><tr><th>Referencia</th><th>Beneficiario</th><th>{{ esBreB() ? 'Llave Bre-B' : 'Banco · cuenta' }}</th><th>Pasivo</th><th class="fin-cifra">Valor</th><th>Estado</th></tr></thead>
+                <tbody>
+                  @for (p of pagosPagina(); track p.id) {
+                    <tr>
+                      <td class="fin-mono pm-nowrap">{{ p.referencia }}</td>
+                      <td>
+                        <button type="button" class="fin-enlace pm-benef" (click)="verTercero(p.party_id, p.beneficiario)">{{ p.beneficiario || '—' }}</button>
+                        <span class="pm-sub fin-mono">{{ p.documento }}</span>
+                      </td>
+                      @if (esLlave(p.cuenta_tipo)) {
+                        <td class="pm-nowrap">Llave {{ tipoLlave(p.cuenta_tipo) }}<span class="pm-sub fin-mono">{{ p.cuenta_numero }}</span></td>
+                      } @else {
+                        <td class="pm-nowrap">{{ p.banco_nombre || p.banco_codigo }}<span class="pm-sub">{{ p.cuenta_tipo === 'AHORROS' ? 'Ahorros' : p.cuenta_tipo === 'CORRIENTE' ? 'Corriente' : p.cuenta_tipo }} <span class="fin-mono" [matTooltip]="p.cuenta_numero || ''">{{ numeroCuenta(p.cuenta_numero) }}</span></span></td>
+                      }
+                      <td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(p.cuenta_debito)">{{ p.cuenta_debito }}</button></td>
+                      <td class="fin-cifra">{{ cifra(p.valor) }}</td>
+                      <td><span [class]="pagoChip(p.estado)">{{ pagoTexto(p.estado) }}</span>
+                        @if (p.estado === 'PAGADA' && p.entry_id) {
+                          <button type="button" class="fin-enlace pm-ce-link" (click)="verComprobante(p.entry_id)" matTooltip="Comprobante de egreso que registró este pago">CE {{ d.comprobantes.indexOf(p.entry_id) + 1 }}</button>
+                        }
+                        @if (p.motivo) { <span class="pm-sub pm-motivo">{{ p.motivo }}</span> }</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6"><div class="fin-vacio pm-vacio"><mat-icon>search_off</mat-icon><span>Ningún pago coincide.</span></div></td></tr>
+                  }
+                </tbody>
+                <tfoot><tr><td colspan="4">{{ pagosFiltrados().length }} pago(s){{ filtroPago() || textoPago() ? ' (filtrado)' : '' }}</td><td class="fin-cifra">{{ cifra(totalPagosFiltrados()) }}</td><td></td></tr></tfoot>
+              </table>
+            </div>
+            @if (paginas() > 1) {
+              <div class="pm-paginas">
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(-1)" [disabled]="pagina() === 0" aria-label="Página anterior"><mat-icon>chevron_left</mat-icon></button>
+                <span>Página {{ pagina() + 1 }} de {{ paginas() }}</span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="irPagina(1)" [disabled]="pagina() >= paginas() - 1" aria-label="Página siguiente"><mat-icon>chevron_right</mat-icon></button>
+              </div>
+            }
+          </section>
+        }
+
+        <!-- Excluidos -->
+        @if (pestana() === 'excluidos') {
+          <section class="fin-card">
+            @if (d.excluidos.length) {
+              <div class="fin-aviso fin-aviso--warn pm-aviso-excl"><mat-icon>person_off</mat-icon>
+                <span>{{ d.excluidos.length }} beneficiario(s) por {{ pesos(totalExcluidos()) }} no entran en este lote. Complete o apruebe (doble aprobación) su {{ esBreB() ? 'llave Bre-B' : 'cuenta bancaria' }} en el tercero;
+                  con el lote cerrado, «Pagar pendientes» arma un lote complementario con ellos y con los rechazados por el banco.</span></div>
+              <div class="fin-tabla-envoltura pm-tabla-pagos">
+                <table class="fin-tabla">
+                  <thead><tr><th>Documento</th><th>Beneficiario</th><th>Motivo</th><th class="fin-cifra">Valor</th></tr></thead>
+                  <tbody>
+                    @for (x of d.excluidos; track $index) {
+                      <tr>
+                        <td class="fin-mono">{{ x.documento || '—' }}</td>
+                        <td>
+                          @if (x.tercero_id && !x.tercero_id.startsWith('?')) {
+                            <button type="button" class="fin-enlace" (click)="verTercero(x.tercero_id, x.nombre)" matTooltip="Ver el tercero y sus cuentas bancarias">{{ x.nombre || 'Ver tercero' }}</button>
+                          } @else { {{ x.nombre || 'Sin tercero registrado' }} }
+                        </td>
+                        <td class="pm-motivo-excl">{{ x.motivo }}</td>
+                        <td class="fin-cifra">{{ x.valor === null || x.valor === undefined ? '—' : cifra(x.valor) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot><tr><td colspan="3">{{ d.excluidos.length }} excluido(s)</td><td class="fin-cifra">{{ cifra(totalExcluidos()) }}</td></tr></tfoot>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-vacio"><mat-icon>check_circle</mat-icon><span>Nadie quedó por fuera: todos los beneficiarios tienen {{ esBreB() ? 'llave Bre-B' : 'cuenta' }} pagable.</span></div>
+            }
+          </section>
+        }
+
+        <!-- Envío Bre-B -->
+        @if (pestana() === 'breb' && esBreB()) {
+          <section class="fin-card pm-breb" aria-label="Envío Bre-B">
+            <div class="fin-card__cab pm-breb__cab">
+              <h3><mat-icon>bolt</mat-icon> Envío Bre-B
+                @if (breb()?.proveedor; as prov) { <span class="fin-chip" matTooltip="Proveedor de pagos inmediatos">{{ prov }}</span> }</h3>
+              <div class="pm-breb__acc">
+                @if (puedeActualizarBreB()) {
+                  <button finEscritura type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="actualizarBreB()" [disabled]="trabajando()"><mat-icon>sync</mat-icon> Actualizar Bre-B</button>
+                }
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="consultarBreB()" [disabled]="cargandoBreB()"
+                        aria-label="Volver a leer el estado" matTooltip="Vuelve a leer el estado guardado (no le pregunta al proveedor)"><mat-icon>refresh</mat-icon></button>
+              </div>
+            </div>
+            <div class="fin-card__cuerpo pm-breb__cuerpo">
+              @if (ultimoBreBLote(); as u) {
+                <div class="pm-breb-res" [class.pm-breb-res--alerta]="u.r.inciertas || u.r.no_enviadas || u.r.detenidas.length" aria-live="polite">
+                  <div class="pm-breb-res__tit">
+                    <mat-icon>{{ u.accion === 'envio' ? 'send' : 'sync' }}</mat-icon>
+                    <b>{{ u.accion === 'envio' ? 'Resultado del envío' : 'Resultado de la actualización' }}</b>
+                    <span class="fin-mute">{{ fechaHora(u.en) }} · {{ u.r.proveedor }}</span>
+                  </div>
+                  <div class="pm-breb-res__cifras">
+                    <div class="pm-breb-res__c pm-breb-res__c--ok"><span>Resueltas</span><b>{{ u.r.resueltas }}</b><small>pagadas o rechazadas</small></div>
+                    <div class="pm-breb-res__c"><span>Pendientes</span><b>{{ u.r.pendientes }}</b><small>esperan respuesta</small></div>
+                    <div class="pm-breb-res__c" [class.pm-breb-res__c--mal]="u.r.inciertas"><span>Inciertas</span><b>{{ u.r.inciertas }}</b><small>no se sabe si llegaron</small></div>
+                    <div class="pm-breb-res__c" [class.pm-breb-res__c--mal]="u.r.no_enviadas"><span>No enviadas</span><b>{{ u.r.no_enviadas }}</b><small>no salieron</small></div>
+                  </div>
+                  @if (u.r.detenidas.length) {
+                    <div class="fin-aviso fin-aviso--warn"><mat-icon>pan_tool</mat-icon>
+                      <div class="pm-flex"><b>{{ u.r.detenidas.length }} pago(s) detenido(s)</b>
+                        <ul class="pm-breb-lista">@for (x of u.r.detenidas; track $index) { <li><b class="fin-mono">{{ x.referencia }}</b>: {{ x.motivo }}</li> }</ul></div></div>
+                  }
+                  @if (u.advertencias.length) {
+                    <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+                      <div class="pm-flex"><b>Advertencias</b>
+                        <ul class="pm-breb-lista">@for (a of u.advertencias; track $index) { <li>{{ a }}</li> }</ul></div></div>
+                  }
+                </div>
+              }
+              @if (errorBreB()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorBreB() }}</span></div> }
+              <div class="fin-aviso" [class.fin-aviso--warn]="hayInciertas()" [class.fin-aviso--info]="!hayInciertas()">
+                <mat-icon>help</mat-icon>
+                <span><b>INCIERTA</b> quiere decir que el proveedor no respondió y no se sabe si el pago llegó. Se pregunta con «Actualizar Bre-B»: primero consulta y solo
+                  reenvía, con la misma clave, lo que nunca salió. Un pago <b>nunca se paga dos veces</b>, y el lote no se anula mientras haya uno sin respuesta definitiva.</span>
+              </div>
+              @if (breb(); as b) {
+                <div class="pm-estados pm-breb__resumen" aria-label="Resumen por estado">
+                  @for (x of resumenBreB(); track x.estado) {
+                    <div class="pm-est pm-breb__est" [attr.title]="x.info.ayuda"><span>{{ x.info.nombre }}</span><b>{{ x.n }}</b></div>
+                  } @empty { <span class="fin-mute">Sin órdenes.</span> }
+                </div>
+                <div class="fin-tabla-envoltura pm-tabla-breb">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Referencia</th><th>Beneficiario</th><th>Llave</th><th class="fin-cifra">Valor</th><th>Orden</th><th>Proveedor</th><th>Motivo</th><th>Ref. externa</th><th><span class="fin-sr">Acción</span></th></tr></thead>
+                    <tbody>
+                      @for (o of b.ordenes; track o.orden_id) {
+                        @let op = estadoBreB(o.estado_operacion ?? (o.estado_orden === 'PENDIENTE' ? 'SIN_ENVIAR' : null));
+                        <tr [class.pm-breb-fila--incierta]="o.estado_operacion === 'INCIERTA'">
+                          <td class="fin-mono pm-nowrap">{{ o.referencia }}</td>
+                          <td>{{ o.beneficiario || '—' }}</td>
+                          <td class="pm-nowrap">{{ tipoLlave(o.llave_tipo) }}<span class="pm-sub fin-mono">{{ o.llave_mascara || '—' }}</span></td>
+                          <td class="fin-cifra">{{ cifra(o.valor) }}</td>
+                          <td><span [class]="pagoChip($any(o.estado_orden))">{{ pagoTexto($any(o.estado_orden)) }}</span></td>
+                          <td><span [class]="op.chip" [matTooltip]="op.ayuda">{{ op.nombre }}</span></td>
+                          <td class="pm-breb-motivo">{{ o.motivo || '—' }}</td>
+                          <td class="fin-mono pm-nowrap pm-breb-ref">{{ o.referencia_externa || '—' }}</td>
+                          <td class="pm-nowrap">
+                            @if (noSalio(o)) {
+                              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="darPorNoPagada(o)" [disabled]="trabajando()"
+                                      matTooltip="No salió al proveedor: queda rechazada y su pasivo sigue abierto para pagarla en otro lote"><mat-icon>block</mat-icon> Dar por no pagada</button>
+                            }
+                          </td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="9"><div class="fin-vacio pm-vacio"><mat-icon>bolt</mat-icon><span>El lote no tiene órdenes.</span></div></td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else if (cargandoBreB()) {
+                <div class="pm-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- Aprobaciones -->
+        @if (pestana() === 'aprobaciones') {
+          <section class="fin-card fin-card__cuerpo pm-aprobaciones">
+            <p class="fin-ayuda">Requiere <b>{{ d.aprobaciones_requeridas }}</b> aprobación(es) de personas distintas de quien preparó el lote
+              (firmantes por monto en <button type="button" class="fin-enlace fin-mono" (click)="verParametro('tesoreria.pagos.aprobaciones')">tesoreria.pagos.aprobaciones</button>; sin definir, 2).</p>
+            <ol class="pm-aprob-lista">
+              <li class="pm-aprob-item pm-aprob-item--creo"><mat-icon>post_add</mat-icon><span><b>{{ d.creado_por || '—' }}</b> preparó el lote</span><span class="fin-mute">{{ fechaHora(d.creado_en) }}</span></li>
+              @for (a of d.aprobaciones; track a.ref; let i = $index) {
+                <li class="pm-aprob-item"><mat-icon>how_to_reg</mat-icon><span><b>{{ a.nombre || 'Usuario' }}</b> aprobó ({{ i + 1 }}/{{ d.aprobaciones_requeridas }})
+                  <span class="fin-mono fin-mute pm-ref">{{ corto(a.ref, 4) }}</span></span><span class="fin-mute">{{ fechaHora(a.en) }}</span></li>
+              }
+              @for (f of faltantesAprob(); track $index) {
+                <li class="pm-aprob-item pm-aprob-item--falta"><mat-icon>hourglass_empty</mat-icon><span>Falta una aprobación de otra persona</span></li>
+              }
+            </ol>
+          </section>
+        }
+      </div>
+    } @else if (cargandoDetalle()) {
+      <div class="fin-card pm-esq"><div class="fin-esqueleto" style="width: 40%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+    }
+  </section>
+
+  <!-- ══ Asistente: dispersar nómina ═════════════════════════════════ -->
+  @if (asistente(); as a) {
+    <div class="pm-velo" (click)="cerrarAsistente()"></div>
+    <section class="pm-dlg" role="dialog" aria-modal="true" aria-labelledby="pm-asis-tit" (keydown.escape)="cerrarAsistente()">
+      <div class="pm-dlg__cab">
+        <h2 id="pm-asis-tit"><mat-icon>badge</mat-icon> Dispersar nómina · paso {{ a.paso }} de 2</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarAsistente()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="pm-dlg__cuerpo">
+        @if (a.paso === 1) {
+          <h3 class="pm-dlg__sub">1. Liquidación contabilizada</h3>
+          <div class="pm-liqs" role="radiogroup" aria-label="Liquidación">
+            @for (l of liquidaciones(); track l.id) {
+              @let ep = pagoLiquidacion(l.id);
+              <button type="button" class="pm-liq" role="radio" [attr.aria-checked]="a.runPk === l.id" [class.activa]="a.runPk === l.id" [disabled]="!liquidacionElegible(l)" (click)="elegirLiquidacion(l)">
+                <span class="pm-liq__fila"><strong class="fin-mono">{{ l.run_id }}</strong>
+                  @if (l.estado !== 'CONTABILIZADA') { <span class="fin-chip fin-chip--warn">{{ l.estado === 'CON_PENDIENTES' ? 'Liquidación con pendientes' : l.estado.toLowerCase() }}</span> }
+                  @else {
+                    @switch (ep.situacion) {
+                      @case ('EN_CURSO') { <span class="fin-chip fin-chip--info">Lote {{ ep.lote?.numero }} en curso</span> }
+                      @case ('PENDIENTES') { <span class="fin-chip fin-chip--warn">Con pagos pendientes ({{ ep.porPagar }}) · complementario</span> }
+                      @case ('PAGADA') { <span class="fin-chip">Pagada ({{ ep.lote?.numero }})</span> }
+                      @default { <span class="fin-chip fin-chip--ok">Contabilizada · sin lote</span> }
+                    }
+                  }</span>
+                <span class="pm-liq__fila fin-mute"><span>{{ fecha(l.period_start) }} – {{ fecha(l.period_end) }} · {{ l.empleados }} trabajadores</span><b class="fin-cifra">{{ compacto(netoLiquidacion(l)) }}</b></span>
+              </button>
+            } @empty { <div class="fin-mute">Cargando liquidaciones…</div> }
+          </div>
+          <div class="pm-dlg__rejilla">
+            <label class="fin-campo pm-campo-ancho"><span>Cuenta bancaria de la empresa</span>
+              <select class="fin-select" [value]="a.cuentaId" (change)="cambiarAsistente({ cuentaId: $any($event.target).value })">
+                @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === a.cuentaId">{{ cuentaTexto(c) }}</option> }
+                @if (!cuentas().length) { <option value="">No hay cuentas bancarias activas</option> }
+              </select></label>
+            <label class="fin-campo"><span>Fecha de pago</span>
+              <input class="fin-input" type="date" [value]="a.fecha" (change)="cambiarAsistente({ fecha: $any($event.target).value })" /></label>
+          </div>
+          <div class="fin-campo"><span id="pm-asis-canal">Canal de pago</span>
+            <div class="pm-canal" role="radiogroup" aria-labelledby="pm-asis-canal">
+              @for (c of canales; track c.codigo) {
+                <button type="button" role="radio" class="pm-canal__op" [class.activo]="a.canal === c.codigo" [attr.aria-checked]="a.canal === c.codigo"
+                        (click)="cambiarAsistente({ canal: c.codigo })"><mat-icon>{{ c.icono }}</mat-icon> {{ c.nombre }}</button>
+              }
+            </div>
+            <p class="fin-ayuda pm-canal__ayuda">Con <b>Bre-B</b> cada trabajador se paga a su <b>llave activa</b> y doble aprobada; quien no la tenga queda excluido (pestaña «Excluidos»).
+              Con archivo o API, a su cuenta bancaria.</p>
+          </div>
+          <button type="button" class="fin-enlace pm-avanzado" (click)="cambiarAsistente({ avanzado: !a.avanzado })"><mat-icon>{{ a.avanzado ? 'expand_less' : 'expand_more' }}</mat-icon> Avanzado</button>
+          @if (a.avanzado) {
+            <div class="fin-campo pm-neto"><span>Cuenta del neto a pagar (pasivo que se cancela)</span>
+              <app-fin-selector-cuenta [codigo]="a.cuentaNeto" (codigoChange)="cambiarAsistente({ cuentaNeto: $event })" placeholder="250505" />
+              <span class="fin-ayuda">Por defecto 250505 (salarios por pagar): la misma que acredita la contabilización de la nómina.</span></div>
+          }
+        } @else {
+          @let run = asistenteRun();
+          @let cta = asistenteCuenta();
+          <h3 class="pm-dlg__sub">2. Confirmar</h3>
+          <dl class="pm-resumen">
+            <div><dt>Liquidación</dt><dd><b class="fin-mono">{{ run?.run_id }}</b> · {{ fecha(run?.period_start) }} – {{ fecha(run?.period_end) }}</dd></div>
+            <div><dt>Trabajadores</dt><dd>{{ run?.empleados }}</dd></div>
+            <div><dt>{{ run && pagoLiquidacion(run.id).situacion === 'PENDIENTES' ? 'Neto total de la liquidación (el complemento es menor)' : 'Neto de la liquidación' }}</dt><dd><b>{{ pesos(run ? netoLiquidacion(run) : 0) }}</b></dd></div>
+            <div><dt>Desde</dt><dd>{{ cta ? cuentaTexto(cta) : '—' }}</dd></div>
+            <div><dt>Fecha de pago</dt><dd>{{ fecha(a.fecha) }}</dd></div>
+            <div><dt>Pasivo que se cancela</dt><dd class="fin-mono">{{ a.cuentaNeto || '250505' }}</dd></div>
+            <div><dt>Canal de pago</dt><dd>{{ canalTexto(a.canal) }}</dd></div>
+          </dl>
+          @if (run && pagoLiquidacion(run.id).situacion === 'PENDIENTES') {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>replay</mat-icon>
+              <span><b>Lote complementario</b> de {{ run.run_id }}: solo entran los trabajadores que aún no tienen pago pagado o pendiente
+                (rechazados por el banco y excluidos que ya registraron cuenta). El valor exacto sale al crearlo.</span></div>
+          }
+          <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon>
+            <span>Se paga el neto (devengado − deducciones) de cada trabajador a su {{ a.canal === 'BRE_B' ? 'llave Bre-B' : 'cuenta' }} <b>activa y doble aprobada</b>. Quien no la tenga queda como
+              <b>excluido</b> con el motivo. El lote queda <b>en aprobación</b>: lo aprueban personas distintas de usted
+              (<button type="button" class="fin-enlace fin-mono" (click)="verParametro('tesoreria.pagos.aprobaciones')">tesoreria.pagos.aprobaciones</button>).</span></div>
+        }
+      </div>
+      <div class="pm-dlg__pie">
+        @if (a.paso === 1) {
+          <span class="fin-ayuda pm-flex">{{ !a.runPk ? 'Elija una liquidación contabilizada sin lote.' : !a.cuentaId ? 'Elija la cuenta bancaria.' : '' }}</span>
+          <button type="button" class="fin-btn" (click)="cerrarAsistente()">Cancelar</button>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="cambiarAsistente({ paso: 2 })" [disabled]="!a.runPk || !a.cuentaId">Siguiente <mat-icon>arrow_forward</mat-icon></button>
+        } @else {
+          <button type="button" class="fin-btn" (click)="cambiarAsistente({ paso: 1 })"><mat-icon>arrow_back</mat-icon> Atrás</button>
+          <span class="pm-flex"></span>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="crearLoteNomina()" [disabled]="creando()"><mat-icon>{{ creando() ? 'hourglass_top' : 'payments' }}</mat-icon> Crear lote</button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ══ Lote libre: pago a proveedores ══════════════════════════════ -->
+  @if (libre(); as l) {
+    <div class="pm-velo" (click)="libre.set(null)"></div>
+    <section class="pm-dlg pm-dlg--ancho" role="dialog" aria-modal="true" aria-labelledby="pm-libre-tit" (keydown.escape)="libre.set(null)">
+      <div class="pm-dlg__cab">
+        <h2 id="pm-libre-tit"><mat-icon>storefront</mat-icon> Lote de pago a proveedores</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="libre.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="pm-dlg__cuerpo">
+        <div class="pm-dlg__rejilla pm-dlg__rejilla--4">
+          <label class="fin-campo"><span>Tipo</span>
+            <select class="fin-select" [value]="l.tipo" (change)="cambiarLibre({ tipo: $any($event.target).value })">
+              <option value="PROVEEDORES" [selected]="l.tipo === 'PROVEEDORES'">Proveedores</option><option value="OTRO" [selected]="l.tipo === 'OTRO'">Otro</option></select></label>
+          <label class="fin-campo pm-campo-ancho"><span>Descripción</span>
+            <input class="fin-input" type="text" [value]="l.descripcion" (input)="cambiarLibre({ descripcion: $any($event.target).value })" placeholder="Pago proveedores 2.ª semana de octubre" /></label>
+          <label class="fin-campo"><span>Fecha de pago</span>
+            <input class="fin-input" type="date" [value]="l.fecha" (change)="cambiarLibre({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo pm-campo-todo"><span>Cuenta bancaria de la empresa</span>
+            <select class="fin-select" [value]="l.cuentaId" (change)="cambiarLibre({ cuentaId: $any($event.target).value })">
+              @for (c of cuentas(); track c.id) { <option [value]="c.id" [selected]="c.id === l.cuentaId">{{ cuentaTexto(c) }}</option> }
+            </select></label>
+          <div class="fin-campo pm-campo-todo"><span id="pm-libre-canal">Canal de pago</span>
+            <div class="pm-canal" role="radiogroup" aria-labelledby="pm-libre-canal">
+              @for (c of canales; track c.codigo) {
+                <button type="button" role="radio" class="pm-canal__op" [class.activo]="l.canal === c.codigo" [attr.aria-checked]="l.canal === c.codigo"
+                        (click)="cambiarLibre({ canal: c.codigo })"><mat-icon>{{ c.icono }}</mat-icon> {{ c.nombre }}</button>
+              }
+            </div>
+            <p class="fin-ayuda pm-canal__ayuda">Con <b>Bre-B</b> cada beneficiario se paga a su <b>llave activa</b> y doble aprobada; quien no la tenga queda excluido (pestaña «Excluidos»).
+              Con archivo o API, a su cuenta bancaria.</p>
+          </div>
+        </div>
+        <div class="pm-ordenes">
+          @for (o of l.ordenes; track $index; let i = $index) {
+            <fieldset class="pm-orden">
+              <legend>Pago {{ i + 1 }}</legend>
+              <div class="fin-campo pm-orden__tercero"><span>Beneficiario</span>
+                <app-fin-selector-tercero [terceroId]="o.terceroId" (terceroIdChange)="cambiarOrden(i, { terceroId: $event })" [etiqueta]="o.etiqueta" placeholder="NIT o nombre" /></div>
+              <label class="fin-campo"><span>Valor</span>
+                <input class="fin-input fin-input--num" type="text" inputmode="decimal" [value]="o.valor" (input)="cambiarOrden(i, { valor: $any($event.target).value })" placeholder="0" /></label>
+              <div class="fin-campo"><span>Pasivo que cancela</span>
+                <app-fin-selector-cuenta [codigo]="o.cuenta" (codigoChange)="cambiarOrden(i, { cuenta: $event })" placeholder="220505" /></div>
+              <label class="fin-campo"><span>Factura / documento</span>
+                <input class="fin-input" type="text" [value]="o.documento" (input)="cambiarOrden(i, { documento: $any($event.target).value })" placeholder="FE-123" /></label>
+              <label class="fin-campo pm-orden__concepto"><span>Concepto</span>
+                <input class="fin-input" type="text" [value]="o.concepto" (input)="cambiarOrden(i, { concepto: $any($event.target).value })" placeholder="Pago factura de compra" /></label>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono pm-orden__quitar" (click)="quitarOrden(i)" [disabled]="l.ordenes.length === 1" aria-label="Quitar este pago"><mat-icon>delete</mat-icon></button>
+            </fieldset>
+          }
+          <button type="button" class="fin-btn fin-btn--sm" (click)="agregarOrden()"><mat-icon>add</mat-icon> Agregar pago</button>
+        </div>
+        <p class="fin-ayuda">Se pagan solo los terceros con {{ l.canal === 'BRE_B' ? 'llave Bre-B' : 'cuenta bancaria' }} <b>activa y doble aprobada</b>; los demás quedan excluidos con el motivo.
+          Para pagar las facturas de compra causadas use el pasivo con que se causaron (p. ej. 220505).</p>
+      </div>
+      <div class="pm-dlg__pie">
+        @if (faltantesLibre().length) { <span class="fin-ayuda pm-flex">Falta: {{ faltantesLibre().slice(0, 4).join(', ') }}{{ faltantesLibre().length > 4 ? '…' : '' }}</span> }
+        @else { <span class="pm-flex pm-total-libre">{{ l.ordenes.length }} pago(s) · <b class="fin-cifra">{{ pesos(totalLibre()) }}</b></span> }
+        <button type="button" class="fin-btn" (click)="libre.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="crearLoteLibre()" [disabled]="!!faltantesLibre().length || creando()"><mat-icon>payments</mat-icon> Crear lote</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Respuesta del banco ═════════════════════════════════════════ -->
+  @if (respuesta()) {
+  @if (detalle(); as d) {
+    @let r = resumenRespuestaDlg()!;
+    <div class="pm-velo" (click)="cerrarRespuesta()"></div>
+    <section class="pm-dlg pm-dlg--ancho" role="dialog" aria-modal="true" aria-labelledby="pm-resp-tit" (keydown.escape)="cerrarRespuesta()">
+      <div class="pm-dlg__cab">
+        <h2 id="pm-resp-tit"><mat-icon>mark_email_read</mat-icon> Respuesta del banco · {{ d.numero }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarRespuesta()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="pm-dlg__cuerpo">
+        <p class="fin-ayuda">Marque lo que el banco <b>pagó</b> o <b>rechazó</b> (con su motivo), o pegue las referencias. Lo que no marque se toma como pagado si deja activa
+          «el resto se pagó»; si la desactiva, queda <b>sin respuesta</b> y lo registra en otra entrega (cada entrega con pagos contabiliza su propio CE).</p>
+        <div class="pm-pegar">
+          <textarea class="fin-textarea fin-mono" rows="2" [value]="pegado()" (input)="pegado.set($any($event.target).value)"
+                    placeholder="2026-9B2C04-00012;Cuenta inactiva&#10;2026-9B2C04-00031;Cuenta embargada" aria-label="Referencias pegadas"></textarea>
+          <div class="pm-pegar__acc">
+            <select class="fin-select pm-pegar__modo" [value]="modoPegado()" (change)="modoPegado.set($any($event.target).value)" aria-label="Qué marcar">
+              <option value="RECHAZADA">como rechazadas</option><option value="PAGADA">como pagadas</option></select>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="aplicarPegado()" [disabled]="!pegado().trim()"><mat-icon>playlist_add_check</mat-icon> Marcar</button>
+          </div>
+        </div>
+        <div class="pm-buscar"><mat-icon>search</mat-icon>
+          <input class="fin-input" type="search" placeholder="Buscar en los {{ r.pendientes }} pendientes" [value]="textoRespuesta()" (input)="textoRespuesta.set($any($event.target).value)" aria-label="Buscar pagos pendientes" /></div>
+        <div class="fin-tabla-envoltura pm-tabla-resp">
+          <table class="fin-tabla">
+            <thead><tr><th class="pm-col-marca">Respuesta</th><th>Referencia</th><th>Beneficiario</th><th class="fin-cifra">Valor</th><th>Motivo del rechazo</th></tr></thead>
+            <tbody>
+              @for (p of pendientesRespuesta(); track p.id) {
+                @let mk = respuesta()!.get(p.referencia);
+                @let ef = efectivo(mk);
+                <tr [class.pm-rech]="ef === 'RECHAZADA'" [class.pm-pag]="mk?.estado === 'PAGADA'">
+                  <td class="pm-col-marca">
+                    <select class="fin-select pm-marca" [value]="mk?.estado ?? 'AUTO'" (change)="marcar(p.referencia, { estado: $any($event.target).value })" [attr.aria-label]="'Respuesta de ' + p.referencia">
+                      <option value="AUTO" [selected]="(mk?.estado ?? 'AUTO') === 'AUTO'">{{ restoPagado() ? 'Pagada (resto)' : 'Sin respuesta' }}</option>
+                      <option value="PAGADA" [selected]="mk?.estado === 'PAGADA'">Pagada</option>
+                      <option value="RECHAZADA" [selected]="mk?.estado === 'RECHAZADA'">Rechazada</option>
+                    </select>
+                  </td>
+                  <td class="fin-mono pm-nowrap">{{ p.referencia }}</td>
+                  <td>{{ p.beneficiario }}<span class="pm-sub fin-mono">{{ p.documento }}</span></td>
+                  <td class="fin-cifra">{{ cifra(p.valor) }}</td>
+                  <td>
+                    @if (ef === 'RECHAZADA') {
+                      <input class="fin-input pm-motivo-input" type="text" [value]="mk?.motivo ?? ''" (input)="marcar(p.referencia, { motivo: $any($event.target).value })"
+                             placeholder="Cuenta inactiva, no corresponde al titular…" [class.fin-input--error]="!mk?.motivo?.trim()" [attr.aria-label]="'Motivo del rechazo de ' + p.referencia" />
+                    } @else { <span class="fin-mute">{{ ef === 'PAGADA' ? 'pagada' : 'sin respuesta: otra entrega' }}</span> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <label class="fin-check"><input type="checkbox" [checked]="restoPagado()" (change)="restoPagado.set($any($event.target).checked)" /> El resto (no marcado) se pagó · desactívela para registrar una entrega parcial</label>
+        <div class="pm-resp-resumen">
+          <div class="pm-resp-resumen__c pm-resp-resumen__c--ok"><span>Pagadas</span><b>{{ r.pagadas }}</b><small class="fin-cifra">{{ pesos(r.valorPagado) }}</small></div>
+          <div class="pm-resp-resumen__c pm-resp-resumen__c--mal"><span>Rechazadas</span><b>{{ r.rechazadas }}</b><small class="fin-cifra">{{ pesos(r.valorRechazado) }}</small></div>
+          @if (r.quedan) { <div class="pm-resp-resumen__c"><span>Sin respuesta</span><b>{{ r.quedan }}</b><small>quedan pendientes</small></div> }
+          <div class="pm-resp-resumen__ce">
+            <mat-icon>receipt_long</mat-icon>
+            <span>Comprobante CE: débito al pasivo de cada pagado; <b>crédito a {{ d.cuenta_contable }}</b> ({{ d.banco_nombre }}) por <b class="fin-cifra">{{ pesos(r.valorPagado) }}</b>.</span>
+          </div>
+        </div>
+      </div>
+      <div class="pm-dlg__pie">
+        @if (r.sinMotivo) { <span class="fin-ayuda pm-flex pm-falta">Falta el motivo de {{ r.sinMotivo }} rechazo(s).</span> } @else { <span class="pm-flex"></span> }
+        <button type="button" class="fin-btn" (click)="cerrarRespuesta()">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="registrarRespuesta()" [disabled]="registrando() || !!r.sinMotivo || (!r.pagadas && !r.rechazadas)">
+          <mat-icon>{{ registrando() ? 'hourglass_top' : 'task_alt' }}</mat-icon> Registrar y contabilizar</button>
+      </div>
+    </section>
+  }
+  }
+</div>

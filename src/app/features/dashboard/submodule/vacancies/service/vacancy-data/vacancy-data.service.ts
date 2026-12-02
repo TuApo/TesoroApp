@@ -1,4 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { Observable, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 
 import { VacantesService } from '../vacantes/vacantes.service';
 import {
@@ -113,6 +115,32 @@ export class VacancyDataService {
   reemplazarFila(id: number | string, cambios: Partial<VacanteRow>): void {
     this._rows.update((filas) =>
       filas.map((f) => (f.id === id ? this.enrichComputed({ ...f, ...cambios }) : f)),
+    );
+  }
+
+  /**
+   * Relee UNA vacante del servidor, la normaliza igual que el listado y la deja
+   * en memoria. Devuelve `null` si no se pudo (quien llama usa la fila que tenía).
+   *
+   * El listado se carga al entrar al módulo y vive toda la jornada: editar desde
+   * esa fila abría el diálogo con lo que había cuando se cargó, sin los cambios
+   * hechos después (por otra persona, por la carga masiva o desde otra pestaña),
+   * y el guardado volvía a escribir esos datos viejos encima.
+   * El detalle no trae `conteo_estados`: se conserva el de la fila.
+   */
+  filaFresca(id: number | string): Observable<VacanteRow | null> {
+    return this.api.obtenerVacante(id).pipe(
+      map((r: any) => {
+        if (!r || r.id == null) return null;
+        const actual = this._rows().find((f) => f.id === r.id);
+        const fresca = this.enrichComputed(this.mapRow({
+          ...r,
+          conteo_estados: r.conteo_estados ?? actual?.conteo_estados ?? null,
+        }));
+        if (actual) this._rows.update((filas) => filas.map((f) => (f.id === r.id ? fresca : f)));
+        return fresca;
+      }),
+      catchError(() => of(null)),
     );
   }
 

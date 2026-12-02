@@ -1,0 +1,215 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado ef-no-imprimir">
+    <div>
+      <div class="fin-miga"><mat-icon>monitoring</mat-icon> Contabilidad · Reportes</div>
+      <h1>Estados financieros</h1>
+      <p>{{ ctx.empresa()?.nombre_corto }} · {{ corteTexto() }}. Clic en un rubro para verlo en el balance; clic en la cifra para sus movimientos.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (vista() === 'situacion') {
+        @if (cuadre(); as c) {
+        @if (c.cuadra) {
+          <span class="fin-chip fin-chip--ok ef-cuadre" matTooltip="El activo es igual al pasivo más el patrimonio y el resultado del ejercicio">
+            <mat-icon>check_circle</mat-icon> Activo = Pasivo + Patrimonio + Resultado ✓
+          </span>
+        } @else {
+          <span class="fin-chip fin-chip--danger ef-cuadre" matTooltip="Activo − (pasivo + patrimonio + resultado)">
+            <mat-icon>error</mat-icon> Descuadre {{ pesos(c.diferencia, { decimales: true }) }}
+          </span>
+        }
+        }
+      }
+      @if (!eeff()) {
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el estado"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="imprimir()" [disabled]="!lineas().length && !complementaria()" matTooltip="Imprimir o guardar como PDF (Ctrl P)">
+        <mat-icon>print</mat-icon> Imprimir
+      </button>
+      }
+    </div>
+  </div>
+
+  <!-- ── Pestañas y controles ───────────────────────────────────────── -->
+  <section class="fin-card ef-no-imprimir">
+    <div class="ef-pestanas" role="tablist" aria-label="Estado financiero">
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'situacion'" [class.activa]="vista() === 'situacion'" (click)="cambiarVista('situacion')">
+        <mat-icon>account_balance</mat-icon> Situación financiera
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'resultados'" [class.activa]="vista() === 'resultados'" (click)="cambiarVista('resultados')">
+        <mat-icon>trending_up</mat-icon> Resultados
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'flujo'" [class.activa]="vista() === 'flujo'" (click)="cambiarVista('flujo')">
+        <mat-icon>water_drop</mat-icon> Flujo de efectivo
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'patrimonio'" [class.activa]="vista() === 'patrimonio'" (click)="cambiarVista('patrimonio')">
+        <mat-icon>table_chart</mat-icon> Cambios en el patrimonio
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'indicadores'" [class.activa]="vista() === 'indicadores'" (click)="cambiarVista('indicadores')">
+        <mat-icon>speed</mat-icon> Indicadores
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'eeff-flujo'" [class.activa]="vista() === 'eeff-flujo'" (click)="cambiarVista('eeff-flujo')">
+        <mat-icon>waterfall_chart</mat-icon> Flujo parametrizado
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'eeff-patrimonio'" [class.activa]="vista() === 'eeff-patrimonio'" (click)="cambiarVista('eeff-patrimonio')">
+        <mat-icon>account_balance_wallet</mat-icon> Patrimonio parametrizado
+      </button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'notas'" [class.activa]="vista() === 'notas'" (click)="cambiarVista('notas')">
+        <mat-icon>sticky_note_2</mat-icon> Notas
+      </button>
+    </div>
+    <div class="fin-card__cuerpo fin-filtros">
+      <label class="fin-campo ef-campo">
+        <span>Año</span>
+        <select class="fin-select" (change)="anio.set(+$any($event.target).value)">
+          @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+        </select>
+      </label>
+      @if (!esCorte() && !eeff()) {
+        <label class="fin-campo ef-campo">
+          <span>Desde</span>
+          <select class="fin-select" (change)="cambiarDesde($any($event.target).value)">
+            @for (p of periodosOpc; track p.valor) { <option [value]="p.valor" [selected]="p.valor === desde()">{{ p.etiqueta }}</option> }
+          </select>
+        </label>
+      }
+      @if (!eeff()) {
+      <label class="fin-campo ef-campo">
+        <span>{{ esCorte() ? 'Corte' : 'Hasta' }}</span>
+        <select class="fin-select" (change)="cambiarHasta($any($event.target).value)">
+          @for (p of periodosOpc; track p.valor) { <option [value]="p.valor" [selected]="p.valor === hasta()">{{ p.etiqueta }}</option> }
+        </select>
+      </label>
+      }
+      @if (!complementaria() && !eeff()) {
+        <label class="fin-check ef-comparar">
+          <input type="checkbox" [checked]="comparar()" (change)="comparar.set($any($event.target).checked)" />
+          Comparar con {{ anio() - 1 }} (mismo corte)
+        </label>
+      }
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error ef-no-imprimir" role="alert">
+      <mat-icon>error</mat-icon><span class="ef-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+  @if (vista() === 'resultados' && er() && !controlEr()) {
+    <div class="fin-aviso fin-aviso--warn ef-no-imprimir">
+      <mat-icon>warning</mat-icon>
+      <span>La suma por secciones no coincide con la utilidad neta del servidor ({{ pesos(er()?.utilidad_neta ?? 0) }}). Revise la clase de las cuentas de resultado.</span>
+    </div>
+  }
+
+  <!-- ── Estado ─────────────────────────────────────────────────────── -->
+  @if (eeff(); as c) {
+    <app-fin-estados-eeff [vista]="c" [anio]="anio()" />
+  } @else {
+  <section #reporte class="fin-card ef-reporte" [class.ef-recargando]="cargando() && lineas().length">
+    <!-- Membrete: solo en la impresión -->
+    <div class="ef-solo-impresion ef-membrete">
+      <h1>{{ empresa()?.razon_social }}</h1>
+      <p>NIT {{ nit(empresa()?.nit ?? '', empresa()?.dv) }}</p>
+      <p class="ef-membrete__titulo">{{ titulo() }}</p>
+      <p>{{ corteTexto() }}{{ comparar() ? ' · comparativo con ' + (anio() - 1) : '' }}</p>
+      <p>Cifras en pesos colombianos · Marco {{ empresa()?.marco_niif }}</p>
+    </div>
+
+    <div class="fin-card__cab ef-no-imprimir">
+      <h2><mat-icon>{{ vista() === 'situacion' ? 'account_balance' : vista() === 'resultados' ? 'trending_up' : vista() === 'flujo' ? 'water_drop' : vista() === 'patrimonio' ? 'table_chart' : 'speed' }}</mat-icon> {{ titulo() }}</h2>
+      <span class="fin-mute ef-corte">{{ corteTexto() }}</span>
+    </div>
+
+    @if (complementaria(); as c) {
+      <app-fin-estados-complementarios [vista]="c" [anio]="anio()" [desde]="desde()" [hasta]="hasta()" [recarga]="recargaComplementaria()" />
+    } @else if (cargando() && !lineas().length) {
+      <div class="ef-esqueleto">
+        @for (i of [1, 2, 3, 4, 5, 6, 7, 8, 9]; track i) { <div class="fin-esqueleto" [style.width.%]="i % 4 === 0 ? 45 : 100"></div> }
+      </div>
+    } @else if (vacio()) {
+      <div class="fin-vacio">
+        <mat-icon>insert_chart_outlined</mat-icon>
+        <h3>Sin saldos para este corte</h3>
+        <p>No hay comprobantes contabilizados que afecten {{ vista() === 'situacion' ? 'el activo, el pasivo o el patrimonio' : 'ingresos, costos o gastos' }} en {{ corteTexto().toLowerCase() }}.</p>
+      </div>
+    } @else if (lineas().length) {
+      <div class="fin-tabla-envoltura ef-envoltura">
+        <table class="fin-tabla ef-tabla" [class.ef-tabla--comparativo]="comparar()">
+          <thead>
+            <tr>
+              <th class="ef-col-cod">Código</th>
+              <th>Concepto</th>
+              <th class="fin-cifra">{{ colActual() }}</th>
+              <th class="fin-cifra ef-col-pct" [matTooltip]="vista() === 'situacion' ? 'Sobre el total del activo' : 'Sobre los ingresos ordinarios'">%</th>
+              @if (comparar()) {
+                <th class="fin-cifra">{{ colAnterior() }}</th>
+                <th class="fin-cifra ef-col-pct">%</th>
+                <th class="fin-cifra ef-col-var">Variación</th>
+                <th class="fin-cifra ef-col-pct">Var. %</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of lineas(); track $index) {
+              <tr [class]="'ef-l ef-l--' + l.tipo">
+                @if (l.tipo === 'seccion' || l.tipo === 'subseccion') {
+                  <td class="ef-col-cod"></td>
+                  <td [attr.colspan]="comparar() ? 7 : 3" class="ef-etq">{{ l.etiqueta }}</td>
+                } @else {
+                  <td class="ef-col-cod"><span class="ef-cod fin-mono">{{ l.grupo ?? '' }}</span></td>
+                  <td class="ef-etq">
+                    @if (l.grupo || l.accion) {
+                      <button type="button" class="fin-enlace ef-rubro" (click)="verEnBalance(l)"
+                              [matTooltip]="l.accion ? 'Ver el estado de resultados' : 'Ver el grupo ' + l.grupo + ' en el balance de prueba (subcuentas)'">{{ l.etiqueta }}</button>
+                    } @else {
+                      {{ l.etiqueta }}
+                    }
+                  </td>
+                  <td class="fin-cifra">
+                    @if ((l.grupo || l.accion) && l.actual !== null) {
+                      <button type="button" class="fin-drill ef-drill" [class.fin-neg]="l.actual < 0" (click)="verMovimientos(l)"
+                              [matTooltip]="l.accion ? 'Ver el estado de resultados' : 'Movimientos del grupo ' + l.grupo">{{ cifra(l.actual) }}</button>
+                    } @else {
+                      <span [class.fin-neg]="(l.actual ?? 0) < 0">{{ cifra(l.actual) }}</span>
+                    }
+                  </td>
+                  <td class="fin-cifra fin-mute ef-col-pct">{{ vertical(l.actual, base().actual) }}</td>
+                  @if (comparar()) {
+                    <td class="fin-cifra">
+                      @if (l.grupo && l.anterior !== null && l.anterior !== 0) {
+                        <button type="button" class="fin-drill ef-drill" [class.fin-neg]="l.anterior < 0" (click)="verMovimientos(l, true)">{{ cifra(l.anterior) }}</button>
+                      } @else {
+                        <span [class.fin-neg]="(l.anterior ?? 0) < 0" [class.fin-mute]="l.anterior === null">{{ l.anterior === null ? '—' : cifra(l.anterior) }}</span>
+                      }
+                    </td>
+                    <td class="fin-cifra fin-mute ef-col-pct">{{ vertical(l.anterior, base().anterior) }}</td>
+                    <td class="fin-cifra ef-col-var" [class.fin-neg]="(variacionAbs(l) ?? 0) < 0">{{ variacionAbs(l) === null ? '' : cifra(variacionAbs(l)) }}</td>
+                    <td class="fin-cifra ef-col-pct fin-mute">{{ variacionPct(l) }}</td>
+                  }
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="ef-nota-impresion fin-mute">
+        @if (vista() === 'situacion') {
+          Rubros por grupo del plan de cuentas (2 dígitos). El resultado del ejercicio se presenta dentro del patrimonio hasta el cierre anual.
+        } @else {
+          Estado de resultados por naturaleza. Análisis vertical sobre los ingresos ordinarios.
+        }
+        @if (comparar() && vista() === 'situacion' && !esfAnterior()) { Sin datos del comparativo {{ anio() - 1 }}. }
+        @if (comparar() && vista() === 'resultados' && !erAnterior()) { Sin datos del comparativo {{ anio() - 1 }}. }
+      </p>
+      <div class="ef-solo-impresion ef-pie-impresion">
+        <div>Representante legal</div>
+        <div>Contador público<br />T.P.</div>
+        <div>Revisor fiscal<br />T.P.</div>
+      </div>
+      <p class="ef-solo-impresion ef-nota-impresion">Generado en Contabilidad el {{ hoy }}.</p>
+    }
+  </section>
+  }
+</div>

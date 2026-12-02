@@ -1,0 +1,177 @@
+<div class="pagina">
+  <!-- Barra propia: el link vive fuera del panel, como el formulario de vacantes. -->
+  <header class="barra">
+    <img class="barra-logo" src="logos/logo_alianza.svg" alt="" width="32" height="30" />
+    <div class="barra-marca">
+      <b>Tu Apo</b>
+      <span>Contratación</span>
+    </div>
+    <a class="barra-link" routerLink="/dashboard">Ir a TesoroApp</a>
+  </header>
+
+  <main class="esc">
+    <section class="hero">
+      <!-- Ícono del módulo en SVG (la fuente de íconos de la app no trae "document_scanner"). -->
+      <div class="hero-icono" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 15V9a3 3 0 0 1 3-3h6M33 6h6a3 3 0 0 1 3 3v6M42 33v6a3 3 0 0 1-3 3h-6M15 42H9a3 3 0 0 1-3-3v-6" />
+          <rect x="12" y="15" width="24" height="18" rx="2.5" stroke-width="2.6" />
+          <circle cx="18.5" cy="22.5" r="2.6" stroke-width="2.2" />
+          <path d="M14.8 29.2c.9-1.9 2.2-2.8 3.7-2.8s2.8.9 3.7 2.8M25.5 21h7M25.5 25h7M25.5 29h4.5" stroke-width="2.2" />
+        </svg>
+      </div>
+      <div class="hero-texto">
+        <h1>Escáner de documento</h1>
+        <p>{{ descripcion() }}</p>
+      </div>
+    </section>
+
+    <div class="pestanas" role="tablist" aria-label="Qué va a capturar">
+      <button type="button" role="tab" id="tab-cedula" aria-controls="panel-cedula"
+              [attr.aria-selected]="pestana() === 'cedula'" (click)="pestana.set('cedula')">
+        <mat-icon aria-hidden="true">badge</mat-icon> Cédula
+      </button>
+      <button type="button" role="tab" id="tab-foto" aria-controls="panel-foto"
+              [attr.aria-selected]="pestana() === 'foto'" (click)="pestana.set('foto')">
+        <mat-icon aria-hidden="true">account_box</mat-icon> Foto de perfil
+      </button>
+    </div>
+
+    @if (pestana() === 'cedula') {
+      <div class="pestana-cuerpo" role="tabpanel" id="panel-cedula" aria-labelledby="tab-cedula">
+      @if (error()) { <p class="aviso error" role="alert">{{ error() }}</p> }
+
+      @switch (estado()) {
+        @case ('inicio') {
+          <button type="button" class="btn btn-sigue grande" (click)="escanear()">
+            <mat-icon aria-hidden="true">photo_camera</mat-icon> Escanear documento
+          </button>
+          <ol class="pasos">
+            <li><span class="num" aria-hidden="true">1</span><p>Ponga la cédula sobre una mesa, con buena luz.</p></li>
+            <li><span class="num" aria-hidden="true">2</span><p>Tome el <b>frente</b> y luego el <b>reverso</b>. El botón se activa cuando el documento encaja en el recuadro.</p></li>
+            <li><span class="num" aria-hidden="true">3</span><p>Revise el número y el nombre que leyó la IA y confirme antes de cargar.</p></li>
+          </ol>
+        }
+
+        @case ('leyendo') {
+          <section class="tarjeta cargando" aria-live="polite">
+            <span class="giro" aria-hidden="true"></span>
+            <p>Leyendo el documento…<br /><span class="sutil">Unos segundos.</span></p>
+          </section>
+        }
+
+        @case ('subiendo') {
+          <section class="tarjeta cargando" aria-live="polite">
+            <span class="giro" aria-hidden="true"></span>
+            <p>{{ etiquetaPaso() }}</p>
+          </section>
+        }
+
+        @case ('listo') {
+          <section class="tarjeta ok">
+            <mat-icon aria-hidden="true">check_circle</mat-icon>
+            <h2>Documento cargado</h2>
+            <p class="nombre">{{ nombreInscrito() }}</p>
+            <p class="sutil">Documento {{ persona()?.numero_documento }} · frente y reverso en la hoja carta al 150 %.</p>
+          </section>
+          <button type="button" class="btn btn-sigue grande" (click)="escanear()">
+            <mat-icon aria-hidden="true">photo_camera</mat-icon> Escanear otro documento
+          </button>
+        }
+
+        @case ('resultado') {
+          <div class="fotos">
+            @if (vistaFrente()) { <figure><img [src]="vistaFrente()" alt="Frente escaneado" /><figcaption>Frente</figcaption></figure> }
+            @if (vistaReverso()) { <figure><img [src]="vistaReverso()" alt="Reverso escaneado" /><figcaption>Reverso</figcaption></figure> }
+          </div>
+
+          @if (motivos().length) {
+            <section class="tarjeta mal" role="alert">
+              <h2>El documento no sirve así</h2>
+              <ul>@for (m of motivos(); track m) { <li>{{ m }}</li> }</ul>
+              <button type="button" class="btn btn-sigue" (click)="escanear()">Volver a escanear</button>
+            </section>
+          } @else {
+            <section class="tarjeta">
+              <h2>Lo que leyó la IA</h2>
+              <dl class="datos">
+                <div><dt>Nombres</dt><dd>{{ lectura()?.nombres || 'No se leyó' }}</dd></div>
+                <div><dt>Apellidos</dt><dd>{{ lectura()?.apellidos || 'No se leyó' }}</dd></div>
+              </dl>
+              <label class="campo">
+                <span>Número de documento</span>
+                <input type="text" inputmode="numeric" autocomplete="off" [(ngModel)]="numero"
+                       (keyup.enter)="buscar()" aria-describedby="ayuda-num" />
+              </label>
+              <p id="ayuda-num" class="sutil">
+                @if (lectura()?.numeros_distintos) {
+                  <b class="alerta">El número del frente y el de atrás no coinciden: verifíquelo con la cédula.</b>
+                } @else { Si no es el de la cédula, corríjalo antes de buscar. }
+              </p>
+              <button type="button" class="btn btn-atras" (click)="buscar()" [disabled]="buscando() || !numero">
+                {{ buscando() ? 'Buscando…' : 'Buscar persona' }}
+              </button>
+            </section>
+
+            @if (buscado() && !buscando()) {
+              @if (persona()) {
+                <section class="tarjeta">
+                  <h2>Verifique los datos antes de cargar</h2>
+                  <p class="sutil">Compare lo que leyó la IA con la persona inscrita y con la cédula física: la IA puede equivocarse.</p>
+
+                  <div class="comparar" role="table" aria-label="Datos de la cédula frente a la persona inscrita">
+                    <div class="cmp-cab" role="row">
+                      <span role="columnheader">Dato</span>
+                      <span role="columnheader">En la cédula</span>
+                      <span role="columnheader">Inscrito</span>
+                      <span role="columnheader"><span class="sr">Coincide</span></span>
+                    </div>
+                    @for (f of filas(); track f.campo) {
+                      <div class="cmp-fila" role="row" [class.no]="f.coincide === false" [class.si]="f.coincide === true">
+                        <span class="cmp-campo" role="rowheader">{{ f.campo }}</span>
+                        <span class="cmp-valor" role="cell"><small>En la cédula</small>{{ f.leido || '—' }}</span>
+                        <span class="cmp-valor" role="cell"><small>Inscrito</small>{{ f.inscrito || '—' }}</span>
+                        <span class="cmp-marca" role="cell">
+                          @if (f.coincide === true) { <mat-icon aria-label="Coincide" class="si">check_circle</mat-icon> }
+                          @else if (f.coincide === false) { <mat-icon aria-label="No coincide" class="no">cancel</mat-icon> }
+                          @else { <mat-icon aria-label="Sin dato" class="nd">help</mat-icon> }
+                        </span>
+                      </div>
+                    }
+                  </div>
+
+                  @if (algoNoCoincide()) {
+                    <p class="aviso alerta"><mat-icon aria-hidden="true">warning</mat-icon> Hay datos que NO coinciden: verifique que sea la misma persona.</p>
+                  }
+                  @if (tieneDocumento() === true) {
+                    <p class="aviso">Ya tiene documento de identidad cargado: se reemplazará.</p>
+                  } @else if (tieneDocumento() === false) {
+                    <p class="aviso">Sin documento de identidad cargado.</p>
+                  }
+                  <label class="verifico">
+                    <input type="checkbox" [ngModel]="verificado()" (ngModelChange)="verificado.set($event)" />
+                    <span>Verifiqué en la cédula física que el nombre y el número son correctos.</span>
+                  </label>
+                  <button type="button" class="btn btn-sigue" (click)="enlazar()" [disabled]="!verificado()">
+                    {{ tieneDocumento() ? 'Reemplazar documento' : 'Cargar documento' }}
+                  </button>
+                </section>
+              } @else {
+                <section class="tarjeta mal">
+                  <h2>No hay nadie inscrito con el documento {{ buscado() }}</h2>
+                  <p class="sutil">Verifique el número. La persona debe estar inscrita (formulario o Contratación) para enlazarle el documento.</p>
+                </section>
+              }
+            }
+          }
+
+          <button type="button" class="btn btn-atras" (click)="reiniciar()">Empezar de nuevo</button>
+        }
+      }
+      </div>
+    } @else {
+      <app-foto-perfil-tab role="tabpanel" id="panel-foto" aria-labelledby="tab-foto" />
+    }
+  </main>
+</div>

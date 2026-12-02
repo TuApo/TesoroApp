@@ -1,0 +1,55 @@
+<!-- Controles nativos con las clases del look v2 (components/estilo-v2/estilo-v2.css, bajo .asp-v2), como el
+     bloque .dir del formulario público. 24-nov: N1 y N2 llevan letra y «BIS» (teclado de texto). -->
+<fieldset class="dg" [class.dg--rojo]="enRojo()" (focusout)="alSalir()">
+  <legend class="v2-etiqueta dg__titulo">
+    {{ etiqueta() }}@if (obligatorio()) {<span class="v2-req" aria-hidden="true"> *</span>}
+  </legend>
+  @if (ayuda()) {
+    <p class="v2-ayuda dg__ayuda">{{ ayuda() }}</p>
+  }
+
+  <div class="dg__fila">
+    <select class="v2-control dg__via" [id]="idDom()" [formControl]="partes.via" [class.malo]="rojoVia.isErrorState()"
+      [attr.aria-label]="etiqueta() + ': vía'">
+      <option value="">Vía…</option>
+      @for (x of vias; track x.codigo) {
+        <option [value]="x.codigo">{{ x.descripcion }}</option>
+      }
+    </select>
+
+    @if (conPlaca()) {
+      <span class="dg__placa">
+        <input class="v2-control v2-mayus dg__n dg__n--largo" [formControl]="partes.num1"
+          [class.malo]="rojoNum1.isErrorState()" inputmode="text" autocapitalize="characters" autocorrect="off"
+          spellcheck="false" maxlength="18" placeholder="12A" aria-label="Número de la vía (con letra o BIS si la tiene)"
+          autocomplete="off" (blur)="alSalirNumero('num1', 'via')" />
+        <span class="dg__sep" aria-hidden="true">#</span>
+        <input class="v2-control v2-mayus dg__n dg__n--largo" [formControl]="partes.num2"
+          [class.malo]="rojoNum2.isErrorState()" inputmode="text" autocapitalize="characters" autocorrect="off"
+          spellcheck="false" maxlength="14" placeholder="5B" aria-label="Número de la placa (con letra o BIS si la tiene)"
+          autocomplete="off" (blur)="alSalirNumero('num2', 'placa')" />
+        <span class="dg__sep" aria-hidden="true">-</span>
+        <input class="v2-control v2-mayus dg__n" [formControl]="partes.num3"
+          [class.malo]="rojoNum3.isErrorState()" inputmode="text" autocapitalize="characters" autocorrect="off"
+          spellcheck="false" maxlength="5" placeholder="30" aria-label="Complemento de la placa"
+          autocomplete="off" (blur)="alSalirNumero('num3', 'final')" />
+      </span>
+      <input class="v2-control v2-mayus dg__comp" [formControl]="partes.comp" placeholder="Casa 2, apto 301, torre B…"
+        aria-label="Casa, apartamento o interior" autocomplete="off" />
+    }
+
+    @if (sinNumero()) {
+      <input class="v2-control v2-mayus dg__comp" [formControl]="partes.libre" [class.malo]="rojoLibre.isErrorState()"
+        placeholder="Nombre de la vereda, kilómetro o sitio" aria-label="Descripción del lugar" autocomplete="off" />
+    }
+  </div>
+
+  @if (compuesto()) {
+    <p class="v2-vista dg__vista">Queda así: <b>{{ compuesto() }}</b></p>
+  }
+  @if (errorNumeros()) {
+    <p class="v2-error-campo dg__error" role="alert">{{ errorNumeros() }}</p>
+  } @else if (enRojo() && mensaje()) {
+    <p class="v2-error-campo dg__error" role="alert">{{ mensaje() }}</p>
+  }
+</fieldset>

@@ -38,6 +38,16 @@ const INVOKE_CHANNELS = new Set([
   // Agente de monitoreo de endpoints (solo estado y enrolamiento desde la app).
   'endpoint:status',
   'endpoint:enrol',
+  'sync:llamar',
+  'lan:llamar',
+  'nodo:estado',
+  'nodo:guardar-conexion',
+  'nodo:activar-servidor',
+  'nodo:abrir-pantalla',
+  'nodo:recargar',
+  'nodo:abrir-kiosco',
+  'kiosco:imprimir',
+  'kiosco:salir',
 ]);
 
 const ON_CHANNELS = new Set([
@@ -47,6 +57,8 @@ const ON_CHANNELS = new Set([
   'update-downloaded',
   'update-error',
   'pdf:file-changed',
+  'nodo:cambio',
+  'lan:cambio',
 ]);
 
 // API compatible con la ya usada por el renderer (window.electron.ipcRenderer.*)
@@ -124,8 +136,8 @@ contextBridge.exposeInMainWorld('electron', {
 
     // Limpieza.
     //   clearCache: en 401 (token expiró). NO toca cola pendiente.
-    //   clearQueue: en logout manual con confirmación previa.
-    //   clearUserData: alias retro = clearCache + clearQueue.
+    //   clearQueue: ya no borra nada; lo pendiente no se elimina (I1).
+    //   clearUserData: alias retro de clearCache; conserva la cola.
     clearCache: () => ipcRenderer.invoke('db:clear-cache'),
     clearQueue: () => ipcRenderer.invoke('db:clear-queue'),
     clearUserData: () => ipcRenderer.invoke('db:clear-user-data'),
@@ -139,5 +151,19 @@ contextBridge.exposeInMainWorld('electron', {
   endpoint: {
     status: () => ipcRenderer.invoke('endpoint:status'),
     enrol: (pin) => ipcRenderer.invoke('endpoint:enrol', pin),
+  },
+  // Nodo de Oficina: conexión, servidor local y modos pantalla/kiosco (PuenteNodo en turnos-api-base).
+  nodo: {
+    estado: () => ipcRenderer.invoke('nodo:estado'),
+    guardarConexion: (datos) => ipcRenderer.invoke('nodo:guardar-conexion', datos),
+    activarServidor: (activo) => ipcRenderer.invoke('nodo:activar-servidor', activo),
+    abrirModoPantalla: () => ipcRenderer.invoke('nodo:abrir-pantalla'),
+    abrirModoKiosco: (codigo) => ipcRenderer.invoke('nodo:abrir-kiosco', codigo),
+    recargar: () => ipcRenderer.invoke('nodo:recargar'),
+    onCambio: (callback) => {
+      const subscription = (_event, estado) => callback(estado);
+      ipcRenderer.on('nodo:cambio', subscription);
+      return () => ipcRenderer.removeListener('nodo:cambio', subscription);
+    },
   },
 });

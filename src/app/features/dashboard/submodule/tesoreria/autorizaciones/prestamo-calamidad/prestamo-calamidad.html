@@ -1,0 +1,550 @@
+<div class="tsr-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Bono calamidad</h1>
+      <p>
+        Préstamo en efectivo por calamidad. Autoriza el préstamo, consulta los de una persona, saca el informe por fechas o aprueba los giros.
+        El tope, las cuotas y las reglas los decide el sistema; si algo no se puede, aquí mismo dice por qué.
+      </p>
+    </div>
+    <a class="tsr-boton autz-validar" [routerLink]="rutaValidar">
+      <mat-icon>qr_code_scanner</mat-icon> Validar comprobante
+    </a>
+  </header>
+
+  <div class="autz-pestanas" role="tablist" aria-label="Préstamo por calamidad">
+    <button type="button" role="tab" id="pc-tab-autorizar" class="autz-pestana" [class.activa]="pestana() === 'autorizar'"
+            [attr.aria-selected]="pestana() === 'autorizar'" [disabled]="enVuelo() && pestana() !== 'autorizar'"
+            (click)="irA('autorizar')">
+      <mat-icon>request_quote</mat-icon> Autorizar
+    </button>
+    <button type="button" role="tab" id="pc-tab-consulta" class="autz-pestana" [class.activa]="pestana() === 'consulta'"
+            [attr.aria-selected]="pestana() === 'consulta'" [disabled]="enVuelo() && pestana() !== 'consulta'"
+            (click)="irA('consulta')">
+      <mat-icon>manage_search</mat-icon> Consulta
+    </button>
+    <button type="button" role="tab" id="pc-tab-informe" class="autz-pestana" [class.activa]="pestana() === 'informe'"
+            [attr.aria-selected]="pestana() === 'informe'" [disabled]="enVuelo() && pestana() !== 'informe'"
+            (click)="irA('informe')">
+      <mat-icon>summarize</mat-icon> Informe
+    </button>
+    <button type="button" role="tab" id="pc-tab-giros" class="autz-pestana" [class.activa]="pestana() === 'giros'"
+            [attr.aria-selected]="pestana() === 'giros'" [disabled]="enVuelo() && pestana() !== 'giros'"
+            (click)="irA('giros')">
+      <mat-icon>payments</mat-icon> Aprobación de giros
+    </button>
+  </div>
+
+  <!-- ═════════════════════════════ APROBACIÓN DE GIROS ═════════════════════════════
+       Quien no tenga la capacidad de girar la ve igual: el servidor responde 403 y la pestaña lo explica. -->
+  @if (pestana() === 'giros') {
+    <div role="tabpanel" aria-labelledby="pc-tab-giros">
+      <app-tes-giros />
+    </div>
+  }
+
+  <!-- ═════════════════════════════════ AUTORIZAR ═════════════════════════════════ -->
+  @if (pestana() === 'autorizar') {
+    <div role="tabpanel" aria-labelledby="pc-tab-autorizar">
+
+      <!-- Mientras se envía una autorización (o sin saber si quedó) no se cambia de persona: `inert` apaga el buscador. -->
+      <div class="tsr-tarjeta buscador-tarjeta" [attr.inert]="bloqueada() ? '' : null">
+        <app-buscador-persona (seleccionada)="alElegirPersona($event)" />
+        <p class="autz-ayuda">
+          Escribe la cédula, el nombre o el código de contrato. Con un solo resultado, Enter lo elige.
+        </p>
+      </div>
+
+      @if (vivo.cargando()) {
+        <div class="tsr-tarjeta tsr-cargando" role="status">Consultando a la persona…</div>
+      } @else if (!panel() && vivo.error()) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>cloud_off</mat-icon>
+          <div>
+            <span class="titulo">No se pudo consultar a la persona</span>
+            <span class="detalle">{{ vivo.error()?.mensaje }}</span>
+            <div class="reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="reintentarPanel()">
+                <mat-icon>refresh</mat-icon> Reintentar
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else if (panel()) {
+        @let p = panel()!;
+        @if (!p.existe) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>person_off</mat-icon>
+            <div>
+              <span class="titulo">Esta persona no está en tesorería</span>
+              <span class="detalle">
+                {{ p.mensaje || 'No aparece con el documento ' + p.numero_documento + '. Revisa el número o consulta con tesorería.' }}
+              </span>
+            </div>
+          </div>
+        } @else {
+          <div class="autz-rejilla">
+
+            <!-- ── Lo que se decide ── -->
+            <section class="tsr-tarjeta autz-formulario">
+              @if (creada(); as c) {
+                <app-autz-resultado-autorizacion
+                  titulo="Préstamo por calamidad"
+                  [creada]="c"
+                  [panel]="panelDeLaCreada() ?? p"
+                  [sede]="sedeUsada()"
+                  (siguiente)="siguiente()" />
+                <div class="tsr-alerta info pendiente-giro">
+                  <mat-icon>schedule_send</mat-icon>
+                  <div>
+                    <span class="titulo">Queda pendiente de giro</span>
+                    <span class="detalle">
+                      El dinero todavía no se ha entregado
+                      @if (c.forma_pago) { ({{ etiquetaFormaPago(c.forma_pago) }}) }.
+                      Contabilidad lo marca como girado en
+                      <button type="button" class="enlace" (click)="irA('giros')">Aprobación de giros</button>.
+                    </span>
+                  </div>
+                </div>
+              } @else {
+                <h2><mat-icon>request_quote</mat-icon> Autorizar préstamo por calamidad</h2>
+                <p class="autz-sub">
+                  @if (montoMaximo() > 0) { Hasta {{ pesos(montoMaximo()) }} por préstamo. }
+                  @if (cuotasMaximas(); as max) { Hasta {{ max }} cuotas quincenales. }
+                  @if (multiplo() > 0) { Solo múltiplos de {{ pesos(multiplo()) }}. }
+                </p>
+
+                @if (incierto(); as i) {
+                  <div class="tsr-alerta critica incierto" role="alert">
+                    <mat-icon>help_outline</mat-icon>
+                    <div>
+                      <span class="titulo">{{ tituloIncierto() }}</span>
+                      <span class="detalle">{{ i.mensaje }}</span>
+                      <span class="detalle">
+                        Para no duplicarlo, no se puede cambiar nada ni volver a intentar hasta consultar de nuevo a la persona y mirar su
+                        historial reciente: si el préstamo ya aparece, quedó hecho.
+                      </span>
+                      <div class="autz-atajos">
+                        <button type="button" class="autz-atajo" (click)="revisarTrasIncierto()">Volver a consultar a la persona</button>
+                        <button type="button" class="autz-atajo" [disabled]="!puedeDescartarIncierto()" (click)="confirmarQueNoQuedo()">
+                          Ya revisé el historial: no quedó hecho
+                        </button>
+                        <button type="button" class="autz-atajo" [disabled]="!puedeDescartarIncierto()" (click)="darPorHecha()">
+                          Sí aparece: quedó hecho
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                } @else if (intentoPendiente()) {
+                  <!-- Ya se revisó que no quedó: el reintento manda lo mismo que la primera vez (datos, oficina y clave). -->
+                  <div class="tsr-alerta aviso" role="status">
+                    <mat-icon>replay</mat-icon>
+                    <div>
+                      <span class="titulo">Listo para reintentar el mismo envío</span>
+                      <span class="detalle">
+                        Se mandará exactamente lo de la primera vez: {{ resumenDelIntento() }}.
+                        Si prefieres cambiar algo, descártalo primero.
+                      </span>
+                      <div class="autz-atajos">
+                        <button type="button" class="autz-atajo" [disabled]="autorizando()" (click)="descartarIntento()">Descartar este envío</button>
+                      </div>
+                    </div>
+                  </div>
+                }
+
+                @if (rechazo(); as r) {
+                  <div class="tsr-alerta critica" role="alert">
+                    <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+                    <div>
+                      <span class="titulo">{{ tituloRechazo() }}</span>
+                      <span class="detalle">{{ r.mensaje }}</span>
+                      @if (reglasDelRechazo().length) {
+                        <ul>
+                          @for (regla of reglasDelRechazo(); track regla.codigo) {
+                            <li><strong>{{ regla.nombre }}:</strong> {{ regla.mensaje }}</li>
+                          }
+                        </ul>
+                      }
+                      @if (r.datos['cupo_disponible'] !== undefined && r.datos['cupo_disponible'] !== null) {
+                        <span class="detalle">
+                          Cupo disponible: <strong>{{ pesos(r.datos['cupo_disponible']) }}</strong>
+                          @if (r.datos['tope_aplicado'] !== undefined) { · tope {{ pesos(r.datos['tope_aplicado']) }} }
+                          @if (r.datos['deuda_total'] !== undefined) { · deuda {{ pesos(r.datos['deuda_total']) }} }
+                        </span>
+                      }
+                    </div>
+                  </div>
+                }
+
+                <form (submit)="autorizar($event)" novalidate autocomplete="off">
+                  <!-- Con el envío en vuelo o sin resolver, nadie cambia un dato a mitad de camino. -->
+                  <fieldset class="autz-campos" [disabled]="bloqueada()">
+
+                  <div class="tsr-campo autz-campo-grande" [class.con-error]="!!errorValor() || (superaCupo() && !porExcepcion())">
+                    <label for="pc-valor">Valor del préstamo <span class="obligatorio">*</span></label>
+                    <div class="autz-con-prefijo">
+                      <span class="prefijo" aria-hidden="true">$</span>
+                      <input #campoValor id="pc-valor" type="text" inputmode="decimal" placeholder="0"
+                             [value]="valorTexto()" (input)="alEscribirValor(campoValor)"
+                             (focus)="alEntrarAlValor(campoValor)" (blur)="alSalirDelValor(campoValor)"
+                             [attr.aria-invalid]="!!errorValor()" aria-describedby="pc-valor-ayuda" />
+                    </div>
+                    <div id="pc-valor-ayuda">
+                      @if (conCentavos() && valor() !== null) {
+                        <span class="centavos">Sin centavos: se toma {{ pesos(valor()) }}.</span>
+                      }
+                      @if (errorValor(); as ev) {
+                        <span class="error-campo">{{ ev }}</span>
+                      } @else if (superaCupo() && !porExcepcion() && !vivo.recalculando()) {
+                        <span class="error-campo">Supera el cupo disponible ({{ pesos(cupoDisponible()) }}).</span>
+                      }
+                    </div>
+                    @if (valorMaximo(); as maximo) {
+                      <div class="autz-atajos">
+                        <button type="button" class="autz-atajo" [class.activo]="valor() === maximo" (click)="ponerValor(maximo)">
+                          Lo máximo · {{ pesos(maximo) }}
+                        </button>
+                      </div>
+                    }
+                  </div>
+
+                  <div class="tsr-campo" [class.con-error]="intentado() && !!errorCuotas()">
+                    <label id="pc-cuotas-rotulo" for="pc-cuotas">Cuotas quincenales <span class="obligatorio">*</span></label>
+                    @if (opcionesCuotas().length) {
+                      <div class="autz-cuotas" role="radiogroup" aria-labelledby="pc-cuotas-rotulo">
+                        @for (n of opcionesCuotas(); track n) {
+                          <label class="autz-cuota" [class.activa]="cuotas() === n">
+                            <input type="radio" name="pc-cuotas" [value]="n" [checked]="cuotas() === n"
+                                   (change)="elegirCuotas(n)" />
+                            <span>{{ n }}</span>
+                          </label>
+                        }
+                      </div>
+                    } @else {
+                      <!-- Campo libre como texto: lo que se ve es lo que se envía (un «2.5» o «1e1» no se convierte en otro número). -->
+                      <input #campoCuotas id="pc-cuotas" type="text" inputmode="numeric" autocomplete="off"
+                             [value]="cuotasTexto()" (input)="escribirCuotas(campoCuotas.value)" />
+                    }
+                    @if (intentado() && errorCuotas()) { <span class="error-campo">{{ errorCuotas() }}</span> }
+                  </div>
+
+                  <div class="tsr-campo" [class.con-error]="intentado() && !!errorFormaPago()">
+                    <label id="pc-forma-rotulo">Forma de pago <span class="obligatorio">*</span></label>
+                    <div class="formas" role="radiogroup" aria-labelledby="pc-forma-rotulo">
+                      @for (f of formasPago(); track f) {
+                        <label class="forma" [class.activa]="formaPago() === f">
+                          <input type="radio" name="pc-forma" [value]="f" [checked]="formaPago() === f"
+                                 (change)="elegirFormaPago(f)" />
+                          <mat-icon>{{ f === 'TRANSFERENCIA' ? 'account_balance' : 'payments' }}</mat-icon>
+                          <span>{{ etiquetaFormaPago(f) }}</span>
+                        </label>
+                      }
+                    </div>
+                    @if (intentado() && errorFormaPago()) { <span class="error-campo">{{ errorFormaPago() }}</span> }
+                  </div>
+
+                  @if (esTransferencia()) {
+                    <fieldset class="datos-pago">
+                      <legend>Datos de la transferencia</legend>
+                      <div class="tsr-fila">
+                        <div class="tsr-campo" [class.con-error]="intentado() && !!errorBanco()">
+                          <label for="pc-banco">Banco o billetera <span class="obligatorio">*</span></label>
+                          <input #campoBanco id="pc-banco" type="text" maxlength="120" placeholder="Bancolombia, Nequi, Daviplata…"
+                                 [value]="banco()" (input)="alEscribir('banco', campoBanco.value)" />
+                          @if (intentado() && errorBanco()) { <span class="error-campo">{{ errorBanco() }}</span> }
+                        </div>
+                        <div class="tsr-campo" [class.con-error]="intentado() && !!errorCuenta()">
+                          <label for="pc-cuenta">Número de cuenta <span class="obligatorio">*</span></label>
+                          <input #campoCuenta id="pc-cuenta" type="text" inputmode="numeric" maxlength="60"
+                                 [value]="numeroCuenta()" (input)="alEscribir('cuenta', campoCuenta.value)" />
+                          @if (intentado() && errorCuenta()) { <span class="error-campo">{{ errorCuenta() }}</span> }
+                        </div>
+                        <div class="tsr-campo" [class.con-error]="!!errorCelular()">
+                          <label for="pc-celular">Celular</label>
+                          <input #campoCelular id="pc-celular" type="text" inputmode="numeric" placeholder="Opcional"
+                                 [value]="celular()" (input)="alEscribir('celular', campoCelular.value)" />
+                          @if (errorCelular()) { <span class="error-campo">{{ errorCelular() }}</span> }
+                        </div>
+                      </div>
+                    </fieldset>
+                  }
+
+                  <div class="tsr-campo" [class.con-error]="intentado() && !!errorObservacion()">
+                    <label for="pc-observacion">
+                      Observación
+                      @if (observacionObligatoria()) { <span class="obligatorio">* obligatoria</span> }
+                    </label>
+                    <input #campoObservacion id="pc-observacion" type="text" maxlength="250"
+                           [placeholder]="observacionObligatoria() ? 'Motivo del préstamo' : 'Motivo del préstamo (opcional)'"
+                           [value]="observacion()" (input)="alEscribir('observacion', campoObservacion.value)" />
+                    @if (intentado() && errorObservacion()) { <span class="error-campo">{{ errorObservacion() }}</span> }
+                  </div>
+
+                  </fieldset>
+                  <!-- Los botones van FUERA del fieldset: el de reintento tiene que poder pulsarse con los datos bloqueados. -->
+                  @let montoDelBoton = montoDelBotonAutorizar();
+                  <div class="autz-pie-formulario">
+                    <span class="nota" aria-live="polite">{{ notaDelBoton() }}</span>
+                    <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="siguiente()">Cancelar</button>
+                    <button type="submit" class="tsr-boton principal grande" [disabled]="!puedeAutorizar()"
+                            [attr.aria-busy]="autorizando()">
+                      <mat-icon>{{ intentoPendiente() ? 'replay' : (porExcepcion() ? 'admin_panel_settings' : 'check_circle') }}</mat-icon>
+                      {{ autorizando() ? 'Autorizando…' : (intentoPendiente() ? 'Reintentar el mismo envío' : (porExcepcion() ? 'Autorizar por excepción' : 'Autorizar préstamo')) }}
+                      @if (!autorizando() && montoDelBoton !== null) { {{ pesos(montoDelBoton) }} }
+                    </button>
+                  </div>
+                </form>
+              }
+            </section>
+
+            <!-- ── Lo que se mira ── -->
+            <app-autz-panel-persona
+              [panel]="p"
+              [tipo]="'CALAMIDAD'"
+              [recalculando]="vivo.recalculando()"
+              [montoSolicitado]="creada() ? null : valor()"
+              [errorActualizacion]="vivo.error()?.mensaje ?? null" />
+          </div>
+
+          <app-autz-historial-reciente [movimientos]="p.historial_reciente" />
+        }
+      } @else {
+        <div class="tsr-tarjeta tsr-vacio">
+          <mat-icon class="icono">person_search</mat-icon>
+          <p>Busca a una persona para empezar.</p>
+          <p class="sugerencia">Verás su fecha de ingreso, su tope y el cupo disponible para préstamo antes de autorizar.</p>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ═════════════════════════════════ CONSULTA ═════════════════════════════════ -->
+  @if (pestana() === 'consulta') {
+    <div role="tabpanel" aria-labelledby="pc-tab-consulta">
+      <section class="tsr-tarjeta">
+        <form class="buscar-documento" (submit)="consultar($event)" novalidate autocomplete="off">
+          <div class="tsr-campo autz-campo-grande">
+            <label for="pc-consulta-doc">Documento de la persona</label>
+            <input #campoConsulta id="pc-consulta-doc" type="text" inputmode="numeric" spellcheck="false"
+                   placeholder="Número de cédula"
+                   [value]="consultaTexto()" (input)="consultaTexto.set(campoConsulta.value)" />
+          </div>
+          <button type="submit" class="tsr-boton principal grande" [disabled]="consultaCargando() || !consultaTexto().trim()">
+            <mat-icon>search</mat-icon> {{ consultaCargando() ? 'Consultando…' : 'Consultar' }}
+          </button>
+        </form>
+      </section>
+
+      @if (consultaError(); as ec) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div>
+            <span class="titulo">No se pudo consultar</span>
+            <span class="detalle">{{ ec }}</span>
+            <div class="reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargarConsulta()">
+                <mat-icon>refresh</mat-icon> Reintentar
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (errorLibranza(); as el) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>print_disabled</mat-icon>
+          <div><span class="detalle">{{ el }}</span></div>
+        </div>
+      }
+
+      @if (consultaDocumento(); as doc) {
+        <section class="tsr-tarjeta">
+          <h2><mat-icon>history</mat-icon> Préstamos por calamidad de {{ doc }}</h2>
+          @if (consultaConDatosOcultos()) {
+            <p class="nota-oculta">
+              <mat-icon>visibility_off</mat-icon>
+              Solo quien gira o administra ve la cuenta completa: aquí (y en el Excel de esta tabla) la cuenta y el celular salen ocultos.
+            </p>
+          }
+          <app-tabla-estandar
+            id="tesoreria-calamidad-consulta"
+            titulo="Préstamos por calamidad"
+            modulo="Tesorería"
+            vacio="Esta persona no tiene préstamos por calamidad registrados."
+            [busqueda]="false"
+            [datos]="consultaFilas()"
+            [columnas]="columnasConsulta"
+            [filaId]="idFila"
+            [filaClase]="claseFila"
+            [seleccionable]="false"
+            [pegable]="false"
+            [cargando]="consultaCargando()"
+            [totalServidor]="consultaTotal()"
+            [paginaServidor]="consultaPagina()"
+            [filasPorPagina]="consultaPorPagina()"
+            [opcionesPorPagina]="[25, 50, 100, 200]"
+            (paginaCambio)="paginarConsulta($event)">
+
+            <ng-template tablaCelda="codigo" let-fila>
+              <span class="autz-mono">{{ fila.codigo_autorizacion || '—' }}</span>
+            </ng-template>
+
+            <ng-template tablaAcciones let-fila>
+              @if (fila.estado !== 'ANULADA') {
+                <button type="button" class="tsr-boton pequeno boton-fila" [disabled]="reimprimiendo() !== null"
+                        [attr.aria-label]="'Reimprimir la libranza de ' + (fila.codigo_autorizacion || 'este préstamo')"
+                        (click)="reimprimir(fila)">
+                  <mat-icon>print</mat-icon> {{ reimprimiendo() === fila.id ? 'Generando…' : 'Reimprimir libranza' }}
+                </button>
+              }
+            </ng-template>
+          </app-tabla-estandar>
+        </section>
+      } @else if (!consultaError()) {
+        <div class="tsr-tarjeta tsr-vacio">
+          <mat-icon class="icono">manage_search</mat-icon>
+          <p>Escribe el documento y pulsa Enter.</p>
+          <p class="sugerencia">Verás todos sus préstamos por calamidad, si ya se giraron y podrás reimprimir la libranza.</p>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ═════════════════════════════════ INFORME ═════════════════════════════════ -->
+  @if (pestana() === 'informe') {
+    <div role="tabpanel" aria-labelledby="pc-tab-informe">
+      <section class="tsr-tarjeta">
+        <form (submit)="buscarInforme($event)" novalidate autocomplete="off">
+          <div class="autz-filtros">
+            <div class="tsr-campo" [class.con-error]="!!errorRango()">
+              <label for="pc-desde">Desde</label>
+              <app-tes-campo-fecha idCampo="pc-desde" [valor]="informeDesde()" [max]="informeHasta() || null"
+                                   (cambio)="informeDesde.set($event)" />
+            </div>
+            <div class="tsr-campo" [class.con-error]="!!errorRango()">
+              <label for="pc-hasta">Hasta</label>
+              <app-tes-campo-fecha idCampo="pc-hasta" [valor]="informeHasta()" [min]="informeDesde() || null"
+                                   (cambio)="informeHasta.set($event)" />
+            </div>
+            <div class="tsr-campo">
+              <label for="pc-estado">Estado</label>
+              <select #campoEstado id="pc-estado" (change)="informeEstado.set(campoEstado.value)">
+                <option value="" [selected]="informeEstado() === ''">Todos</option>
+                <option value="PENDIENTE" [selected]="informeEstado() === 'PENDIENTE'">Pendiente</option>
+                <option value="EJECUTADA" [selected]="informeEstado() === 'EJECUTADA'">Ejecutada</option>
+                <option value="ANULADA" [selected]="informeEstado() === 'ANULADA'">Anulada</option>
+              </select>
+            </div>
+            <div class="tsr-campo">
+              <label for="pc-giro">Giro</label>
+              <select #campoGiro id="pc-giro" (change)="informeGiro.set(campoGiro.value)">
+                <option value="" [selected]="informeGiro() === ''">Todos</option>
+                <option value="PENDIENTE" [selected]="informeGiro() === 'PENDIENTE'">Pendiente de giro</option>
+                <option value="GIRADO" [selected]="informeGiro() === 'GIRADO'">Girado</option>
+              </select>
+            </div>
+            <div class="acciones">
+              <button type="submit" class="tsr-boton principal" [disabled]="!!errorRango() || informeCargando()">
+                <mat-icon>search</mat-icon> {{ informeCargando() ? 'Buscando…' : 'Buscar' }}
+              </button>
+              <button type="button" class="tsr-boton" [disabled]="!rangoEnPantalla() || descargando()"
+                      aria-describedby="pc-nota-excel" (click)="descargarExcel()">
+                <mat-icon>download</mat-icon> {{ descargando() ? 'Descargando…' : 'Descargar Excel' }}
+              </button>
+            </div>
+          </div>
+          @if (errorRango(); as er) { <p class="error-rango" role="alert">{{ er }}</p> }
+          <!-- El Excel del servidor solo recibe fechas: se dice junto al botón, para que nadie lo tome por la tabla filtrada. -->
+          <p class="nota-excel" id="pc-nota-excel">
+            <mat-icon>info</mat-icon>
+            <span>
+              @if (rangoEnPantalla(); as rango) {
+                El Excel trae TODOS los préstamos del {{ fechaCorta(rango.desde) }} al {{ fechaCorta(rango.hasta) }}:
+              } @else {
+                El Excel trae TODOS los préstamos del rango de fechas:
+              }
+              no aplica los filtros de estado, giro ni búsqueda.
+              @if (informeConDatosOcultos()) {
+                Solo quien gira o administra ve la cuenta completa.
+              }
+            </span>
+          </p>
+        </form>
+
+        @if (errorDescarga(); as ed) {
+          <div class="tsr-alerta aviso" role="alert">
+            <mat-icon>lock</mat-icon>
+            <div>
+              <span class="titulo">No se descargó el Excel</span>
+              <span class="detalle">{{ ed }}</span>
+            </div>
+          </div>
+        }
+      </section>
+
+      @if (informeError(); as ei) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <div>
+            <span class="titulo">No se pudo cargar el informe</span>
+            <span class="detalle">{{ ei }}</span>
+            <div class="reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargarInforme()">
+                <mat-icon>refresh</mat-icon> Reintentar
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <section class="tsr-tarjeta">
+        <h2><mat-icon>summarize</mat-icon> Préstamos por calamidad del periodo</h2>
+
+        @if (informeConDatosOcultos()) {
+          <p class="nota-oculta">
+            <mat-icon>visibility_off</mat-icon>
+            Solo quien gira o administra ve la cuenta completa: aquí la cuenta y el celular salen ocultos.
+          </p>
+        }
+
+        @if (totalesVisibles().length) {
+          <div class="tsr-cifras totales">
+            @for (t of totalesVisibles(); track t.clave) {
+              <div class="tsr-cifra">
+                <span class="valor">{{ t.texto }}</span>
+                <span class="etiqueta">{{ t.rotulo }}</span>
+              </div>
+            }
+          </div>
+        }
+
+        <app-tabla-estandar
+          id="tesoreria-calamidad-informe"
+          titulo="Informe de préstamos por calamidad"
+          modulo="Tesorería"
+          busqueda="Buscar por cédula, nombre o código"
+          vacio="No hay préstamos por calamidad en ese rango de fechas."
+          [datos]="informeFilas()"
+          [columnas]="columnasInforme"
+          [filaId]="idFila"
+          [filaClase]="claseFila"
+          [seleccionable]="false"
+          [pegable]="false"
+          [descargable]="false"
+          [cargando]="informeCargando()"
+          [totalServidor]="informeTotal()"
+          [paginaServidor]="informePagina()"
+          [filasPorPagina]="informePorPagina()"
+          [opcionesPorPagina]="[25, 50, 100, 200]"
+          (paginaCambio)="paginarInforme($event)"
+          (busquedaCambio)="buscarEnInforme($event)">
+
+          <ng-template tablaCelda="codigo" let-fila>
+            <span class="autz-mono">{{ fila.codigo_autorizacion || '—' }}</span>
+          </ng-template>
+        </app-tabla-estandar>
+      </section>
+    </div>
+  }
+</div>

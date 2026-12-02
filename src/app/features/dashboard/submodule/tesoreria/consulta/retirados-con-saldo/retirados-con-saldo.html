@@ -1,0 +1,357 @@
+<div class="tsr-pagina rs">
+  <app-tes-modo-prueba [detalle]="textoModoPrueba" />
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Retirados con saldo</h1>
+      <p>
+        Personas que se retiraron y cuya <strong>liquidación de retiro quedó en negativo</strong>: debían más de lo que les
+        tocaba recibir. Sirve para hacer la <strong>cuenta de cobro a los proveedores</strong> (supermercados) que les
+        entregaron mercados después del retiro y, si la persona vuelve a trabajar, para <strong>descontarle el saldo</strong>
+        en el contrato nuevo.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <a class="tsr-boton" routerLink="/dashboard/tesoreria/consulta/cargas-masivas">
+        <mat-icon>upload_file</mat-icon> Cargas masivas
+      </a>
+      <button type="button" class="tsr-boton" id="rs-actualizar" (click)="actualizar()" [disabled]="lanzando() || sondeando() || noPublicado()"
+              [attr.aria-busy]="lanzando() || sondeando()"
+              title="Lee en segundo plano los PDF de las liquidaciones de retiro nuevas. Puedes seguir usando la pantalla mientras tanto.">
+        <mat-icon>{{ lanzando() || sondeando() ? 'hourglass_top' : 'refresh' }}</mat-icon>
+        {{ lanzando() ? 'Iniciando…' : sondeando() ? 'Leyendo PDF…' : 'Actualizar' }}
+      </button>
+      <button type="button" class="tsr-boton principal" id="rs-excel" (click)="descargarExcel()" [disabled]="!puedeDescargar()"
+              [attr.aria-busy]="descargando()"
+              title="Todo el filtro: una hoja por persona y la «Cuenta de cobro por proveedor»">
+        <mat-icon>download</mat-icon> {{ descargando() ? 'Generando Excel…' : 'Descargar Excel' }}
+      </button>
+    </div>
+  </header>
+
+  @if (sinPermiso()) {
+    <app-tes-solo-administra que="ver los retirados con saldo" />
+  } @else {
+    <!-- ── Estado de la lectura de los PDF ── -->
+    @if (leyendo()) {
+      <div class="tsr-alerta info rs-avance" role="status" id="rs-avance">
+        <mat-icon>hourglass_top</mat-icon>
+        <div>
+          <span class="titulo">{{ textoDelAvance(lectura()) }}</span>
+          <span class="detalle">Se leen en segundo plano; la lista se actualiza sola cuando termine.</span>
+          <progress [attr.value]="lectura()?.pendientes ? (lectura()?.hechas ?? 0) : null"
+                    [attr.max]="lectura()?.pendientes || null" aria-label="Avance de la lectura de liquidaciones"></progress>
+        </div>
+      </div>
+    } @else if (lectura()?.estado === 'NUNCA') {
+      <div class="tsr-alerta aviso" role="status" id="rs-nunca">
+        <mat-icon>info</mat-icon>
+        <div>
+          <span class="titulo">Aún no se han leído los PDF: usa «Actualizar»</span>
+          <span class="detalle">La lista sale de las liquidaciones de retiro leídas del PDF de nómina.</span>
+        </div>
+      </div>
+    } @else if (lectura()?.estado === 'FALLIDA') {
+      <div class="tsr-alerta critica" role="alert" id="rs-fallida">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="titulo">La última lectura de los PDF no terminó bien</span>
+          <span class="detalle">
+            {{ lectura()?.error || 'Vuelve a intentarlo con «Actualizar».' }} La lista muestra lo que sí se alcanzó a leer.
+          </span>
+        </div>
+      </div>
+    }
+
+    @if (errorLectura(); as el) {
+      <div class="tsr-alerta critica" role="alert" id="rs-error-lectura">
+        <mat-icon>{{ el.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div><span class="titulo">No se pudo actualizar</span><span class="detalle">{{ textoDeError(el) }}</span></div>
+      </div>
+    }
+
+    <!-- ── Filtros ── -->
+    <section class="tsr-tarjeta" aria-label="Filtros">
+      <form class="tes-filtros" (submit)="buscarYa($event)" novalidate autocomplete="off">
+        <div class="tsr-campo doble">
+          <label for="rs-texto">Cédula o nombre</label>
+          <div class="tes-con-boton">
+            <input #campoTexto id="rs-texto" type="search" spellcheck="false" placeholder="Ej.: 1099999001 o PEREZ"
+                   [value]="texto()" (input)="alEscribirTexto(campoTexto.value)" />
+            <button type="submit" class="tsr-boton" aria-label="Buscar"><mat-icon>search</mat-icon></button>
+          </div>
+        </div>
+        <div class="tsr-campo">
+          <label for="rs-empresa">Empresa</label>
+          <select #campoEmpresa id="rs-empresa" (change)="ponerEmpresa(campoEmpresa.value)">
+            <option value="" [selected]="!empresa()">Todas</option>
+            @for (e of empresas(); track e) {
+              <option [value]="e" [selected]="e === empresa()">{{ e }}</option>
+            }
+          </select>
+        </div>
+        <div class="tsr-campo" [class.con-error]="!!errorRango()">
+          <label for="rs-desde">Retiro desde</label>
+          <app-tes-campo-fecha idCampo="rs-desde" [valor]="desde()" (cambio)="ponerDesde($event)" />
+        </div>
+        <div class="tsr-campo" [class.con-error]="!!errorRango()">
+          <label for="rs-hasta">Retiro hasta</label>
+          <app-tes-campo-fecha idCampo="rs-hasta" [valor]="hasta()" (cambio)="ponerHasta($event)" />
+        </div>
+        @if (hayFiltros()) {
+          <div class="tsr-campo">
+            <button type="button" class="tsr-boton" id="rs-limpiar" (click)="limpiar()">
+              <mat-icon>filter_alt_off</mat-icon> Limpiar filtros
+            </button>
+          </div>
+        }
+      </form>
+      @if (errorRango(); as er) {
+        <p class="tes-error-campo rs-error-rango" role="alert">{{ er }}</p>
+      }
+    </section>
+
+    <!-- ── Estado según la nómina ── -->
+    <div class="tes-pestanas" role="tablist" aria-label="Estado según la nómina" (keydown)="alTeclearPestanas($event)">
+      @for (p of pestanas; track p.id) {
+        <button type="button" class="tes-pestana" role="tab" [id]="'rs-pestana-' + p.id"
+                [attr.aria-selected]="estado() === p.id" aria-controls="rs-panel"
+                [attr.tabindex]="estado() === p.id ? 0 : -1" [title]="p.ayuda" (click)="cambiarEstado(p.id)">
+          {{ p.etiqueta }}
+          @if (conteos(); as c) {
+            <span class="rs-conteo">{{ conMiles(c[p.id]) || '0' }}</span>
+          }
+        </button>
+      }
+    </div>
+
+    <div role="tabpanel" id="rs-panel" [attr.aria-labelledby]="'rs-pestana-' + estado()">
+      @for (p of pestanas; track p.id) {
+        @if (p.id === estado()) {
+          <p class="tes-nota rs-ayuda-estado"><mat-icon>info</mat-icon><span>{{ p.ayuda }}</span></p>
+        }
+      }
+
+      <!-- El front puede salir antes que el back: sin el endpoint nuevo, una nota tranquila y no un error. -->
+      @if (noPublicado()) {
+        <div class="tsr-alerta info" role="status" id="rs-no-publicado">
+          <mat-icon>schedule</mat-icon>
+          <div>
+            <span class="titulo">La lista de liquidaciones negativas aún no está publicada en el servidor. Vuelve a intentarlo en unos minutos.</span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" id="rs-reintentar-publicado" (click)="cargar()" [disabled]="cargando()">
+                <mat-icon>refresh</mat-icon> {{ cargando() ? 'Consultando…' : 'Reintentar' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (error(); as e) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudo cargar la lista' }}</span>
+            <span class="detalle">{{ textoDeError(e) }}</span>
+            <div class="tes-reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (errorDescarga(); as ed) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div><span class="titulo">No se descargó el Excel</span><span class="detalle">{{ textoDeError(ed) }}</span></div>
+        </div>
+      }
+
+      <!-- ── Resumen del filtro ── -->
+      @if (resumen(); as r) {
+        <section class="tsr-cifras tes-totales rs-cifras" id="rs-resumen" aria-label="Resumen del filtro" [class.tes-escondido]="!!error()">
+          <div class="tsr-cifra">
+            <span class="valor">{{ conMiles(r.personas) || '0' }}</span>
+            <span class="etiqueta">Personas</span>
+          </div>
+          <div class="tsr-cifra mala">
+            <span class="valor" [title]="totalConSigno(r.total_negativo)">{{ totalConSigno(r.total_negativo) }}</span>
+            <span class="etiqueta">Total negativo de las liquidaciones</span>
+          </div>
+          <div class="tsr-cifra">
+            <span class="valor" [title]="pesos(r.valor_despues_retiro)">{{ pesos(r.valor_despues_retiro) }}</span>
+            <span class="etiqueta">Entregado después del retiro</span>
+            <span class="nota">
+              {{ r.mercados_despues_retiro === 1 ? '1 mercado' : (conMiles(r.mercados_despues_retiro) || '0') + ' mercados' }}
+            </span>
+          </div>
+          <div class="tsr-cifra">
+            <span class="valor" [title]="pesos(r.a_cobrar)">{{ pesos(r.a_cobrar) }}</span>
+            <span class="etiqueta">A cobrar a proveedores</span>
+          </div>
+        </section>
+      }
+
+      @if (cobertura(); as c) {
+        <p class="tes-nota" id="rs-cobertura" [class.tes-escondido]="!!error()">
+          <mat-icon>fact_check</mat-icon>
+          <span>
+            {{ textoDeCobertura(c, lectura()) }}
+            @if ((c.sin_total ?? 0) > 0 || (c.no_disponibles ?? 0) > 0) {
+              Sin total legible: {{ conMiles(c.sin_total ?? 0) || '0' }} · PDF no disponible: {{ conMiles(c.no_disponibles ?? 0) || '0' }}.
+            }
+          </span>
+        </p>
+      }
+
+      <!-- ── Lista ── -->
+      <section class="tsr-tarjeta" [class.tes-escondido]="!!error() || noPublicado()">
+        <p class="tes-nota">
+          <mat-icon>info</mat-icon>
+          <span>
+            <strong>«Ver detalle»</strong> (o doble clic en la fila) muestra el desglose y los mercados de la persona, debajo de la tabla.
+            El botón «Excel» de la barra baja <strong>solo la página que se ve</strong>; para todo el filtro usa
+            <strong>«Descargar Excel»</strong>, arriba.
+          </span>
+        </p>
+        <app-tabla-estandar
+          id="tesoreria-retirados-liquidaciones"
+          titulo="Retirados con saldo (página visible)"
+          modulo="Tesorería"
+          vacio="No hay liquidaciones de retiro con total negativo para este filtro."
+          textoDetalle="Ver detalle"
+          [busqueda]="false"
+          [datos]="filas()"
+          [columnas]="columnas"
+          [filaId]="idFila"
+          [seleccionable]="false"
+          [pegable]="false"
+          [cargando]="cargando()"
+          [totalServidor]="total()"
+          [paginaServidor]="pagina()"
+          [filasPorPagina]="porPagina()"
+          [opcionesPorPagina]="[25, 50, 100, 200]"
+          (paginaCambio)="paginar($event)"
+          (ordenCambio)="ordenar($event)"
+          (filaClick)="verDetalle($event)">
+
+          <ng-template tablaCelda="total_a_pagar" let-f>
+            <span class="tes-cifra rs-negativo">{{ totalConSigno(f.total_a_pagar) }}</span>
+          </ng-template>
+
+          <ng-template tablaCelda="enlace_pdf" let-f>
+            @if (f.enlace_pdf) {
+              <a class="tes-enlace rs-pdf" [href]="f.enlace_pdf" target="_blank" rel="noopener"
+                 title="Abre el PDF de la liquidación (Drive) en otra pestaña" (click)="$event.stopPropagation()">Ver PDF</a>
+            } @else {
+              <span class="tes-tenue">—</span>
+            }
+          </ng-template>
+        </app-tabla-estandar>
+      </section>
+    </div>
+
+    <!-- ── Detalle de una persona ── -->
+    @if (cedulaDetalle(); as ced) {
+      <section #panelDetalle class="tsr-tarjeta rs-detalle" id="rs-detalle" tabindex="-1" aria-labelledby="rs-detalle-titulo"
+               [attr.aria-busy]="cargandoDetalle()">
+        <div class="rs-detalle-cabeza">
+          <h2 id="rs-detalle-titulo">
+            <mat-icon>receipt_long</mat-icon>
+            <span>{{ detalle()?.nombre || 'Detalle de la liquidación' }}</span>
+            <span class="tes-mono tes-tenue">{{ ced }}</span>
+          </h2>
+          <button type="button" class="tsr-boton pequeno" id="rs-cerrar-detalle" (click)="cerrarDetalle()" aria-label="Cerrar el detalle">
+            <mat-icon>close</mat-icon> Cerrar
+          </button>
+        </div>
+
+        @if (cargandoDetalle()) {
+          <p class="tsr-cargando">Cargando el detalle…</p>
+        } @else if (errorDetalle(); as ed) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div>
+              <span class="titulo">No se pudo cargar el detalle</span>
+              <span class="detalle">{{ textoDeError(ed) }}</span>
+              <div class="tes-reintento">
+                <button type="button" class="tsr-boton pequeno" (click)="reintentarDetalle()"><mat-icon>refresh</mat-icon> Reintentar</button>
+              </div>
+            </div>
+          </div>
+        } @else if (detalle(); as d) {
+          <p class="rs-detalle-sub">
+            {{ d.concepto || 'Liquidación de retiro' }}
+            @if (d.empresa) { · {{ d.empresa }} }
+            @if (d.centro_costo) { · {{ d.centro_costo }} }
+            @if (d.fecha_retiro) { · retiro {{ fechaCorta(d.fecha_retiro) }} }
+            · {{ textoDelEstado(d) }}
+          </p>
+
+          <section class="tsr-cifras tes-totales rs-cifras" aria-label="Cómo quedó la liquidación">
+            <div class="tsr-cifra">
+              <span class="valor" [class.rs-negativo]="(d.neto_nomina ?? 0) < 0">{{ totalConSigno(d.neto_nomina) }}</span>
+              <span class="etiqueta">Neto de nómina</span>
+            </div>
+            <div class="tsr-cifra">
+              <span class="valor">{{ pesos(d.total_liquidacion) }}</span>
+              <span class="etiqueta">Prestaciones</span>
+            </div>
+            <div class="tsr-cifra">
+              <span class="valor">{{ pesos(d.descuento_prestamos) }}</span>
+              <span class="etiqueta">Descuento de préstamos</span>
+            </div>
+            <div class="tsr-cifra mala">
+              <span class="valor">{{ totalConSigno(d.total_a_pagar) }}</span>
+              <span class="etiqueta">Total a pagar</span>
+            </div>
+          </section>
+          @if (d.neto_nomina === null || d.neto_nomina === undefined) {
+            <p class="tes-nota"><mat-icon>info</mat-icon><span>Este formato de PDF no trae el neto ni las prestaciones por separado: solo el total a pagar.</span></p>
+          }
+
+          @if (d.cuadra === true) {
+            <p class="rs-cuadra ok" id="rs-cuadra">✓ Cuadra con el PDF: neto + prestaciones − préstamos = total a pagar.</p>
+          } @else if (d.cuadra === false) {
+            <p class="rs-cuadra no" id="rs-cuadra">No cuadra con el PDF: revisa la liquidación antes de cobrar.</p>
+          }
+
+          @if (d.aviso) {
+            <p class="tes-nota rs-aviso"><mat-icon>info</mat-icon><span>{{ d.aviso }}</span></p>
+          }
+
+          <h3>Descuentos de la liquidación</h3>
+          @if (d.descuentos?.length) {
+            <ul class="rs-descuentos">
+              @for (x of d.descuentos ?? []; track $index) {
+                <li><span>{{ x.concepto }}</span><span class="tes-cifra">{{ pesos(x.valor) }}</span></li>
+              }
+            </ul>
+          } @else {
+            <p class="tes-tenue rs-sin-datos">El PDF no trae descuentos.</p>
+          }
+
+          <h3>Lo entregado después del retiro</h3>
+          <app-tabla-estandar
+            id="tesoreria-retirados-mercados"
+            [titulo]="'Mercados después del retiro ' + ced"
+            modulo="Tesorería"
+            vacio="No se le entregó nada después del retiro ni después de subir la liquidación."
+            [busqueda]="false"
+            [datos]="d.mercados ?? []"
+            [columnas]="columnasMercados"
+            [filaId]="idMercado"
+            [seleccionable]="false"
+            [pegable]="false"
+            [filasPorPagina]="25" />
+
+          @if (d.enlace_pdf) {
+            <div class="tes-botonera rs-pie-detalle">
+              <a class="tsr-boton" [href]="d.enlace_pdf" target="_blank" rel="noopener"><mat-icon>open_in_new</mat-icon> Ver PDF de la liquidación</a>
+            </div>
+          }
+        }
+      </section>
+    }
+  }
+</div>

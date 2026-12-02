@@ -1,0 +1,138 @@
+/* El buscador va suelto arriba: es lo primero que se usa con cada persona. */
+.buscador-tarjeta { padding: 16px; }
+
+.autz-rejilla { margin-bottom: 16px; }
+.autz-rejilla .tsr-tarjeta { margin-bottom: 0; }
+
+.reintento { margin-top: 8px; }
+
+/* Forma de pago: dos (o las que diga el servidor) opciones grandes; radios nativos por dentro,
+   así las flechas y el Tab funcionan solos. */
+.formas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+
+.forma {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 14px;
+  border: 1px solid var(--tsr-borde);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--tsr-texto);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.forma input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.forma mat-icon { flex: none; font-size: 20px; width: 20px; height: 20px; color: var(--muted); }
+.forma:hover { background: var(--surface-2); }
+
+.forma.activa {
+  background: var(--tsr-verde);
+  border-color: var(--tsr-verde);
+  color: #fff;
+}
+
+.forma.activa mat-icon { color: #fff; }
+
+.forma:focus-within {
+  outline: 2px solid var(--tsr-verde);
+  outline-offset: 2px;
+}
+
+/* Datos de la transferencia: agrupados y con marco, para que se vea que van juntos. */
+.datos-pago {
+  border: 1px solid var(--tsr-borde);
+  border-radius: 8px;
+  padding: 12px 14px 0;
+  margin: 0 0 14px;
+  min-width: 0;
+}
+
+.datos-pago legend {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.pendiente-giro { margin-top: 12px; margin-bottom: 0; }
+.pendiente-giro a { color: inherit; font-weight: 600; }
+
+/* ── Consulta ── */
+
+.buscar-documento {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.buscar-documento .tsr-campo { flex: 1 1 260px; margin-bottom: 0; }
+.buscar-documento .tsr-boton { margin-bottom: 1px; }
+
+/* Botón dentro de una fila de la tabla: el alto global de 48 px la haría demasiado alta. */
+.boton-fila { min-height: 34px !important; white-space: nowrap; }
+.boton-fila mat-icon { font-size: 16px; width: 16px; height: 16px; }
+
+/* ── Informe ── */
+
+.error-rango {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-fg);
+}
+
+.totales { margin-bottom: 14px; }
+.totales .tsr-cifra .valor { font-size: 19px; }
+
+@media (max-width: 700px) {
+  .buscar-documento .tsr-boton { flex: 1 1 100%; justify-content: center; }
+}
+
+/* Enlace dentro de un texto que en realidad cambia de pestaña. */
+.enlace {
+  font: inherit;
+  padding: 0;
+  min-height: 0 !important;
+  border: 0;
+  background: transparent;
+  color: var(--link, var(--primary));
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Avisos junto a los datos: cuenta enmascarada (el servidor la oculta a quien no gira ni administra)
+   y alcance del Excel del informe (solo fechas). */
+.nota-oculta,
+.nota-excel {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.nota-oculta mat-icon,
+.nota-excel mat-icon { flex: none; font-size: 18px; width: 18px; height: 18px; }

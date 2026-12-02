@@ -1,0 +1,116 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>sync_alt</mat-icon> Operación · Facturación electrónica</div>
+      <h1>Ciclo de transmisión</h1>
+      <p>Cada documento firmado entra a una cola: se transmite, se consulta antes de reenviar y, si el canal falla, se reintenta con espera creciente o pasa a contingencia.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+  <app-fe-navegacion activa="facturacion/ciclo" />
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  @if (cargando() && !tablero()) {
+    <div class="fe-kpis">@for (i of [1, 2, 3, 4]; track i) { <div class="fin-card"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 60%"></div></div> }</div>
+  } @else if (tablero(); as t) {
+    <section class="fin-card fe-canal-estado">
+      <div class="fin-card__cab"><h2><mat-icon>cell_tower</mat-icon> Canal</h2></div>
+      <div class="fe-fila-datos">
+        <span><strong>{{ canal()['modo'] }}</strong> · {{ canal()['ambiente'] }}</span>
+        @if (canal()['disponible']) { <span class="fin-chip fin-chip--ok">Disponible</span> } @else { <span class="fin-chip fin-chip--danger">No disponible</span> }
+        @if (canal()['motivo']) { <span class="fin-mute">{{ canal()['motivo'] }}</span> }
+        @if (canal()['modo'] === 'PROPIO' && !canal()['protocolo_confirmado']) { <span class="fin-chip fin-chip--warn" matTooltip="El protocolo SOAP y la política de firma vienen de fuentes no oficiales: solo opera en habilitación contra el simulador">Protocolo no confirmado</span> }
+        @for (c of t['canal']; track c.modo + c.ambiente) {
+          <span class="fin-mute">{{ c.modo }}/{{ c.ambiente }}: {{ c.estado }}@if (c.restablecido_en) {, restablecido {{ fechaHora(c.restablecido_en) }}}</span>
+        }
+      </div>
+      @if (simulado()) {
+        <label class="fin-campo fe-escenario"><span>Escenario del simulador (sin valor fiscal)</span>
+          <select class="fin-select" (change)="ponerEscenario($any($event.target).value)" aria-label="Escenario del simulador">
+            @for (e of escenarios; track e.valor) { <option [value]="e.valor">{{ e.texto }}</option> }
+          </select>
+        </label>
+      }
+    </section>
+
+    <div class="fe-kpis">
+      @for (k of resumenCola(); track k.estado) {
+        <button type="button" class="fin-card fe-kpi" [class.fe-kpi--activo]="filtro() === k.estado" (click)="filtro.set(filtro() === k.estado ? '' : k.estado)"
+                [attr.aria-pressed]="filtro() === k.estado">
+          <span class="fe-kpi__titulo"><mat-icon>{{ k.icono }}</mat-icon> {{ k.texto }}</span>
+          <span class="fin-cifra">{{ k.n }}</span>
+          <span class="fin-chip" [class]="'fin-chip fin-chip--' + k.tono">{{ k.estado }}</span>
+        </button>
+      }
+    </div>
+
+    <div class="fin-grid fin-grid--2">
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>cloud_off</mat-icon> En contingencia</h2></div>
+        @if (!t['contingencia']?.length) { <p class="fin-vacio">Nada en contingencia.</p> } @else {
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Documento</th><th>Desde</th><th>Plazo</th><th>Motivo</th></tr></thead>
+            <tbody>
+              @for (d of t['contingencia']; track d.id) {
+                <tr class="fin-drill" (click)="documento(d.id)">
+                  <td class="fin-mono">{{ d.numero }}</td>
+                  <td>{{ fechaHora(d.contingencia_desde) }}</td>
+                  <td>@if (d.contingencia_limite) { <span [class]="'fin-chip fin-chip--' + tonoPlazo(d.contingencia_limite)">{{ fechaHora(d.contingencia_limite) }} ({{ horasHasta(d.contingencia_limite) }} h)</span> }
+                      @else { <span class="fin-mute" matTooltip="El plazo de transmisión corre desde que el canal se restablece">Canal aún caído</span> }</td>
+                  <td class="fin-mute">{{ d.ultimo_error ?? d.contingencia_motivo }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        }
+      </section>
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>speed</mat-icon> Canal en los últimos 30 días</h2></div>
+        @if (!t['latencia']?.length) { <p class="fin-vacio">Sin llamadas registradas.</p> } @else {
+          <div class="fin-tabla-envoltura"><table class="fin-tabla">
+            <thead><tr><th>Operación</th><th class="fe-num">Llamadas</th><th class="fe-num">Promedio</th><th class="fe-num">Máximo</th><th class="fe-num">Regla 90</th></tr></thead>
+            <tbody>@for (l of t['latencia']; track l.operacion) {
+              <tr><td>{{ l.operacion }}</td><td class="fe-num">{{ l.n }}</td><td class="fe-num">{{ l.promedio_ms }} ms</td><td class="fe-num">{{ l.max_ms }} ms</td><td class="fe-num">{{ l.regla90 }}</td></tr>
+            }</tbody>
+          </table></div>
+        }
+        <div class="fe-fila-datos">
+          @for (r of t['resultados']; track r.resultado) { <span [class]="'fin-chip fin-chip--' + tonoResultado(r.resultado)">{{ textoResultado(r.resultado) }}: {{ r.n }}</span> }
+        </div>
+        @if (t['rechazos_por_regla']?.length) {
+          <h3 class="fe-sub">Rechazos de negocio por regla</h3>
+          <ul class="fe-lista">@for (r of t['rechazos_por_regla']; track r.regla) { <li><span class="fin-mono">{{ r.regla }}</span> · {{ r.n }}</li> }</ul>
+        }
+      </section>
+    </div>
+
+    <section class="fin-card">
+      <div class="fin-card__cab"><h2><mat-icon>queue</mat-icon> Cola de transmisión @if (filtro()) { <span class="fin-chip fin-chip--info">{{ filtro() }}</span> }</h2></div>
+      @if (!colaFiltrada().length) { <p class="fin-vacio">La cola está vacía.</p> } @else {
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Tipo</th><th>Documento</th><th>Estado</th><th class="fe-num">Intentos</th><th class="fe-num">Fallos técnicos</th><th>Próximo intento</th><th>Último resultado</th><th></th></tr></thead>
+          <tbody>
+            @for (f of colaFiltrada(); track f.id) {
+              <tr>
+                <td>{{ f.tipo }}</td>
+                <td>@if (f.numero) { <button type="button" class="fin-enlace" (click)="documento(f.objeto_id)">{{ f.numero }}</button> } @else { <span class="fin-mono fin-mute">{{ f.clave }}</span> }</td>
+                <td><span [class]="'fin-chip fin-chip--' + tonoCola(f.estado)">{{ f.estado }}</span></td>
+                <td class="fe-num">{{ f.intentos }}</td>
+                <td class="fe-num">{{ f.fallos_tecnicos }}</td>
+                <td>{{ f.estado === 'PENDIENTE' ? fechaHora(f.proximo_intento_en) : '—' }}</td>
+                <td>@if (f.ultimo_resultado) { <span [class]="'fin-chip fin-chip--' + tonoResultado(f.ultimo_resultado)" [matTooltip]="f.ultimo_error ?? ''">{{ textoResultado(f.ultimo_resultado) }}</span> }</td>
+                <td>@if (f.estado === 'PENDIENTE' || f.estado === 'FALLIDO') {
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="reintentar(f)" [disabled]="ocupado() === f.id"><mat-icon>replay</mat-icon> Reintentar ahora</button>
+                }</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      }
+    </section>
+  }
+</div>

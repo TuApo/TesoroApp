@@ -1,0 +1,187 @@
+@if (cargando()) {
+  <div class="sa-estado-carga"><mat-spinner diameter="28" /> Cargando la solicitud…</div>
+} @else if (error()) {
+  <div class="sa-estado-carga sa-falla">
+    <mat-icon>error_outline</mat-icon> {{ error() }}
+    <button mat-button mat-dialog-close>Cerrar</button>
+  </div>
+} @else if (d(); as s) {
+  <header class="sa-cab" [class.sa-cab-baja]="s.tipo === 'baja' || s.tipo === 'no-aplica'">
+    <div class="sa-ico" aria-hidden="true">
+      <mat-icon>{{ icono(s.tipo) }}</mat-icon>
+    </div>
+    <div class="sa-cab-txt">
+      <div class="sa-tipo">{{ tituloTipo(s.tipo) }}</div>
+      <h2 class="sa-persona">
+        {{ s.candidato_nombre || 'Candidato' }}
+        @if (s.numero_documento) { <span class="sa-doc">CC {{ s.numero_documento }}</span> }
+      </h2>
+    </div>
+    <span class="sa-chip" [attr.data-estado]="s.estado">{{ etiquetaEstado(s.estado) }}</span>
+    <button mat-icon-button mat-dialog-close class="sa-cerrar" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+  </header>
+
+  <mat-dialog-content class="sa-cuerpo">
+    <p class="sa-quien">
+      <mat-icon>person</mat-icon>
+      <span>
+        <b>{{ s.solicitante_nombre || 'Alguien' }}</b> lo pidió {{ cuando(s.creada_at) }}
+        @if (s.destinatarios.length) { · le llegó a <b>{{ nombres(s.destinatarios) }}</b> }
+        @else if (s.tipo === 'baja') { · su oficina no tiene jefe de área asignado }
+        @else if (s.tipo === 'no-aplica' && !s.directo) { · no se encontró a quién avisar en Gestión Humana }
+        @if (s.oficina) { · oficina {{ s.oficina }} }
+      </span>
+    </p>
+
+    @if (s.tipo === 'remision') {
+      <div class="sa-cambio">
+        <div class="sa-tarjeta">
+          <span class="sa-etq">Remisión actual</span>
+          <strong class="sa-finca">{{ tituloVacante(s.vacante_actual) }}</strong>
+          @if (s.vacante_actual?.cargo) { <span class="sa-linea">{{ s.vacante_actual?.cargo }}</span> }
+          @if (s.vacante_actual?.empresa) { <span class="sa-linea sa-tenue">{{ s.vacante_actual?.empresa }}</span> }
+          @if (s.vacante_actual?.fecha_ingreso) { <span class="sa-linea sa-tenue">Ingreso {{ fecha(s.vacante_actual?.fecha_ingreso) }}</span> }
+        </div>
+        <mat-icon class="sa-flecha" aria-hidden="true">arrow_forward</mat-icon>
+        <div class="sa-tarjeta sa-nueva">
+          <span class="sa-etq">{{ s.vacante_pedida ? 'Quiere remitirla a' : 'Quiere' }}</span>
+          <strong class="sa-finca">{{ s.vacante_pedida ? tituloVacante(s.vacante_pedida) : 'Quitar la remisión' }}</strong>
+          @if (s.vacante_pedida?.cargo) { <span class="sa-linea">{{ s.vacante_pedida?.cargo }}</span> }
+          @if (s.vacante_pedida?.empresa) { <span class="sa-linea sa-tenue">{{ s.vacante_pedida?.empresa }}</span> }
+          @if (s.vacante_pedida?.fecha_ingreso) { <span class="sa-linea sa-tenue">Ingreso {{ fecha(s.vacante_pedida?.fecha_ingreso) }}</span> }
+        </div>
+      </div>
+    } @else if (s.tipo === 'no-aplica') {
+      <section class="sa-bloque">
+        <span class="sa-etq">Por qué está bloqueado</span>
+        @for (r of s.no_aplica ?? []; track r.proceso_id) {
+          <div class="sa-noaplica">
+            <mat-icon aria-hidden="true">block</mat-icon>
+            <div>
+              <b>NO APLICA</b> · proceso {{ r.proceso_id }}
+              @if (r.registrado_por) { · {{ r.registrado_por }} }
+              @if (r.fecha) { · {{ r.anterior_al_historial ? 'antes del ' : '' }}{{ cuando(r.fecha) }} }
+              @if (r.proceso_eliminado) { <span class="sa-tenue">(proceso eliminado)</span> }
+              @if (r.motivo) { <blockquote class="sa-cita">{{ r.motivo }}</blockquote> }
+              @else { <div class="sa-tenue">Sin motivo registrado.</div> }
+            </div>
+          </div>
+        } @empty {
+          <p class="sa-tenue">No quedaron detalles del NO APLICA en la solicitud.</p>
+        }
+      </section>
+    } @else {
+      <dl class="sa-contrato">
+        <div><dt>Contrato</dt><dd>{{ s.contrato?.codigo || '—' }}</dd></div>
+        <div><dt>Empresa usuaria</dt><dd>{{ s.contrato?.empresa || '—' }}</dd></div>
+        <div><dt>Finca</dt><dd>{{ s.contrato?.finca || '—' }}</dd></div>
+        <div><dt>Ingresó</dt><dd>{{ fecha(s.contrato?.fecha_ingreso) || '—' }}</dd></div>
+        <div class="sa-retiro"><dt>Fecha de retiro pedida</dt><dd>{{ fecha(s.fecha_retiro) || '—' }}</dd></div>
+      </dl>
+      @if (s.contrato?.firmado) {
+        <div class="sa-alerta">
+          <mat-icon>draw</mat-icon>
+          <span>El trabajador <b>ya firmó</b> este contrato. Si se da de baja, se abre un proceso nuevo desde cero y tendrá que volver a firmar.</span>
+        </div>
+      }
+    }
+
+    <section class="sa-bloque">
+      <span class="sa-etq">{{ s.tipo === 'baja' ? 'Motivo del retiro' : (s.tipo === 'no-aplica' ? 'Por qué debe continuar' : 'Por qué lo pide') }}</span>
+      <blockquote class="sa-cita">{{ s.motivo }}</blockquote>
+    </section>
+
+    @if (s.estado !== 'PENDIENTE') {
+      <section class="sa-respuesta" [attr.data-estado]="s.estado">
+        <mat-icon>{{ s.estado === 'APROBADA' ? 'check_circle' : (s.estado === 'CANCELADA' ? 'undo' : (s.estado === 'RECHAZADA' ? 'cancel' : 'gavel')) }}</mat-icon>
+        <div>
+          <b>{{ verbo(s.estado) }}</b>
+          @if (s.respondido_por_nombre) { por {{ s.respondido_por_nombre }} }
+          @if (s.respondido_por_rol && s.respondido_por_rol !== 'DUENO') { <span class="sa-tenue">({{ s.respondido_por_rol }})</span> }
+          {{ cuando(s.respondida_at) }}
+          @if (s.respuesta) { <blockquote class="sa-cita">{{ s.respuesta }}</blockquote> }
+        </div>
+      </section>
+    } @else if (!s.puede_responder) {
+      <p class="sa-nota">
+        <mat-icon>lock</mat-icon>
+        @if (s.soy_solicitante) {
+          Esperando respuesta. Mientras tanto el candidato está bloqueado; puedes retirar la solicitud.
+        } @else if (s.tipo === 'baja') {
+          La responde Gestión Humana (jefe de área), Gerencia o ADMIN. Mientras tanto el candidato está bloqueado.
+        } @else if (s.tipo === 'no-aplica') {
+          Solo Gestión Humana (jefe de área o líder de GH), Gerencia o ADMIN pueden levantar la restricción. Mientras tanto el candidato sigue bloqueado.
+        } @else {
+          La responde quien hizo la remisión, Gerencia o ADMIN. Mientras tanto el candidato está bloqueado.
+        }
+      </p>
+    }
+
+    @if (s.puede_responder && modo() !== 'ninguno') {
+      <section class="sa-decidir" [class.sa-decidir-rechazo]="modo() === 'rechazar'">
+        @if (modo() === 'aprobar' && s.tipo === 'no-aplica') {
+          <p class="sa-consecuencia">
+            Al autorizar, el candidato puede volver a avanzar en contratación. El NO APLICA y su motivo no se borran:
+            quedan en el historial con tu nombre, la fecha y el motivo que escribas.
+          </p>
+        }
+        @if (modo() === 'aprobar' && s.tipo === 'baja') {
+          <p class="sa-consecuencia">
+            Al aprobar, el contrato {{ s.contrato?.codigo || '' }} queda retirado con fecha {{ fecha(s.fecha_retiro) }}
+            y la persona queda como no contratada (se conserva el histórico).
+          </p>
+        }
+        <label for="sa-comentario">
+          @if (modo() === 'rechazar') {
+            ¿Por qué la rechazas? <span class="sa-oblig">obligatorio · le llega a {{ s.solicitante_nombre }}</span>
+          } @else if (s.tipo === 'no-aplica') {
+            ¿Por qué autorizas que siga? <span class="sa-oblig">obligatorio · mínimo {{ minNoAplica }} caracteres</span>
+          } @else if (s.requiere_constancia) {
+            Constancia de por qué la apruebas <span class="sa-oblig">obligatoria</span>
+          } @else {
+            Comentario <span class="sa-tenue">(opcional)</span>
+          }
+        </label>
+        <textarea id="sa-comentario" rows="3" maxlength="1000"
+          [value]="comentario()" (input)="comentario.set($any($event.target).value); aviso.set(null)"
+          [placeholder]="modo() === 'rechazar' ? 'Ej.: la persona sigue trabajando en la finca, no ha renunciado' : ''"></textarea>
+        @if (pideCodigo() !== null) {
+          <label for="sa-codigo">Para darlo de baja escribe <b>{{ pideCodigo() || 'DAR DE BAJA' }}</b></label>
+          <input id="sa-codigo" type="text" autocomplete="off" spellcheck="false"
+            [value]="codigoEscrito()" (input)="codigoEscrito.set($any($event.target).value); aviso.set(null)">
+        }
+      </section>
+    }
+    @if (aviso()) { <div class="sa-aviso" role="alert"><mat-icon>info</mat-icon> {{ aviso() }}</div> }
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="sa-acciones">
+    @if (s.numero_documento) {
+      <button mat-button type="button" (click)="abrirCandidato(s)"><mat-icon>person_search</mat-icon> Ver candidato</button>
+    }
+    <span class="sa-esp"></span>
+    @if (s.estado === 'PENDIENTE' && s.soy_solicitante && !s.puede_responder) {
+      <button mat-stroked-button type="button" [disabled]="ocupado()" (click)="retirar(s)">Retirar solicitud</button>
+    }
+    @if (s.puede_responder) {
+      @switch (modo()) {
+        @case ('ninguno') {
+          <button mat-stroked-button color="warn" type="button" (click)="elegir('rechazar')">Rechazar</button>
+          <button mat-flat-button color="primary" type="button" (click)="elegir('aprobar')">Aprobar</button>
+        }
+        @case ('rechazar') {
+          <button mat-button type="button" [disabled]="ocupado()" (click)="modo.set('ninguno')">Volver</button>
+          <button mat-flat-button color="warn" type="button" [disabled]="ocupado()" (click)="rechazar(s)">Confirmar rechazo</button>
+        }
+        @case ('aprobar') {
+          <button mat-button type="button" [disabled]="ocupado()" (click)="modo.set('ninguno')">Volver</button>
+          <button mat-flat-button color="primary" type="button" [disabled]="ocupado()" (click)="aprobar(s)">
+            {{ s.tipo === 'baja' ? 'Aprobar y dar de baja' : (s.tipo === 'no-aplica' ? 'Autorizar que siga' : 'Aprobar el cambio') }}
+          </button>
+        }
+      }
+    } @else {
+      <button mat-flat-button color="primary" type="button" mat-dialog-close>Entendido</button>
+    }
+  </mat-dialog-actions>
+}

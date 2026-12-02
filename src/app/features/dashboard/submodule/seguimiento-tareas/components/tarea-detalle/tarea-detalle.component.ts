@@ -332,7 +332,7 @@ export class TareaDetalleComponent implements OnInit {
   }
 
   abrirOtra(id: number): void {
-    this.cerrar.emit();
+    this.cerrarSiEsPanel();
     this.router.navigate(['/dashboard/tareas/tarea', id]);
   }
 
@@ -503,8 +503,17 @@ export class TareaDetalleComponent implements OnInit {
   irAlTablero(): void {
     const t = this.t();
     if (!t?.board_id) return;
-    this.cerrar.emit();
+    this.cerrarSiEsPanel();
     this.router.navigate(['/dashboard/tareas/tableros', t.board_id], { queryParams: { tarea: t.id } });
+  }
+
+  /**
+   * Antes de navegar a otro lado: en panel se cierra el panel. En la página completa NO: su
+   * «cerrar» hace location.back(), que llega después de la navegación y la deshace (quien abría
+   * la tarea desde la campana y tocaba «Ir al caso» volvía a la pantalla anterior).
+   */
+  private cerrarSiEsPanel(): void {
+    if (this.enPanel()) this.cerrar.emit();
   }
 
   irAlOrigen(): void {
@@ -512,7 +521,7 @@ export class TareaDetalleComponent implements OnInit {
     const url = t ? rutaDeCaso(t) : null;
     if (!url) return;
     if (/^https?:\/\//i.test(url)) { window.open(url, '_blank', 'noopener'); return; }
-    this.cerrar.emit();
+    this.cerrarSiEsPanel();
     this.router.navigateByUrl(url);
   }
 

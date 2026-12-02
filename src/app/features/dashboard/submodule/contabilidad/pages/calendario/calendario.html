@@ -1,0 +1,557 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>event_note</mat-icon> Impuestos y cumplimiento</div>
+      <h1>Calendario y tareas</h1>
+      <p>Obligaciones de {{ ctx.empresa()?.nombre_corto }} con su plazo, quién las prepara, revisa, presenta y paga, y qué evidencia dejó cada paso.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <span class="ca-envoltura" [matTooltip]="puedeCargar() ? 'Cargar la tabla oficial de vencimientos o un plazo extraordinario' : motivoNoCarga">
+        <button type="button" class="fin-btn" (click)="abrirCarga()" [disabled]="!puedeCargar()" aria-label="Cargar fechas de vencimiento">
+          <mat-icon>{{ puedeCargar() ? 'upload' : 'lock' }}</mat-icon><span class="ca-oc-movil">Cargar fechas</span>
+        </button>
+      </span>
+      @if (puedeCargar()) {
+        <button type="button" class="fin-btn" (click)="cargarDesdeNormativa()" [disabled]="cargandoNormativa()" [matTooltip]="'Cargar la tabla DIAN firmada de ' + anio()"
+                [attr.aria-label]="'Cargar desde normativa ' + anio()">
+          <mat-icon>gavel</mat-icon><span class="ca-oc-movil">{{ cargandoNormativa() ? 'Cargando…' : 'Cargar desde normativa' }}</span>
+        </button>
+        <button type="button" class="fin-btn" (click)="abrirPanelCivico()" matTooltip="Proponer, confirmar o rechazar el día cívico del año" aria-label="Día cívico">
+          <mat-icon>event_busy</mat-icon><span class="ca-oc-movil">Día cívico</span>
+        </button>
+      }
+      <button type="button" class="fin-btn" (click)="descargarIcs()" [disabled]="descargando() || vacio()" matTooltip="Para Google Calendar u Outlook"
+              aria-label="Descargar el calendario en formato ICS">
+        <mat-icon>event_available</mat-icon><span class="ca-oc-movil">Descargar ICS</span>
+      </button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="generando()">
+        <mat-icon>autorenew</mat-icon> {{ generando() ? 'Generando…' : (vacio() ? 'Generar ' : 'Recalcular ') + anio() }}
+      </button>
+    </div>
+  </header>
+
+  <!-- ── Barra: año, vistas y leyenda del semáforo ───────────────────────── -->
+  <div class="ca-barra">
+    <div class="ca-anio" role="group" aria-label="Año">
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cambiarAnio(-1)" aria-label="Año anterior"><mat-icon>chevron_left</mat-icon></button>
+      <strong class="fin-cifra">{{ anio() }}</strong>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="cambiarAnio(1)" aria-label="Año siguiente"><mat-icon>chevron_right</mat-icon></button>
+    </div>
+    <div class="ca-vistas" role="tablist" aria-label="Vista del calendario">
+      @for (v of vistas; track v.id; let i = $index) {
+        <button type="button" role="tab" class="ca-vista" [class.activa]="vista() === v.id" [attr.aria-selected]="vista() === v.id" (click)="cambiarVista(v.id)"
+                [matTooltip]="v.texto + ' (tecla ' + (i + 1) + ')'" [attr.aria-label]="v.texto">
+          <mat-icon>{{ v.icono }}</mat-icon><span>{{ v.texto }}</span>
+        </button>
+      }
+    </div>
+    <span class="ca-hueco"></span>
+    <div class="ca-leyenda" aria-label="Semáforo">
+      @for (s of semaforos; track s) {
+        <span class="ca-leyenda__item" [class]="'ca-leyenda__item sem--' + s" [matTooltip]="semaforoTxt[s]"><span class="sem-punto"></span>{{ leyenda[s] }}</span>
+      }
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="ca-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  @if (cargando() && !datos()) {
+    <div class="fin-card ca-esqueleto">
+      <div class="fin-esqueleto" style="width: 30%"></div>
+      <div class="ca-esqueleto__grid">@for (i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]; track i) { <div class="fin-esqueleto"></div> }</div>
+    </div>
+  } @else if (vacio()) {
+    <div class="fin-card fin-vacio ca-vacio">
+      <mat-icon>event_busy</mat-icon>
+      <h3>El calendario {{ anio() }} aún no está generado para {{ ctx.empresa()?.nombre_corto }}</h3>
+      <p>Al generarlo se crean las obligaciones que le aplican (según su sector, municipio, responsabilidades y vigilancias) con su árbol de tareas.</p>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="generando()"><mat-icon>autorenew</mat-icon> Generar {{ anio() }}</button>
+    </div>
+  } @else if (datos()) {
+    <!-- ── Resumen (también filtra mes y lista) ─────────────────────────── -->
+    @if (vista() === 'mes' || vista() === 'lista') {
+      <div class="ca-resumen" role="group" aria-label="Resumen del año">
+        <button type="button" class="ca-res sem--ROJO" [class.activo]="semFiltro() === 'ROJO'" (click)="alternarSem('ROJO')" [attr.aria-pressed]="semFiltro() === 'ROJO'">
+          <span class="ca-res__t"><span class="sem-punto"></span> Urgentes o vencidas</span><span class="ca-res__n">{{ resumen().rojo }}</span>
+        </button>
+        <button type="button" class="ca-res sem--AMBAR" [class.activo]="semFiltro() === 'AMBAR'" (click)="alternarSem('AMBAR')" [attr.aria-pressed]="semFiltro() === 'AMBAR'">
+          <span class="ca-res__t"><span class="sem-punto"></span> Vencen en ≤ 10 días</span><span class="ca-res__n">{{ resumen().ambar }}</span>
+        </button>
+        <div class="ca-res ca-res--fijo">
+          <span class="ca-res__t">Próximos 30 días</span><span class="ca-res__n">{{ resumen().proximas }}</span>
+        </div>
+        <button type="button" class="ca-res sem--GRIS" [class.activo]="semFiltro() === 'GRIS'" (click)="alternarSem('GRIS')" [attr.aria-pressed]="semFiltro() === 'GRIS'">
+          <span class="ca-res__t"><span class="sem-punto"></span> Sin fecha</span><span class="ca-res__n">{{ resumen().sinFecha }}</span>
+        </button>
+        <button type="button" class="ca-res sem--VERDE" [class.activo]="semFiltro() === 'VERDE'" (click)="alternarSem('VERDE')" [attr.aria-pressed]="semFiltro() === 'VERDE'">
+          <span class="ca-res__t"><span class="sem-punto"></span> Cumplidas</span><span class="ca-res__n">{{ resumen().cumplidas }}<small> / {{ resumen().total }}</small></span>
+        </button>
+      </div>
+
+      <div class="ca-filtros">
+        <input type="search" class="fin-input ca-buscar" [value]="texto()" (input)="texto.set($any($event.target).value)" placeholder="Buscar obligación, formulario…"
+               aria-label="Buscar obligación" />
+        <select class="fin-select ca-sel" (change)="autoridad.set($any($event.target).value)" aria-label="Autoridad">
+          <option value="" [selected]="!autoridad()">Todas las autoridades</option>
+          @for (a of autoridades(); track a) { <option [value]="a" [selected]="a === autoridad()">{{ textoAutoridad(a) }}</option> }
+        </select>
+        <label class="fin-check"><input type="checkbox" [checked]="ocultarCumplidas()" (change)="ocultarCumplidas.set($any($event.target).checked)" /> Ocultar cumplidas</label>
+        @if (filtrosActivos()) {
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="limpiarFiltros()"><mat-icon>filter_alt_off</mat-icon> Limpiar ({{ filtrosActivos() }})</button>
+        }
+      </div>
+    }
+
+    @switch (vista()) {
+      <!-- ══ MES ══════════════════════════════════════════════════════════ -->
+      @case ('mes') {
+        <div class="ca-mes">
+          <section class="fin-card ca-cuadricula" aria-labelledby="ca-mes-titulo">
+            <div class="ca-mes__cab">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverMes(-1)" aria-label="Mes anterior (←)"><mat-icon>chevron_left</mat-icon></button>
+              <h2 id="ca-mes-titulo">{{ tituloMes() }}</h2>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverMes(1)" aria-label="Mes siguiente (→)"><mat-icon>chevron_right</mat-icon></button>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="irAHoy()" matTooltip="Tecla T"><mat-icon>today</mat-icon> Hoy</button>
+              <span class="ca-hueco"></span>
+              <span class="fin-ayuda ca-oc-movil"><kbd>←</kbd> <kbd>→</kbd> cambian de mes</span>
+            </div>
+            <div class="ca-grid" role="grid" [attr.aria-label]="'Obligaciones de ' + tituloMes()">
+              <div class="ca-grid__fila ca-grid__dias" role="row">
+                @for (d of dias; track d; let i = $index) { <div role="columnheader" class="ca-grid__dia" [class.finde]="i >= 5">{{ d }}</div> }
+              </div>
+              @for (semana of semanas(); track semana[0].iso) {
+                <div class="ca-grid__fila" role="row">
+                  @for (c of semana; track c.iso) {
+                    <div role="gridcell" class="ca-celda" [class.fuera]="!c.delMes" [class.finde]="c.finde" [class.festivo]="!!c.festivo" [class.civico]="c.civico?.confirmado" [class.civico--candidato]="c.civico && !c.civico.confirmado" [class.hoy]="c.hoy"
+                         [class.sel]="diaSel() === c.iso" tabindex="0" (click)="elegirDia(c)" (keydown.enter)="elegirDia(c)"
+                         [attr.aria-label]="c.dia + (c.festivo ? ', festivo ' + c.festivo : '') + (c.civico ? ', ' + c.civico.rotulo : '') + ', ' + c.obligaciones.length + ' obligaciones'">
+                      <div class="ca-celda__cab">
+                        <span class="ca-celda__num">{{ c.dia }}</span>
+                        @if (c.festivo) { <span class="ca-celda__fest" [matTooltip]="c.festivo">{{ c.festivo }}</span> }
+                        @if (c.tareas) { <span class="ca-celda__tareas" [matTooltip]="c.tareas + ' tarea(s) abiertas vencen este día'"><mat-icon>checklist</mat-icon>{{ c.tareas }}</span> }
+                      </div>
+                      @if (c.civico; as civ) { <span class="ca-celda__civico" [matTooltip]="civ.detalle">{{ civ.rotulo }}</span> }
+                      <div class="ca-celda__obls">
+                        @for (o of c.obligaciones.slice(0, 3); track o.id) {
+                          <button type="button" class="ca-obl" [class]="'ca-obl sem--' + o.semaforo" (click)="$event.stopPropagation(); abrirInstancia(o)"
+                                  [matTooltip]="o.nombre + ' · ' + o.etiqueta + ' · ' + textoEstadoInstancia(o.estado)">
+                            <span class="sem-punto"></span><span class="ca-obl__txt">{{ o.formulario || o.nombre }}</span>
+                          </button>
+                        }
+                        @if (c.obligaciones.length > 3) { <span class="ca-mas">+{{ c.obligaciones.length - 3 }} más</span> }
+                      </div>
+                      <!-- Móvil: solo puntos -->
+                      <div class="ca-celda__puntos" aria-hidden="true">
+                        @for (o of c.obligaciones.slice(0, 4); track o.id) { <span class="sem-punto" [class]="'sem-punto sem--' + o.semaforo"></span> }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+
+          <!-- Agenda del día elegido (o del mes) -->
+          <aside class="fin-card ca-agenda" aria-labelledby="ca-agenda-titulo">
+            <div class="fin-card__cab">
+              <h3 id="ca-agenda-titulo"><mat-icon>{{ agenda().dia ? 'event' : 'date_range' }}</mat-icon> {{ agenda().titulo }}</h3>
+              @if (agenda().dia) {
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="diaSel.set(null)">Ver el mes</button>
+              }
+            </div>
+            <div class="ca-agenda__cuerpo">
+              @if (agenda().festivo) { <div class="fin-aviso fin-aviso--info ca-aviso-corto"><mat-icon>celebration</mat-icon><span>Festivo: {{ agenda().festivo }}</span></div> }
+              @if (agenda().civico; as civ) {
+                <div class="fin-aviso ca-aviso-corto" [class.fin-aviso--warn]="civ.confirmado" [class.fin-aviso--info]="!civ.confirmado"><mat-icon>event_busy</mat-icon><span><strong>{{ civ.rotulo }}.</strong> {{ civ.detalle }}</span></div>
+              }
+              @if (agenda().dia && (agenda().dia! < hoy())) { <p class="fin-ayuda">Día pasado.</p> }
+
+              <h4>Obligaciones que vencen <span class="fin-chip">{{ agenda().obligaciones.length }}</span></h4>
+              @for (o of agenda().obligaciones; track o.id) {
+                <button type="button" class="ca-item sem-borde" [class]="'ca-item sem-borde sem--' + o.semaforo" (click)="abrirInstancia(o)">
+                  <span class="ca-item__txt">
+                    <strong>{{ o.nombre }}</strong>
+                    <small>{{ o.etiqueta }} · {{ textoAutoridad(o.autoridad) }}@if (!agenda().dia) { · {{ fechaDia(o.vencimiento) }} }</small>
+                  </span>
+                  <span [class]="chipEstadoInstancia(o.estado)">{{ textoEstadoInstancia(o.estado) }}</span>
+                </button>
+              } @empty {
+                <p class="ca-nada">{{ agenda().dia ? 'Nada vence este día.' : 'Nada vence este mes con los filtros actuales.' }}</p>
+              }
+
+              @if (agenda().dia) {
+                <h4>Tareas del día <span class="fin-chip">{{ agenda().tareas.length }}</span></h4>
+                @for (t of agenda().tareas; track t.id) {
+                  <button type="button" class="ca-item" (click)="abrirTarea(t)">
+                    <mat-icon class="ca-item__icono" [class]="'ca-item__icono ca-est--' + t.estado.toLowerCase()">{{ iconoEstadoTarea(t.estado) }}</mat-icon>
+                    <span class="ca-item__txt">
+                      <strong>{{ pasoTarea(t) }}</strong>
+                      <small>{{ obligacionDe(t) }} · {{ t.etiqueta }}</small>
+                    </span>
+                    <span class="fin-chip">{{ textoRol(t.rol) }}</span>
+                  </button>
+                } @empty {
+                  <p class="ca-nada">Sin tareas que venzan este día.</p>
+                }
+              }
+            </div>
+          </aside>
+        </div>
+      }
+
+      <!-- ══ LISTA ════════════════════════════════════════════════════════ -->
+      @case ('lista') {
+        <section class="fin-card">
+          <div class="fin-tabla-envoltura ca-lista">
+            <table class="fin-tabla">
+              <thead>
+                <tr>
+                  <th class="ca-col-sem" aria-label="Semáforo"></th>
+                  <th>Vence</th>
+                  <th>Obligación</th>
+                  <th class="ca-oc-tableta">Autoridad</th>
+                  <th class="ca-oc-tableta">Formulario</th>
+                  <th>Estado</th>
+                  <th class="fin-cifra ca-oc-movil">Tareas</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (g of lista(); track g.clave) {
+                  <tr class="fin-fila--grupo" [class.ca-grupo--actual]="g.actual">
+                    <td colspan="7">{{ g.titulo }} <span class="fin-mute">· {{ g.filas.length }} obligación(es)</span>@if (g.actual) { <span class="fin-chip fin-chip--info ca-chip-mes">este mes</span> }</td>
+                  </tr>
+                  @for (i of g.filas; track i.id) {
+                    <tr class="ca-fila" (click)="abrirInstancia(i)" tabindex="0" (keydown.enter)="abrirInstancia(i)">
+                      <td class="ca-col-sem"><span class="sem-punto" [class]="'sem-punto sem--' + i.semaforo" [matTooltip]="semaforoTxt[i.semaforo]"></span></td>
+                      <td class="ca-vence">
+                        <strong>{{ fechaDia(i.vencimiento) }}</strong>
+                        <small [class.ca-tarde]="i.semaforo === 'ROJO'">{{ relativo(i.vencimiento) }}</small>
+                      </td>
+                      <td>
+                        <div class="ca-obl-nombre">{{ i.nombre }}</div>
+                        <small class="fin-mute">{{ i.etiqueta }}</small>
+                      </td>
+                      <td class="ca-oc-tableta">{{ textoAutoridad(i.autoridad) }}</td>
+                      <td class="ca-oc-tableta fin-mono">{{ i.formulario || '—' }}</td>
+                      <td><span [class]="chipEstadoInstancia(i.estado)">{{ textoEstadoInstancia(i.estado) }}</span></td>
+                      <td class="fin-cifra ca-oc-movil">
+                        @if (avance(i).total) { <span [class.fin-pos]="avance(i).hechas === avance(i).total">{{ avance(i).hechas }}/{{ avance(i).total }}</span> } @else { — }
+                      </td>
+                    </tr>
+                  }
+                } @empty {
+                  @if (!sinFechaFiltradas().length) {
+                    <tr><td colspan="7"><div class="fin-vacio"><mat-icon>search_off</mat-icon><p>Ninguna obligación con estos filtros.</p></div></td></tr>
+                  }
+                }
+                @if (sinFechaFiltradas().length) {
+                  <tr class="fin-fila--grupo ca-grupo--sinfecha"><td colspan="7">Sin fecha <span class="fin-mute">· {{ sinFechaFiltradas().length }} (ver motivo abajo)</span></td></tr>
+                  @for (i of sinFechaFiltradas(); track i.id) {
+                    <tr class="ca-fila ca-fila--sinfecha" (click)="abrirInstancia(i)" tabindex="0" (keydown.enter)="abrirInstancia(i)">
+                      <td class="ca-col-sem"><span class="sem-punto sem--GRIS"></span></td>
+                      <td class="ca-vence"><strong class="fin-mute">Sin fecha</strong></td>
+                      <td><div class="ca-obl-nombre">{{ i.nombre }}</div><small class="fin-mute">{{ i.etiqueta }}</small></td>
+                      <td class="ca-oc-tableta">{{ textoAutoridad(i.autoridad) }}</td>
+                      <td class="ca-oc-tableta fin-mono">{{ i.formulario || '—' }}</td>
+                      <td><span [class]="chipEstadoInstancia(i.estado)">{{ textoEstadoInstancia(i.estado) }}</span></td>
+                      <td class="fin-cifra ca-oc-movil">—</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      <!-- ══ TAREAS / KANBAN ══════════════════════════════════════════════ -->
+      @case ('tareas') {
+        <div class="ca-filtros">
+          <select class="fin-select ca-sel" (change)="horizonte.set($any($event.target).value)" aria-label="Horizonte">
+            <option value="ventana" [selected]="horizonte() === 'ventana'">±30 días y atrasadas</option>
+            <option value="mes" [selected]="horizonte() === 'mes'">{{ tituloMes() }}</option>
+            <option value="anio" [selected]="horizonte() === 'anio'">Todo {{ anio() }}</option>
+            <option value="sinfecha" [selected]="horizonte() === 'sinfecha'">Sin fecha</option>
+          </select>
+          <select class="fin-select ca-sel" (change)="rolFiltro.set($any($event.target).value)" aria-label="Rol">
+            <option value="" [selected]="!rolFiltro()">Todos los roles</option>
+            @for (r of roles; track r.valor) { <option [value]="r.valor" [selected]="r.valor === rolFiltro()">{{ r.texto }}</option> }
+          </select>
+          <select class="fin-select ca-sel ca-sel--ancho" (change)="obligacionFiltro.set($any($event.target).value)" aria-label="Obligación">
+            <option value="" [selected]="!obligacionFiltro()">Todas las obligaciones</option>
+            @for (o of obligacionesConTareas(); track o.codigo) { <option [value]="o.codigo" [selected]="o.codigo === obligacionFiltro()">{{ o.nombre }}</option> }
+          </select>
+          <input type="search" class="fin-input ca-buscar" [value]="texto()" (input)="texto.set($any($event.target).value)" placeholder="Buscar tarea o responsable…"
+                 aria-label="Buscar tarea" />
+          <label class="fin-check"><input type="checkbox" [checked]="soloMias()" (change)="soloMias.set($any($event.target).checked)" /> Solo las mías</label>
+        </div>
+
+        <div class="ca-kanban">
+          @for (c of columnasKanban; track c) {
+            <section class="ca-col" [class]="'ca-col ca-col--' + c.toLowerCase()" [attr.aria-label]="textoColumna(c)">
+              <header class="ca-col__cab">
+                <mat-icon>{{ iconoEstadoTarea(c) }}</mat-icon>
+                <h3>{{ textoColumna(c) }}</h3>
+                <span class="fin-chip">{{ kanban()[c].length }}</span>
+              </header>
+              <div class="ca-col__cuerpo">
+                @for (t of kanban()[c].slice(0, limite(c)); track t.id) {
+                  <article class="ca-tarjeta sem-borde" [class]="'ca-tarjeta sem-borde sem--' + semTarea(t)" tabindex="0" (click)="abrirTarea(t)" (keydown.enter)="abrirTarea(t)">
+                    <div class="ca-tarjeta__cab">
+                      <strong>{{ pasoTarea(t) }}</strong>
+                      @if (t.bloqueada && c !== 'HECHA') { <mat-icon class="ca-candado" [matTooltip]="bloqueos(t)" aria-label="Bloqueada">lock</mat-icon> }
+                      @if (exigeEvidencia(t) && c !== 'HECHA') { <mat-icon class="ca-clip" matTooltip="Exige evidencia" aria-label="Exige evidencia">attach_file</mat-icon> }
+                    </div>
+                    <div class="ca-tarjeta__obl">{{ obligacionDe(t) }} <span class="fin-mute">· {{ t.etiqueta }}</span></div>
+                    <div class="ca-tarjeta__pie">
+                      @if (t.asignado_nombre) {
+                        <span class="fin-chip" [class.fin-chip--ok]="esMia(t)"><mat-icon>person</mat-icon> {{ esMia(t) ? 'Yo' : t.asignado_nombre }}</span>
+                      } @else {
+                        <span class="fin-chip"><mat-icon>badge</mat-icon> {{ textoRol(t.rol) }}</span>
+                      }
+                      <span class="ca-tarjeta__vence" [class.ca-tarde]="c === 'VENCIDA'">{{ t.vence ? fechaDia(t.vence) + ' · ' + relativo(t.vence) : 'sin fecha' }}</span>
+                      @if (c === 'PENDIENTE' || c === 'VENCIDA' || c === 'EN_CURSO') {
+                        <button type="button" class="fin-btn fin-btn--sm ca-rapida" [class.fin-btn--exito]="t.estado === 'EN_CURSO'" [disabled]="ocupada() === t.id"
+                                (click)="rapida(t, $event)" [attr.aria-label]="(t.estado === 'EN_CURSO' ? 'Completar ' : 'Iniciar ') + pasoTarea(t)">
+                          <mat-icon>{{ t.estado === 'EN_CURSO' ? 'task_alt' : 'play_arrow' }}</mat-icon>{{ t.estado === 'EN_CURSO' ? 'Completar' : 'Iniciar' }}
+                        </button>
+                      }
+                    </div>
+                  </article>
+                } @empty {
+                  <p class="ca-nada">{{ horizonte() === 'sinfecha' && cargandoSinFecha() ? 'Cargando…' : 'Sin tareas.' }}</p>
+                }
+                @if (kanban()[c].length > limite(c)) {
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma ca-mas-btn" (click)="masEnColumna(c)">Mostrar {{ kanban()[c].length - limite(c) }} más</button>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+
+      <!-- ══ MI DÍA ═══════════════════════════════════════════════════════ -->
+      @case ('midia') {
+        <section class="fin-card ca-midia__roles">
+          <div class="ca-midia__hola">
+            <mat-icon>waving_hand</mat-icon>
+            <span><strong>{{ identidad().nombre }}</strong>: lo que vence hoy y en los próximos 5 días hábiles (hasta el {{ fechaDia(limiteMiDia()) }}).</span>
+          </div>
+          <div class="ca-midia__chips" role="group" aria-label="Mis roles">
+            <span class="fin-ayuda">Mis roles:</span>
+            @for (r of roles; track r.valor) {
+              <button type="button" class="ca-rol" [class.activo]="misRoles().includes(r.valor)" [attr.aria-pressed]="misRoles().includes(r.valor)" (click)="alternarRol(r.valor)">
+                <mat-icon>{{ misRoles().includes(r.valor) ? 'check' : 'add' }}</mat-icon>{{ r.texto }}
+              </button>
+            }
+            <label class="fin-check ca-equipo"><input type="checkbox" [checked]="verEquipo()" (change)="verEquipo.set($any($event.target).checked)" /> Ver todo el equipo</label>
+          </div>
+          <p class="fin-ayuda ca-midia__nota">Se muestran las tareas asignadas a usted y las sin asignar de sus roles (se guardan en este navegador).</p>
+        </section>
+
+        @if (cargandoMiDia() && !miDia()) {
+          <div class="fin-card ca-esqueleto"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+        } @else if (miDia(); as md) {
+          @if (!md.total && !misRoles().length && !verEquipo()) {
+            <div class="fin-card fin-vacio">
+              <mat-icon>person_search</mat-icon>
+              <h3>Elija sus roles</h3>
+              <p>No tiene tareas asignadas. Marque arriba los roles que desempeña (analista, contador…) para ver las tareas que le tocan.</p>
+            </div>
+          }
+          @if (md.atrasadas.length) {
+            <section class="fin-card ca-dia ca-dia--atrasadas">
+              <div class="fin-card__cab"><h3><mat-icon>warning</mat-icon> Atrasadas <span class="fin-chip fin-chip--danger">{{ md.atrasadas.length }}</span></h3></div>
+              <ul class="ca-dia__lista">
+                @for (t of md.atrasadas; track t.id) {
+                  <li>
+                    <button type="button" class="ca-item sem-borde sem--ROJO" (click)="abrirTarea(t)">
+                      <span class="ca-item__txt"><strong>{{ pasoTarea(t) }}</strong><small>{{ obligacionDe(t) }} · {{ t.etiqueta }}</small></span>
+                      <span class="ca-tarde ca-item__vence">{{ fechaDia(t.vence) }} · {{ relativo(t.vence) }}</span>
+                      <span class="fin-chip">{{ t.asignado_nombre ? (esMia(t) ? 'Yo' : t.asignado_nombre) : textoRol(t.rol) }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+          @for (d of md.dias; track d.iso) {
+            <section class="fin-card ca-dia" [class.ca-dia--hoy]="d.esHoy">
+              <div class="fin-card__cab">
+                <h3>
+                  <span class="ca-dia__fecha"><small>{{ diaCorto(d.iso) }}</small><strong>{{ diaNum(d.iso) }}</strong></span>
+                  {{ d.titulo }}@if (d.festivo) { <span class="fin-chip fin-chip--info">Festivo · {{ d.festivo }}</span> }
+                  @if (d.civico; as civ) { <span class="fin-chip" [class.fin-chip--warn]="civ.confirmado" [class.fin-chip--info]="!civ.confirmado" [matTooltip]="civ.detalle">{{ civ.rotulo }}</span> }
+                </h3>
+                <span class="fin-chip">{{ d.tareas.length }} tarea(s)</span>
+              </div>
+              <ul class="ca-dia__lista">
+                @for (o of d.obligaciones; track o.id) {
+                  <li>
+                    <button type="button" class="ca-item ca-item--obl sem-borde" [class]="'ca-item ca-item--obl sem-borde sem--' + o.semaforo" (click)="abrirInstancia(o)">
+                      <mat-icon class="ca-item__icono">flag</mat-icon>
+                      <span class="ca-item__txt"><strong>Vence: {{ o.nombre }}</strong><small>{{ o.etiqueta }} · {{ textoAutoridad(o.autoridad) }}</small></span>
+                      <span [class]="chipEstadoInstancia(o.estado)">{{ textoEstadoInstancia(o.estado) }}</span>
+                    </button>
+                  </li>
+                }
+                @for (t of d.tareas; track t.id) {
+                  <li>
+                    <button type="button" class="ca-item" (click)="abrirTarea(t)">
+                      <mat-icon class="ca-item__icono" [class]="'ca-item__icono ca-est--' + t.estado.toLowerCase()">{{ iconoEstadoTarea(t.estado) }}</mat-icon>
+                      <span class="ca-item__txt"><strong>{{ pasoTarea(t) }}</strong><small>{{ obligacionDe(t) }} · {{ t.etiqueta }}</small></span>
+                      @if (t.bloqueada_por.length) { <mat-icon class="ca-candado" [matTooltip]="bloqueos(t)">lock</mat-icon> }
+                      <span class="fin-chip">{{ t.asignado_nombre ? (esMia(t) ? 'Yo' : t.asignado_nombre) : textoRol(t.rol) }}</span>
+                    </button>
+                  </li>
+                }
+                @if (!d.tareas.length && !d.obligaciones.length) { <li class="ca-nada">Nada para este día.</li> }
+              </ul>
+            </section>
+          }
+        }
+      }
+
+      <!-- ══ MÉTRICAS ═════════════════════════════════════════════════════ -->
+      @case ('metricas') {
+        @if (cargandoMetricas() && !metricas()) {
+          <div class="fin-card ca-esqueleto"><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="height: 160px"></div></div>
+        } @else if (kpisMetricas(); as k) {
+          <div class="fin-grid fin-grid--4">
+            <div class="fin-card fin-kpi ca-kpi">
+              <span class="fin-kpi__nombre">Presentadas a tiempo</span>
+              <span class="fin-kpi__valor" [class.fin-pos]="k.pctATiempo !== null && k.pctATiempo >= 95" [class.fin-neg]="k.pctATiempo !== null && k.pctATiempo < 80">
+                {{ k.pctATiempo === null ? '—' : k.pctATiempo + ' %' }}
+              </span>
+              <span class="fin-kpi__pie">{{ k.aTiempo }} de {{ k.presentadas }} presentada(s) en {{ anio() }}</span>
+            </div>
+            <div class="fin-card fin-kpi ca-kpi">
+              <span class="fin-kpi__nombre">Anticipación promedio</span>
+              <span class="fin-kpi__valor">{{ k.anticipacion === null ? '—' : k.anticipacion }}<small> días</small></span>
+              <span class="fin-kpi__pie">entre la presentación y el vencimiento</span>
+            </div>
+            <button type="button" class="fin-card fin-kpi ca-kpi" (click)="cambiarVista('tareas'); horizonte.set('anio')">
+              <span class="fin-kpi__nombre">Tareas vencidas</span>
+              <span class="fin-kpi__valor" [class.fin-neg]="k.vencidas > 0">{{ k.vencidas }}</span>
+              <span class="fin-kpi__pie">{{ k.abiertas }} tarea(s) abiertas en total</span>
+            </button>
+            <div class="fin-card fin-kpi ca-kpi">
+              <span class="fin-kpi__nombre">Sin fecha</span>
+              <span class="fin-kpi__valor" [class.ca-warn]="k.sinFecha > 0">{{ k.sinFecha }}</span>
+              <span class="fin-kpi__pie">{{ k.obligacionesSinFecha }} obligación(es) sin tabla o parámetro</span>
+            </div>
+          </div>
+
+          <div class="fin-grid fin-grid--2">
+            <section class="fin-card">
+              <div class="fin-card__cab"><h3><mat-icon>donut_large</mat-icon> Obligaciones {{ anio() }} por estado</h3></div>
+              <div class="fin-card__cuerpo">
+                @if (graficaEstados(); as g) { <div echarts [options]="g" class="ca-grafica" role="img" aria-label="Obligaciones por estado"></div> }
+                @else { <p class="fin-mute">Sin obligaciones.</p> }
+              </div>
+            </section>
+            <section class="fin-card">
+              <div class="fin-card__cab"><h3><mat-icon>groups</mat-icon> Carga abierta por rol</h3></div>
+              <div class="fin-card__cuerpo">
+                @if (graficaRoles(); as g) { <div echarts [options]="g" class="ca-grafica" role="img" aria-label="Tareas abiertas por rol"></div> }
+                @else { <p class="fin-mute">Sin tareas abiertas.</p> }
+              </div>
+            </section>
+          </div>
+
+          <section class="fin-card">
+            <div class="fin-card__cab"><h3><mat-icon>event_busy</mat-icon> Obligaciones sin fecha y por qué</h3></div>
+            @if (metricas()!.sin_fecha.length) {
+              <div class="fin-tabla-envoltura">
+                <table class="fin-tabla">
+                  <thead><tr><th>Obligación</th><th class="fin-cifra">Instancias</th><th>Motivo</th><th></th></tr></thead>
+                  <tbody>
+                    @for (s of metricas()!.sin_fecha; track s.obligacion) {
+                      <tr>
+                        <td><strong>{{ s.nombre }}</strong><br /><small class="fin-mono fin-mute">{{ s.obligacion }}</small></td>
+                        <td class="fin-cifra">{{ s.instancias }}</td>
+                        <td class="ca-motivo">{{ s.motivo }}</td>
+                        <td class="ca-arreglo">
+                          @switch (arreglo(s.motivo).tipo) {
+                            @case ('tabla') {
+                              <span class="ca-envoltura" [matTooltip]="puedeCargar() ? '' : motivoNoCarga">
+                                <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="abrirCarga(s.obligacion)" [disabled]="!puedeCargar()"><mat-icon>upload</mat-icon> Cargar tabla</button>
+                              </span>
+                            }
+                            @case ('parametro') { <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro(arreglo(s.motivo).parametro!)"><mat-icon>tune</mat-icon> Ver parámetro</button> }
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-vacio"><mat-icon>task_alt</mat-icon><p>Todas las obligaciones de {{ anio() }} tienen fecha.</p></div>
+            }
+          </section>
+        }
+      }
+
+      <!-- ══ RECORDATORIOS ════════════════════════════════════════════════ -->
+      @case ('recordatorios') {
+        <app-fin-recordatorios [puedeEditar]="puedeCargar()" [recarga]="recargas()" (abrirTarea)="detalle.set({ tipo: 'tarea', id: $event })" />
+      }
+    }
+
+    <!-- ── Obligaciones SIN FECHA (mes y lista) ─────────────────────────── -->
+    @if ((vista() === 'mes' || vista() === 'lista') && sinFecha().length) {
+      <section class="fin-card ca-sinfecha" aria-labelledby="ca-sf-titulo">
+        <div class="fin-card__cab">
+          <h3 id="ca-sf-titulo"><mat-icon>event_busy</mat-icon> Sin fecha: {{ sinFecha().length }} obligación(es), {{ sinFechaInstancias() }} período(s)</h3>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verSinFecha.set(!verSinFecha())" [attr.aria-expanded]="verSinFecha()">
+            <mat-icon>{{ verSinFecha() ? 'expand_less' : 'expand_more' }}</mat-icon> {{ verSinFecha() ? 'Ocultar' : 'Ver' }}
+          </button>
+        </div>
+        @if (verSinFecha()) {
+          <p class="ca-sinfecha__nota">El calendario nunca inventa un plazo: si falta la tabla oficial del año o un parámetro está por validar, la obligación queda sin fecha hasta resolverlo.</p>
+          <ul class="ca-sinfecha__lista">
+            @for (g of sinFecha(); track g.codigo) {
+              <li>
+                <div class="ca-sinfecha__txt">
+                  <strong>{{ g.nombre }}</strong> <span class="fin-mute">· {{ textoAutoridad(g.autoridad) }} · {{ g.instancias }} período(s)</span>
+                  <small>{{ g.motivo }}</small>
+                </div>
+                @switch (g.arreglo.tipo) {
+                  @case ('tabla') {
+                    <span class="ca-envoltura" [matTooltip]="puedeCargar() ? '' : motivoNoCarga">
+                      <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="abrirCarga(g.codigo)" [disabled]="!puedeCargar()"><mat-icon>upload</mat-icon> Cargar la tabla</button>
+                    </span>
+                  }
+                  @case ('parametro') { <button type="button" class="fin-btn fin-btn--sm" (click)="verParametro(g.arreglo.parametro!)"><mat-icon>tune</mat-icon> Ver parámetro</button> }
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+  }
+</div>
+
+@if (detalle(); as d) {
+  <app-fin-tarea-detalle [vista]="d" [instancias]="instancias()" [tareas]="todasLasTareas()" [obligaciones]="obligaciones()" [hoy]="hoy()" [identidad]="identidad()" [puedeCargar]="puedeCargar()" [cargandoTareas]="cargandoSinFecha()"
+                         (cerrar)="cerrarDetalle()" (cambio)="recargar()" (abrir)="detalle.set($event)"
+                         (cargarTabla)="abrirCarga($event)" (verParametro)="verParametro($event)"
+                         (verComprobante)="verComprobante($event)" />
+}
+
+@if (cargaFechas(); as cf) {
+  <app-fin-cargar-fechas [obligaciones]="obligaciones()" [anioInicial]="anio()" [obligacionInicial]="cf.obligacion" [festivos]="festivos()" [civicos]="civicos()" [identidad]="identidad()"
+                         [pendientes]="sinFechaCodigos()" (cerrar)="cargaFechas.set(null)" (cargado)="recargar(); ctx.avisarCambios()"
+                         (anioElegido)="asegurarCivicos([$event, $event + 1])" />
+}
+
+@if (panelCivico()) {
+  <app-fin-dia-civico [anio]="anio()" [identidad]="identidad()" (cerrar)="panelCivico.set(false)" (cambio)="cambioCivico()" />
+}

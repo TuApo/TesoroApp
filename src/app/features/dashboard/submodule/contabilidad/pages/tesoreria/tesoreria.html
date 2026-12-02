@@ -1,0 +1,546 @@
+<div class="fin-pagina">
+  <input #archivoInput type="file" accept=".csv,.txt,.xlsx,.xls" hidden (change)="alElegir($event)" />
+
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>account_balance</mat-icon> Contabilidad · Tesorería</div>
+      <h1>Tesorería y bancos</h1>
+      <p>Cuentas bancarias propias, extractos y conciliación: exacta → difusa → manual. Arrastre el extracto (CSV o Excel) sobre la cuenta para importarlo y conciliarlo.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargarCuentas()" [disabled]="cargandoCuentas()"
+              matTooltip="Actualizar" aria-label="Actualizar las cuentas"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn" routerLink="/dashboard/contabilidad/pagos-masivos" matTooltip="Dispersión de nómina y lotes de pago con doble aprobación"><mat-icon>payments</mat-icon> Pagos masivos</a>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirFormulario()"><mat-icon>add_card</mat-icon> Nueva cuenta</button>
+    </div>
+  </div>
+
+  @if (errorCuentas()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="ts-flex">{{ errorCuentas() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarCuentas()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Formulario de cuenta ───────────────────────────────────────── -->
+  @if (formAbierto()) {
+    <section class="fin-card ts-form" aria-label="Cuenta bancaria">
+      <div class="fin-card__cab">
+        <h2><mat-icon>add_card</mat-icon> {{ form().editando ? 'Editar cuenta bancaria' : 'Nueva cuenta bancaria' }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarFormulario()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo ts-form__rejilla">
+        <label class="fin-campo ts-f-banco">
+          <span>Banco</span>
+          <select class="fin-select" [value]="form().bancoCodigo" (change)="cambiarForm({ bancoCodigo: $any($event.target).value })" [disabled]="form().editando">
+            <option value="">Elija el banco…</option>
+            @for (b of bancos(); track b.codigo) { <option [value]="b.codigo" [selected]="b.codigo === form().bancoCodigo">{{ b.codigo }} · {{ b.nombre }}</option> }
+            @if (form().bancoCodigo && !bancos().some(b => b.codigo === form().bancoCodigo)) { <option [value]="form().bancoCodigo" selected>{{ form().bancoCodigo }}</option> }
+          </select>
+        </label>
+        <label class="fin-campo">
+          <span>Número de cuenta</span>
+          <input class="fin-input fin-mono" type="text" inputmode="numeric" [value]="form().numero" (input)="cambiarForm({ numero: $any($event.target).value })"
+                 [disabled]="form().editando" placeholder="000-000000-00" />
+        </label>
+        <label class="fin-campo">
+          <span>Tipo</span>
+          <select class="fin-select" [value]="form().tipo" (change)="cambiarForm({ tipo: $any($event.target).value })">
+            <option value="CORRIENTE" [selected]="form().tipo === 'CORRIENTE'">Corriente</option>
+            <option value="AHORROS" [selected]="form().tipo === 'AHORROS'">Ahorros</option>
+          </select>
+        </label>
+        <label class="fin-campo">
+          <span>Moneda</span>
+          <select class="fin-select" [value]="form().moneda" (change)="cambiarForm({ moneda: $any($event.target).value })">
+            @for (m of ['COP', 'USD', 'EUR']; track m) { <option [value]="m" [selected]="m === form().moneda">{{ m }}</option> }
+          </select>
+        </label>
+        <div class="fin-campo">
+          <span>Cuenta contable</span>
+          <app-fin-selector-cuenta [codigo]="form().cuentaContable" (codigoChange)="cambiarForm({ cuentaContable: $event })" placeholder="1110… bancos" [error]="!form().cuentaContable" />
+        </div>
+        <div class="fin-campo ts-f-tercero">
+          <span>Tercero banco</span>
+          <app-fin-selector-tercero [terceroId]="form().bancoPartyId" (terceroIdChange)="cambiarForm({ bancoPartyId: $event })" [etiqueta]="etiquetaBanco()"
+                                    placeholder="NIT o nombre del banco" />
+        </div>
+        <label class="fin-check ts-f-gmf">
+          <input type="checkbox" [checked]="form().exentaGmf" (change)="cambiarForm({ exentaGmf: $any($event.target).checked })" /> Exenta del GMF (4 × 1.000)
+        </label>
+      </div>
+      <div class="fin-card__pie">
+        @if (faltantes().length) { <span class="fin-ayuda ts-flex">Falta: {{ faltantes().join(', ') }}</span> }
+        <button type="button" class="fin-btn" (click)="cerrarFormulario()">Cancelar</button>
+        <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="guardarCuenta()" [disabled]="!!faltantes().length || guardando()">
+          <mat-icon>save</mat-icon> {{ form().editando ? 'Guardar cambios' : 'Crear cuenta' }}
+        </button>
+      </div>
+    </section>
+  }
+
+  <!-- ── Tarjetas de cuentas ────────────────────────────────────────── -->
+  @if (cargandoCuentas() && !cuentas().length) {
+    <div class="ts-cuentas">
+      @for (i of [1, 2, 3]; track i) { <div class="fin-card ts-esq"><div class="fin-esqueleto" style="width: 60%"></div><div class="fin-esqueleto ts-esq--grande"></div><div class="fin-esqueleto" style="width: 40%"></div></div> }
+    </div>
+  } @else if (!cuentas().length && !errorCuentas()) {
+    <section class="fin-card fin-vacio">
+      <mat-icon>account_balance</mat-icon>
+      <h3>Aún no hay cuentas bancarias</h3>
+      <p>Registre la cuenta con su banco, número y la cuenta contable (1110…) donde se lleva: luego podrá importar extractos y conciliar.</p>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirFormulario()"><mat-icon>add_card</mat-icon> Crear la primera cuenta</button>
+    </section>
+  } @else {
+    <section class="ts-cuentas" aria-label="Cuentas bancarias">
+      @for (c of cuentas(); track c.id) {
+        <div class="fin-card ts-cuenta" role="button" tabindex="0" [class.activa]="c.id === selId()" [class.ts-cuenta--inactiva]="!c.activa"
+             (click)="elegirCuenta(c.id)" (keydown.enter)="elegirCuenta(c.id)" [attr.aria-pressed]="c.id === selId()"
+             [attr.aria-label]="(c.banco_nombre || 'Banco') + ' ' + c.numero">
+          <div class="ts-cuenta__cab">
+            <span class="ts-cuenta__banco"><mat-icon>account_balance</mat-icon>{{ c.banco_nombre || c.banco_codigo }}</span>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono ts-mini" (click)="$event.stopPropagation(); abrirFormulario(c)"
+                    aria-label="Editar la cuenta" matTooltip="Editar"><mat-icon>edit</mat-icon></button>
+          </div>
+          <div class="ts-cuenta__num"><span class="fin-mono">{{ c.numero }}</span> <span class="fin-chip">{{ tipoCuenta(c.tipo) }}</span>
+            @if (c.moneda !== 'COP') { <span class="fin-chip fin-chip--info">{{ c.moneda }}</span> }
+            @if (c.exenta_gmf) { <span class="fin-chip fin-chip--ok" matTooltip="Exenta del GMF">GMF exenta</span> }
+          </div>
+          <div class="ts-cuenta__saldo">
+            <span>Saldo en libros</span>
+            <button type="button" class="fin-drill fin-cifra ts-cuenta__valor" [class.fin-neg]="c.saldo_libro < 0" (click)="verCuentaContable(c.cuenta_contable, $event)"
+                    [matTooltip]="pesos(c.saldo_libro, { decimales: true }) + ' · cuenta ' + c.cuenta_contable">{{ compacto(c.saldo_libro) }}</button>
+          </div>
+          <div class="ts-cuenta__pie">
+            <button type="button" class="fin-enlace fin-mono" (click)="verCuentaContable(c.cuenta_contable, $event)">{{ c.cuenta_contable }}</button>
+            @if (c.pendientes_extracto > 0) {
+              <span class="fin-chip fin-chip--warn">{{ c.pendientes_extracto }} por conciliar</span>
+            } @else if (c.ultimo_extracto) {
+              <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Al día</span>
+            }
+            <span class="fin-mute ts-cuenta__ult">{{ c.ultimo_extracto ? 'Extracto al ' + fecha(c.ultimo_extracto) : 'Sin extractos' }}</span>
+          </div>
+        </div>
+      }
+      <button type="button" class="ts-cuenta ts-cuenta--nueva" (click)="abrirFormulario()"><mat-icon>add</mat-icon> Nueva cuenta</button>
+    </section>
+  }
+
+  <!-- ── Cuenta seleccionada ────────────────────────────────────────── -->
+  @if (seleccionada(); as c) {
+    <section class="ts-zona" [class.ts-zona--drop]="arrastrando()" (dragover)="alArrastrar($event)" (dragleave)="alSalirArrastre($event)" (drop)="alSoltar($event)"
+             aria-label="Conciliación de la cuenta">
+      @if (arrastrando() || importando()) {
+        <div class="ts-soltar" aria-live="polite">
+          <mat-icon>{{ importando() ? 'hourglass_top' : 'file_download' }}</mat-icon>
+          <strong>{{ importando() ? 'Importando y conciliando…' : 'Suelte aquí el extracto de ' + (c.banco_nombre || 'la cuenta') }}</strong>
+          <span>CSV o Excel con fecha, descripción y valor (o débito/crédito). Reimportar no duplica líneas.</span>
+        </div>
+      }
+
+      <!-- Barra de herramientas de la cuenta -->
+      <div class="fin-card ts-barra">
+        <div class="ts-barra__titulo">
+          <strong>{{ c.banco_nombre }} · <span class="fin-mono">{{ c.numero }}</span></strong>
+          <span class="fin-mute">Cuenta {{ c.cuenta_contable }}@if (c.banco_party_id) { · <button type="button" class="fin-enlace" (click)="verBanco(c)">ver banco</button> }</span>
+        </div>
+        <div class="ts-barra__acciones">
+          <button finEscritura type="button" class="ts-drop" (click)="elegirArchivo()" [disabled]="importando()">
+            <mat-icon>upload_file</mat-icon>
+            <span><b>Importar extracto</b><small>Arrastre CSV/Excel o haga clic</small></span>
+          </button>
+          <div class="ts-auto">
+            <label class="fin-campo ts-tol">
+              <span>Tolerancia</span>
+              <span class="ts-tol__caja">
+                <input class="fin-input fin-input--num" type="number" min="0" max="30" [value]="tolerancia()" (input)="tolerancia.set(+$any($event.target).value)"
+                       aria-label="Tolerancia en días" /><small>días</small>
+              </span>
+            </label>
+            <button finEscritura type="button" class="fin-btn" (click)="conciliarAuto()" [disabled]="trabajando() || !avance().pendientes"
+                    matTooltip="Exacta: mismo valor y fecha ± tolerancia con un solo candidato. Difusa: varios candidatos (queda para revisar).">
+              <mat-icon>auto_fix_high</mat-icon> Conciliar automáticamente
+            </button>
+          </div>
+          <button finEscritura type="button" class="fin-btn" (click)="proponerCargos()" [disabled]="trabajando()"
+                  matTooltip="GMF, comisiones y demás cargos homologados del extracto sin registro en libros → comprobante NB en borrador">
+            <mat-icon>request_quote</mat-icon> Proponer comprobante de cargos
+            @if (resumenEstado()?.cargos) { <span class="ts-n">{{ resumenEstado()!.cargos }}</span> }
+          </button>
+        </div>
+      </div>
+
+      @if (errorCuenta()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="ts-flex">{{ errorCuenta() }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="cargarCuenta()">Reintentar</button></div>
+      }
+
+      <!-- Resultado de la importación / conciliación automática -->
+      @if (resultadoImport(); as r) {
+        <div class="fin-card ts-resultado">
+          <div class="ts-resultado__cab">
+            <mat-icon class="ts-ok">task_alt</mat-icon>
+            <div class="ts-flex">
+              <strong>Extracto importado: {{ r.nuevas }} {{ r.nuevas === 1 ? 'línea nueva' : 'líneas nuevas' }}</strong>
+              <span class="fin-mute">del {{ fecha(r.desde) }} al {{ fecha(r.hasta) }}@if (r.repetidas) { · {{ r.repetidas }} ya importadas (no se duplicaron) }</span>
+            </div>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="resultadoImport.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+          </div>
+          <ng-container *ngTemplateOutlet="metricas; context: { $implicit: r.conciliacion }" />
+          @if (r.errores.length) {
+            <details class="ts-errores">
+              <summary>{{ r.errores.length }} {{ r.errores.length === 1 ? 'fila no se pudo leer' : 'filas no se pudieron leer' }}</summary>
+              <ul>@for (e of r.errores; track $index) { <li>{{ e }}</li> }</ul>
+            </details>
+          }
+        </div>
+      } @else if (resultadoAuto(); as m) {
+        <div class="fin-card ts-resultado">
+          <div class="ts-resultado__cab">
+            <mat-icon class="ts-ok">auto_fix_high</mat-icon>
+            <div class="ts-flex"><strong>Conciliación automática (± {{ tolerancia() }} días)</strong></div>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="resultadoAuto.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+          </div>
+          <ng-container *ngTemplateOutlet="metricas; context: { $implicit: m }" />
+        </div>
+      }
+
+      <ng-template #metricas let-m>
+        <div class="ts-metricas">
+          <div class="ts-metricas__barra" role="img" [attr.aria-label]="'Conciliado ' + pct(m.porcentaje)">
+            <i class="ts-seg--exacta" [style.width.%]="m.pendientes_antes ? (m.exactas / m.pendientes_antes) * 100 : 0"></i>
+            <i class="ts-seg--difusa" [style.width.%]="m.pendientes_antes ? (m.difusas / m.pendientes_antes) * 100 : 0"></i>
+          </div>
+          <div class="ts-metricas__datos">
+            <span class="ts-metricas__pct">{{ pct(m.porcentaje) }}</span>
+            <span><i class="ts-punto ts-seg--exacta"></i>{{ m.exactas }} exactas</span>
+            <span><i class="ts-punto ts-seg--difusa"></i>{{ m.difusas }} difusas (revisar)</span>
+            <span><i class="ts-punto"></i>{{ m.sin_pareja }} sin pareja</span>
+            @if (m.difusas) { <button type="button" class="fin-btn fin-btn--sm" (click)="vista.set('hechas'); filtroTipo.set('DIFUSA')">Revisar difusas</button> }
+          </div>
+        </div>
+      </ng-template>
+
+      <!-- Estado de la conciliación al corte -->
+      @if (estado(); as est) {
+        <div class="ts-desde">
+          <mat-icon>event</mat-icon>
+          <span>Conciliación desde <b>{{ est.desde ? fecha(est.desde) : 'el inicio' }}</b> al <b>{{ fecha(est.corte) }}</b></span>
+          <label class="ts-desde__campo">
+            <span class="fin-mute">Cambiar inicio</span>
+            <input class="fin-input" type="date" [value]="conciliacionDesde() || est.desde || ''" (change)="cambiarConciliacionDesde($any($event.target).value)"
+                   aria-label="Fecha de inicio de la conciliación" />
+          </label>
+          @if (conciliacionDesde()) {
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cambiarConciliacionDesde('')"
+                    matTooltip="Volver al primer extracto importado de la cuenta"><mat-icon>restart_alt</mat-icon> Primer extracto</button>
+          }
+          <span class="fin-ayuda ts-desde__ayuda">El libro anterior a esta fecha se da por conciliado con el saldo inicial del extracto.</span>
+        </div>
+      }
+      @if (resumenEstado(); as e) {
+        <section #seccionConciliacion class="ts-estado" [class.ts-atenuado]="cargandoCuenta()" aria-label="Estado de la conciliación">
+          <div class="fin-card ts-est">
+            <span class="ts-est__t">Saldo en libros</span>
+            <button type="button" class="fin-drill fin-cifra ts-est__v" [class.fin-neg]="e.libro < 0" (click)="verCuentaContable(c.cuenta_contable)">{{ pesos(e.libro) }}</button>
+            <span class="ts-est__p">al {{ fecha(estado()?.corte) }}</span>
+          </div>
+          <div class="fin-card ts-est">
+            <span class="ts-est__t">Saldo según extracto</span>
+            <span class="fin-cifra ts-est__v">{{ e.banco === null ? '—' : pesos(e.banco) }}</span>
+            <span class="ts-est__p">{{ e.banco === null ? 'El extracto no trae columna de saldo' : 'último saldo ≤ corte' }}</span>
+          </div>
+          <div class="fin-card ts-est">
+            <span class="ts-est__t">Extracto sin libro</span>
+            <span class="fin-cifra ts-est__v" [class.fin-neg]="e.sExt < 0">{{ pesos(e.sExt) }}</span>
+            <span class="ts-est__p">{{ e.nExt }} {{ e.nExt === 1 ? 'partida' : 'partidas' }} del banco sin registrar</span>
+          </div>
+          <div class="fin-card ts-est">
+            <span class="ts-est__t">Libro sin extracto</span>
+            <span class="fin-cifra ts-est__v" [class.fin-neg]="e.sLib < 0">{{ pesos(e.sLib) }}</span>
+            <span class="ts-est__p">{{ e.nLib }} {{ e.nLib === 1 ? 'partida' : 'partidas' }} en tránsito</span>
+          </div>
+          <div class="fin-card ts-est ts-est--cuadre" [class.ts-est--ok]="e.sinExplicar !== null && e.sinExplicar === 0">
+            <span class="ts-est__t">Diferencia por explicar</span>
+            <span class="fin-cifra ts-est__v" [class.fin-neg]="!!e.sinExplicar">{{ e.sinExplicar === null ? '—' : pesos(e.sinExplicar) }}</span>
+            <span class="ts-est__p" matTooltip="Saldo extracto + libro en tránsito − saldo en libros − partidas del banco sin registrar. Si el saldo inicial del extracto no coincide con el libro al inicio de la conciliación, esa diferencia aparece aquí.">
+              {{ e.sinExplicar === 0 ? 'Cuadra' : 'extracto + tránsito − libro − sin registrar' }}
+            </span>
+          </div>
+          <div class="fin-card ts-est">
+            <span class="ts-est__t">Avance del extracto</span>
+            <span class="ts-est__v">{{ pct(avance().pct) }}</span>
+            <span class="ts-avance"><i [style.width.%]="avance().pct"></i></span>
+            <span class="ts-est__p">{{ avance().conciliadas }} de {{ avance().total }} líneas conciliadas</span>
+          </div>
+        </section>
+      }
+
+      <!-- Pestañas -->
+      <div class="ts-pestanas" role="tablist">
+        <button type="button" role="tab" class="ts-pestana" [class.activa]="vista() === 'conciliar'" [attr.aria-selected]="vista() === 'conciliar'" (click)="vista.set('conciliar')">
+          <mat-icon>compare_arrows</mat-icon> Conciliar <span class="ts-pestana__n" [class.ts-pestana__n--warn]="avance().pendientes">{{ avance().pendientes }}</span>
+        </button>
+        <button type="button" role="tab" class="ts-pestana" [class.activa]="vista() === 'hechas'" [attr.aria-selected]="vista() === 'hechas'" (click)="vista.set('hechas')">
+          <mat-icon>fact_check</mat-icon> Conciliaciones hechas <span class="ts-pestana__n">{{ estado()?.conciliaciones?.length ?? 0 }}</span>
+          @if (conteoTipos().DIFUSA) { <span class="ts-pestana__n ts-pestana__n--warn" matTooltip="Difusas por revisar">{{ conteoTipos().DIFUSA }}</span> }
+        </button>
+        <button type="button" role="tab" class="ts-pestana" [class.activa]="vista() === 'extracto'" [attr.aria-selected]="vista() === 'extracto'" (click)="vista.set('extracto')">
+          <mat-icon>receipt</mat-icon> Extracto <span class="ts-pestana__n">{{ extracto().length }}</span>
+        </button>
+        <button type="button" role="tab" class="ts-pestana" [class.activa]="vista() === 'importados'" [attr.aria-selected]="vista() === 'importados'" (click)="vista.set('importados')">
+          <mat-icon>folder_open</mat-icon> Extractos importados <span class="ts-pestana__n">{{ extractos().length }}</span>
+        </button>
+      </div>
+
+      <!-- ── Conciliación dividida ─────────────────────────────────── -->
+      @if (vista() === 'conciliar') {
+        <div class="ts-rango">
+          <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="desde()" (change)="cambiarRango('desde', $any($event.target).value)" /></label>
+          <label class="fin-campo"><span>Hasta (corte)</span><input class="fin-input" type="date" [value]="hasta()" (change)="cambiarRango('hasta', $any($event.target).value)" /></label>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="todoElRango()" matTooltip="Sin límite de fechas">Todo</button>
+          @if (cargandoCuenta()) { <span class="fin-mute ts-cargando">Cargando…</span> }
+        </div>
+
+        <div class="ts-division" [class.ts-atenuado]="cargandoCuenta()">
+          <!-- Extracto -->
+          <section class="fin-card ts-lado" aria-label="Líneas del extracto pendientes">
+            <div class="ts-lado__cab">
+              <h3><mat-icon>receipt</mat-icon> Extracto <span class="fin-mute">· pendientes</span></h3>
+              <div class="ts-lado__filtros">
+                <input class="fin-input" type="search" placeholder="Descripción, referencia, valor" [value]="textoExt()" (input)="textoExt.set($any($event.target).value)" aria-label="Filtrar el extracto" />
+                <select class="fin-select ts-signo" [value]="signoExt()" (change)="signoExt.set($any($event.target).value)" aria-label="Entradas o salidas">
+                  <option value="">Todo</option><option value="+">Entradas</option><option value="-">Salidas</option>
+                </select>
+              </div>
+            </div>
+            <div class="fin-tabla-envoltura ts-lado__tabla">
+              <table class="fin-tabla">
+                <thead>
+                  <tr>
+                    <th class="ts-col-check"><input type="checkbox" [checked]="marcadosExt().size > 0 && marcadosExt().size === extPendientes().length" (change)="marcarTodosExt($any($event.target).checked)" aria-label="Marcar todo el extracto" /></th>
+                    <th>Fecha</th><th>Descripción</th><th class="ts-col-concepto">Concepto</th><th class="fin-cifra">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of extPendientes(); track l.id) {
+                    @let k = concepto(l.concepto);
+                    <tr class="ts-fila" [class.fin-fila--sel]="marcadosExt().has(l.id)" tabindex="0" (click)="alternarExt(l.id)" (keydown)="teclaFila($event, 'ext', l.id)">
+                      <td class="ts-col-check"><input type="checkbox" [checked]="marcadosExt().has(l.id)" (click)="$event.stopPropagation()" (change)="alternarExt(l.id)" [attr.aria-label]="'Marcar ' + l.descripcion" /></td>
+                      <td class="ts-fecha">{{ fecha(l.fecha) }}</td>
+                      <td><span class="ts-desc">{{ l.descripcion }}</span>@if (l.referencia) { <span class="fin-mono ts-ref">{{ l.referencia }}</span> }
+                        <span [class]="k.tono + ' ts-solo-movil'">{{ k.etiqueta }}{{ k.cuenta ? ' → ' + k.cuenta : '' }}</span></td>
+                      <td class="ts-col-concepto">
+                        @if (k.cuenta) {
+                          <button type="button" [class]="k.tono + ' ts-concepto'" (click)="verCuentaContable(k.cuenta, $event)" [matTooltip]="'Homologado a la cuenta ' + k.cuenta">{{ k.etiqueta }} → {{ k.cuenta }}</button>
+                        } @else { <span [class]="k.tono">{{ k.etiqueta }}</span> }
+                      </td>
+                      <td class="fin-cifra" [class.fin-neg]="l.valor < 0" [class.fin-pos]="l.valor > 0">{{ cifra(l.valor) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5"><div class="fin-vacio ts-vacio"><mat-icon>{{ extracto().length ? 'task_alt' : 'upload_file' }}</mat-icon>
+                      <span>{{ extracto().length ? 'Nada pendiente del extracto en este rango.' : 'Importe el extracto del banco para empezar.' }}</span>
+                      @if (!extracto().length) { <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="elegirArchivo()"><mat-icon>upload_file</mat-icon> Importar extracto</button> }
+                    </div></td></tr>
+                  }
+                </tbody>
+                @if (extPendientes().length) {
+                  <tfoot><tr><td></td><td colspan="3">{{ extPendientes().length }} líneas</td><td class="fin-cifra">{{ cifra(totalesVisibles().ext) }}</td></tr></tfoot>
+                }
+              </table>
+            </div>
+          </section>
+
+          <!-- Libro -->
+          <section class="fin-card ts-lado" aria-label="Líneas del libro sin conciliar">
+            <div class="ts-lado__cab">
+              <h3><mat-icon>menu_book</mat-icon> Libro <span class="fin-mute">· cuenta {{ c.cuenta_contable }}</span></h3>
+              <div class="ts-lado__filtros">
+                <input class="fin-input" type="search" placeholder="Número, descripción, valor" [value]="textoLib()" (input)="textoLib.set($any($event.target).value)" aria-label="Filtrar el libro" />
+                <select class="fin-select ts-signo" [value]="signoLib()" (change)="signoLib.set($any($event.target).value)" aria-label="Débitos o créditos">
+                  <option value="">Todo</option><option value="+">Entradas</option><option value="-">Salidas</option>
+                </select>
+                <label class="fin-check ts-candidatos" [class.ts-apagado]="!marcadosExt().size" matTooltip="Solo líneas del libro con el mismo valor que lo marcado en el extracto (o su suma)">
+                  <input type="checkbox" [checked]="soloCandidatos()" (change)="soloCandidatos.set($any($event.target).checked)" /> Mismo valor
+                </label>
+              </div>
+            </div>
+            <div class="fin-tabla-envoltura ts-lado__tabla">
+              <table class="fin-tabla">
+                <thead>
+                  <tr>
+                    <th class="ts-col-check"><input type="checkbox" [checked]="marcadosLib().size > 0 && marcadosLib().size === libFiltrado().length" (change)="marcarTodosLib($any($event.target).checked)" aria-label="Marcar todo el libro" /></th>
+                    <th>Fecha</th><th class="ts-col-comp">Comprobante</th><th>Descripción</th><th class="fin-cifra">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of libFiltrado(); track l.id) {
+                    <tr class="ts-fila" [class.fin-fila--sel]="marcadosLib().has(l.id)" [class.ts-candidato]="!marcadosLib().has(l.id) && esCandidato(l)"
+                        tabindex="0" (click)="alternarLib(l.id)" (keydown)="teclaFila($event, 'lib', l.id)">
+                      <td class="ts-col-check"><input type="checkbox" [checked]="marcadosLib().has(l.id)" (click)="$event.stopPropagation()" (change)="alternarLib(l.id)" [attr.aria-label]="'Marcar ' + (l.numero ?? '')" /></td>
+                      <td class="ts-fecha">{{ fecha(l.fecha) }}</td>
+                      <td class="ts-col-comp"><button type="button" class="fin-enlace fin-mono ts-num" (click)="verComprobante(l, $event)">{{ l.numero || 'Ver' }}</button></td>
+                      <td><span class="ts-desc">{{ l.descripcion || l.comprobante }}</span>@if (l.documento_ref) { <span class="fin-mono ts-ref">{{ l.documento_ref }}</span> }
+                        <button type="button" class="fin-enlace fin-mono ts-num ts-solo-movil" (click)="verComprobante(l, $event)">{{ l.numero || 'Ver comprobante' }}</button></td>
+                      <td class="fin-cifra" [class.fin-neg]="l.valor < 0" [class.fin-pos]="l.valor > 0">{{ cifra(l.valor) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5"><div class="fin-vacio ts-vacio"><mat-icon>menu_book</mat-icon>
+                      <span>{{ soloCandidatos() && marcadosExt().size ? 'Ninguna línea del libro tiene ese valor.' : 'Sin líneas del libro por conciliar en este rango.' }}</span>
+                    </div></td></tr>
+                  }
+                </tbody>
+                @if (libFiltrado().length) {
+                  <tfoot><tr><td></td><td colspan="3">{{ libFiltrado().length }} líneas</td><td class="fin-cifra">{{ cifra(totalesVisibles().lib) }}</td></tr></tfoot>
+                }
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- Barra de lo marcado -->
+        <div class="ts-marcado" [class.ts-marcado--activa]="seleccion().nExt || seleccion().nLib" aria-live="polite">
+          <div class="ts-marcado__cifra"><span>Extracto ({{ seleccion().nExt }})</span><b class="fin-cifra">{{ pesos(seleccion().ext) }}</b></div>
+          <div class="ts-marcado__cifra"><span>Libro ({{ seleccion().nLib }})</span><b class="fin-cifra">{{ pesos(seleccion().lib) }}</b></div>
+          <div class="ts-marcado__cifra" [class.ts-marcado__cifra--mal]="seleccion().dif !== 0" [class.ts-marcado__cifra--ok]="seleccion().dif === 0 && seleccion().nExt && seleccion().nLib">
+            <span>Diferencia</span><b class="fin-cifra">{{ pesos(seleccion().dif) }}</b>
+          </div>
+          <span class="ts-flex"></span>
+          @if (seleccion().nExt || seleccion().nLib) {
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--sm" (click)="limpiarMarcas()">Limpiar</button>
+          }
+          <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="conciliar()" [disabled]="!seleccion().nExt || !seleccion().nLib || trabajando()"
+                  [matTooltip]="seleccion().dif !== 0 && seleccion().nExt && seleccion().nLib ? 'Las sumas difieren: se pedirá la explicación' : 'Marque al menos una línea de cada lado'">
+            <mat-icon>link</mat-icon> Conciliar
+          </button>
+        </div>
+      }
+
+      <!-- ── Conciliaciones hechas ─────────────────────────────────── -->
+      @if (vista() === 'hechas') {
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h3><mat-icon>fact_check</mat-icon> Conciliaciones vigentes</h3>
+            <select class="fin-select ts-filtro-tipo" [value]="filtroTipo()" (change)="filtroTipo.set($any($event.target).value)" aria-label="Filtrar por tipo">
+              <option value="">Todas ({{ estado()?.conciliaciones?.length ?? 0 }})</option>
+              <option value="DIFUSA">Difusas por revisar ({{ conteoTipos().DIFUSA }})</option>
+              <option value="EXACTA">Exactas ({{ conteoTipos().EXACTA }})</option>
+              <option value="MANUAL">Manuales ({{ conteoTipos().MANUAL }})</option>
+              <option value="AJUSTE">Con diferencia ({{ conteoTipos().AJUSTE }})</option>
+            </select>
+          </div>
+          <div class="fin-tabla-envoltura ts-hechas">
+            <table class="fin-tabla">
+              <thead><tr><th>Fecha</th><th>Tipo</th><th>Extracto</th><th class="fin-cifra">Valor</th><th>Libro</th><th class="fin-cifra">Diferencia</th><th>Explicación</th><th></th></tr></thead>
+              <tbody>
+                @for (m of conciliaciones(); track m.id) {
+                  @let ext = lineasExt(m);
+                  <tr>
+                    <td class="ts-fecha">{{ fechaHora(m.creado_en) }}<span class="ts-sub">{{ m.creado_por }}</span></td>
+                    <td><span [class]="tiposMatch[m.tipo].chip" [matTooltip]="tiposMatch[m.tipo].ayuda">{{ tiposMatch[m.tipo].nombre }}</span></td>
+                    <td>
+                      @for (l of ext; track l.id) {
+                        <div class="ts-hecha__ext">{{ fecha(l.fecha) }} · {{ l.descripcion }} @if (concepto(l.concepto); as k) { <span [class]="k.tono">{{ k.etiqueta }}</span> }</div>
+                      } @empty { <span class="fin-mute">—</span> }
+                    </td>
+                    <td class="fin-cifra">{{ cifra(sumaExt(ext)) }}</td>
+                    <td class="fin-mute ts-nowrap">{{ nLibro(m) }} {{ nLibro(m) === 1 ? 'línea' : 'líneas' }}</td>
+                    <td class="fin-cifra" [class.fin-neg]="m.diferencia !== 0">{{ cifra(m.diferencia, true) }}</td>
+                    <td class="ts-expl">{{ m.explicacion }}</td>
+                    <td><button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="deshacer(m)" [disabled]="trabajando()"><mat-icon>undo</mat-icon> Deshacer</button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8"><div class="fin-vacio ts-vacio"><mat-icon>fact_check</mat-icon><span>Sin conciliaciones {{ filtroTipo() ? 'de este tipo' : 'todavía' }}.</span></div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      <!-- ── Extracto completo ─────────────────────────────────────── -->
+      @if (vista() === 'extracto') {
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h3><mat-icon>receipt</mat-icon> Extracto importado</h3>
+            <span class="fin-mute ts-nota">{{ avance().conciliadas }} conciliadas · {{ avance().pendientes }} pendientes</span>
+          </div>
+          <div class="fin-tabla-envoltura ts-hechas">
+            <table class="fin-tabla">
+              <thead><tr><th>Fecha</th><th>Descripción</th><th>Referencia</th><th>Concepto</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Saldo</th><th>Estado</th></tr></thead>
+              <tbody>
+                @for (l of extractoOrdenado(); track l.id) {
+                  @let k = concepto(l.concepto);
+                  <tr>
+                    <td class="ts-fecha">{{ fecha(l.fecha) }}</td>
+                    <td>{{ l.descripcion }}</td>
+                    <td class="fin-mono ts-ref">{{ l.referencia }}</td>
+                    <td>
+                      @if (k.cuenta) { <button type="button" [class]="k.tono + ' ts-concepto'" (click)="verCuentaContable(k.cuenta)">{{ k.etiqueta }} → {{ k.cuenta }}</button> }
+                      @else { <span [class]="k.tono">{{ k.etiqueta }}</span> }
+                    </td>
+                    <td class="fin-cifra" [class.fin-neg]="l.valor < 0">{{ cifra(l.valor) }}</td>
+                    <td class="fin-cifra fin-mute">{{ l.saldo === null ? '' : cifra(l.saldo) }}</td>
+                    <td><span [class]="l.estado === 'CONCILIADA' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ l.estado === 'CONCILIADA' ? 'Conciliada' : 'Pendiente' }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7"><div class="fin-vacio ts-vacio"><mat-icon>upload_file</mat-icon><span>Aún no se ha importado ningún extracto de esta cuenta.</span>
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="elegirArchivo()">Importar extracto</button></div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      <!-- ── Extractos importados ──────────────────────────────────── -->
+      @if (vista() === 'importados') {
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h3><mat-icon>folder_open</mat-icon> Extractos importados</h3>
+            <span class="fin-mute ts-nota">Clic en uno: conciliar su período</span>
+          </div>
+          <div class="fin-tabla-envoltura ts-hechas">
+            <table class="fin-tabla">
+              <thead><tr><th>Período</th><th class="fin-cifra">Líneas</th><th>Avance</th><th class="fin-cifra">Saldo inicial</th><th class="fin-cifra">Saldo final</th><th>Archivo</th><th>Importado</th></tr></thead>
+              <tbody>
+                @for (x of extractos(); track x.id) {
+                  <tr class="ts-fila" tabindex="0" (click)="trabajarExtracto(x)" (keydown.enter)="trabajarExtracto(x)" [attr.aria-label]="'Conciliar el extracto del ' + fecha(x.desde) + ' al ' + fecha(x.hasta)">
+                    <td class="ts-fecha"><b>{{ fecha(x.desde) }}</b> → <b>{{ fecha(x.hasta) }}</b></td>
+                    <td class="fin-cifra">{{ x.lineas }}</td>
+                    <td>
+                      <span class="ts-imp__avance">
+                        <span class="ts-avance"><i [style.width.%]="x.lineas ? (x.conciliadas / x.lineas) * 100 : 0"></i></span>
+                        @if (x.pendientes) { <span class="fin-chip fin-chip--warn">{{ x.pendientes }} pendientes</span> }
+                        @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Conciliado</span> }
+                      </span>
+                    </td>
+                    <td class="fin-cifra">{{ x.saldo_inicial === null ? '—' : cifra(x.saldo_inicial) }}</td>
+                    <td class="fin-cifra">{{ x.saldo_final === null ? '—' : cifra(x.saldo_final) }}</td>
+                    <td>
+                      <span class="ts-imp__archivo">
+                        <span class="ts-desc">{{ x.archivo_nombre || 'Archivo' }}</span>
+                        @if (x.archivo_sha256) {
+                          <button type="button" class="fin-enlace fin-mono ts-ref" (click)="copiar(x.archivo_sha256, 'sha256', $event)" [matTooltip]="'sha256 ' + x.archivo_sha256 + ' · clic para copiar'">sha256 {{ corto(x.archivo_sha256) }}</button>
+                        }
+                      </span>
+                      @if (x.archivo_id) {
+                        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono ts-mini" (click)="descargarExtracto(x, $event)" matTooltip="Descargar el archivo original"
+                                [attr.aria-label]="'Descargar ' + (x.archivo_nombre || 'el extracto')"><mat-icon>download</mat-icon></button>
+                      }
+                    </td>
+                    <td class="ts-fecha">{{ fechaHora(x.creado_en) }}<span class="ts-sub">{{ x.creado_por }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7"><div class="fin-vacio ts-vacio"><mat-icon>upload_file</mat-icon><span>Aún no se ha importado ningún extracto de esta cuenta.</span>
+                    <button finEscritura type="button" class="fin-btn fin-btn--sm" (click)="elegirArchivo()">Importar extracto</button></div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+    </section>
+  }
+</div>

@@ -1,0 +1,338 @@
+<div class="fin-pagina rd">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">table_view</mat-icon> Informes · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>{{ modo() === 'lista' ? 'Reportes' : modo() === 'ver' ? (reporte()?.nombre ?? 'Reporte') : (edNombre() || 'Nuevo reporte') }}</h1>
+      <p>
+        @if (modo() === 'lista') { Reportes financieros diseñados por filas de cuentas y fórmulas contra columnas de mes, acumulado, saldo, presupuesto y fórmulas. Los del grupo sirven para todas las empresas. }
+        @else if (modo() === 'ver') { {{ reporte()?.descripcion || 'Clic en una cifra de cuentas: sus movimientos en el libro.' }} }
+        @else { Diseñe filas y columnas a la izquierda; a la derecha, la vista previa con los datos del libro se recalcula sola. }
+      </p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (modo() !== 'lista') {
+        <div class="rd-periodo" aria-label="Período">
+          <select class="fin-select" [value]="periodo()" (change)="ponerPeriodo($any($event.target).value)" aria-label="Mes">
+            @for (m of meses; track m; let i = $index) { <option [value]="i + 1" [selected]="i + 1 === periodo()">{{ m }}</option> }
+          </select>
+          <select class="fin-select rd-anio" [value]="anio()" (change)="ponerAnio($any($event.target).value)" aria-label="Año">
+            @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select>
+        </div>
+      } @else {
+        <button type="button" class="fin-btn fin-btn--icono" (click)="cargarLista()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="nuevo()"><mat-icon>add</mat-icon> Nuevo reporte</button>
+      }
+    </div>
+  </header>
+
+  <!-- ══ LISTA ═══════════════════════════════════════════════════════════ -->
+  @if (modo() === 'lista') {
+    @if (errorLista()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorLista() }}</span></div> }
+    @if (cargandoLista() && !lista().length) {
+      <div class="rd-tarjetas">@for (i of [1, 2, 3]; track i) { <div class="fin-card rd-tarjeta"><div class="fin-esqueleto" style="width:60%"></div><div class="fin-esqueleto"></div></div> }</div>
+    }
+    @for (grupo of [{ titulo: 'De esta empresa', items: propios(), vacio: 'Aún no hay reportes propios: cree uno o duplique una plantilla del grupo.' },
+                    { titulo: 'Del grupo', items: delGrupoLista(), vacio: 'No hay reportes del grupo.' }]; track grupo.titulo) {
+      @if (!cargandoLista() || lista().length) {
+        <section class="rd-grupo">
+          <h2 class="rd-grupo__tit">{{ grupo.titulo }} <span class="rd-n">{{ grupo.items.length }}</span></h2>
+          <div class="rd-tarjetas">
+            @for (r of grupo.items; track r.id) {
+              <article class="fin-card rd-tarjeta">
+                <header>
+                  <button type="button" class="fin-enlace rd-tarjeta__nombre" (click)="abrir(r.id)">{{ r.nombre }}</button>
+                  <span class="rd-chips">
+                    @if (delGrupo(r)) { <span class="fin-chip fin-chip--violeta">Grupo</span> }
+                    <span class="fin-chip">v{{ r.version }}</span>
+                  </span>
+                </header>
+                @if (r.descripcion) { <p>{{ r.descripcion }}</p> }
+                <small class="fin-mute"><span class="fin-mono">{{ r.codigo }}</span> · {{ r.creado_por ? r.creado_por + ' · ' : '' }}{{ fechaHora(r.actualizado_en) }}</small>
+                <footer>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="abrir(r.id)"><mat-icon>visibility</mat-icon> Abrir</button>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="duplicar(r)" matTooltip="Copiar la definición a un reporte propio"><mat-icon>content_copy</mat-icon> Duplicar</button>
+                  <span [matTooltip]="delGrupo(r) && !esAdmin() ? 'Solo un administrador archiva los reportes del grupo' : ''">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="archivar(r)" [disabled]="delGrupo(r) && !esAdmin()"><mat-icon>archive</mat-icon> Archivar</button>
+                  </span>
+                </footer>
+              </article>
+            } @empty {
+              <p class="fin-ayuda rd-vacio">{{ grupo.vacio }}</p>
+            }
+          </div>
+        </section>
+      }
+    }
+  }
+
+  <!-- ══ VER ═════════════════════════════════════════════════════════════ -->
+  @if (modo() === 'ver') {
+    <nav class="rd-barra">
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="volver()"><mat-icon>arrow_back</mat-icon> Reportes</button>
+      @if (reporte(); as r) {
+        <span class="rd-chips">
+          @if (delGrupo(r)) { <span class="fin-chip fin-chip--violeta">Grupo</span> }
+          <span class="fin-chip">v{{ r.version }}</span>
+          <span class="fin-chip fin-chip--info">{{ nombreMes(periodo()) }} {{ anio() }}</span>
+        </span>
+        <span class="rd-hueco"></span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="editar()"><mat-icon>edit</mat-icon> Editar</button>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="duplicar(r)"><mat-icon>content_copy</mat-icon> Duplicar</button>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="descargarCsv()" [disabled]="!resultado()"><mat-icon>download</mat-icon> CSV</button>
+        <span [matTooltip]="delGrupo(r) && !esAdmin() ? 'Solo un administrador archiva los reportes del grupo' : ''">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="archivar(r)" [disabled]="delGrupo(r) && !esAdmin()"><mat-icon>archive</mat-icon> Archivar</button>
+        </span>
+      }
+    </nav>
+    @if (errorResultado()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="rd-hueco">{{ errorResultado() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="editar()"><mat-icon>edit</mat-icon> Revisar la definición</button></div> }
+    <section class="fin-card rd-hoja" [class.rd-atenuado]="cargandoResultado()">
+      @if (resultado(); as r) {
+        <ng-container *ngTemplateOutlet="tablaTpl; context: { $implicit: r, conDrill: true }" />
+        @if (hayFiltros(r)) { <p class="fin-ayuda rd-pie">Filtros: {{ textoFiltros(r) }}</p> }
+      } @else if (cargandoResultado()) {
+        <div class="rd-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:70%"></div></div>
+      }
+    </section>
+  }
+
+  <!-- ══ DISEÑADOR ═══════════════════════════════════════════════════════ -->
+  @if (modo() === 'disenar') {
+    <nav class="rd-barra">
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="reporte() ? abrir(reporte()!.id) : volver()"><mat-icon>arrow_back</mat-icon> {{ reporte() ? 'Ver el reporte' : 'Reportes' }}</button>
+      <span class="rd-chips">
+        @if (edId()) { <span class="fin-chip">editando v{{ reporte()?.version }}</span> } @else { <span class="fin-chip fin-chip--info">nuevo</span> }
+        @if (edGrupo()) { <span class="fin-chip fin-chip--violeta">Grupo</span> }
+        @if (cambios()) { <span class="fin-chip fin-chip--warn">sin guardar</span> }
+      </span>
+      <span class="rd-hueco"></span>
+      @if (soloComoPropio()) {
+        <span class="fin-ayuda rd-motivo"><mat-icon>lock</mat-icon> Es del grupo: solo un administrador lo modifica.</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardar(true)" [disabled]="guardando()"><mat-icon>save_as</mat-icon> Guardar como propio</button>
+      } @else {
+        @if (edGrupo()) { <button type="button" class="fin-btn fin-btn--sm" (click)="guardar(true)" [disabled]="guardando()"><mat-icon>save_as</mat-icon> Guardar como propio</button> }
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="guardar()" [disabled]="guardando()">
+          <mat-icon>{{ guardando() ? 'hourglass_top' : 'save' }}</mat-icon> {{ edId() ? 'Guardar versión nueva' : 'Guardar' }}</button>
+      }
+    </nav>
+
+    <div class="rd-disenador">
+      <!-- Izquierda: la definición -->
+      <div class="rd-def">
+        <section class="fin-card rd-bloque">
+          <div class="rd-datos">
+            <label class="fin-campo rd-datos__nombre"><span>Nombre</span>
+              <input class="fin-input" [value]="edNombre()" (input)="edNombre.set($any($event.target).value); cambios.set(true)" placeholder="Ej.: Resultados por grupos" maxlength="120" /></label>
+            @if (!edId()) {
+              <label class="fin-campo"><span>Código (opcional)</span>
+                <input class="fin-input fin-mono" [value]="edCodigo()" (input)="edCodigo.set($any($event.target).value); cambios.set(true)" placeholder="del nombre" maxlength="40" /></label>
+            }
+            <label class="fin-campo rd-datos__desc"><span>Descripción</span>
+              <input class="fin-input" [value]="edDescripcion()" (input)="edDescripcion.set($any($event.target).value); cambios.set(true)" placeholder="Para qué sirve" maxlength="300" /></label>
+            @if (!edId() && esAdmin()) {
+              <label class="fin-check"><input type="checkbox" [checked]="edDelGrupo()" (change)="edDelGrupo.set($any($event.target).checked)" /> Del grupo (todas las empresas)</label>
+            }
+          </div>
+        </section>
+
+        <!-- Filas -->
+        <section class="fin-card rd-bloque">
+          <div class="fin-card__cab">
+            <h2><mat-icon>view_list</mat-icon> Filas <span class="rd-n">{{ edFilas().length }}</span></h2>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plantillaFilasER()" matTooltip="Ingresos, costos, gastos y utilidades por grupos del PUC"><mat-icon>auto_awesome</mat-icon> Estado de resultados</button>
+          </div>
+          <div class="rd-lista">
+            @for (f of edFilas(); track f._uid; let i = $index, primero = $first, ultimo = $last) {
+              <div class="rd-item" [class.rd-item--titulo]="f.tipo === 'TITULO'" [class.rd-item--formula]="f.tipo === 'FORMULA'">
+                <div class="rd-item__l1">
+                  <select class="fin-select rd-tipo" [value]="f.tipo" (change)="cambiarFila(f._uid, { tipo: $any($event.target).value })" aria-label="Tipo de fila">
+                    @for (t of tiposFila; track t.valor) { <option [value]="t.valor" [selected]="t.valor === f.tipo">{{ t.texto }}</option> }
+                  </select>
+                  <input class="fin-input fin-mono rd-codigo" [value]="f.codigo" (input)="cambiarFila(f._uid, { codigo: $any($event.target).value })" aria-label="Código" placeholder="CÓDIGO" />
+                  <input class="fin-input rd-etiqueta" [value]="f.etiqueta" (input)="cambiarFila(f._uid, { etiqueta: $any($event.target).value })" aria-label="Etiqueta" placeholder="Etiqueta que se ve" />
+                  <span class="rd-item__btns">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverFila(f._uid, -1)" [disabled]="primero" aria-label="Subir"><mat-icon>arrow_upward</mat-icon></button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverFila(f._uid, 1)" [disabled]="ultimo" aria-label="Bajar"><mat-icon>arrow_downward</mat-icon></button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarFila(f._uid)" aria-label="Quitar fila"><mat-icon>delete</mat-icon></button>
+                  </span>
+                </div>
+                <div class="rd-item__l2">
+                  @if (f.tipo === 'CUENTAS') {
+                    <div class="rd-cuentas">
+                      @for (c of f.cuentas ?? []; track c) {
+                        <span class="rd-chip-cta"><span class="fin-mono">{{ c }}</span><button type="button" (click)="quitarCuenta(f._uid, c)" [attr.aria-label]="'Quitar ' + c"><mat-icon>close</mat-icon></button></span>
+                      }
+                      <div class="rd-agregar-cta" (keydown)="teclaCuenta(f._uid, $event)">
+                        <app-fin-selector-cuenta [codigo]="nuevaCuenta()[f._uid] ?? ''" (codigoChange)="ponerNuevaCuenta(f._uid, $event)" (elegida)="agregarCuenta(f._uid, $event?.codigo)"
+                                                 [soloMovimiento]="false" placeholder="+ prefijo (51, 4135…)" [error]="!(f.cuentas ?? []).length" />
+                      </div>
+                    </div>
+                    <select class="fin-select rd-signo" [value]="f.signo === -1 ? '-1' : '1'" (change)="cambiarFila(f._uid, { signo: $any($event.target).value === '-1' ? -1 : 1 })" aria-label="Signo"
+                            matTooltip="−1 muestra en positivo lo de naturaleza crédito (ingresos, pasivos)">
+                      <option value="1" [selected]="f.signo !== -1">Signo +1</option>
+                      <option value="-1" [selected]="f.signo === -1">Signo −1</option>
+                    </select>
+                  } @else if (f.tipo === 'FORMULA') {
+                    <input class="fin-input fin-mono rd-formula" [value]="f.formula ?? ''" (input)="cambiarFila(f._uid, { formula: $any($event.target).value })" (focus)="enfocarFormula('fila', f._uid)"
+                           placeholder="Ej.: ING_OP-COSTOS" aria-label="Fórmula entre filas" />
+                  } @else {
+                    <span class="fin-ayuda rd-nota">Título de sección: no lleva valores.</span>
+                  }
+                  <label class="rd-nivel" matTooltip="Sangría"><mat-icon>format_indent_increase</mat-icon>
+                    <input class="fin-input" type="number" min="0" max="5" [value]="f.nivel ?? 0" (input)="cambiarFila(f._uid, { nivel: +$any($event.target).value || 0 })" aria-label="Nivel" /></label>
+                  <label class="fin-check rd-negrita"><input type="checkbox" [checked]="f.negrita ?? f.tipo !== 'CUENTAS'" (change)="cambiarFila(f._uid, { negrita: $any($event.target).checked })" /> <b>N</b></label>
+                </div>
+              </div>
+            } @empty { <p class="fin-ayuda rd-vacio">Sin filas: agregue una o use la plantilla.</p> }
+          </div>
+          <div class="rd-agregar">
+            <span class="fin-mute">Agregar:</span>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarFila('CUENTAS')"><mat-icon>add</mat-icon> Cuentas</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarFila('FORMULA')"><mat-icon>functions</mat-icon> Fórmula</button>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="agregarFila('TITULO')"><mat-icon>title</mat-icon> Título</button>
+          </div>
+        </section>
+
+        <!-- Columnas -->
+        <section class="fin-card rd-bloque">
+          <div class="fin-card__cab">
+            <h2><mat-icon>view_column</mat-icon> Columnas <span class="rd-n">{{ edCols().length }}</span></h2>
+            <span class="rd-plantillas">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plantillaMesVsAnterior()"><mat-icon>auto_awesome</mat-icon> Mes vs año anterior</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plantillaVsPresupuesto()"><mat-icon>auto_awesome</mat-icon> Acumulado vs presupuesto</button>
+            </span>
+          </div>
+          <div class="rd-lista">
+            @for (c of edCols(); track c._uid; let primero = $first, ultimo = $last) {
+              <div class="rd-item" [class.rd-item--formula]="c.tipo === 'FORMULA'">
+                <div class="rd-item__l1">
+                  <select class="fin-select rd-tipo" [value]="c.tipo" (change)="cambiarCol(c._uid, { tipo: $any($event.target).value })" aria-label="Tipo de columna">
+                    @for (t of tiposColumna; track t.valor) { <option [value]="t.valor" [selected]="t.valor === c.tipo" [title]="t.ayuda">{{ t.texto }}</option> }
+                  </select>
+                  <input class="fin-input fin-mono rd-codigo" [value]="c.codigo" (input)="cambiarCol(c._uid, { codigo: $any($event.target).value })" aria-label="Código" placeholder="CÓDIGO" />
+                  <input class="fin-input rd-etiqueta" [value]="c.etiqueta" (input)="cambiarCol(c._uid, { etiqueta: $any($event.target).value })" aria-label="Etiqueta" placeholder="Encabezado" />
+                  <span class="rd-item__btns">
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverCol(c._uid, -1)" [disabled]="primero" aria-label="Mover a la izquierda"><mat-icon>arrow_upward</mat-icon></button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="moverCol(c._uid, 1)" [disabled]="ultimo" aria-label="Mover a la derecha"><mat-icon>arrow_downward</mat-icon></button>
+                    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarCol(c._uid)" aria-label="Quitar columna"><mat-icon>delete</mat-icon></button>
+                  </span>
+                </div>
+                <div class="rd-item__l2">
+                  @if (c.tipo === 'FORMULA') {
+                    <input class="fin-input fin-mono rd-formula" [value]="c.formula ?? ''" (input)="cambiarCol(c._uid, { formula: $any($event.target).value })" (focus)="enfocarFormula('col', c._uid)"
+                           placeholder="Ej.: (MES-MES_AA)/MES_AA*100" aria-label="Fórmula entre columnas" />
+                  } @else {
+                    @if (c.tipo === 'PRESUPUESTO') {
+                      <input class="fin-input rd-ppto" [value]="c.presupuesto ?? ''" (input)="cambiarCol(c._uid, { presupuesto: $any($event.target).value })" list="rd-presupuestos"
+                             placeholder="Nombre del presupuesto aprobado" aria-label="Presupuesto" [class.fin-input--error]="!c.presupuesto" />
+                      <label class="fin-check"><input type="checkbox" [checked]="!!c.acumulado" (change)="cambiarCol(c._uid, { acumulado: $any($event.target).checked })" /> acumulado</label>
+                    }
+                    <label class="rd-desfase" matTooltip="Desfase en años (−1 = año anterior)">años
+                      <input class="fin-input" type="number" min="-10" max="10" [value]="c.anio_offset ?? 0" (input)="cambiarCol(c._uid, { anio_offset: +$any($event.target).value || 0 })" /></label>
+                    <label class="rd-desfase" matTooltip="Desfase en meses (−1 = mes anterior)">meses
+                      <input class="fin-input" type="number" min="-36" max="36" [value]="c.periodo_offset ?? 0" (input)="cambiarCol(c._uid, { periodo_offset: +$any($event.target).value || 0 })" /></label>
+                  }
+                  <select class="fin-select rd-formato" [value]="c.formato ?? 'MONEDA'" (change)="cambiarCol(c._uid, { formato: $any($event.target).value })" aria-label="Formato">
+                    <option value="MONEDA" [selected]="(c.formato ?? 'MONEDA') === 'MONEDA'">$</option>
+                    <option value="PORCENTAJE" [selected]="c.formato === 'PORCENTAJE'">%</option>
+                  </select>
+                </div>
+              </div>
+            } @empty { <p class="fin-ayuda rd-vacio">Sin columnas: agregue una o use una plantilla.</p> }
+          </div>
+          <div class="rd-agregar">
+            <span class="fin-mute">Agregar:</span>
+            @for (t of tiposColumna; track t.valor) { <button type="button" class="fin-btn fin-btn--sm" (click)="agregarCol(t.valor)" [matTooltip]="t.ayuda"><mat-icon>add</mat-icon> {{ t.texto }}</button> }
+          </div>
+          <datalist id="rd-presupuestos">@for (p of presupuestos(); track p) { <option [value]="p"></option> }</datalist>
+        </section>
+
+        <!-- Filtros -->
+        <details class="fin-card rd-bloque rd-filtros" [open]="nFiltros() > 0">
+          <summary><mat-icon>filter_alt</mat-icon> Filtros por dimensión <span class="rd-n">{{ nFiltros() }}</span></summary>
+          <div class="rd-filtros__grid">
+            @for (d of dimensiones; track d.clave) {
+              <label class="fin-campo"><span>{{ d.texto }}</span>
+                <input class="fin-input" [value]="valorFiltro(d.clave)" (input)="ponerFiltro(d.clave, $any($event.target).value)" placeholder="Todas" /></label>
+            }
+          </div>
+          <p class="fin-ayuda">Con un filtro distinto del centro de costo el cálculo lee el libro línea por línea (más lento). El presupuesto se filtra si tiene la misma dimensión.</p>
+        </details>
+
+        <!-- Ayuda de fórmulas -->
+        <details class="fin-card rd-bloque rd-ayuda" [open]="verAyuda()" (toggle)="verAyuda.set($any($event.target).open)">
+          <summary><mat-icon>help_outline</mat-icon> Ayuda de fórmulas</summary>
+          <div class="rd-ayuda__cuerpo">
+            <p>Las fórmulas de <strong>fila</strong> operan entre códigos de filas (en cada columna) y las de <strong>columna</strong> entre códigos de columnas (en cada fila).
+              Se permiten <span class="fin-mono">+ − * /</span>, números y paréntesis. Una división por cero deja la celda vacía.</p>
+            <ul>
+              <li><span class="fin-mono">ING_OP-COSTOS</span> · utilidad bruta</li>
+              <li><span class="fin-mono">UB/ING_OP*100</span> con formato % · margen</li>
+              <li><span class="fin-mono">(MES-MES_AA)/MES_AA*100</span> · variación porcentual</li>
+            </ul>
+            <p>Clic en la fórmula que edita y luego en un código para insertarlo:</p>
+            <div class="rd-codigos"><span class="fin-mute">Filas:</span>
+              @for (c of codigosFila(); track c) { <button type="button" class="rd-cod fin-mono" (click)="insertar('fila', c)">{{ c }}</button> }</div>
+            <div class="rd-codigos"><span class="fin-mute">Columnas:</span>
+              @for (c of codigosCol(); track c) { <button type="button" class="rd-cod fin-mono" (click)="insertar('col', c)">{{ c }}</button> }</div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Derecha: vista previa en vivo -->
+      <aside class="rd-vista">
+        <section class="fin-card rd-hoja">
+          <div class="fin-card__cab">
+            <h2><mat-icon>preview</mat-icon> Vista previa · {{ nombreMes(periodo()) }} {{ anio() }}</h2>
+            <span class="rd-estado">
+              @if (calculando()) { <span class="fin-chip"><mat-icon>hourglass_top</mat-icon> calculando…</span> }
+              @else if (previaError()) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> con errores</span> }
+              @else if (previa()) { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> al día</span> }
+            </span>
+          </div>
+          @if (previaError()) {
+            <div class="fin-aviso fin-aviso--error rd-error" role="alert"><mat-icon>rule</mat-icon><span>{{ previaError() }}</span></div>
+          }
+          @if (previa(); as r) {
+            <div [class.rd-atenuado]="calculando() || !!previaError()">
+              <ng-container *ngTemplateOutlet="tablaTpl; context: { $implicit: r, conDrill: false }" />
+            </div>
+          } @else if (!previaError()) {
+            <div class="rd-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:70%"></div></div>
+          }
+        </section>
+      </aside>
+    </div>
+  }
+</div>
+
+<!-- Tabla del reporte (vista y vista previa) -->
+<ng-template #tablaTpl let-r let-conDrill="conDrill">
+  <div class="fin-tabla-envoltura rd-envoltura">
+    <table class="fin-tabla rd-tabla">
+      <thead>
+        <tr>
+          <th class="rd-col-concepto">Concepto</th>
+          @for (c of r.columnas; track c.codigo) {
+            <th class="fin-cifra"><span class="rd-th">{{ c.etiqueta }}@if (c.rango) { <small>{{ c.rango }}</small> }</span></th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (f of r.filas; track f.codigo) {
+          <tr [class.rd-fila-titulo]="f.tipo === 'TITULO'" [class.rd-fila-negrita]="f.negrita">
+            <td class="rd-col-concepto" [style.padding-left.px]="10 + (f.nivel || 0) * 18">{{ f.etiqueta }}</td>
+            @for (c of r.columnas; track c.codigo) {
+              <td class="fin-cifra" [class.fin-neg]="negativo(f.valores[c.codigo])">
+                @if (conDrill && tieneDrill(f, c.codigo)) {
+                  <button type="button" class="rd-celda" (click)="drill(f, c.codigo)" [matTooltip]="'Movimientos de ' + f.drill[c.codigo].cuentas.join(', ')">{{ valor(f.valores[c.codigo], c.formato) }}</button>
+                } @else { {{ valor(f.valores[c.codigo], c.formato) }} }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

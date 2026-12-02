@@ -1,0 +1,573 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>warehouse</mat-icon> Activos · Inventario</div>
+      <h1>Inventario</h1>
+      <p>Dotación, elementos de seguridad, insumos y repuestos por bodega, al costo promedio ponderado. Cada salida va al gasto con su centro de costo y quien recibe; el registro se concilia con los libros.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="abrirEntrega()"><mat-icon>checkroom</mat-icon> Entrega de dotación</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="abrirMov()"><mat-icon>add</mat-icon> Nuevo movimiento</button>
+    </div>
+  </div>
+
+  <div class="iv-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="iv-pestana" [class.activa]="vista() === 'tablero'" [attr.aria-selected]="vista() === 'tablero'" (click)="elegirVista('tablero')">
+      <mat-icon>dashboard</mat-icon> Existencias @if (kpis().bajo) { <span class="iv-n iv-n--mal" matTooltip="Ítems bajo el mínimo">{{ kpis().bajo }}</span> }</button>
+    <button type="button" role="tab" class="iv-pestana" [class.activa]="vista() === 'movimientos'" [attr.aria-selected]="vista() === 'movimientos'" (click)="elegirVista('movimientos')">
+      <mat-icon>sync_alt</mat-icon> Movimientos</button>
+    <button type="button" role="tab" class="iv-pestana" [class.activa]="vista() === 'kardex'" [attr.aria-selected]="vista() === 'kardex'" (click)="elegirVista('kardex')">
+      <mat-icon>receipt_long</mat-icon> Kárdex</button>
+    <button type="button" role="tab" class="iv-pestana" [class.activa]="vista() === 'entregas'" [attr.aria-selected]="vista() === 'entregas'" (click)="elegirVista('entregas')">
+      <mat-icon>badge</mat-icon> Entregas por trabajador</button>
+    <button type="button" role="tab" class="iv-pestana" [class.activa]="vista() === 'catalogo'" [attr.aria-selected]="vista() === 'catalogo'" (click)="elegirVista('catalogo')">
+      <mat-icon>category</mat-icon> Ítems y bodegas</button>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="iv-flex">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  <!-- ══ Existencias (tablero) ═══════════════════════════════════════ -->
+  @if (vista() === 'tablero') {
+    @let k = kpis();
+    <section class="iv-kpis" aria-label="Resumen del inventario">
+      <div class="fin-card iv-kpi iv-kpi--valor"><span>Valor total</span><b class="fin-cifra" [matTooltip]="pesos(k.valor)">{{ compacto(k.valor) }}</b><small>al costo promedio</small></div>
+      <div class="fin-card iv-kpi"><span>Ítems</span><b>{{ k.items }}</b><small>{{ k.conExistencias }} con existencias</small></div>
+      <button type="button" class="fin-card iv-kpi" [class.iv-kpi--mal]="k.bajo > 0" [class.activo]="fBajo()" (click)="filtrar({ bajo: !fBajo() })">
+        <span>Bajo mínimo</span><b>{{ k.bajo }}</b><small>{{ k.bajo ? 'clic: ver solo esos' : 'todo sobre el mínimo' }}</small></button>
+      <div class="fin-card iv-kpi"><span>Bodegas</span><b>{{ k.bodegas }}</b>
+        <small>@for (b of bodegasActivas(); track b.id) { {{ b.codigo }} {{ compacto(b.valor) }}{{ $last ? '' : ' · ' }} }</small></div>
+    </section>
+
+    @if (bajoMinimo().length) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>production_quantity_limits</mat-icon>
+        <span class="iv-flex"><strong>Bajo el mínimo:&nbsp;</strong>
+          @for (i of bajoMinimo(); track i.id) { <button type="button" class="fin-enlace" (click)="verKardex(i.id)">{{ i.codigo }}</button> {{ cant(i.existencias) }} de {{ cant(i.stock_minimo) }} {{ i.unidad }}{{ $last ? '.' : ' · ' }} }
+          El mínimo es del ítem (todas las bodegas).</span></div>
+    }
+
+    <section class="fin-card iv-tabla-card" [class.iv-atenuado]="cargando() || cargandoExist()">
+      <div class="iv-herr">
+        <select class="fin-select" [value]="fBodega()" (change)="filtrar({ bodega: $any($event.target).value })" aria-label="Bodega">
+          <option value="">Todas las bodegas</option>@for (b of bodegas(); track b.id) { <option [value]="b.id" [selected]="b.id === fBodega()">{{ b.nombre }}</option> }</select>
+        <select class="fin-select" [value]="fCategoria()" (change)="filtrar({ categoria: $any($event.target).value })" aria-label="Categoría">
+          <option value="">Todas las categorías</option>@for (c of categorias; track c.v) { <option [value]="c.v" [selected]="c.v === fCategoria()">{{ c.t }}</option> }</select>
+        <label class="fin-check"><input type="checkbox" [checked]="fBajo()" (change)="filtrar({ bajo: $any($event.target).checked })" /> Solo bajo mínimo</label>
+        <span class="iv-flex"></span>
+      </div>
+      <div class="iv-tabla-env">
+        <table class="fin-tabla iv-tabla">
+          <thead><tr><th>Ítem</th><th>Categoría</th><th>Bodega</th><th class="fin-cifra">Cantidad</th><th class="fin-cifra">Costo promedio</th><th class="fin-cifra">Valor</th><th>Mínimo del ítem</th></tr></thead>
+          <tbody>
+            @for (e of existencias(); track e.item_id + e.bodega_id) {
+              <tr class="iv-fila" (click)="verKardex(e.item_id, e.bodega_id)" [matTooltip]="'Kárdex de ' + e.codigo + ' en ' + e.bodega" matTooltipPosition="above">
+                <td><span class="fin-mono iv-cod">{{ e.codigo }}</span> {{ e.nombre }}@if (e.variante) { <small class="iv-sub">{{ e.variante }}</small> }</td>
+                <td><span class="fin-chip">{{ textoCategoria(e.categoria) }}</span></td>
+                <td>{{ e.bodega }}</td>
+                <td class="fin-cifra"><b>{{ cant(e.cantidad) }}</b><small class="fin-mute"> {{ e.unidad }}</small></td>
+                <td class="fin-cifra">{{ cifra(e.costo_promedio) }}</td>
+                <td class="fin-cifra">{{ cifra(e.valor) }}</td>
+                <td>@if (e.stock_minimo !== null) {
+                  <span [class]="itemBajo(e.item_id) ? 'fin-chip fin-chip--danger' : 'fin-chip fin-chip--ok'">{{ cant(totalItem(e.item_id)) }} / {{ cant(e.stock_minimo) }}</span>
+                  @if (itemBajo(e.item_id)) { <small class="iv-sub iv-rojo">bajo mínimo</small> } } @else { <span class="fin-mute">—</span> }</td>
+              </tr>
+            } @empty { <tr><td colspan="7" class="iv-sin">{{ cargando() ? 'Cargando…' : 'Sin existencias con estos filtros.' }}</td></tr> }
+          </tbody>
+          @if (existencias().length) { <tfoot><tr><td colspan="5">{{ totalesExist().n }} fila(s)</td><td class="fin-cifra">{{ cifra(totalesExist().valor) }}</td><td></td></tr></tfoot> }
+        </table>
+      </div>
+    </section>
+
+    @if (conciliacion(); as c) {
+      <section class="fin-card iv-conc">
+        <div class="iv-sec-cab"><mat-icon>balance</mat-icon><strong>Registro vs libros</strong>
+          <span [class]="c.cuadra ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--danger'">{{ c.cuadra ? 'Cuadra' : 'No cuadra' }}</span></div>
+        @if (!c.cuadra) {
+          <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>El valor del registro no coincide con el saldo de las cuentas de inventario. Revise entradas sin asiento cuya factura
+            se causó a otra cuenta y asientos manuales a las cuentas 14.</span></div>
+        }
+        <div class="iv-tabla-env">
+          <table class="fin-tabla iv-tabla-conc">
+            <thead><tr><th>Cuenta</th><th class="fin-cifra">Registro</th><th class="fin-cifra">Libros</th><th class="fin-cifra">Diferencia</th></tr></thead>
+            <tbody>@for (x of c.cuentas; track x.cuenta) {
+              <tr><td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(x.cuenta)">{{ x.cuenta }}</button></td><td class="fin-cifra">{{ cifra(x.registro) }}</td>
+                <td class="fin-cifra">{{ cifra(x.libros) }}</td><td class="fin-cifra"><b [class.fin-neg]="Math.abs(x.diferencia) >= 1">{{ cifra(x.diferencia) }}</b></td></tr> }</tbody>
+          </table>
+        </div>
+        <small class="fin-mute">{{ c.nota }}.</small>
+      </section>
+    }
+  }
+
+  <!-- ══ Movimientos ═════════════════════════════════════════════════ -->
+  @if (vista() === 'movimientos') {
+    <section class="fin-card iv-tabla-card" [class.iv-atenuado]="cargandoMovs()">
+      <div class="iv-herr">
+        <label class="fin-campo"><span>Tipo</span><select class="fin-select" [value]="fTipo()" (change)="fTipo.set($any($event.target).value); cargarMovimientos()">
+          <option value="">Todos</option>@for (t of tipos; track t.v) { <option [value]="t.v" [selected]="t.v === fTipo()">{{ t.t }}</option> }</select></label>
+        <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="fDesde()" (change)="fDesde.set($any($event.target).value); cargarMovimientos()" /></label>
+        <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="fHasta()" (change)="fHasta.set($any($event.target).value); cargarMovimientos()" /></label>
+        <span class="iv-flex"></span>
+      </div>
+      <div class="iv-tabla-env">
+        <table class="fin-tabla iv-tabla iv-tabla--ancha">
+          <thead><tr><th>Número</th><th>Fecha</th><th>Tipo</th><th>Bodega</th><th>Tercero · documento</th><th>Motivo</th><th class="fin-cifra">Líneas</th><th class="fin-cifra">Total</th><th>Estado</th></tr></thead>
+          <tbody>
+            @for (m of movimientos(); track m.id) {
+              <tr class="iv-fila" [class.activa]="detalle()?.id === m.id" [class.iv-fila--reversada]="m.estado === 'REVERSADO'" (click)="abrirMovimiento(m.id)">
+                <td><button type="button" class="fin-enlace fin-mono" (click)="$event.stopPropagation(); abrirMovimiento(m.id)">{{ m.numero }}</button></td>
+                <td class="iv-nowrap">{{ fecha(m.fecha) }}</td>
+                <td><span [class]="claseTipo(m.tipo)"><mat-icon>{{ iconoTipo(m.tipo) }}</mat-icon> {{ textoTipo(m.tipo) }}</span></td>
+                <td>{{ m.bodega }}@if (m.bodega_destino) { <small class="iv-sub">→ {{ m.bodega_destino }}</small> }</td>
+                <td>{{ m.tercero ?? '—' }}@if (m.documento_ref) { <small class="iv-sub fin-mono">{{ m.documento_ref }}</small> }</td>
+                <td class="iv-motivo">{{ m.motivo ?? '—' }}</td>
+                <td class="fin-cifra">{{ m.lineas }}</td>
+                <td class="fin-cifra"><b>{{ cifra(m.total) }}</b></td>
+                <td><span [class]="claseEstado(m.estado)">{{ textoEstado(m.estado) }}</span></td>
+              </tr>
+            } @empty { <tr><td colspan="9" class="iv-sin">{{ cargandoMovs() ? 'Cargando…' : 'Sin movimientos en el rango.' }}</td></tr> }
+          </tbody>
+          @if (movimientos().length) { <tfoot><tr><td colspan="7">{{ movimientos().length }} movimiento(s)</td><td class="fin-cifra">{{ cifra(totalMovs()) }}</td><td></td></tr></tfoot> }
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Kárdex ══════════════════════════════════════════════════════ -->
+  @if (vista() === 'kardex') {
+    <section class="fin-card iv-kx-cab">
+      <label class="fin-campo iv-kx-item"><span>Ítem</span>
+        <input class="fin-input" list="iv-items" [value]="kItemTexto()" (change)="elegirItemKardex($any($event.target).value)" placeholder="Busque por código o nombre" /></label>
+      <label class="fin-campo"><span>Bodega</span><select class="fin-select" [value]="kBodega()" (change)="kBodega.set($any($event.target).value); cargarKardex()">
+        <option value="">Todas</option>@for (b of bodegas(); track b.id) { <option [value]="b.id" [selected]="b.id === kBodega()">{{ b.nombre }}</option> }</select></label>
+      @if (kardexInfo(); as it) {
+        <div class="iv-kx-info">
+          <span><small>Existencias</small><b>{{ cant(it.existencias) }} {{ it.unidad }}</b></span>
+          <span><small>Costo promedio</small><b class="fin-cifra">{{ pesos(it.costo_promedio) }}</b></span>
+          <span><small>Mínimo</small><b [class.iv-rojo]="it.bajo_minimo">{{ cant(it.stock_minimo) }}</b></span>
+          <span><small>Cuentas</small><b class="fin-mono">{{ it.cuenta_inventario }} → {{ it.cuenta_consumo }}</b></span>
+        </div>
+      }
+    </section>
+    @if (!kItem()) {
+      <div class="fin-card iv-vacio"><mat-icon>receipt_long</mat-icon><div><strong>Elija un ítem</strong><p class="fin-mute">El kárdex muestra cada entrada y salida con el saldo y el costo promedio después del movimiento.
+        También se abre desde una fila de existencias.</p></div></div>
+    } @else {
+      <section class="fin-card iv-tabla-card" [class.iv-atenuado]="cargandoKardex()">
+        <div class="iv-tabla-env">
+          <table class="fin-tabla iv-tabla iv-tabla--ancha">
+            <thead><tr><th>Fecha</th><th>Movimiento</th><th>Bodega</th><th>Recibe / CC</th><th class="fin-cifra">Entra</th><th class="fin-cifra">Sale</th><th class="fin-cifra">Costo unit.</th>
+              <th class="fin-cifra">Saldo en bodega</th>@if (!kBodega()) { <th class="fin-cifra">Saldo total</th> }<th class="fin-cifra">Promedio</th></tr></thead>
+            <tbody>
+              @for (f of kardexFilas(); track $index) {
+                <tr [class.iv-fila--reversada]="f.estado === 'REVERSADO'">
+                  <td class="iv-nowrap">{{ fecha(f.fecha) }}</td>
+                  <td><button type="button" class="fin-enlace fin-mono" (click)="abrirMovimiento(f.movimiento_id)">{{ f.numero }}</button> <span [class]="claseTipo(f.tipo)">{{ textoTipo(f.tipo) }}</span></td>
+                  <td>{{ f.bodega }}</td>
+                  <td>{{ f.tercero ?? '—' }}@if (f.cc) { <small class="iv-sub">CC {{ f.cc }}</small> }</td>
+                  <td class="fin-cifra iv-verde">{{ f.signo > 0 ? cant(f.cantidad) : '' }}</td>
+                  <td class="fin-cifra iv-rojo">{{ f.signo < 0 ? cant(f.cantidad) : '' }}</td>
+                  <td class="fin-cifra">{{ cifra(f.costo_unitario) }}</td>
+                  <td class="fin-cifra"><b>{{ cant(f.despues_cantidad) }}</b><small class="iv-sub">{{ compacto(f.despues_valor) }}</small></td>
+                  @if (!kBodega()) { <td class="fin-cifra">{{ cant(f.total) }}</td> }
+                  <td class="fin-cifra">{{ cifra(f.despues_promedio) }}</td>
+                </tr>
+              } @empty { <tr><td [attr.colspan]="kBodega() ? 9 : 10" class="iv-sin">{{ cargandoKardex() ? 'Cargando…' : 'Sin movimientos de este ítem.' }}</td></tr> }
+            </tbody>
+            @if (kardexFilas().length) {
+              <tfoot><tr><td colspan="4">{{ kardexFilas().length }} movimiento(s)</td><td class="fin-cifra">{{ cant(kardexTotales().entra) }}</td><td class="fin-cifra">{{ cant(kardexTotales().sale) }}</td>
+                <td></td><td></td>@if (!kBodega()) { <td class="fin-cifra">{{ cant(kardexTotales().entra - kardexTotales().sale) }}</td> }<td></td></tr></tfoot>
+            }
+          </table>
+        </div>
+        <p class="fin-mute iv-nota iv-pad">«Saldo en bodega» y «Promedio» son los del momento en que se registró cada movimiento; «Saldo total» suma todas las bodegas en el orden de la lista. Los reversados salen atenuados y no suman.</p>
+      </section>
+    }
+  }
+
+  <!-- ══ Entregas por trabajador ═════════════════════════════════════ -->
+  @if (vista() === 'entregas') {
+    <section class="fin-card iv-tabla-card" [class.iv-atenuado]="cargandoEntregas()">
+      <div class="iv-herr">
+        <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="eDesde()" (change)="eDesde.set($any($event.target).value)" /></label>
+        <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="eHasta()" (change)="eHasta.set($any($event.target).value)" /></label>
+        <div class="fin-campo iv-ter"><span>Trabajador (opcional)</span><app-fin-selector-tercero [terceroId]="eTercero()" (terceroIdChange)="eTercero.set($event)" placeholder="Nombre o cédula" /></div>
+        <button type="button" class="fin-btn" (click)="cargarEntregas()"><mat-icon>search</mat-icon> Consultar</button>
+        <span class="iv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--fantasma" (click)="exportarEntregas()" [disabled]="!entregas()?.length"><mat-icon>download</mat-icon> CSV</button>
+      </div>
+      <p class="fin-mute iv-nota iv-pad">Evidencia de la dotación entregada (fechas de ley: 30 de abril, 31 de agosto y 20 de diciembre): salidas de dotación y elementos de seguridad por trabajador.</p>
+      @if (entregas(); as es) {
+        <div class="iv-tabla-env">
+          <table class="fin-tabla iv-tabla">
+            <thead><tr><th>Trabajador</th><th class="fin-cifra">Entregas</th><th class="fin-cifra">Unidades</th><th class="fin-cifra">Valor</th><th>Primera</th><th>Última</th><th>Elementos</th></tr></thead>
+            <tbody>
+              @for (e of es; track e.tercero_id) {
+                <tr><td>{{ e.trabajador }}<small class="iv-sub fin-mono">{{ e.documento }}</small></td><td class="fin-cifra">{{ e.entregas }}</td><td class="fin-cifra">{{ cant(e.unidades) }}</td>
+                  <td class="fin-cifra">{{ cifra(e.valor) }}</td><td class="iv-nowrap">{{ fecha(e.primera) }}</td><td class="iv-nowrap">{{ fecha(e.ultima) }}</td><td class="iv-motivo">{{ e.elementos }}</td></tr>
+              } @empty { <tr><td colspan="7" class="iv-sin">Sin entregas en el rango.</td></tr> }
+            </tbody>
+            @if (es.length) { <tfoot><tr><td colspan="2">{{ es.length }} trabajador(es)</td><td class="fin-cifra">{{ cant(totalesEntregas().unidades) }}</td><td class="fin-cifra">{{ cifra(totalesEntregas().valor) }}</td><td colspan="3"></td></tr></tfoot> }
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ══ Catálogo ════════════════════════════════════════════════════ -->
+  @if (vista() === 'catalogo') {
+    <section class="fin-card iv-tabla-card">
+      <div class="iv-sec-cab iv-pad"><mat-icon>inventory</mat-icon><strong>Ítems</strong><span class="iv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="editarItem()"><mat-icon>add</mat-icon> Nuevo ítem</button></div>
+      <div class="iv-tabla-env">
+        <table class="fin-tabla iv-tabla iv-tabla--ancha">
+          <thead><tr><th>Código</th><th>Nombre</th><th>Unidad</th><th>Categoría</th><th>Cuentas (inventario → consumo)</th><th class="fin-cifra">Mínimo</th><th class="fin-cifra">Existencias</th><th class="fin-cifra">Valor</th><th></th></tr></thead>
+          <tbody>
+            @for (i of items(); track i.id) {
+              <tr [class.iv-fila--reversada]="!i.activo">
+                <td class="fin-mono">{{ i.codigo }}</td><td>{{ i.nombre }}@if (i.variante) { <small class="iv-sub">{{ i.variante }}</small> }@if (!i.activo) { <small class="iv-sub">inactivo</small> }</td>
+                <td>{{ i.unidad }}</td><td><span class="fin-chip">{{ textoCategoria(i.categoria) }}</span></td>
+                <td class="fin-mono iv-nowrap"><button type="button" class="fin-enlace" (click)="verCuenta(i.cuenta_inventario)">{{ i.cuenta_inventario }}</button> → <button type="button" class="fin-enlace" (click)="verCuenta(i.cuenta_consumo)">{{ i.cuenta_consumo }}</button></td>
+                <td class="fin-cifra">{{ cant(i.stock_minimo) }}</td>
+                <td class="fin-cifra"><span [class.iv-rojo]="i.bajo_minimo">{{ cant(i.existencias) }}</span></td>
+                <td class="fin-cifra">{{ cifra(i.valor) }}</td>
+                <td class="iv-nowrap iv-der"><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verKardex(i.id)"><mat-icon>receipt_long</mat-icon></button>
+                  <button type="button" class="fin-btn fin-btn--sm" (click)="editarItem(i)"><mat-icon>edit</mat-icon> Editar</button></td>
+              </tr>
+            } @empty { <tr><td colspan="9" class="iv-sin">Sin ítems: cree el primero.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="fin-card iv-tabla-card">
+      <div class="iv-sec-cab iv-pad"><mat-icon>warehouse</mat-icon><strong>Bodegas</strong><span class="iv-flex"></span>
+        <button type="button" class="fin-btn fin-btn--sm" (click)="editarBodega()"><mat-icon>add</mat-icon> Nueva bodega</button></div>
+      <div class="iv-tabla-env">
+        <table class="fin-tabla iv-tabla">
+          <thead><tr><th>Código</th><th>Nombre</th><th>Sede</th><th>Responsable</th><th class="fin-cifra">Ítems</th><th class="fin-cifra">Valor</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            @for (b of bodegas(); track b.id) {
+              <tr><td class="fin-mono">{{ b.codigo }}</td><td>{{ b.nombre }}</td><td>{{ nombreDim('SEDE', b.sede) }}</td><td>{{ b.responsable ?? '—' }}</td>
+                <td class="fin-cifra">{{ b.items }}</td><td class="fin-cifra">{{ cifra(b.valor) }}</td>
+                <td><span [class]="b.activa ? 'fin-chip fin-chip--ok' : 'fin-chip'">{{ b.activa ? 'Activa' : 'Inactiva' }}</span></td>
+                <td class="iv-der"><button type="button" class="fin-btn fin-btn--sm" (click)="editarBodega(b)"><mat-icon>edit</mat-icon> Editar</button></td></tr>
+            } @empty { <tr><td colspan="8" class="iv-sin">Sin bodegas.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <datalist id="iv-items">@for (i of items(); track i.id) { @if (i.activo) { <option [value]="etiquetaItem(i)"></option> } }</datalist>
+
+  <!-- ══ Detalle de movimiento ═══════════════════════════════════════ -->
+  @if (detalle(); as d) {
+    <div class="iv-velo" (click)="cerrarDetalle()"></div>
+    <aside class="iv-panel" role="dialog" aria-modal="true" aria-labelledby="iv-det-tit" (keydown.escape)="escDetalle()" tabindex="-1">
+      <div class="iv-panel__cab">
+        <div class="iv-flex">
+          <span class="iv-eti fin-mono">{{ d.numero }} <span [class]="claseTipo(d.tipo)"><mat-icon>{{ iconoTipo(d.tipo) }}</mat-icon> {{ textoTipo(d.tipo) }}</span>
+            <span [class]="claseEstado(d.estado)">{{ textoEstado(d.estado) }}</span></span>
+          <h2 id="iv-det-tit">{{ d.motivo ?? textoTipo(d.tipo) }}</h2>
+          <small class="fin-mute">{{ fecha(d.fecha) }} · {{ d.bodega }}{{ d.bodega_destino ? ' → ' + d.bodega_destino : '' }}{{ d.tercero ? ' · ' + d.tercero : '' }}{{ d.documento_ref ? ' · ' + d.documento_ref : '' }}
+            {{ d.cc ? ' · CC ' + d.cc : '' }} · registró {{ d.creado_por ?? '—' }}</small>
+        </div>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrarDetalle()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="iv-panel__cuerpo">
+        <div class="iv-acciones">
+          <span class="iv-total"><small>Total</small><b class="fin-cifra">{{ pesos(d.total) }}</b></span>
+          <span class="iv-flex"></span>
+          @if (d.entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(d.entry_id, d.numero)"><mat-icon>receipt_long</mat-icon> Comprobante</button> }
+          @if (d.reversion_entry_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="verComprobante(d.reversion_entry_id, 'Reversión ' + d.numero)"><mat-icon>undo</mat-icon> Reversión</button> }
+          @if (d.estado !== 'REVERSADO') { <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="reversar(d)" [disabled]="trabajando()"><mat-icon>undo</mat-icon> Reversar</button> }
+        </div>
+        @if (d.estado === 'SIN_ASIENTO') {
+          <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>{{ d.tipo === 'TRASLADO' ? 'Traslado entre bodegas: no mueve cuentas (misma cuenta de inventario).' : 'Entrada sin contrapartida: el inventario ya lo causó la factura de compra, así que aquí solo suben las existencias.' }}</span></div>
+        }
+        @if (d.cuenta_contrapartida) { <small class="fin-mute">Contrapartida <span class="fin-mono">{{ d.cuenta_contrapartida }}</span></small> }
+        <div class="iv-tabla-env iv-tabla-env--borde">
+          <table class="fin-tabla iv-tabla iv-lineas">
+            <thead><tr><th>Ítem</th><th>Bodega</th><th class="fin-cifra">Cantidad</th><th class="fin-cifra">Costo</th><th class="fin-cifra">Valor</th><th class="fin-cifra">Saldo antes → después</th><th>Recibe · cuenta</th></tr></thead>
+            <tbody>
+              @for (l of d.lineas; track $index) {
+                <tr><td><span class="fin-mono">{{ l.codigo }}</span> {{ l.nombre }}</td><td>{{ l.bodega ?? nombreBodega(l.bodega_id) }}</td>
+                  <td class="fin-cifra" [class.iv-verde]="l.signo > 0" [class.iv-rojo]="l.signo < 0">{{ l.signo > 0 ? '+' : '−' }}{{ cant(l.cantidad) }}</td>
+                  <td class="fin-cifra">{{ cifra(l.costo_unitario) }}</td><td class="fin-cifra">{{ cifra(l.valor) }}</td>
+                  <td class="fin-cifra iv-nowrap">{{ cant(l.antes_cantidad) }} → <b>{{ cant(l.despues_cantidad) }}</b></td>
+                  <td>{{ l.tercero ?? '—' }}@if (l.cuenta_consumo && d.tipo === 'SALIDA') { <small class="iv-sub fin-mono">{{ l.cuenta_consumo }}{{ l.cc ? ' · CC ' + l.cc : '' }}</small> }</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+  }
+
+  <!-- ══ Asistente: nuevo movimiento ═════════════════════════════════ -->
+  @if (formMov(); as f) {
+    @let p = previa();
+    <div class="iv-velo iv-velo--dlg" (click)="formMov.set(null)"></div>
+    <section class="iv-dlg" role="dialog" aria-modal="true" aria-labelledby="iv-mov-tit" (keydown.escape)="formMov.set(null)">
+      <div class="iv-dlg__cab"><h2 id="iv-mov-tit"><mat-icon>{{ iconoTipo(f.tipo) }}</mat-icon> Nuevo movimiento de inventario</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formMov.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="iv-dlg__cuerpo">
+        <div class="iv-seg" role="radiogroup" aria-label="Tipo">
+          @for (t of tipos; track t.v) { <button type="button" role="radio" [attr.aria-checked]="f.tipo === t.v" [class.activo]="f.tipo === t.v" (click)="cambiarMov({ tipo: t.v })"><mat-icon>{{ t.icono }}</mat-icon> {{ t.t }}</button> }
+        </div>
+        <p class="iv-ayuda"><mat-icon>info</mat-icon> {{ ayudaTipo(f.tipo) }}</p>
+        <div class="iv-rejilla">
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarMov({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>{{ f.tipo === 'TRASLADO' ? 'Bodega de origen' : 'Bodega' }}</span><select class="fin-select" (change)="cambiarMov({ bodegaId: $any($event.target).value })">
+            @for (b of bodegasActivas(); track b.id) { <option [value]="b.id" [selected]="b.id === f.bodegaId">{{ b.nombre }}</option> }</select></label>
+          @if (f.tipo === 'TRASLADO') {
+            <label class="fin-campo"><span>Bodega de destino</span><select class="fin-select" (change)="cambiarMov({ destinoId: $any($event.target).value })"><option value="" [selected]="!f.destinoId">—</option>
+              @for (b of bodegasActivas(); track b.id) { @if (b.id !== f.bodegaId) { <option [value]="b.id" [selected]="b.id === f.destinoId">{{ b.nombre }}</option> } }</select></label>
+          }
+          @if (f.tipo === 'ENTRADA') {
+            <div class="fin-campo"><span>Proveedor</span><app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="cambiarMov({ terceroId: $event })" placeholder="NIT o nombre" /></div>
+            <label class="fin-campo"><span>Documento</span><input class="fin-input fin-mono" [value]="f.documento" (input)="cambiarMov({ documento: $any($event.target).value })" placeholder="FC-9010" /></label>
+            <div class="fin-campo"><span>Cuenta contrapartida (opcional)</span><app-fin-selector-cuenta [codigo]="f.contrapartida" (codigoChange)="cambiarMov({ contrapartida: $event })" (elegida)="contrapartidaElegida($event)" placeholder="Vacía = la factura ya lo causó" /></div>
+            @if (f.contrapartida) {
+              <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiarMov({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+                @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+            }
+          }
+          @if (f.tipo === 'SALIDA') {
+            <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiarMov({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+              @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+            <div class="fin-campo"><span>Recibe (si no se dice por línea)</span><app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="cambiarMov({ terceroId: $event })" placeholder="Trabajador o puesto" /></div>
+          }
+          @if (f.tipo === 'AJUSTE') {
+            <div class="fin-campo"><span>Cuenta de la diferencia</span><app-fin-selector-cuenta [codigo]="f.contrapartida" (codigoChange)="cambiarMov({ contrapartida: $event })" (elegida)="contrapartidaElegida($event)" placeholder="519595 faltantes / 4250… sobrantes" [error]="!f.contrapartida" /></div>
+            <div class="fin-campo"><span>Responsable del conteo</span><app-fin-selector-tercero [terceroId]="f.terceroId" (terceroIdChange)="cambiarMov({ terceroId: $event })" placeholder="Almacenista" /></div>
+            <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiarMov({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+              @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+          }
+          <label class="fin-campo iv-c2"><span>Motivo</span><input class="fin-input" [value]="f.motivo" (input)="cambiarMov({ motivo: $any($event.target).value })"
+            [placeholder]="f.tipo === 'AJUSTE' ? 'Conteo de fin de mes' : f.tipo === 'TRASLADO' ? 'Surtido de la sede' : f.tipo === 'ENTRADA' ? 'Compra de dotación' : 'Linternas para puestos nocturnos'" /></label>
+        </div>
+        @if (f.tipo === 'ENTRADA' && !f.contrapartida) {
+          <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>Sin contrapartida queda <b>SIN_ASIENTO</b>: la factura de compra ya causó el inventario (débito a la cuenta 14 contra el proveedor),
+            así que aquí solo suben las existencias y el costo promedio. Dé una contrapartida solo si la entrada no viene de una factura causada (p. ej. una donación o un sobrante).</span></div>
+        }
+
+        <div class="iv-tabla-env iv-tabla-env--borde">
+          <table class="fin-tabla iv-lineas-form">
+            <thead><tr><th>Ítem</th>@if (f.tipo === 'AJUSTE') { <th class="fin-cifra">Saldo actual</th> }
+              <th class="fin-cifra">{{ f.tipo === 'AJUSTE' ? 'Contado' : 'Cantidad' }}</th>
+              @if (f.tipo === 'AJUSTE') { <th class="fin-cifra">Diferencia</th> }
+              @if (f.tipo === 'ENTRADA' || f.tipo === 'AJUSTE') { <th class="fin-cifra">{{ f.tipo === 'AJUSTE' ? 'Costo (sobrante)' : 'Costo unitario' }}</th> }
+              @if (f.tipo === 'SALIDA') { <th>Recibe</th> }<th></th></tr></thead>
+            <tbody>
+              @for (l of f.lineas; track $index; let i = $index) {
+                @let s = saldo(l.itemId, f.bodegaId);
+                <tr>
+                  <td class="iv-col-item"><input class="fin-input" list="iv-items" [value]="l.texto" (change)="elegirItem(i, $any($event.target).value)" placeholder="Código o nombre"
+                    [class.iv-input--error]="!!l.texto && !l.itemId" [attr.aria-label]="'Ítem de la línea ' + (i + 1)" />
+                    @if (l.itemId && f.tipo !== 'ENTRADA' && f.tipo !== 'AJUSTE') { <small class="iv-sub">hay {{ cant(s.cantidad) }} en la bodega</small> }</td>
+                  @if (f.tipo === 'AJUSTE') { <td class="fin-cifra">{{ l.itemId ? cant(s.cantidad) : '—' }}</td> }
+                  <td class="iv-col-num"><input class="fin-input fin-input--num" inputmode="decimal" [value]="l.cantidad" (input)="cambiarLinea(i, { cantidad: $any($event.target).value })" placeholder="0" [attr.aria-label]="'Cantidad de la línea ' + (i + 1)" /></td>
+                  @if (f.tipo === 'AJUSTE') {
+                    @let dif = diferenciaAjuste(l, f.bodegaId);
+                    <td class="fin-cifra"><b [class.iv-rojo]="(dif ?? 0) < 0" [class.iv-verde]="(dif ?? 0) > 0">{{ dif === null ? '—' : (dif > 0 ? '+' : '') + cant(dif) }}</b>
+                      @if (dif !== null) { <small class="iv-sub">{{ dif < 0 ? 'faltante' : dif > 0 ? 'sobrante' : 'coincide' }}</small> }</td>
+                  }
+                  @if (f.tipo === 'ENTRADA' || f.tipo === 'AJUSTE') {
+                    <td class="iv-col-num"><input class="fin-input fin-input--num" inputmode="decimal" [value]="l.costo" (input)="cambiarLinea(i, { costo: $any($event.target).value })"
+                      [placeholder]="f.tipo === 'AJUSTE' ? 'promedio' : '0'" /></td>
+                  }
+                  @if (f.tipo === 'SALIDA') { <td class="iv-col-ter"><app-fin-selector-tercero [terceroId]="l.terceroId" (terceroIdChange)="cambiarLinea(i, { terceroId: $event })" placeholder="del movimiento" /></td> }
+                  <td><button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarLinea(i)" aria-label="Quitar línea"><mat-icon>delete</mat-icon></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <button type="button" class="fin-btn fin-btn--sm iv-agregar" (click)="agregarLinea()"><mat-icon>add</mat-icon> Agregar línea</button>
+
+        @if (calculando() && !p) { <div class="fin-esqueleto" style="height:120px"></div> }
+        @if (errorPrevia()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorPrevia() }}</span></div> }
+        @if (p) {
+          <div class="iv-previa" [class.iv-atenuado]="calculando()">
+            <h4 class="iv-sec"><span>Vista previa · total {{ pesos(p.total) }}</span></h4>
+            @for (a of p.avisos; track $index) { <div class="fin-aviso fin-aviso--info"><mat-icon>info</mat-icon><span>{{ a.item ? a.item + ': ' : '' }}{{ a.mensaje }}</span></div> }
+            <div class="iv-tabla-env iv-tabla-env--borde">
+              <table class="fin-tabla iv-tabla iv-lineas">
+                <thead><tr><th>Ítem</th><th>Bodega</th><th class="fin-cifra">Cantidad</th><th class="fin-cifra">Saldo antes → después</th><th class="fin-cifra">Promedio antes → después</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>
+                  @for (l of p.lineas; track $index) {
+                    <tr><td><span class="fin-mono">{{ l.codigo }}</span> {{ l.nombre }}</td><td>{{ nombreBodega(l.bodega_id) }}</td>
+                      <td class="fin-cifra" [class.iv-verde]="l.signo > 0" [class.iv-rojo]="l.signo < 0">{{ l.signo > 0 ? '+' : '−' }}{{ cant(l.cantidad) }}</td>
+                      <td class="fin-cifra iv-nowrap">{{ cant(l.antes_cantidad) }} → <b>{{ cant(l.despues_cantidad) }}</b></td>
+                      <td class="fin-cifra iv-nowrap">{{ cifra(l.antes_promedio) }} → <b [class.iv-cambia]="Math.abs(l.despues_promedio - l.antes_promedio) >= 0.5">{{ cifra(l.despues_promedio) }}</b></td>
+                      <td class="fin-cifra">{{ cifra(l.valor) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (p.asiento.length) {
+              <table class="fin-tabla iv-asiento">
+                <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+                <tbody>@for (a of p.asiento; track $index) { <tr><td><button type="button" class="fin-enlace fin-mono" (click)="verCuenta(a.cuenta)">{{ a.cuenta }}</button></td>
+                  <td class="fin-cifra">{{ a.debito ? cifra(a.debito) : '' }}</td><td class="fin-cifra">{{ a.credito ? cifra(a.credito) : '' }}</td></tr> }</tbody>
+                <tfoot><tr><td>Sumas</td><td class="fin-cifra">{{ cifra(sumasAsiento().d) }}</td><td class="fin-cifra">{{ cifra(sumasAsiento().c) }}</td></tr></tfoot>
+              </table>
+            } @else {
+              <p class="iv-sin-asiento"><mat-icon>link_off</mat-icon> {{ f.tipo === 'TRASLADO' ? 'Sin asiento: el traslado no cambia la cuenta de inventario.' : 'Sin asiento (SIN_ASIENTO): la factura de compra ya causó el inventario.' }}</p>
+            }
+          </div>
+        }
+      </div>
+      <div class="iv-dlg__pie">
+        @if (faltanMov().length) { <span class="iv-flex fin-ayuda">Falta: {{ faltanMov().join(', ') }}</span> } @else { <span class="iv-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formMov.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="registrarMov()" [disabled]="!p || !!errorPrevia() || calculando() || trabajando()"><mat-icon>save</mat-icon> Registrar {{ textoTipo(f.tipo).toLowerCase() }}</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Entrega masiva de dotación ══════════════════════════════════ -->
+  @if (formEntrega(); as f) {
+    @let pe = previaEntrega();
+    <div class="iv-velo iv-velo--dlg" (click)="formEntrega.set(null)"></div>
+    <section class="iv-dlg iv-dlg--ancho" role="dialog" aria-modal="true" aria-labelledby="iv-ent-tit" (keydown.escape)="formEntrega.set(null)">
+      <div class="iv-dlg__cab"><h2 id="iv-ent-tit"><mat-icon>checkroom</mat-icon> Entrega de dotación</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formEntrega.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="iv-dlg__cuerpo">
+        <div class="iv-rejilla iv-rejilla--4">
+          <label class="fin-campo"><span>Bodega</span><select class="fin-select" (change)="cambiarEntrega({ bodegaId: $any($event.target).value })">
+            @for (b of bodegasActivas(); track b.id) { <option [value]="b.id" [selected]="b.id === f.bodegaId">{{ b.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Fecha</span><input class="fin-input" type="date" [value]="f.fecha" (change)="cambiarEntrega({ fecha: $any($event.target).value })" /></label>
+          <label class="fin-campo"><span>Centro de costo</span><select class="fin-select" (change)="cambiarEntrega({ cc: $any($event.target).value })"><option value="" [selected]="!f.cc">—</option>
+            @for (x of ccs(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.cc">{{ x.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Motivo</span><input class="fin-input" [value]="f.motivo" (input)="cambiarEntrega({ motivo: $any($event.target).value })" /></label>
+        </div>
+        <div class="iv-ley"><span class="fin-mute">Fechas de ley:</span>
+          @for (x of fechasLey; track x.mes) { <button type="button" class="iv-chip-btn" (click)="usarFechaLey(x)">{{ x.t }}</button> }</div>
+
+        <div class="iv-dos">
+          <div class="iv-bloque">
+            <h4 class="iv-sec"><span>Kit por trabajador</span></h4>
+            @for (k of f.kit; track $index; let i = $index) {
+              <div class="iv-kit">
+                <input class="fin-input" list="iv-items" [value]="k.texto" (change)="elegirItemKit(i, $any($event.target).value)" placeholder="Ítem" [class.iv-input--error]="!!k.texto && !k.itemId" [attr.aria-label]="'Ítem del kit ' + (i + 1)" />
+                <input class="fin-input fin-input--num iv-kit__n" inputmode="decimal" [value]="k.cantidad" (input)="cambiarKit(i, { cantidad: $any($event.target).value })" [attr.aria-label]="'Cantidad del kit ' + (i + 1)" />
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitarKit(i)" aria-label="Quitar del kit"><mat-icon>delete</mat-icon></button>
+              </div>
+            }
+            <button type="button" class="fin-btn fin-btn--sm iv-agregar" (click)="agregarKit()"><mat-icon>add</mat-icon> Ítem al kit</button>
+          </div>
+          <div class="iv-bloque">
+            <h4 class="iv-sec"><span>Trabajadores ({{ f.trabajadores.length }})</span></h4>
+            <div class="fin-campo">@for (k of [buscadorKey()]; track k) { <app-fin-selector-tercero [terceroId]="null" (elegido)="trabajadorElegido($event)" placeholder="Buscar y agregar: nombre o cédula" /> }</div>
+            <div class="iv-chips">
+              @for (t of f.trabajadores; track t.id) { <span class="iv-chip">{{ t.nombre }}<button type="button" (click)="quitarTrabajador(t.id)" [attr.aria-label]="'Quitar a ' + t.nombre"><mat-icon>close</mat-icon></button></span> }
+              @empty { <span class="fin-mute iv-nota">Agregue a quienes reciben la dotación.</span> }
+            </div>
+          </div>
+        </div>
+
+        @if (f.trabajadores.length && f.kit.length) {
+          <h4 class="iv-sec"><span>Cantidades por trabajador (edite si alguien recibe distinto)</span></h4>
+          <div class="iv-tabla-env iv-tabla-env--borde">
+            <table class="fin-tabla iv-matriz">
+              <thead><tr><th>Trabajador</th>@for (k of f.kit; track $index) { <th class="fin-cifra">{{ k.itemId ? itemsPorId().get(k.itemId)?.codigo : '—' }}</th> }</tr></thead>
+              <tbody>
+                @for (t of f.trabajadores; track t.id) {
+                  <tr><td>{{ t.nombre }}</td>
+                    @for (k of f.kit; track $index) {
+                      <td class="iv-col-num">@if (k.itemId) { <input class="fin-input fin-input--num" inputmode="decimal" [value]="celda(f, t.id, k)" (input)="cambiarCelda(t.id, k.itemId, $any($event.target).value)" [attr.aria-label]="t.nombre" /> }</td>
+                    }</tr>
+                }
+              </tbody>
+              <tfoot><tr><td>Total · disponible</td>
+                @for (k of f.kit; track $index) {
+                  @let r = resumenDe(k.itemId);
+                  <td class="fin-cifra">@if (r) { <span [class.iv-rojo]="r.falta">{{ cant(r.total) }} / {{ cant(r.disp) }}</span> }</td>
+                }</tr></tfoot>
+            </table>
+          </div>
+        }
+
+        @if (errorEntrega()) { <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorEntrega() }}</span></div> }
+        @if (pe) {
+          <div class="iv-previa">
+            <h4 class="iv-sec"><span>Vista previa · una salida con {{ pe.lineas.length }} línea(s) · {{ pesos(pe.total) }}</span></h4>
+            <table class="fin-tabla iv-asiento">
+              <thead><tr><th>Cuenta</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+              <tbody>@for (a of pe.asiento; track $index) { <tr><td class="fin-mono">{{ a.cuenta }}</td><td class="fin-cifra">{{ a.debito ? cifra(a.debito) : '' }}</td><td class="fin-cifra">{{ a.credito ? cifra(a.credito) : '' }}</td></tr> }</tbody>
+            </table>
+            <small class="fin-mute">El débito va por trabajador (tercero) y centro de costo; aquí se muestra agrupado por cuenta.</small>
+          </div>
+        }
+      </div>
+      <div class="iv-dlg__pie">
+        @if (faltanEntrega().length) { <span class="iv-flex fin-ayuda">Falta: {{ faltanEntrega().join(', ') }}</span> }
+        @else { <span class="iv-flex fin-ayuda">{{ lineasEntrega().length }} línea(s): {{ f.trabajadores.length }} trabajador(es) × {{ f.kit.length }} ítem(s)</span> }
+        <button type="button" class="fin-btn" (click)="formEntrega.set(null)">Cancelar</button>
+        @if (!pe) {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="previsualizarEntrega()" [disabled]="!!faltanEntrega().length || calculando()"><mat-icon>visibility</mat-icon> Vista previa</button>
+        } @else {
+          <button type="button" class="fin-btn fin-btn--primario" (click)="registrarEntrega()" [disabled]="trabajando()"><mat-icon>save</mat-icon> Registrar la entrega</button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: ítem ═══════════════════════════════════════════════ -->
+  @if (formItem(); as f) {
+    <div class="iv-velo iv-velo--dlg" (click)="formItem.set(null)"></div>
+    <section class="iv-dlg" role="dialog" aria-modal="true" aria-labelledby="iv-item-tit" (keydown.escape)="formItem.set(null)">
+      <div class="iv-dlg__cab"><h2 id="iv-item-tit"><mat-icon>inventory</mat-icon> {{ f.nuevo ? 'Nuevo ítem' : 'Ítem ' + f.codigo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formItem.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="iv-dlg__cuerpo">
+        <div class="iv-rejilla">
+          <label class="fin-campo"><span>Código</span><input class="fin-input fin-mono" [value]="f.codigo" [disabled]="!f.nuevo" (input)="cambiarItem({ codigo: $any($event.target).value.toUpperCase() })" placeholder="DOT-CAM-L" /></label>
+          <label class="fin-campo"><span>Nombre</span><input class="fin-input" [value]="f.nombre" (input)="cambiarItem({ nombre: $any($event.target).value })" placeholder="Camisa uniforme vigilante" /></label>
+          <label class="fin-campo"><span>Unidad</span><input class="fin-input" list="iv-unidades" [value]="f.unidad" (input)="cambiarItem({ unidad: $any($event.target).value.toUpperCase() })" />
+            <datalist id="iv-unidades"><option value="UND"></option><option value="PAR"></option><option value="CAJ"></option><option value="KIT"></option><option value="LT"></option><option value="GL"></option></datalist></label>
+          <label class="fin-campo"><span>Categoría</span><select class="fin-select" (change)="cambiarItem({ categoria: $any($event.target).value })">
+            @for (c of categorias; track c.v) { <option [value]="c.v" [selected]="c.v === f.categoria">{{ c.t }}</option> }</select></label>
+          <label class="fin-campo"><span>Variante o talla</span><input class="fin-input" [value]="f.variante" (input)="cambiarItem({ variante: $any($event.target).value })" placeholder="Talla L" /></label>
+          <label class="fin-campo"><span>Stock mínimo (del ítem)</span><input class="fin-input fin-input--num" inputmode="decimal" [value]="f.minimo" (input)="cambiarItem({ minimo: $any($event.target).value })" placeholder="0" /></label>
+          <div class="fin-campo"><span>Cuenta de inventario (grupo 14)</span><app-fin-selector-cuenta [codigo]="f.cuentaInv" (codigoChange)="cambiarItem({ cuentaInv: $event })" placeholder="1455…" [error]="!!f.cuentaInv && !f.cuentaInv.startsWith('14')" /></div>
+          <div class="fin-campo"><span>Cuenta de consumo (5, 6 o 7)</span><app-fin-selector-cuenta [codigo]="f.cuentaConsumo" (codigoChange)="cambiarItem({ cuentaConsumo: $event })" placeholder="5105… / 5195…" /></div>
+          <label class="fin-check iv-c2"><input type="checkbox" [checked]="f.activo" (change)="cambiarItem({ activo: $any($event.target).checked })" /> Activo (se puede mover)</label>
+        </div>
+      </div>
+      <div class="iv-dlg__pie">
+        @if (faltanItem().length) { <span class="iv-flex fin-ayuda">Falta: {{ faltanItem().join(', ') }}</span> } @else { <span class="iv-flex"></span> }
+        <button type="button" class="fin-btn" (click)="formItem.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarItem()" [disabled]="!!faltanItem().length || trabajando()"><mat-icon>save</mat-icon> Guardar ítem</button>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Diálogo: bodega ═════════════════════════════════════════════ -->
+  @if (formBodega(); as f) {
+    <div class="iv-velo iv-velo--dlg" (click)="formBodega.set(null)"></div>
+    <section class="iv-dlg iv-dlg--angosto" role="dialog" aria-modal="true" aria-labelledby="iv-bod-tit" (keydown.escape)="formBodega.set(null)">
+      <div class="iv-dlg__cab"><h2 id="iv-bod-tit"><mat-icon>warehouse</mat-icon> {{ f.nuevo ? 'Nueva bodega' : 'Bodega ' + f.codigo }}</h2>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="formBodega.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+      <div class="iv-dlg__cuerpo">
+        <div class="iv-rejilla">
+          <label class="fin-campo"><span>Código</span><input class="fin-input fin-mono" [value]="f.codigo" [disabled]="!f.nuevo" (input)="cambiarBodega({ codigo: $any($event.target).value.toUpperCase() })" placeholder="SOA" /></label>
+          <label class="fin-campo"><span>Nombre</span><input class="fin-input" [value]="f.nombre" (input)="cambiarBodega({ nombre: $any($event.target).value })" placeholder="Bodega Soacha" /></label>
+          <label class="fin-campo"><span>Sede</span><select class="fin-select" (change)="cambiarBodega({ sede: $any($event.target).value })"><option value="" [selected]="!f.sede">—</option>
+            @for (x of sedes(); track x.codigo) { <option [value]="x.codigo" [selected]="x.codigo === f.sede">{{ x.nombre }}</option> }</select></label>
+          <label class="fin-campo"><span>Responsable</span><input class="fin-input" [value]="f.responsable" (input)="cambiarBodega({ responsable: $any($event.target).value })" placeholder="Almacenista" /></label>
+          <label class="fin-check iv-c2"><input type="checkbox" [checked]="f.activa" (change)="cambiarBodega({ activa: $any($event.target).checked })" /> Activa</label>
+        </div>
+      </div>
+      <div class="iv-dlg__pie">
+        <span class="iv-flex"></span>
+        <button type="button" class="fin-btn" (click)="formBodega.set(null)">Cancelar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardarBodega()" [disabled]="!f.codigo.trim() || !f.nombre.trim() || trabajando()"><mat-icon>save</mat-icon> Guardar bodega</button>
+      </div>
+    </section>
+  }
+</div>

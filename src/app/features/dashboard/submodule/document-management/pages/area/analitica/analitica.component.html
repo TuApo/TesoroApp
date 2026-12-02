@@ -1,0 +1,87 @@
+<section class="an">
+  <header>
+    <h1>Reporte y analítica</h1>
+    <p>Qué entró a Gestión Documental en un periodo, cómo se leyó y quién lo subió.</p>
+  </header>
+
+  <form class="an__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Desde</mat-label>
+      <input matInput type="date" name="desde" required [(ngModel)]="desde" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Hasta</mat-label>
+      <input matInput type="date" name="hasta" required [(ngModel)]="hasta" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Agrupar</mat-label>
+      <mat-select name="granularidad" [(ngModel)]="granularidad">
+        <mat-option value="">Automático</mat-option>
+        <mat-option value="dia">Por día</mat-option>
+        <mat-option value="semana">Por semana</mat-option>
+        <mat-option value="mes">Por mes</mat-option>
+      </mat-select></mat-form-field>
+    <button mat-flat-button type="submit" [disabled]="cargando()"><mat-icon>insights</mat-icon>Consultar</button>
+  </form>
+
+  @if (error(); as e) { <p class="an__error" role="alert">{{ e }}</p> }
+  @if (cargando() && !datos()) { <p class="an__nota">Calculando…</p> }
+
+  @if (datos(); as d) {
+    <dl class="an__kpis">
+      @for (k of kpis(); track k.etiqueta) {
+        <div><dt>{{ k.etiqueta }}</dt><dd>{{ k.valor }}</dd>@if (k.nota) { <small>{{ k.nota }}</small> }</div>
+      }
+    </dl>
+    <p class="an__nota">Comparado con {{ d.anteriorDesde }} a {{ d.anteriorHasta }}.</p>
+
+    @if (d.alertas.length) {
+      <ul class="an__alertas">
+        @for (a of d.alertas; track a.titulo) {
+          <li [class]="'an__alerta an__alerta--' + a.tono">
+            <strong>{{ a.titulo }}</strong>
+            <span>{{ a.detalle }}</span>
+            <span class="an__rec">{{ a.recomendacion }}</span>
+          </li>
+        }
+      </ul>
+    }
+
+    <div class="an__graficas">
+      <figure class="an__ancha"><figcaption>Cargues por periodo</figcaption><div echarts [options]="opcionSerie()" class="an__chart"></div></figure>
+      <figure><figcaption>Tipos con más cargues</figcaption><div echarts [options]="opcionTipos()" class="an__chart"></div></figure>
+      <figure><figcaption>Día y hora de los cargues</figcaption><div echarts [options]="opcionCalor()" class="an__chart"></div></figure>
+    </div>
+
+    <h2>Por origen</h2>
+    @if (d.porOrigen; as origenes) {
+      <dl class="an__kpis">
+        @for (o of origenes; track o.clave) { <div><dt>{{ textoOrigen(o.clave) }}</dt><dd>{{ o.total.toLocaleString('es-CO') }}</dd></div> }
+      </dl>
+    } @else { <p class="an__nota">Disponible para rangos de hasta 92 días.</p> }
+  }
+
+  @if (rendimiento(); as r) {
+    <h2>Rendimiento del equipo</h2>
+    <p class="an__nota">{{ r.sinAtribuir.toLocaleString('es-CO') }} cargues no registran usuario y no se cuentan por persona.</p>
+    <app-tabla-estandar id="area-analitica-equipo" titulo="Rendimiento del equipo" modulo="Gestión Documental"
+      [datos]="r.personas" [columnas]="columnasRendimiento" [filaId]="idPersona" vacio="Nadie subió documentos en estas fechas." />
+  }
+  @if (rendimientoAviso(); as a) { <h2>Rendimiento del equipo</h2><p class="an__nota">{{ a }}</p> }
+
+  <h2>Vista previa de retención</h2>
+  <p class="an__nota">Solo informa: no borra ni marca ningún documento. Simula un plazo para decidir antes de fijarlo.</p>
+  <form class="an__filtros" (ngSubmit)="verRetencion()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipo a simular</mat-label>
+      <mat-select name="simTipo" [(ngModel)]="simTipo">
+        <mat-option [value]="null">Los que tienen plazo</mat-option>
+        @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Plazo en días</mat-label>
+      <input matInput type="number" min="1" name="simDias" [(ngModel)]="simDias" /></mat-form-field>
+    <button mat-stroked-button type="submit" [disabled]="retencionCargando()"><mat-icon>event_busy</mat-icon>Ver vista previa</button>
+  </form>
+  @if (retencionAviso(); as a) { <p class="an__nota" role="status">{{ a }}</p> }
+  @if (retencion(); as p) {
+    <p class="an__nota">{{ p.mensaje }}</p>
+    @if (p.tipos.length) {
+      <app-tabla-estandar id="area-retencion-preview" titulo="Vista previa de retención" modulo="Gestión Documental"
+        [datos]="p.tipos" [columnas]="columnasRetencion" [filaId]="idTipo" [cargando]="retencionCargando()" />
+    }
+  }
+</section>

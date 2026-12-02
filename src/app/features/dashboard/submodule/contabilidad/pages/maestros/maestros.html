@@ -1,0 +1,87 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>table_chart</mat-icon> Configuración · maestros</div>
+      <h1>Maestros</h1>
+      <p>Tablas simples de la empresa, armadas desde su descripción. Solo un administrador puede modificarlas.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <label class="fin-campo mae-selector">
+        <span>Maestro</span>
+        <select class="fin-select" [value]="elegido() ?? ''" (change)="elegir(texto($event))">
+          @for (r of recursos(); track r.recurso) { <option [value]="r.recurso" [selected]="r.recurso === elegido()">{{ r.nombre }}</option> }
+        </select>
+      </label>
+      <button type="button" class="fin-btn fin-btn--primario" [disabled]="!descriptor()" (click)="nueva()"><mat-icon>add</mat-icon> Nueva fila</button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  @if (descriptor(); as d) {
+    @if (d.descripcion) { <p class="fin-ayuda">{{ d.descripcion }}</p> }
+    @if (total() > filas().length) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>info</mat-icon><span>Se muestran las primeras {{ filas().length }} de {{ total() }} filas.</span></div>
+    }
+
+    @if (formulario(); as f) {
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>{{ f.fila ? 'edit' : 'add' }}</mat-icon> {{ f.fila ? 'Editar fila' : 'Nueva fila' }}</h2></div>
+        <div class="fin-card__cuerpo mae-rejilla">
+          @for (c of camposFormulario(); track c.nombre) {
+            @switch (c.tipo) {
+              @case ('BOOLEANO') {
+                <label class="fin-check mae-casilla"><input type="checkbox" [checked]="marcado(c)" [disabled]="bloqueado(c)" (change)="poner(c, casilla($event))" /> {{ c.etiqueta }}</label>
+              }
+              @case ('JSON') {
+                <label class="fin-campo mae-ancho">
+                  <span>{{ c.etiqueta }}</span>
+                  <textarea class="fin-textarea fin-mono" [value]="valor(c)" [disabled]="bloqueado(c)" (input)="poner(c, texto($event))" placeholder='["A", "B"]'></textarea>
+                </label>
+              }
+              @default {
+                <label class="fin-campo">
+                  <span>{{ c.etiqueta }}{{ c.obligatoria ? ' *' : '' }}</span>
+                  @if (c.opciones) {
+                    <select class="fin-select" [value]="valor(c)" [disabled]="bloqueado(c)" (change)="poner(c, texto($event))">
+                      <option value="">Seleccione…</option>
+                      @for (o of c.opciones; track o) { <option [value]="o" [selected]="o === valor(c)">{{ o }}</option> }
+                    </select>
+                  } @else {
+                    <input class="fin-input" [type]="c.tipo === 'ENTERO' ? 'number' : 'text'" [attr.maxlength]="c.longitud" [value]="valor(c)" [disabled]="bloqueado(c)" (input)="poner(c, texto($event))" />
+                  }
+                </label>
+              }
+            }
+          }
+        </div>
+        <div class="fin-card__pie">
+          <button type="button" class="fin-btn" (click)="cancelar()">Cancelar</button>
+          <button type="button" class="fin-btn fin-btn--primario" [disabled]="guardando()" (click)="guardar()"><mat-icon>save</mat-icon> Guardar</button>
+        </div>
+      </section>
+    }
+
+    <app-tabla-estandar
+      [id]="'fincore-maestro-' + d.recurso"
+      [titulo]="d.nombre"
+      modulo="Contabilidad"
+      entidad="maestro"
+      [datos]="filas()"
+      [columnas]="columnas()"
+      [filaId]="idFila"
+      [cargando]="cargando()"
+      [seleccionable]="false">
+      <ng-template tablaAcciones let-f>
+        <div class="mae-acciones">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" aria-label="Editar" title="Editar" (click)="editar(f)"><mat-icon>edit</mat-icon></button>
+          @if (d.permite_borrar) {
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" aria-label="Borrar" title="Borrar" (click)="borrar(f)"><mat-icon>delete</mat-icon></button>
+          }
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else if (cargando()) {
+    <div class="fin-card fin-card__cuerpo mae-esqueleto">@for (i of [1, 2, 3, 4]; track i) { <div class="fin-esqueleto"></div> }</div>
+  }
+</div>

@@ -1,11 +1,106 @@
 import { Routes } from '@angular/router';
-import { DashboardContabilidadComponent } from './pages/dashboard-contabilidad/dashboard-contabilidad.component';
-import { QuincenasComponent } from './pages/quincenas/quincenas.component';
-import { AnalisisNominaComponent } from './pages/analisis-nomina/analisis-nomina.component';
 
+/**
+ * Contabilidad (FinCore CO). Todo cuelga del shell (riel + barra de contexto + panel de vista
+ * previa). Las pantallas viejas de archivos de nómina se conservan como hijas.
+ *
+ * Los caminos deben coincidir con db_admin.modulo (ms-auth-admin): permisosLecturaGuard toma el
+ * nodo de ruta más largo que coincida; lo que no está en el árbol pasa.
+ */
 export const routes: Routes = [
-  { path: '', redirectTo: 'inicio', pathMatch: 'full' },
-  { path: 'inicio', component: DashboardContabilidadComponent },
-  { path: 'carga', component: QuincenasComponent },
-  { path: 'analisis-nomina', component: AnalisisNominaComponent },
+  {
+    path: '',
+    loadComponent: () => import('./shell/contabilidad-shell').then(m => m.ContabilidadShell),
+    children: [
+      { path: '', redirectTo: 'inicio', pathMatch: 'full' },
+      { path: 'inicio', loadComponent: () => import('./pages/inicio/inicio').then(m => m.Inicio) },
+      { path: 'asistente', loadComponent: () => import('./pages/asistente/asistente').then(m => m.Asistente) },
+      { path: 'comprobantes', loadComponent: () => import('./pages/comprobantes/comprobantes').then(m => m.Comprobantes) },
+      { path: 'comprobantes/nuevo', loadComponent: () => import('./pages/editor-comprobante/editor-comprobante').then(m => m.EditorComprobante) },
+      { path: 'comprobantes/:id/editar', loadComponent: () => import('./pages/editor-comprobante/editor-comprobante').then(m => m.EditorComprobante) },
+      { path: 'comprobantes/:id', loadComponent: () => import('./pages/comprobante-detalle/comprobante-detalle').then(m => m.ComprobanteDetalle) },
+      { path: 'plan-cuentas', loadComponent: () => import('./pages/plan-cuentas/plan-cuentas').then(m => m.PlanCuentas) },
+      { path: 'auxiliar', loadComponent: () => import('./pages/auxiliar/auxiliar').then(m => m.Auxiliar) },
+      { path: 'balance', loadComponent: () => import('./pages/balance/balance').then(m => m.BalancePrueba) },
+      { path: 'estados-financieros', loadComponent: () => import('./pages/estados-financieros/estados-financieros').then(m => m.EstadosFinancieros) },
+      { path: 'reportes', loadComponent: () => import('./pages/reportes-disenados/reportes-disenados').then(m => m.ReportesDisenados) },
+      { path: 'analitica-forense', loadComponent: () => import('./pages/analitica-forense/analitica-forense').then(m => m.AnaliticaForense) },
+      { path: 'consolidacion', loadComponent: () => import('./pages/consolidacion/consolidacion').then(m => m.Consolidacion) },
+      { path: 'rentabilidad', loadComponent: () => import('./pages/rentabilidad/rentabilidad').then(m => m.Rentabilidad) },
+      { path: 'presupuesto', loadComponent: () => import('./pages/presupuesto/presupuesto').then(m => m.Presupuesto) },
+      { path: 'periodos', loadComponent: () => import('./pages/periodos/periodos').then(m => m.Periodos) },
+      { path: 'cierre', loadComponent: () => import('./pages/cierre/cierre').then(m => m.Cierre) },
+      { path: 'recurrentes', loadComponent: () => import('./pages/recurrentes/recurrentes').then(m => m.Recurrentes) },
+      { path: 'diferencia-cambio', loadComponent: () => import('./pages/diferencia-cambio/diferencia-cambio').then(m => m.DiferenciaCambio) },
+      { path: 'terceros', loadComponent: () => import('./pages/terceros/terceros').then(m => m.Terceros) },
+      { path: 'impuestos', loadComponent: () => import('./pages/impuestos/impuestos').then(m => m.SimuladorImpuestos) },
+      { path: 'declaraciones', loadComponent: () => import('./pages/declaraciones/declaraciones').then(m => m.Declaraciones) },
+      { path: 'certificados', loadComponent: () => import('./pages/certificados/certificados').then(m => m.Certificados) },
+      { path: 'exogena', loadComponent: () => import('./pages/exogena/exogena').then(m => m.Exogena) },
+      { path: 'parametros', loadComponent: () => import('./pages/parametros/parametros').then(m => m.Parametros) },
+      { path: 'catalogos', loadComponent: () => import('./pages/catalogos/catalogos').then(m => m.Catalogos) },
+      { path: 'modulos', loadComponent: () => import('./pages/modulos/modulos').then(m => m.Modulos) },
+      { path: 'maestros', loadComponent: () => import('./pages/maestros/maestros').then(m => m.Maestros) },
+      { path: 'reglas', loadComponent: () => import('./pages/reglas/reglas').then(m => m.Reglas) },
+      { path: 'plantillas', loadComponent: () => import('./pages/plantillas/plantillas').then(m => m.Plantillas) },
+      { path: 'empresas', loadComponent: () => import('./pages/empresas/empresas').then(m => m.Empresas) },
+      { path: 'auditoria', loadComponent: () => import('./pages/auditoria/auditoria').then(m => m.Auditoria) },
+      { path: 'facturacion', loadComponent: () => import('./pages/facturacion/facturacion').then(m => m.FacturacionTablero) },
+      { path: 'facturacion/documentos', loadComponent: () => import('./pages/facturacion-documentos/facturacion-documentos').then(m => m.FacturacionDocumentos) },
+      { path: 'facturacion/nueva', loadComponent: () => import('./pages/editor-factura/editor-factura').then(m => m.EditorFactura) },
+      { path: 'facturacion/documentos/:id/editar', loadComponent: () => import('./pages/editor-factura/editor-factura').then(m => m.EditorFactura) },
+      { path: 'facturacion/documentos/:id', loadComponent: () => import('./pages/factura-detalle/factura-detalle').then(m => m.FacturaDetalle) },
+      { path: 'facturacion/configuracion', loadComponent: () => import('./pages/facturacion-config/facturacion-config').then(m => m.FacturacionConfig) },
+      { path: 'compras', loadComponent: () => import('./pages/compras/compras').then(m => m.Compras) },
+      { path: 'bandeja-ia', loadComponent: () => import('./pages/bandeja-ia/bandeja-ia').then(m => m.BandejaIa) },
+      { path: 'cartera', loadComponent: () => import('./pages/cartera/cartera').then(m => m.Cartera) },
+      { path: 'cartera-operacion', loadComponent: () => import('./pages/cartera-operacion/cartera-operacion').then(m => m.CarteraOperacion) },
+      { path: 'tesoreria', loadComponent: () => import('./pages/tesoreria/tesoreria').then(m => m.Tesoreria) },
+      { path: 'cajas-menores', loadComponent: () => import('./pages/cajas-menores/cajas-menores').then(m => m.CajasMenores) },
+      { path: 'prestamos-viaticos', loadComponent: () => import('./pages/prestamos-viaticos/prestamos-viaticos').then(m => m.PrestamosViaticos) },
+      { path: 'flujo-caja', loadComponent: () => import('./pages/flujo-caja/flujo-caja').then(m => m.FlujoCaja) },
+      { path: 'pagos-masivos', loadComponent: () => import('./pages/pagos-masivos/pagos-masivos').then(m => m.PagosMasivos) },
+      { path: 'cuentas-bancarias', loadComponent: () => import('./pages/cuentas-bancarias/cuentas-bancarias').then(m => m.CuentasBancarias) },
+      { path: 'activos', loadComponent: () => import('./pages/activos/activos').then(m => m.Activos) },
+      { path: 'arrendamientos', loadComponent: () => import('./pages/arrendamientos/arrendamientos').then(m => m.Arrendamientos) },
+      { path: 'inventario', loadComponent: () => import('./pages/inventario/inventario').then(m => m.Inventario) },
+      { path: 'interoperabilidad', loadComponent: () => import('./pages/interoperabilidad/interoperabilidad').then(m => m.Interoperabilidad) },
+      { path: 'integraciones', loadComponent: () => import('./pages/integraciones/integraciones').then(m => m.Integraciones) },
+      { path: 'homologacion', loadComponent: () => import('./pages/homologacion/homologacion').then(m => m.Homologacion) },
+      { path: 'calendario', loadComponent: () => import('./pages/calendario/calendario').then(m => m.Calendario) },
+      { path: 'migracion', loadComponent: () => import('./pages/migracion/migracion').then(m => m.Migracion) },
+      { path: 'nomina', loadComponent: () => import('./pages/nomina/nomina').then(m => m.Nomina) },
+      // Archivos de nómina (el módulo anterior de Contabilidad).
+      { path: 'archivos-nomina', loadComponent: () => import('./pages/dashboard-contabilidad/dashboard-contabilidad.component').then(m => m.DashboardContabilidadComponent) },
+      { path: 'carga', loadComponent: () => import('./pages/quincenas/quincenas.component').then(m => m.QuincenasComponent) },
+      { path: 'analisis-nomina', loadComponent: () => import('./pages/analisis-nomina/analisis-nomina.component').then(m => m.AnalisisNominaComponent) },
+      // Frente nomina: nómina electrónica, PILA y conciliación de los cuatro productos (cuelgan del permiso de «nomina»).
+      { path: 'nomina/electronica', loadComponent: () => import('./pages/nomina-digital/nomina-electronica').then(m => m.NominaElectronica) },
+      { path: 'nomina/pila', loadComponent: () => import('./pages/nomina-digital/pila').then(m => m.Pila) },
+      { path: 'nomina/conciliacion', loadComponent: () => import('./pages/nomina-digital/conciliacion-nomina').then(m => m.ConciliacionNomina) },
+      // Frente dian: ciclo de transmisión, RADIAN, buzón de recepción, certificados y habilitación.
+      { path: 'facturacion/ciclo', loadComponent: () => import('./pages/fe-dian/fe-ciclo').then(m => m.FeCiclo) },
+      { path: 'facturacion/radian', loadComponent: () => import('./pages/fe-dian/fe-radian').then(m => m.FeRadian) },
+      { path: 'facturacion/buzon', loadComponent: () => import('./pages/fe-dian/fe-buzon').then(m => m.FeBuzon) },
+      { path: 'facturacion/certificados', loadComponent: () => import('./pages/fe-dian/fe-certificados').then(m => m.FeCertificados) },
+      // Bancos: conciliación con sugerencias, extractos, lotes frente al banco y conectores.
+      { path: 'conciliacion-sugerida', loadComponent: () => import('./pages/conciliacion-sugerida/conciliacion-sugerida').then(m => m.ConciliacionSugerida) },
+      { path: 'extractos-bancarios', loadComponent: () => import('./pages/extractos-bancarios/extractos-bancarios').then(m => m.ExtractosBancarios) },
+      { path: 'lotes-banco', loadComponent: () => import('./pages/lotes-banco/lotes-banco').then(m => m.LotesBanco) },
+      { path: 'bancos-configurados', loadComponent: () => import('./pages/bancos-configurados/bancos-configurados').then(m => m.BancosConfigurados) },
+      // Frente «estado» (2026-11): cumplimiento, cruce con la DIAN, doble base, borradores 110/2516/SIMPLE/ICA, exportes y XBRL.
+      { path: 'cumplimiento-fiscal', loadComponent: () => import('./pages/cumplimiento-fiscal/cumplimiento-fiscal').then(m => m.CumplimientoFiscal) },
+      { path: 'cruce-dian', loadComponent: () => import('./pages/cruce-dian/cruce-dian').then(m => m.CruceDian) },
+      { path: 'conciliacion-fiscal', loadComponent: () => import('./pages/conciliacion-fiscal/conciliacion-fiscal').then(m => m.ConciliacionFiscal) },
+      { path: 'borradores-fiscales', loadComponent: () => import('./pages/borradores-fiscales/borradores-fiscales').then(m => m.BorradoresFiscales) },
+      { path: 'exportes-fiscales', loadComponent: () => import('./pages/exportes-auditoria/exportes-auditoria').then(m => m.ExportesAuditoria) },
+      { path: 'homologacion-fiscal', loadComponent: () => import('./pages/homologacion-fiscal/homologacion-fiscal').then(m => m.HomologacionFiscal) },
+      // Frente IA (nov-2026): causación desde XML, anomalías, flujo predictivo y copiloto.
+      { path: 'causacion-ia', loadComponent: () => import('./pages/causacion-ia/causacion-ia').then(m => m.CausacionIa) },
+      { path: 'anomalias-ia', loadComponent: () => import('./pages/anomalias-ia/anomalias-ia').then(m => m.AnomaliasIa) },
+      { path: 'flujo-predictivo', loadComponent: () => import('./pages/flujo-predictivo/flujo-predictivo').then(m => m.FlujoPredictivo) },
+      { path: 'copiloto', loadComponent: () => import('./pages/copiloto/copiloto').then(m => m.Copiloto) },
+      { path: 'agente-cierre', loadComponent: () => import('./pages/agente-cierre/agente-cierre').then(m => m.AgenteCierre) },
+    ],
+  },
 ];

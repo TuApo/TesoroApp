@@ -10,10 +10,14 @@ import {
   NgZone,
   OnInit,
   output,
+  viewChild,
   PLATFORM_ID,
   signal,
+  Signal,
+  WritableSignal,
+  untracked,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormArray,
   FormBuilder,
@@ -27,7 +31,7 @@ import {
 import { MatAutocompleteSelectedEvent } from '@angular/material/autocomplete';
 import { DateAdapter } from '@angular/material/core';
 import { ActivatedRoute } from '@angular/router';
-import { Observable, firstValueFrom, map, merge, startWith, take, filter, of, catchError, shareReplay } from 'rxjs';
+import { Observable, combineLatest, firstValueFrom, map, merge, startWith, take, filter, of, catchError, shareReplay, debounceTime } from 'rxjs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatDialog } from '@angular/material/dialog';
 import Swal from 'sweetalert2';
@@ -38,9 +42,16 @@ import {
   campoMotivoContrario,
   campoMotivoDe,
   ESTADOS_OBSERVACION,
+  esRechazoNoAplica,
   MAX_MOTIVO,
+  mensajeDelRechazo,
+  MIN_MOTIVO_NO_APLICA,
+  motivoNoAplicaSuficiente,
   observacionCompleta,
+  pasaAAplica,
 } from './observacion-evaluador.rules';
+import { NoAplicaBloqueoComponent } from '../no-aplica-bloqueo/no-aplica-bloqueo.component';
+import { EstadoNoAplica } from '../../service/solicitudes/solicitudes-aprobacion.service';
 import { isPlatformBrowser } from '@angular/common';
 import { SharedModule } from '@/app/shared/shared.module';
 import {
@@ -51,10 +62,19 @@ import {
   SeccionFicha,
 } from '../ficha-campos/ficha-campos.component';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
+import { SedesSeleccionService } from '@/app/shared/services/sedes-seleccion/sedes-seleccion.service';
+import { RobotsService } from '../../service/robots/robots.service';
+import { SaludAdres, saludAdresDe } from '../../shared/salud-adres.util';
 import { docParaEnviar } from '@/app/shared/utils/tipo-doc.util';
-import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
+import { LecturaCedula, RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
+import {
+  CampoCotejoCedulaDirective, CotejoCedulaEstado, DiferenciaCedula, compararConCedula, normalizarTexto,
+} from './cotejo-cedula';
 import { SeleccionEstadoService } from '../../service/seleccion/seleccion-estado.service';
 import { AnalisisIaService, AnalisisCandidato, PuntoAnalisis } from '../../service/analisis-ia/analisis-ia.service';
+import { graficasAnalisisMd, informeAnalisisMd } from '../../service/analisis-ia/analisis-informe';
+import { MarkdownMessageComponent } from '../../../nomina/pages/analitica-nomina-ia/markdown-message.component';
+import { inlineMarkdownToHtml } from '../../../nomina/pages/analitica-nomina-ia/markdown-lite';
 import { Router } from '@angular/router';
 import {
   GestionParametrizacionService,
@@ -65,15 +85,55 @@ import { Avance, avanceDeForm } from '../../shared/progreso.util';
 import { AutoGuardado, GuardadoIncompleto } from '../../shared/auto-guardado';
 import { AutoGuardadoEstadoComponent } from '../auto-guardado-estado/auto-guardado-estado.component';
 import { AsistenteIaComponent } from '../../../herramientas-ia/pages/asistente-ia/asistente-ia.component';
+import { cedulaPrecargable, nombresDesdeAdres } from './precarga-antecedentes.util';
+import { resolverConQuienVive } from './con-quien-vive.util';
+import { resolverParentesco } from './parentesco.util';
+import {
+  resolverOpcion, siNoVive, SINONIMOS_ESCOLARIDAD, SINONIMOS_MOTIVO_RETIRO, SINONIMOS_OCUPACION,
+} from './opcion-catalogo.util';
+import { etiquetaTiempoZonaAnterior, opcionesTiempoZona, resolverTiempoZona } from './tiempo-zona.util';
+import { resolverAreasExperiencia, resolverTipoFlores, TIPOS_FLORES } from './experiencia-legado.util';
+import {
+  esGradoOtros, NIVELES_SUPERIORES, nivelSuperiorDe, opcionesDeGrado, preguntaDondeEstudio, preguntaTitulo,
+  TITULOS_COLOMBIA, gradoPideTitulo, tituloDeLista, tituloFijoDelGrado,
+} from './grado-escolaridad.util';
+import { BARRIOS_FAMILIARES, barrioFamiliarRequerido, CAMPOS_REGLA_BARRIO } from './barrio-familiar.util';
+import { SOLO_PRIMERA_PARTE, soloEnVistaCompleta } from './primera-parte.util';
+
+/**
+ * Año de finalización: 4 cifras, desde 1950 hasta el año actual; quien estudia
+ * anota el año en que termina, así que a él se le permiten hasta 10 más.
+ * Vacío es válido (el campo no es obligatorio). Mismo rango que ms-hr.
+ */
+export const anioFinalizacionValidator: ValidatorFn = (c: AbstractControl): ValidationErrors | null => {
+  const v = c.value;
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  const estudia = c.parent?.get('estudiaActualmente')?.value === true;
+  // Solo se valida mientras se pinta (preguntaDondeEstudio): un rojo en una casilla oculta
+  // bloquearía el envío sin que se vea por qué (el payload descarta igual el año inválido).
+  if (c.parent && !preguntaDondeEstudio(c.parent.get('nivel')?.value, estudia)) return null;
+  const anio = Number(v);
+  const max = new Date().getFullYear() + (estudia ? 10 : 0);
+  return Number.isInteger(anio) && anio >= 1950 && anio <= max
+    ? null
+    : { anioFinalizacion: { min: 1950, max } };
+};
 
 @Component({
   selector: 'app-form-entrevista',
   standalone: true,
   imports: [
     MatIconModule, SharedModule, AsistenteIaComponent, FichaCamposComponent, AutoGuardadoEstadoComponent,
+    MarkdownMessageComponent,
     // `cdkTextareaAutosize` de los motivos de NO APLICA / EN ESPERA.
     TextFieldModule,
+    // Amarillo = falta llenar, rojo = no cuadra con la cédula (ver cotejo-cedula.ts).
+    CampoCotejoCedulaDirective,
+    // Bloqueo por NO APLICA, solicitud a Gestión Humana e historial del concepto (REQ-001).
+    NoAplicaBloqueoComponent,
   ],
+  // La ficha (hija) lo inyecta para pintar sus campos con el mismo cotejo.
+  providers: [CotejoCedulaEstado],
   templateUrl: './form-entrevista.component.html',
   styleUrls: ['./form-entrevista.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -81,6 +141,17 @@ import { AsistenteIaComponent } from '../../../herramientas-ia/pages/asistente-i
 export class FormEntrevistaComponent implements OnInit {
   /** Último titular (tipo|número) rellenado desde el servidor (effect del constructor). */
   private cedulaRellenada: string | null = null;
+
+  /**
+   * Correo de la ficha la última vez que se puso en el formulario.
+   *
+   * El correo se corrige y se comprueba en Cédula & Huella, no aquí. Como este
+   * formulario solo se rellena al cambiar de persona, se quedaba con el correo
+   * viejo y su autoguardado lo devolvía a la ficha: ms-hr lo tomaba como cambio
+   * de correo y quitaba la confirmación, y la Entrevista volvía a cerrarse justo
+   * después de comprobar (caso 23006, 2026-11-04).
+   */
+  private correoServidor = '';
 
   /**
    * Entrevista y datos de la persona sin botón "Enviar": cada respuesta se
@@ -139,6 +210,8 @@ export class FormEntrevistaComponent implements OnInit {
   );
   private readonly route = inject(ActivatedRoute);
   private readonly util = inject(UtilityServiceService);
+  private readonly sedesSeleccion = inject(SedesSeleccionService);
+  private readonly robots = inject(RobotsService);
   private readonly candidateService = inject(RegistroProcesoContratacion);
   private readonly catalogos = inject(GestionParametrizacionService);
   /** SSR no tiene DOM: el salto de scroll solo corre en el navegador. */
@@ -193,7 +266,35 @@ export class FormEntrevistaComponent implements OnInit {
 
   dominioCorreoOpciones$: Observable<CatalogValue[]> = this.safeCatalog('DOMINIOS', 'Dominios de Correo');
   comoSeEnteroOpciones$: Observable<CatalogValue[]> = this.safeCatalog('CATALOGO_MARKETING', '¿Cómo se enteró?');
+  private readonly comoSeEnteroCatalogo = toSignal(this.comoSeEnteroOpciones$, { initialValue: [] as CatalogValue[] });
+  /**
+   * Respuesta del formulario que no es ninguna opción ACTIVA del catálogo: las que el
+   * catálogo dio de baja ("RED SOCIAL (FACEBOOK, INSTAGRAM, TIKTOK)") y las que llegan
+   * del Excel/legacy sin tildes ni paréntesis. El mat-select pinta en blanco un valor
+   * que no está entre sus opciones, así que se añade como opción para que se vea.
+   */
+  private readonly comoSeEnteroHistorico = signal<string>('');
+  readonly comoSeEnteroVista = computed<CatalogValue[]>(() => {
+    const ops = this.comoSeEnteroCatalogo();
+    const h = this.comoSeEnteroHistorico();
+    return h ? [...ops, { codigo: h, descripcion: `${h} (respuesta del formulario)` }] : ops;
+  });
   parentescosOpciones$: Observable<CatalogValue[]> = this.safeCatalog('PARENTESCOS_FAMILIARES', 'Parentescos');
+  /**
+   * Parentescos guardados (referencias y emergencia) que no son código del catálogo
+   * ni se pudieron traducir (ver `parentesco.util.ts`): se ofrecen como opción
+   * «(respuesta del formulario)» para que el select no salga vacío ni se pierdan al guardar.
+   */
+  readonly parentescosHistorico = signal<string[]>([]);
+  readonly parentescosOpcionesVista$: Observable<CatalogValue[]> = combineLatest([
+    this.parentescosOpciones$,
+    toObservable(this.parentescosHistorico),
+  ]).pipe(
+    map(([opts, extra]) => [
+      ...(opts ?? []),
+      ...extra.map((v) => ({ codigo: v, descripcion: `${v} (respuesta del formulario)` }) as CatalogValue),
+    ]),
+  );
   /**
    * Ocupaciones. Es el mismo catálogo que usa el formulario de la vacante en
    * los pasos de pareja, padres y contacto de emergencia; sin él, el
@@ -201,15 +302,65 @@ export class FormEntrevistaComponent implements OnInit {
    * lista, y los dos valores no volverían a coincidir.
    */
   ocupacionesOpciones$: Observable<CatalogValue[]> = this.safeCatalog('OCUPACIONES', 'Ocupaciones');
+  /** Catálogos del bloque de hijos: los mismos que usa el formulario de la vacante. */
+  sexoOpciones$: Observable<CatalogValue[]> = this.safeCatalog('SEXO', 'Sexo');
+  tipoDocHijoOpciones$: Observable<CatalogValue[]> = this.safeCatalog('TIPOS_DOC_DEPENDIENTE', 'Tipo de documento del hijo');
+  custodiaHijoOpciones$: Observable<CatalogValue[]> = this.safeCatalog('CUSTODIA_HIJO', 'Custodia del hijo');
   /**
    * Los tres catálogos del bloque de experiencia laboral de la hoja de
    * entrevista. Son LOS MISMOS que usa el formulario de la vacante: si aquí se
    * teclearan a mano, el valor que eligió la persona y el que registra el
    * evaluador dejarían de coincidir.
    */
-  areasExperienciaOpciones$: Observable<CatalogValue[]> = this.safeCatalog('AREAS_EXPERIENCIA', 'Áreas de experiencia');
+  areasExperienciaCatalogo$: Observable<CatalogValue[]> = this.safeCatalog('AREAS_EXPERIENCIA', 'Áreas de experiencia');
+  /** Áreas guardadas que no son código del catálogo: se pintan para no perderlas al guardar. */
+  readonly areasExperienciaHistorico = signal<string[]>([]);
+  areasExperienciaOpciones$: Observable<CatalogValue[]> = combineLatest([
+    this.areasExperienciaCatalogo$,
+    toObservable(this.areasExperienciaHistorico),
+  ]).pipe(
+    map(([opts, extra]) => [
+      ...(opts ?? []),
+      ...extra.map((v) => ({ codigo: v, descripcion: `${v} (respuesta del formulario)` }) as CatalogValue),
+    ]),
+  );
   tiempoExperienciaOpciones$: Observable<CatalogValue[]> = this.safeCatalog('TIEMPO_EXPERIENCIA', 'Tiempo de experiencia');
+  /** Un valor guardado con la lista vieja se sigue mostrando aunque ya no esté en el catálogo. */
+  tiempoEnCatalogo(ops: CatalogValue[], v: string): boolean {
+    return ops.some(t => (t['codigo'] || t['nombre']) === v);
+  }
   motivosRetiroOpciones$: Observable<CatalogValue[]> = this.safeCatalog('CATALOGO_MOTIVOS_RETIRO', 'Motivos de retiro');
+
+  /**
+   * Respuestas guardadas que no son opción de su catálogo ni se pudieron traducir
+   * (`opcion-catalogo.util.ts`). Cada select las ofrece como «(respuesta del
+   * formulario)»: sin esto salía vacío con datos que la persona sí diligenció.
+   */
+  readonly tipoDocHistorico = signal<string[]>([]);
+  readonly escolaridadHistorico = signal<string[]>([]);
+  readonly ocupacionesHistorico = signal<string[]>([]);
+  readonly motivosRetiroHistorico = signal<string[]>([]);
+  readonly tipoDocOpcionesVista$ = this.conHistorico(this.tipoDocOpciones$, this.tipoDocHistorico);
+  /**
+   * El catálogo de escolaridad solo trae códigos ('1'..'11', 'OTROS', 'SIN ESTUDIOS') y la
+   * lista los pintaba pelados: se muestran con el nombre y el orden del formulario de la
+   * vacante (`grado-escolaridad.util.ts`). El valor sigue siendo el código.
+   */
+  readonly escolaridadOpcionesVista$ = this.conHistorico(
+    this.escolaridadOpciones$.pipe(map((opts) => opcionesDeGrado(opts))),
+    this.escolaridadHistorico,
+  );
+  readonly ocupacionesOpcionesVista$ = this.conHistorico(this.ocupacionesOpciones$, this.ocupacionesHistorico);
+  readonly motivosRetiroOpcionesVista$ = this.conHistorico(this.motivosRetiroOpciones$, this.motivosRetiroHistorico);
+
+  private conHistorico(cat$: Observable<CatalogValue[]>, extra: Signal<string[]>): Observable<CatalogValue[]> {
+    return combineLatest([cat$, toObservable(extra)]).pipe(
+      map(([opts, ex]) => [
+        ...(opts ?? []),
+        ...ex.map((v) => ({ codigo: v, descripcion: `${v} (respuesta del formulario)` }) as CatalogValue),
+      ]),
+    );
+  }
 
   // ====== Form / estado ======
   formVacante!: FormGroup;
@@ -228,9 +379,12 @@ export class FormEntrevistaComponent implements OnInit {
 
   // Auxiliares
   readonly emailUserPattern = '^[^@\\s]+$';
+  // 255 = tamaño de `entrevistas.tipo_experiencia_flores`, donde se guarda.
   readonly otroExperienciaControl = new FormControl('', [
-    Validators.maxLength(64),
+    Validators.maxLength(255),
   ]);
+  /** Vista «solo primera parte» (20-nov-2026): ver `primera-parte.util.ts`. */
+  readonly soloPrimeraParte = SOLO_PRIMERA_PARTE;
 
   // Autocomplete ciudades
   allCities: string[] = [];
@@ -241,31 +395,6 @@ export class FormEntrevistaComponent implements OnInit {
   readonly SEED_EXP_COUNT = 0;
 
   readonly sexos = ['M', 'F'] as const;
-  // Fuente de verdad: gestion_admin.Sede == NUMERO_POR_OFICINA del backend
-  // (GET /gestion_contratacion/oficinas/). Toda oficina de esta lista TIENE
-  // rango de numeracion de contratos; si se agrega una que no lo tenga, el
-  // backend rechaza el guardado con 400.
-  readonly oficinas = [
-    'ADMINISTRATIVOS',
-    'ANDES',
-    'BOSA',
-    'CARTAGENITA',
-    'FACA_PRIMERA',
-    'FACA_PRINCIPAL',
-    'FONTIBÓN',
-    'FORANEOS',
-    'FUNZA',
-    'MADRID',
-    'MONTE_VERDE',
-    'ROSAL',
-    'SOACHA',
-    'SOTAQUIRA',
-    'SUBA',
-    'TOCANCIPÁ',
-    'USME',
-    'VIRTUAL',
-    'ZIPAQUIRÁ',
-  ] as const;
 
   // ==========================================================================
   // FICHA DEL CANDIDATO — panel lateral vivo + área de trabajo por pestañas
@@ -347,10 +476,46 @@ export class FormEntrevistaComponent implements OnInit {
     this.tipoDocOpciones$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
   private readonly mapaEstadoCivil = toSignal(
     this.estadoCivilOpciones$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
+  /** Respuestas guardadas de «con quién vive» sin equivalente en el catálogo. */
+  readonly conQuienViveHistorico = signal<string[]>([]);
+  /** Catálogo + esas respuestas, para que el select las pinte y no se pierdan al guardar. */
+  readonly conQuienViveOpcionesVista$: Observable<CatalogValue[]> = combineLatest([
+    this.conQuienViveOpciones$,
+    toObservable(this.conQuienViveHistorico),
+  ]).pipe(
+    map(([opts, extra]) => [
+      ...(opts ?? []),
+      ...extra.map((v) => ({ codigo: v, descripcion: `${v} (respuesta del formulario)` }) as CatalogValue),
+    ]),
+  );
+
+  /**
+   * «¿Hace cuánto vive en la zona?»: el MISMO catálogo que el formulario público
+   * (HACE_CUENTO_ZONA). Antes era una lista fija con otros códigos y el valor del
+   * formulario se traducía por el primer número del texto («Más de 1 año» → «Un
+   * mes»); ver `tiempo-zona.util.ts`.
+   */
+  readonly tiempoZonaOpciones$: Observable<CatalogValue[]> = this.safeCatalog('HACE_CUENTO_ZONA', 'Tiempo en la zona').pipe(
+    map(opcionesTiempoZona),
+    shareReplay({ bufferSize: 1, refCount: false }),
+  );
+  /** Respuesta guardada que no es opción del catálogo (p. ej. «UN_MES» de la lista vieja). */
+  readonly tiempoZonaHistorico = signal<string>('');
+  readonly tiempoZonaOpcionesVista$: Observable<CatalogValue[]> = combineLatest([
+    this.tiempoZonaOpciones$,
+    toObservable(this.tiempoZonaHistorico),
+  ]).pipe(
+    map(([opts, extra]) => extra
+      ? [...(opts ?? []), { codigo: extra, descripcion: etiquetaTiempoZonaAnterior(extra) } as CatalogValue]
+      : (opts ?? [])),
+  );
+  private readonly mapaTiempoZona = toSignal(
+    this.tiempoZonaOpcionesVista$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
+
   private readonly mapaConQuienVive = toSignal(
     this.conQuienViveOpciones$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
   private readonly mapaParentescos = toSignal(
-    this.parentescosOpciones$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
+    this.parentescosOpcionesVista$.pipe(map(this.toMapa)), { initialValue: {} as Record<string, string> });
 
   // ── Navegación del área de trabajo ───────────────────────────────────────
   /**
@@ -358,7 +523,7 @@ export class FormEntrevistaComponent implements OnInit {
    * arriba. La pestaña los ofrece igual y emite hacia el pipeline, para que
    * desde Selección se alcance todo sin volver a buscar el paso a mano.
    */
-  abrirPanel(p: 'entrevista' | 'formacion' | 'remision' | 'ia' | 'salud' | 'contratacion'): void {
+  abrirPanel(p: 'entrevista' | 'remision' | 'ia' | 'salud' | 'contratacion'): void {
     if (p === 'salud' || p === 'contratacion') {
       this.irAPaso.emit(p);
       return;
@@ -381,6 +546,101 @@ export class FormEntrevistaComponent implements OnInit {
    */
   private readonly analisisIa = inject(AnalisisIaService);
   private readonly router = inject(Router);
+
+  // ── Cotejo con la cédula ─────────────────────────────────────────────────
+  /** Estado compartido con la ficha: qué campos no cuadran con la cédula. */
+  private readonly cotejoCedula = inject(CotejoCedulaEstado);
+  /** Lo que ms-hr leyó con IA en la cédula cargada; null = aún no se pidió. */
+  readonly lecturaCedula = signal<LecturaCedula | null>(null);
+  readonly leyendoCedula = signal(false);
+  /** Diferencias en orden de la ficha, para el resumen. */
+  readonly diferenciasCedula = computed(() => Object.values(this.cotejoCedula.diferencias()));
+  /** Cédula de la última lectura pedida: una respuesta tardía de otra persona se descarta. */
+  private cedulaLeida: string | null = null;
+  /**
+   * Campos en los que se eligió «Usar el del sistema» (la IA pudo leer mal la cédula):
+   * control → huella «valor del formulario § valor de la cédula» al elegir. Si cambia
+   * cualquiera de los dos, la elección deja de valer. La advertencia en rojo se mantiene.
+   */
+  private readonly sistemaElegido = signal<Readonly<Record<string, string>>>({});
+
+  /** Pide la lectura de la cédula del candidato (ms-hr la recuerda por versión). */
+  leerCedula(forzar = false): void {
+    const doc = String(this.formVacante.get('numero_documento')?.value ?? '').trim();
+    if ((doc || null) !== this.cedulaLeida) this.sistemaElegido.set({});
+    this.cedulaLeida = doc || null;
+    if (!doc) { this.lecturaCedula.set(null); this.recalcularCotejoCedula(); return; }
+    this.leyendoCedula.set(true);
+    this.candidateService.leerCedula(doc, forzar).pipe(take(1)).subscribe({
+      next: (l) => {
+        if (this.cedulaLeida !== doc) return;
+        this.lecturaCedula.set(l);
+        this.leyendoCedula.set(false);
+        this.recalcularCotejoCedula();
+      },
+      error: () => {
+        if (this.cedulaLeida !== doc) return;
+        this.lecturaCedula.set({ estado: 'IA_NO_DISPONIBLE', mensaje: 'No se pudo consultar la lectura de la cédula' });
+        this.leyendoCedula.set(false);
+        this.recalcularCotejoCedula();
+      },
+    });
+  }
+
+  private recalcularCotejoCedula(): void {
+    const l = this.lecturaCedula();
+    const difs = l?.estado === 'LEIDA' && l.campos ? compararConCedula(this.formVacante, l.campos) : [];
+    const mapa: Record<string, DiferenciaCedula> = {};
+    for (const d of difs) mapa[d.control] = d;
+    this.cotejoCedula.diferencias.set(mapa);
+    this.cotejoCedula.refrescar();
+  }
+
+  /** Valor actual del formulario, como se muestra en el resumen. */
+  valorEntrevista(control: string): string {
+    const v = this.formVacante.get(control)?.value;
+    if (v instanceof Date) return v.toLocaleDateString('es-CO');
+    if (v && typeof v?.format === 'function') return v.format('DD/MM/YYYY');
+    if (control === 'sexo') return v === 'F' ? 'Femenino' : v === 'M' ? 'Masculino' : String(v ?? '');
+    return String(v ?? '');
+  }
+
+  private huellaSistema(d: DiferenciaCedula): string {
+    return `${this.valorEntrevista(d.control)}§${d.cedula}`;
+  }
+
+  /** Se eligió dejar el dato del sistema para esta diferencia (y sigue vigente). */
+  usaDatoSistema(d: DiferenciaCedula): boolean {
+    return this.sistemaElegido()[d.control] === this.huellaSistema(d);
+  }
+
+  /** Diferencias en las que se dejó el dato del sistema. */
+  readonly diferenciasConSistema = computed(
+    () => this.diferenciasCedula().filter((d) => this.usaDatoSistema(d)).length);
+
+  /**
+   * Deja el valor de la entrevista (el del sistema) aunque no coincida con la
+   * cédula: a veces la que se equivoca es la lectura de la IA. No cambia el
+   * formulario; el campo sigue en rojo como advertencia.
+   */
+  usarDatoSistema(d: DiferenciaCedula): void {
+    this.sistemaElegido.update((m) => ({ ...m, [d.control]: this.huellaSistema(d) }));
+  }
+
+  /** Reemplaza el valor de la entrevista por el de la cédula. */
+  usarDatoCedula(d: DiferenciaCedula): void {
+    this.sistemaElegido.update((m) => { const { [d.control]: _, ...resto } = m; return resto; });
+    const ctrl = this.formVacante.get(d.control);
+    if (!ctrl) return;
+    let valor = d.valor;
+    // Municipios: el autocompletar usa el nombre del catálogo, no las mayúsculas de la cédula.
+    if (d.control.startsWith('mpio_') && typeof valor === 'string') {
+      valor = this.allCities.find((c) => normalizarTexto(c) === normalizarTexto(valor)) ?? valor;
+    }
+    ctrl.setValue(valor);
+    ctrl.markAsDirty();
+    this.recalcularCotejoCedula();
+  }
 
   readonly analisis = signal<AnalisisCandidato | null>(null);
   readonly analizando = signal(false);
@@ -454,10 +714,7 @@ export class FormEntrevistaComponent implements OnInit {
    */
   private contextoParaIa(): Record<string, unknown> | null {
     const entrevista: Record<string, unknown> = {};
-    for (const c of [
-      ...FormEntrevistaComponent.CAMPOS_ENTREVISTA,
-      ...FormEntrevistaComponent.CAMPOS_FORMACION,
-    ]) {
+    for (const c of FormEntrevistaComponent.CAMPOS_ENTREVISTA) {
       const v = this.formVacante?.get(c)?.value;
       if (v !== null && v !== undefined && String(v).trim() !== '') entrevista[c] = v;
     }
@@ -477,8 +734,51 @@ export class FormEntrevistaComponent implements OnInit {
    * hace también aquí: si algún día devuelve doce, la tarjeta de la entrevista
    * no se convierte en un muro que nadie lee con la persona esperando.
    */
-  get aFavorTop(): PuntoAnalisis[] { return (this.analisis()?.aFavor ?? []).slice(0, 5); }
-  get enContraTop(): PuntoAnalisis[] { return (this.analisis()?.enContra ?? []).slice(0, 5); }
+  get aFavorTop(): PuntoAnalisis[] { return (this.analisis()?.aFavor ?? []).filter(p => p?.punto).slice(0, 5); }
+  get enContraTop(): PuntoAnalisis[] { return (this.analisis()?.enContra ?? []).filter(p => p?.punto).slice(0, 5); }
+
+  /**
+   * La lectura completa como informe en Markdown. Antes el panel pintaba cada
+   * campo suelto y, cuando el modelo cortaba la respuesta, el resumen salía
+   * siendo el JSON crudo; ahora el formato lo pone `informeAnalisisMd`.
+   */
+  readonly informeMd = computed(() => {
+    const a = this.analisis();
+    return a ? informeAnalisisMd(a) : '';
+  });
+
+  /** Balance y semáforo del análisis (y las gráficas que haya mandado la IA). */
+  readonly graficasMd = computed(() => {
+    const a = this.analisis();
+    return a ? graficasAnalisisMd(a) : [];
+  });
+
+  /** Negritas y cursivas del modelo en textos sueltos (tarjeta de la entrevista, pastillas). */
+  mdEnLinea(s?: string | null): string {
+    return inlineMarkdownToHtml(s ?? '');
+  }
+
+  /** "medio" → "Medio" para las pastillas del semáforo. */
+  nivelTxt(n?: string | null): string {
+    const t = (n ?? '').trim();
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Sin datos';
+  }
+
+  /** "Copiar informe" pasa a "Copiado" un momento, para que se vea que funcionó. */
+  readonly informeCopiado = signal(false);
+
+  /** El informe tal cual, en Markdown: pega bien en una nota, un correo o el chat. */
+  async copiarInforme(): Promise<void> {
+    const md = this.informeMd();
+    if (!md) return;
+    try {
+      await navigator.clipboard.writeText(md);
+      this.informeCopiado.set(true);
+      setTimeout(() => this.informeCopiado.set(false), 2000);
+    } catch (e) {
+      console.error('[analisis-ia] no se pudo copiar', e);
+    }
+  }
 
   /**
    * Pasa del resumen al chat, llevándose lo que ya se leyó del expediente.
@@ -597,6 +897,7 @@ export class FormEntrevistaComponent implements OnInit {
       const nombre =
         [h.primer_nombre, h.segundo_nombre, h.primer_apellido, h.segundo_apellido]
           .filter(Boolean).join(' ').trim() ||
+        String(h.nombre ?? '').trim() ||
         (h.numero_de_documento ? `Doc. ${h.numero_de_documento}` : `Hijo ${i + 1}`);
       return { nombre, edad: this.edadDeHijo(h.fecha_nac) };
     });
@@ -708,18 +1009,10 @@ export class FormEntrevistaComponent implements OnInit {
     return arr.map((c) => mapa[String(c)] ?? String(c)).join(', ');
   }
 
-  /** `hace_cuanto_vive` guarda un código; la ficha muestra el texto. */
-  private static readonly TIEMPO_ZONA: Record<string, string> = {
-    MENOS_DE_UN_MES: 'Menos de un mes',
-    UN_MES: 'Un mes',
-    MAS_DE_2_MESES: 'Más de 2 meses',
-    MAS_DE_6_MESES: 'Más de 6 meses',
-    LIFETIME: 'Toda la vida',
-  };
-
+  /** `hace_cuanto_vive` guarda la opción del catálogo; la ficha muestra su texto. */
   get tiempoEnZona(): string | null {
     const v = this.texto('hace_cuanto_vive');
-    return v ? (FormEntrevistaComponent.TIEMPO_ZONA[v] ?? v) : null;
+    return v ? (this.mapaTiempoZona()[v] ?? v) : null;
   }
 
   /** "Sí · 2 hijos" / "No". */
@@ -792,16 +1085,22 @@ export class FormEntrevistaComponent implements OnInit {
     ['cuidadorHijos', 'hijos', 'hijos'],
     ['nombreReferenciaFamiliar1', 'referencias', 'ref-familiares'],
     ['parentescoReferenciaFamiliar1', 'referencias', 'ref-familiares'],
+    ['telefonoReferenciaFamiliar1', 'referencias', 'ref-familiares'],
+    ['telefonoReferenciaFamiliar2', 'referencias', 'ref-familiares'],
     ['nombreReferenciaPersonal1', 'referencias', 'ref-personales'],
     ['parentescoReferenciaPersonal1', 'referencias', 'ref-personales'],
   ];
 
-  /** Controles que se editan en el área de trabajo, y en qué pestaña. */
-  private static readonly UBICACION_PANEL: ReadonlyArray<readonly [string, 'formacion' | 'entrevista']> = [
-    ['proyeccion1Ano', 'formacion'],
-    // Escolaridad, experiencia e historial laboral se preguntan en la
-    // ENTREVISTA (la hoja los lleva) y se siguen pudiendo editar en Formación.
-    // El destino es Entrevista porque es donde se contestan de corrido.
+  /**
+   * Controles que se editan en el área de trabajo, y en qué pestaña.
+   *
+   * Todo cae en Entrevista: la pestaña «Formación y laboral» se quitó
+   * (2026-10-26) porque repetía escolaridad, experiencia e historial, que la
+   * hoja de entrevista ya lleva; «¿Cómo se proyecta en 1 año?» pasó a la
+   * sección Formación de la Entrevista.
+   */
+  private static readonly UBICACION_PANEL: ReadonlyArray<readonly [string, 'entrevista']> = [
+    ['proyeccion1Ano', 'entrevista'],
     ['nivel', 'entrevista'],
     ['estudiosExtra', 'entrevista'],
     ['tituloObtenido', 'entrevista'],
@@ -849,7 +1148,7 @@ export class FormEntrevistaComponent implements OnInit {
       // El panel de Entrevista ahora es largo —nueve secciones de datos antes
       // de las preguntas—, así que estar en la pestaña correcta ya no basta:
       // hay que bajar hasta la sección o el rojo queda fuera de pantalla.
-      if (destino === 'entrevista') this.irASeccion('entrevista');
+      this.irASeccion(destino);
       return cambiaPanel;
     }
 
@@ -915,6 +1214,24 @@ export class FormEntrevistaComponent implements OnInit {
       // el guardado sin enseñar dónde está el hueco. El valor sigue cargándose
       // y guardándose igual.
       oficina: [''],
+      // Vivienda, residencia anterior, mano dominante y personas a cargo: los
+      // llena la persona en el formulario público. Aquí se ven y se corrigen;
+      // ninguno es obligatorio.
+      zurdoDiestro: [''],
+      tipoVivienda: [''],
+      caracteristicasVivienda: [''],
+      numHabitaciones: [null as number | null],
+      personasPorHabitacion: [null as number | null],
+      serviciosVivienda: [''],
+      lugarAnterior: [''],
+      razonMudanza: [''],
+      zonasDelPais: [''],
+      dondeLeGustariaVivir: [''],
+      resAnteriorDepartamento: [''],
+      resAnteriorMunicipio: [''],
+      resAnteriorDireccion: [''],
+      resAnteriorBarrio: [''],
+      personasACargo: [''],
       tipo_doc: ['', Validators.required],
       numero_documento: [
         '',
@@ -1008,18 +1325,22 @@ export class FormEntrevistaComponent implements OnInit {
       // referencia, que es para lo que existe antes de contratar. El teléfono,
       // la ocupación y la dirección ya viajan en el payload y el backend los
       // guarda; lo único que faltaba era dónde escribirlos.
-      telefonoReferenciaFamiliar1: [''],
+      telefonoReferenciaFamiliar1: ['', [Validators.maxLength(15)]],
       ocupacionReferenciaFamiliar1: [''],
       direccionReferenciaFamiliar1: [''],
-      telefonoReferenciaFamiliar2: [''],
+      tiempoConoceReferenciaFamiliar1: [''],
+      telefonoReferenciaFamiliar2: ['', [Validators.maxLength(15)]],
       ocupacionReferenciaFamiliar2: [''],
       direccionReferenciaFamiliar2: [''],
+      tiempoConoceReferenciaFamiliar2: [''],
       telefonoReferenciaPersonal1: [''],
       ocupacionReferenciaPersonal1: [''],
       direccionReferenciaPersonal1: [''],
+      tiempoConoceReferenciaPersonal1: [''],
       telefonoReferenciaPersonal2: [''],
       ocupacionReferenciaPersonal2: [''],
       direccionReferenciaPersonal2: [''],
+      tiempoConoceReferenciaPersonal2: [''],
 
       // Formación / experiencia
       nivel: [null, Validators.required],
@@ -1030,15 +1351,20 @@ export class FormEntrevistaComponent implements OnInit {
        * —de ahí que a los candidatos con "OTROS" no les quedara nada del
        * estudio superior que sí habían diligenciado—.
        *
-       * Ninguno lleva `required`: los registros ya guardados no los tienen y
+       * Ninguno lleva `required` fijo: los registros ya guardados no los tienen y
        * exigirlos dejaría sin poder guardar justo a quien hay que corregirle.
+       * El nivel de educación superior sí es obligatorio con "Otros" (novedad
+       * 2026-11-10, como en el formulario de la vacante): lo pone y lo quita
+       * `aplicarNivelSuperior`. Igual que todo obligatorio de esta hoja, frena
+       * el «entrevistado», no el guardado automático.
        */
       estudiosExtra: [''],
-      tituloObtenido: ['', [Validators.maxLength(255)]],
-      institucionEstudio: ['', [Validators.maxLength(255)]],
-      anioFinalizacion: [null],
+      tituloObtenido: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
+      institucionEstudio: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
+      anioFinalizacion: [null, soloEnVistaCompleta(anioFinalizacionValidator)],
       estudiaActualmente: [null, Validators.required],
-      proyeccion1Ano: ['', Validators.required],
+      // 20-nov-2026: no se pregunta en la primera parte del formulario → en esa vista no se exige.
+      proyeccion1Ano: ['', soloEnVistaCompleta(Validators.required)],
       /**
        * "¿Usted cuenta con experiencia laboral?" — la pregunta GENERAL, la que
        * abre el bloque de historial laboral. Va aparte de la de flores: hasta
@@ -1046,7 +1372,7 @@ export class FormEntrevistaComponent implements OnInit {
        * había forma de decir que alguien tiene experiencia pero no en flores.
        */
       experienciaLaboral: [''],
-      experienciaFlores: ['', Validators.required],
+      experienciaFlores: ['', soloEnVistaCompleta(Validators.required)],
       tipoExperienciaFlores: [''],
       otroExperiencia: this.otroExperienciaControl,
       /** Áreas y tiempo total: son del resumen, no de una empresa concreta. */
@@ -1058,18 +1384,21 @@ export class FormEntrevistaComponent implements OnInit {
 
       // Entrevista
       comoSeEntero: ['', [Validators.maxLength(120), Validators.required]],
-      referenciado: [null, Validators.required], // 'SI' | 'NO'
+      referenciado: [null, soloEnVistaCompleta(Validators.required)], // 'SI' | 'NO'
       nombreReferenciado: ['', [Validators.maxLength(120)]],
       aplicaObservacion: ['', Validators.required], // 'APLICA' | 'NO_APLICA' | 'EN_ESPERA'
       motivoEspera: [''],
       motivoNoAplica: [''],
 
       // ── Pareja · paso "Estado civil" del formulario de la vacante ──────
-      // NINGUNO de los campos de abajo lleva `required`: son datos que el
+      // NINGUNO de los campos de abajo lleva `required` fijo: son datos que el
       // formulario público pide condicionados (solo si vive en pareja, solo si
       // conoce al papá…) y el guardado de la entrevista valida el formulario
       // ENTERO. Marcarlos obligatorios dejaría sin poder guardar a toda la base
       // ya registrada, que es justo a quien hay que poder corregirle la ficha.
+      // Excepción (2026-11-10): el BARRIO O VEREDA de pareja, papá, mamá y
+      // contacto de emergencia es obligatorio cuando ese familiar aplica y tiene
+      // datos — `aplicarBarriosFamiliares` / barrio-familiar.util.ts —.
       viveConyuge: [''],
       nombresConyuge: [''],
       apellidosConyuge: [''],
@@ -1168,6 +1497,27 @@ export class FormEntrevistaComponent implements OnInit {
         this.refreshSteps();
       });
 
+    // "¿Estudia actualmente?" mueve el tope del año de finalización, y la
+    // escolaridad decide si la casilla se ve (y por tanto si se valida).
+    merge(this.ctrl('estudiaActualmente').valueChanges, this.ctrl('nivel').valueChanges)
+      .subscribe(() => this.ctrl('anioFinalizacion').updateValueAndValidity({ emitEvent: false }));
+
+    // "Otros" vuelve obligatorio el nivel de educación superior.
+    this.ctrl('nivel').valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.aplicarNivelSuperior());
+
+    // El grado (y si ya no estudia) decide el título obtenido (11-28).
+    merge(this.ctrl('nivel').valueChanges, this.ctrl('estudiaActualmente').valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.aplicarTituloPorGrado());
+
+    // El barrio o vereda de cada familiar es obligatorio cuando el familiar aplica:
+    // se recalcula con su gatillo (estado civil, «¿Conoce o vive…?») y con sus datos.
+    merge(...CAMPOS_REGLA_BARRIO.map((c) => this.ctrl(c).valueChanges))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.aplicarBarriosFamiliares());
+
     // Referenciado -> nombreReferenciado requerido si "SI"
     this.ctrl('referenciado')
       .valueChanges.pipe(startWith(this.ctrl('referenciado').value))
@@ -1180,11 +1530,23 @@ export class FormEntrevistaComponent implements OnInit {
     this.ctrl('aplicaObservacion')
       .valueChanges.pipe(startWith(this.ctrl('aplicaObservacion').value))
       .subscribe((v) => {
+        // Antes que las reglas del motivo: con la persona bloqueada por NO APLICA, poner
+        // APLICA se deshace sin tocar los motivos y se ofrece pedir el levantamiento.
+        if (this.interceptarBloqueoNoAplica(v)) return;
+        this.observacionVigente = v ?? '';
         this.applyAplicaObservacionRules(v);
         this.refreshSteps();
       });
 
     // Cuando cambie el candidato seleccionado, rellenamos el form
+    // Cotejo con la cédula: la ficha lee el formulario desde el estado compartido
+    // y cada cambio vuelve a comparar (un amarillo se apaga al escribir, un rojo
+    // al corregir).
+    this.cotejoCedula.form = this.formVacante;
+    this.formVacante.valueChanges
+      .pipe(debounceTime(250), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.recalcularCotejoCedula());
+
     effect(() => {
       const cand = this.candidatoSeleccionado();
       // Solo se rellena al CAMBIAR de persona. El padre recarga el candidato
@@ -1199,7 +1561,12 @@ export class FormEntrevistaComponent implements OnInit {
       const clave = ced
         ? `${String(cand?.tipo_doc || 'CC').trim().toUpperCase()}|${ced}#${this.consultaSeq()}`
         : null;
-      if (clave !== null && clave === this.cedulaRellenada) return;
+      if (clave !== null && clave === this.cedulaRellenada) {
+        // Misma persona: no se repinta nada, salvo el correo si cambió en la
+        // ficha y aquí nadie lo tocó (ver `correoServidor`).
+        untracked(() => this.sincronizarCorreo(cand));
+        return;
+      }
       this.cedulaRellenada = clave;
       // Lo pendiente era de la persona anterior, y lo que se rellene ahora no es
       // algo que alguien editó: no debe dispararse el guardado automático.
@@ -1209,6 +1576,18 @@ export class FormEntrevistaComponent implements OnInit {
       // no tienen por qué seguir abiertas.
       this.seccionesExtra.set([]);
       this.rellenarForm(cand);
+      // El relleno va sin eventos: la observación que queda es la de partida para deshacer
+      // un APLICA sobre una persona bloqueada.
+      this.observacionVigente = this.ctrl('aplicaObservacion').value ?? '';
+      // El relleno va sin eventos: la ficha (OnPush) no se entera sola.
+      this.cotejoCedula.refrescar();
+      untracked(() => this.leerCedula());
+      // HTTP fuera del contexto reactivo: si no, el effect queda suscrito a las
+      // señales que lean los interceptores (ver tormenta de 429).
+      untracked(() => this.cargarSaludAdres(cand));
+      // Persona nueva: si ya se consultaron sus antecedentes (Consulta de
+      // antecedentes), se proponen la cédula y los nombres que trajo ADRES.
+      if (!cand) untracked(() => this.precargarDesdeAntecedentes());
     });
 
     // Populate signature
@@ -1255,6 +1634,11 @@ export class FormEntrevistaComponent implements OnInit {
       .pipe(startWith(null), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.publicarAvances());
     this.publicarAvances();
+    // Llega (o cambia) el «Formulario %» de ms-hr: el paso Entrevista se repinta con él.
+    effect(() => {
+      this.nav.formularioInscripcion();
+      untracked(() => this.publicarAvances());
+    });
   }
 
   /**
@@ -1287,33 +1671,166 @@ export class FormEntrevistaComponent implements OnInit {
   readonly ESTADOS_OBSERVACION = ESTADOS_OBSERVACION;
 
   /**
-   * Niveles de educación superior. Lista cerrada, LA MISMA que el formulario de
-   * la vacante (`NIVELES_SUPERIORES`): si aquí se tecleara a mano, el valor que
-   * eligió la persona y el que registra el evaluador dejarían de coincidir.
-   *
-   * El valor va SIN TILDES a propósito. El formulario público guarda
-   * "TECNÓLOGO" con tilde, pero el guardado de la entrevista pasa el payload
-   * entero por mayúsculas-sin-tildes: guardaba "TECNOLOGO" y al releer no
-   * casaba con ninguna opción, así que el select salía vacío y el dato se
-   * perdía en el guardado siguiente. `nivelSuperiorNormalizado` iguala las dos
-   * escrituras al cargar.
+   * Niveles de educación superior: la lista cerrada del formulario de la vacante,
+   * con el valor SIN TILDES (ver `grado-escolaridad.util.ts`).
    */
-  readonly NIVELES_SUPERIORES: ReadonlyArray<{ valor: string; etiqueta: string }> = [
-    { valor: 'TECNICO', etiqueta: 'Técnico' },
-    { valor: 'TECNOLOGO', etiqueta: 'Tecnólogo' },
-    { valor: 'PROFESIONAL', etiqueta: 'Profesional' },
-    { valor: 'ESPECIALIZACION', etiqueta: 'Especialización' },
-    { valor: 'MAESTRIA', etiqueta: 'Maestría' },
-    { valor: 'DOCTORADO', etiqueta: 'Doctorado' },
-    { valor: 'CURSO / DIPLOMADO', etiqueta: 'Curso / Diplomado' },
-    { valor: 'CERTIFICACION', etiqueta: 'Certificación' },
-    { valor: 'OTRO', etiqueta: 'Otro' },
-  ];
+  readonly NIVELES_SUPERIORES = NIVELES_SUPERIORES;
+  /** Qué preguntas de Formación se pintan: las mismas que cuenta la barra «Formulario %». */
+  readonly preguntaDondeEstudio = preguntaDondeEstudio;
+  readonly preguntaTitulo = preguntaTitulo;
+  readonly esGradoOtros = esGradoOtros;
+  /** Título obtenido por grado (11-28): 1-5 Transición, 6-11 Primaria (fijos); «Otros», lista. */
+  readonly tituloFijoDelGrado = tituloFijoDelGrado;
+  readonly gradoPideTitulo = gradoPideTitulo;
+
+  /**
+   * Opciones de «Título obtenido» con «Otros»: los títulos de Colombia, más lo que ya estaba
+   * guardado si no es uno de ellos (texto libre de antes), para que se vea y no se pierda en silencio.
+   */
+  opcionesTitulo(actual: unknown): ReadonlyArray<{ valor: string; etiqueta: string }> {
+    const v = String(actual ?? '').trim();
+    if (!v || TITULOS_COLOMBIA.some((t) => t.valor === v)) return TITULOS_COLOMBIA;
+    return [...TITULOS_COLOMBIA, { valor: v, etiqueta: `${v} (registrado)` }];
+  }
+
+  /**
+   * Deja «Título obtenido» como manda el grado (11-28) cuando la persona ya no estudia: Transición o
+   * Primaria con un grado de colegio; con «Otros», la opción de la lista que le toca (lo guardado sin
+   * tildes o con ellas). La Transición/Primaria de un grado anterior no es un título de la lista: se vacía.
+   * Sin `emitEvent`: no marca la entrevista como cambiada por solo abrirla.
+   */
+  private aplicarTituloPorGrado(): void {
+    const ctrl = this.formVacante?.get('tituloObtenido');
+    if (!ctrl || this.formVacante.get('estudiaActualmente')?.value === true) return;
+    const nivel = this.formVacante.get('nivel')?.value;
+    const actual = String(ctrl.value ?? '');
+    const fijo = tituloFijoDelGrado(nivel);
+    let debe = actual;
+    if (fijo) debe = fijo.valor;
+    else if (esGradoOtros(nivel)) {
+      const plano = actual.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+      debe = tituloDeLista(actual) || (plano === 'TRANSICION' || plano === 'PRIMARIA' ? '' : actual);
+    }
+    if (debe !== actual) ctrl.setValue(debe, { emitEvent: false });
+  }
 
   /** Lo que venga del servidor, llevado a la opción de la lista que le toca. */
   private nivelSuperiorNormalizado(v: any): string {
-    const n = this.normalizeText(v);
-    return this.NIVELES_SUPERIORES.find((x) => x.valor === n)?.valor ?? '';
+    return nivelSuperiorDe(v);
+  }
+
+  /** Pone o quita `required` sin tocar los demás validadores del control. */
+  private requerirSi(ctrl: AbstractControl | null, requerido: boolean): void {
+    if (!ctrl || ctrl.hasValidator(Validators.required) === requerido) return;
+    if (requerido) ctrl.addValidators(Validators.required);
+    else ctrl.removeValidators(Validators.required);
+    ctrl.updateValueAndValidity({ emitEvent: false });
+  }
+
+  /**
+   * Con "Otros" en el grado, el nivel de educación superior es obligatorio
+   * (novedad 2026-11-10): sin él la ficha técnica imprimía «OTROS» en el grado.
+   */
+  private aplicarNivelSuperior(): void {
+    this.requerirSi(this.formVacante.get('estudiosExtra'),
+      !SOLO_PRIMERA_PARTE && esGradoOtros(this.formVacante.get('nivel')?.value));
+  }
+
+  /**
+   * Barrio o vereda de pareja, papá, mamá y contacto de emergencia: obligatorio
+   * cuando ese familiar aplica y tiene datos (barrio-familiar.util.ts).
+   *
+   * Pareja, padres y emergencia no se pintan de entrada (SECCIONES_FICHA_EXTRA):
+   * si al barrio le falta el dato, su sección se abre. Si no, el obligatorio
+   * dejaría la entrevista sin «entrevistado» sin que se viera por qué.
+   */
+  private aplicarBarriosFamiliares(): void {
+    if (!this.formVacante) return;
+    // 20-nov-2026: pareja, padres y emergencia no se preguntan en la primera parte del formulario:
+    // en la vista «solo primera parte» sus barrios no son obligatorios ni abren su sección.
+    if (SOLO_PRIMERA_PARTE) {
+      for (const b of BARRIOS_FAMILIARES) this.requerirSi(this.formVacante.get(b.barrio), false);
+      return;
+    }
+    const valor = (c: string) => this.formVacante.get(c)?.value;
+    let abrio = false;
+    for (const b of BARRIOS_FAMILIARES) {
+      const ctrl = this.formVacante.get(b.barrio);
+      this.requerirSi(ctrl, barrioFamiliarRequerido(b, valor));
+      // `update` y no leer la señal: esto corre también dentro del effect que
+      // rellena el formulario, y una lectura lo dejaría suscrito a las secciones.
+      if (ctrl?.hasError('required')) {
+        this.seccionesExtra.update((s) => {
+          if (s.includes(b.seccion)) return s;
+          abrio = true;
+          return [...s, b.seccion];
+        });
+      }
+    }
+    if (abrio) this.cdr.markForCheck();
+  }
+
+  /**
+   * Lleva al código del catálogo lo que ms-hr guardó con otra escritura y deja como
+   * opción «(respuesta del formulario)» lo que no tiene equivalente. Trabaja sobre el
+   * valor que ya tiene cada control (el crudo del API, o lo que haya escogido el
+   * evaluador mientras cargaba la lista: un código se queda como está).
+   */
+  private resolverSelectsGuardados(): void {
+    const codigosDe = (opts: CatalogValue[] | null) => (opts ?? []).map((o) => String(o['codigo'] ?? ''));
+    const aplicar = (
+      ctrls: Array<AbstractControl | null | undefined>,
+      codigos: string[],
+      sinonimos: Record<string, string[]>,
+      historico: WritableSignal<string[]>,
+      traducir = true,
+    ) => {
+      const extra: string[] = [];
+      for (const ctrl of ctrls) {
+        if (!ctrl) continue;
+        const actual = ctrl.value;
+        if (actual === null || actual === undefined || String(actual).trim() === '') continue;
+        const r = resolverOpcion(actual, codigos, sinonimos);
+        if (traducir && !r.codigo && !r.sinEquivalente) {
+          // «-», «0», «NULL»: no es una respuesta.
+          ctrl.setValue('', { emitEvent: false });
+          continue;
+        }
+        if (r.codigo && (traducir || r.codigo === actual)) {
+          if (r.codigo !== actual) {
+            ctrl.setValue(r.codigo, { emitEvent: false });
+            ctrl.updateValueAndValidity({ emitEvent: false });
+          }
+          continue;
+        }
+        // Sin equivalente (o no se traduce): se pinta tal cual como opción propia.
+        if (!extra.includes(String(actual))) extra.push(String(actual));
+      }
+      historico.set(extra);
+      this.cdr.markForCheck();
+    };
+
+    // «¿Vive?» de cónyuge, padre y madre: SI / NO aunque llegue «VIVE», «TRUE»...
+    for (const c of ['viveConyuge', 'elPadreVive', 'madreVive']) {
+      const ctrl = this.formVacante.get(c);
+      if (ctrl) ctrl.setValue(siNoVive(ctrl.value), { emitEvent: false });
+    }
+
+    // El tipo de documento NO se traduce: cambiarlo al guardar podría apuntar a otra
+    // fila del mismo número (CC / C.C). Solo se muestra lo guardado.
+    this.tipoDocOpciones$.pipe(take(1)).subscribe((opts) =>
+      aplicar([this.formVacante.get('tipo_doc')], codigosDe(opts), {}, this.tipoDocHistorico, false));
+    this.escolaridadOpciones$.pipe(take(1)).subscribe((opts) =>
+      aplicar([this.formVacante.get('nivel')], codigosDe(opts), SINONIMOS_ESCOLARIDAD, this.escolaridadHistorico));
+    this.ocupacionesOpciones$.pipe(take(1)).subscribe((opts) =>
+      aplicar([
+        ...['ocupacionConyuge', 'ocupacionPadre', 'ocupacionMadre', 'ocupacionFamiliarEmergencia']
+          .map((c) => this.formVacante.get(c)),
+        ...this.hijosFA.controls.map((g) => g.get('ocupacion')),
+      ], codigosDe(opts), SINONIMOS_OCUPACION, this.ocupacionesHistorico));
+    this.motivosRetiroOpciones$.pipe(take(1)).subscribe((opts) =>
+      aplicar(this.experienciasFA.controls.map((g) => g.get('motivo_retiro')),
+        codigosDe(opts), SINONIMOS_MOTIVO_RETIRO, this.motivosRetiroHistorico));
   }
 
 
@@ -1339,10 +1856,36 @@ export class FormEntrevistaComponent implements OnInit {
    */
   private readonly seccionesExtra = signal<readonly SeccionFicha[]>([]);
 
+  /**
+   * Las secciones extra que todavía no se ven, para ofrecerlas con un botón en
+   * la propia entrevista. Antes solo se abrían con el lápiz de la ficha del
+   * pipeline; esa ficha quedó reducida a la identidad y sin estos botones los
+   * datos (que sí se cargan) no había forma de verlos.
+   */
+  private static readonly ROTULO_EXTRA: Record<string, string> = {
+    pareja: 'Estado civil y pareja',
+    padres: 'Datos de sus padres',
+    emergencia: 'Contacto de emergencia',
+    dotacion: 'Tallas de dotación',
+  };
+
+  readonly seccionesExtraPendientes = computed(() =>
+    SECCIONES_FICHA_EXTRA
+      .filter((s) => !this.seccionesExtra().includes(s))
+      .map((id) => ({ id, label: FormEntrevistaComponent.ROTULO_EXTRA[id] ?? id })),
+  );
+
+  mostrarSeccionExtra(id: SeccionFicha): void {
+    this.seccionesExtra.update((s) => (s.includes(id) ? s : [...s, id]));
+    this.irASeccion(id);
+  }
+
   /** Lo que se le pasa a la ficha en línea: los datos de la hoja + lo pedido. */
   readonly seccionesDatos = computed<readonly SeccionFicha[]>(() => [
     ...SECCIONES_FICHA.map((s) => s.id).filter((id) => id !== 'referencias'),
-    ...this.seccionesExtra(),
+    // 20-nov-2026: pareja, padres, emergencia y tallas no se preguntan en la primera parte del
+    // formulario; en la vista «solo primera parte» no se abren aquí (primera-parte.util.ts).
+    ...(SOLO_PRIMERA_PARTE ? [] : this.seccionesExtra()),
   ]);
 
   /**
@@ -1366,28 +1909,37 @@ export class FormEntrevistaComponent implements OnInit {
     });
   }
 
-  /** Campos que se miran para el % de cada pestaña del área de trabajo. */
+  /**
+   * Campos que se miran para el % del paso Entrevista.
+   *
+   * Incluye escolaridad, experiencia en flores y proyección: antes sumaban al
+   * paso «Formación y laboral», que se quitó (2026-10-26) porque la Entrevista
+   * ya los pregunta. Si no se contaran aquí, el paso marcaría 100 % con esos
+   * obligatorios vacíos.
+   */
   private static readonly CAMPOS_ENTREVISTA = [
     'comoSeEntero', 'referenciado', 'nombreReferenciado', 'aplicaObservacion',
     'motivoEspera', 'motivoNoAplica', 'relacionFamiliar', 'desempenoLaboral',
     'felicitaciones', 'situacionConflictiva', 'actividadesDiferentes',
     'experienciaLaboral', 'areaExperiencia', 'tiempoExperiencia',
-  ] as const;
-
-  private static readonly CAMPOS_FORMACION = [
     'nivel', 'estudiaActualmente', 'proyeccion1Ano', 'experienciaFlores',
     'tipoExperienciaFlores', 'otroExperiencia',
     'estudiosExtra', 'tituloObtenido', 'institucionEstudio', 'anioFinalizacion',
+    // Barrio o vereda de la familia (2026-11-10): cuenta solo mientras es obligatorio.
+    ...BARRIOS_FAMILIARES.map((b) => b.barrio),
   ] as const;
 
   private publicarAvances(): void {
+    if (!this.formVacante) return;
+    // 17-nov-2026: el % del paso Entrevista es el «Formulario %» de ms-hr (InscripcionCampos), el
+    // mismo del módulo Aspirante y del chip de la cabecera. Solo si la ficha no tiene formulario
+    // (p. ej. vino de Excel) se cuentan los campos de la entrevista en pantalla.
+    const formulario = this.nav.formularioInscripcion();
     this.nav.publicar(
       'entrevista',
-      avanceDeForm(this.formVacante, FormEntrevistaComponent.CAMPOS_ENTREVISTA),
-    );
-    this.nav.publicar(
-      'formacion',
-      avanceDeForm(this.formVacante, FormEntrevistaComponent.CAMPOS_FORMACION),
+      formulario && formulario.total > 0
+        ? formulario
+        : avanceDeForm(this.formVacante, FormEntrevistaComponent.CAMPOS_ENTREVISTA),
     );
     this.publicarAvanceFicha();
   }
@@ -1430,42 +1982,6 @@ export class FormEntrevistaComponent implements OnInit {
       .trim()
       .toUpperCase();
   }
-
-  private mapHaceCuantoVive(raw: any): string {
-    if (!raw) return '';
-
-    const s = this.normalizeText(raw);
-
-    // Si ya viene en formato del select, respétalo
-    // Normalizamos quitando guiones bajos para comparar texto flexible
-    const textV = s.replace(/_/g, ' ');
-
-    // 1. Mapeo exacto de valores (o equivalentes con espacios)
-    if (s === 'LIFETIME' || textV.includes('VIDA')) return 'LIFETIME';
-    if (textV.includes('MAS DE 2 MESES')) return 'MAS_DE_2_MESES';
-    if (textV.includes('MAS DE 6 MESES')) return 'MAS_DE_6_MESES';
-    if (textV.includes('MENOS DE UN MES')) return 'MENOS_DE_UN_MES';
-    // "UN MES" debe chequearse después de "MENOS DE UN MES" para evitar falsos positivos
-    if (textV.includes('UN MES')) return 'UN_MES';
-
-    // 2. Mapeos de fallback (por si vienen datos viejos tipo "8 MESES", "1 AÑO")
-    // Si contiene "AÑO" o "ANO" -> se asume más de 6 meses
-    if (textV.includes('ANO') || textV.includes('AÑO')) return 'MAS_DE_6_MESES';
-
-    // Si detectamos meses numéricos y no cayó en los anteriores
-    const m = s.match(/(\d+)/);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (n > 6) return 'MAS_DE_6_MESES';
-      if (n > 2) return 'MAS_DE_2_MESES';
-      if (n === 1) return 'UN_MES';
-      // n < 1 no debería pasar si dice "meses", pero por si acaso
-      return 'MENOS_DE_UN_MES';
-    }
-
-    return '';
-  }
-
 
   // =======================
   // Navegación interna
@@ -1514,8 +2030,12 @@ export class FormEntrevistaComponent implements OnInit {
 
     this.step5Ctrl.setValidators(
       this.makeValidator(
-        ['nivel', 'estudiaActualmente', 'proyeccion1Ano', 'experienciaFlores'],
+        // 20-nov-2026: en la vista «solo primera parte» solo cuentan escolaridad y si estudia.
+        SOLO_PRIMERA_PARTE
+          ? ['nivel', 'estudiaActualmente']
+          : ['nivel', 'estudiaActualmente', 'proyeccion1Ano', 'experienciaFlores'],
         () => {
+          if (SOLO_PRIMERA_PARTE) return true;
           const exp = this.ctrl('experienciaFlores').value === 'Sí';
           if (!exp) return true;
           if (!this.areValid(['tipoExperienciaFlores'])) return false;
@@ -1539,8 +2059,8 @@ export class FormEntrevistaComponent implements OnInit {
 
       // Referenciado
       const referenciado = this.ctrl('referenciado').value;
-      const nombreReferenciadoOk =
-        referenciado === 'SI' ? !!val('nombreReferenciado') : true;
+      const nombreReferenciadoOk = SOLO_PRIMERA_PARTE
+        || (referenciado === 'SI' ? !!val('nombreReferenciado') : true);
 
       // Observación del evaluador: la MISMA regla que pone los validadores.
       const aplicaOk = observacionCompleta(this.ctrl('aplicaObservacion').value, {
@@ -1622,32 +2142,66 @@ export class FormEntrevistaComponent implements OnInit {
 
   private buildHijoGroup(): FormGroup {
     return this.fb.group({
-      // SIN `required`: de los hijos, la entrevista solo pregunta cuántos son y
-      // quién los cuida, así que el detalle de cada uno ya no se pinta. Un
-      // obligatorio que no está en pantalla bloquea el guardado y el aviso
-      // "revise los campos en rojo" señala un rojo que nadie puede ver. Las
-      // filas incompletas las descarta el servicio antes de enviar, y el
-      // backend deja intactos los hijos ya guardados cuando la lista llega
-      // vacía: el detalle que traiga el registro no se pierde.
+      // Los mismos campos del bloque de hijos del formulario de la vacante
+      // (CAMPOS_HIJO de form-vacancies-v2), editables aquí. SIN `required`:
+      // los hijos migrados solo traen documento y fecha, y un obligatorio los
+      // dejaría a todos sin poder guardar la entrevista. Las filas sin
+      // documento o sin fecha las descarta el servicio antes de enviar.
+      // 20-nov-2026: el documento del hijo no se pinta en la vista «solo primera parte»: un valor
+      // viejo con otro formato no puede dejar la entrevista sin «entrevistado».
       numero_de_documento: [
         '',
-        [
+        soloEnVistaCompleta([
           Validators.pattern(/^\d+$/),
           Validators.minLength(6),
           Validators.maxLength(15),
-        ],
+        ]),
       ],
       fecha_nac: [null],
       // Datos del hijo como BENEFICIARIO. Opcionales a propósito: los hijos ya
       // cargados solo tienen documento y fecha, y exigir el resto dejaría sin
       // guardar la entrevista de todos ellos.
       tipo_documento: ['RC'],
+      // Nombre completo en una sola columna (formulario viejo, ~93 % de los hijos).
+      // No se pinta como control: solo respalda el resumen y viaja de vuelta.
+      nombre: [''],
       primer_nombre: [''],
       segundo_nombre: [''],
       primer_apellido: [''],
       segundo_apellido: [''],
       sexo: [''],
+      ocupacion: [''],
+      curso: [''],
+      // Sí/No como 'SI' | 'NO' | '' (en blanco = no contestó, distinto de "no").
+      vive_con_trabajador: [''],
+      tiene_discapacidad: [''],
+      cual_discapacidad: [''],
+      es_hijastro: [''],
+      custodia_legal: [''],
+      otro_padre_nombre: [''],
+      otro_padre_documento: ['', [Validators.pattern(/^\d+$/), Validators.maxLength(15)]],
+      otro_padre_en_compania: [''],
+      // Ficha técnica, req. 13 (V76 de ms-hr). Opcionales.
+      estudia_fundacion: [''],
+      nivel_educativo: [''],
     });
+  }
+
+  /** "Agregar hijo": una tarjeta vacía al final; el conteo sigue a la lista. */
+  agregarHijo(): void {
+    if (this.hijosFA.length >= FormEntrevistaComponent.MAX_HIJOS) return;
+    if (this.ctrl('tieneHijos').value !== true) this.ctrl('tieneHijos').setValue(true);
+    this.hijosFA.push(this.buildHijoGroup());
+    this.ctrl('numeroHijos').setValue(this.hijosFA.length);
+    this.hijosFA.markAsDirty();
+  }
+
+  /** Quita ESE hijo (no el último, que es lo que hace bajar el número). */
+  quitarHijo(i: number): void {
+    if (i < 0 || i >= this.hijosFA.length) return;
+    this.hijosFA.removeAt(i);
+    this.ctrl('numeroHijos').setValue(this.hijosFA.length);
+    this.hijosFA.markAsDirty();
   }
 
   /** Tope duro de filas de hijos: por encima de esto es un error de digitación. */
@@ -1718,8 +2272,12 @@ export class FormEntrevistaComponent implements OnInit {
    * REEMPLAZA la lista entera, cada entrevista guardada los estaba borrando.
    * Ahora viajan de ida y de vuelta.
    *
-   * `labores_realizadas` y `labores_principales` no se pintan; se conservan en
-   * el grupo para que sigan cargándose y guardándose.
+   * Desde 2026-11-09 (novedad 12 de Contratación) se pintan además «Labor que
+   * desempeñaba» (`labores_realizadas`) y «Tiempo laborado» (`tiempo_trabajado`,
+   * texto libre como en el formulario v2: «2 años 3 meses»): el documento de
+   * Referenciación los imprime en cada referencia laboral, con el motivo de
+   * retiro. `labores_principales` sigue sin pintarse; se conserva en el grupo
+   * para que siga cargándose y guardándose.
    */
   private buildExperienciaGroup(required = true): FormGroup {
     const req = required
@@ -1728,16 +2286,16 @@ export class FormEntrevistaComponent implements OnInit {
 
     return this.fb.group({
       empresa: ['', req],
-      telefonos: ['', [Validators.maxLength(15)]],
-      direccion: ['', [Validators.maxLength(255)]],
-      barrio: ['', [Validators.maxLength(255)]],
-      nombre_jefe: ['', [Validators.maxLength(255)]],
+      telefonos: ['', soloEnVistaCompleta([Validators.maxLength(15)])],
+      direccion: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
+      barrio: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
+      nombre_jefe: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
       cargo: ['', [Validators.maxLength(64)]],
       fecha_retiro: [null],
       tiempo_trabajado: ['', [Validators.maxLength(50)]],
       motivo_retiro: ['', [Validators.maxLength(255)]],
-      labores_realizadas: ['', [Validators.maxLength(255)]],
-      labores_principales: ['', [Validators.maxLength(255)]],
+      labores_realizadas: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
+      labores_principales: ['', soloEnVistaCompleta([Validators.maxLength(255)])],
     });
   }
 
@@ -1856,7 +2414,7 @@ export class FormEntrevistaComponent implements OnInit {
       this.otroExperienciaControl.reset('', { emitEvent: false });
       this.otroExperienciaControl.clearValidators();
     } else {
-      tipoCtrl.setValidators([Validators.required]);
+      tipoCtrl.setValidators(soloEnVistaCompleta(Validators.required));
     }
 
     tipoCtrl.updateValueAndValidity({ emitEvent: false });
@@ -1866,8 +2424,8 @@ export class FormEntrevistaComponent implements OnInit {
   private applyTipoExperienciaFloresRules(value: any): void {
     if (value === 'OTROS') {
       this.otroExperienciaControl.setValidators([
-        Validators.required,
-        Validators.maxLength(64),
+        ...soloEnVistaCompleta(Validators.required),
+        Validators.maxLength(255),
       ]);
     } else {
       this.otroExperienciaControl.reset('', { emitEvent: false });
@@ -1884,7 +2442,7 @@ export class FormEntrevistaComponent implements OnInit {
 
     if (v === 'SI') {
       nombreRef.setValidators([
-        Validators.required,
+        ...soloEnVistaCompleta(Validators.required),
         Validators.maxLength(120),
       ]);
     } else {
@@ -1911,7 +2469,10 @@ export class FormEntrevistaComponent implements OnInit {
     for (const nombre of ['motivoEspera', 'motivoNoAplica'] as const) {
       const c = this.ctrl(nombre);
       if (nombre === propio) {
-        c.setValidators([Validators.required, Validators.maxLength(MAX_MOTIVO)]);
+        // NO APLICA: motivo detallado (REQ-001); ms-hr responde 422 sin él.
+        c.setValidators(nombre === 'motivoNoAplica'
+          ? [Validators.required, Validators.maxLength(MAX_MOTIVO), FormEntrevistaComponent.motivoDetallado]
+          : [Validators.required, Validators.maxLength(MAX_MOTIVO)]);
       } else {
         c.clearValidators();
         // Se limpia el del estado contrario: si no, cambiar de "no aplica" a
@@ -1922,6 +2483,100 @@ export class FormEntrevistaComponent implements OnInit {
       c.updateValueAndValidity({ emitEvent: false });
     }
     this.step7Ctrl.updateValueAndValidity({ emitEvent: false });
+  }
+
+  // ── NO APLICA con trazabilidad (REQ-001, 28-nov-2026) ─────────────────────────
+  // Con un NO APLICA vigente la persona no avanza (ms-hr responde 409) hasta que Gestión
+  // Humana levante la restricción. El bloque <app-no-aplica-bloqueo> muestra por qué, la
+  // solicitud y el historial; aquí se frena el APLICA antes de guardarlo y se atienden los
+  // rechazos del servidor. Reemplaza la justificación libre del 18-nov.
+
+  /** Observación aceptada por última vez (la de la ficha o la que eligió el usuario). */
+  private observacionVigente = '';
+  readonly minMotivoNoAplica = MIN_MOTIVO_NO_APLICA;
+  /** Lo último que dijo ms-hr del bloqueo de la persona en pantalla. */
+  readonly estadoNoAplica = signal<EstadoNoAplica | null>(null);
+  private readonly bloqueoNoAplica = viewChild(NoAplicaBloqueoComponent);
+  /** Documento y proceso de la persona en pantalla (para el bloque). */
+  readonly documentoNoAplica = computed<string | null>(() => {
+    const d = String(this.candidatoSeleccionado()?.numero_documento ?? '').trim();
+    return d || null;
+  });
+  readonly procesoNoAplica = computed<number | null>(() => {
+    const id = Number(this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso?.id);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
+
+  /** Motivo del NO APLICA con detalle: mismo mínimo que ms-hr. */
+  private static motivoDetallado(c: AbstractControl): ValidationErrors | null {
+    const t = String(c.value ?? '');
+    return !t.trim() || motivoNoAplicaSuficiente(t) ? null : { motivoCorto: { minimo: MIN_MOTIVO_NO_APLICA } };
+  }
+
+  /** La observación guardada en el proceso actual: contra esa compara ms-hr. */
+  private observacionGuardada(): string {
+    return String(this.candidatoSeleccionado()?.entrevistas?.[0]?.proceso?.aplica_o_no_aplica ?? '');
+  }
+
+  /**
+   * Si el usuario acaba de poner APLICA a una persona bloqueada, deshace el cambio sin
+   * eventos (no se guarda nada ni se tocan los motivos) y ofrece pedir el levantamiento.
+   * @returns true si lo interceptó.
+   */
+  private interceptarBloqueoNoAplica(v: unknown): boolean {
+    const ctrl = this.ctrl('aplicaObservacion');
+    if (!ctrl.dirty) return false; // el relleno de la ficha no cuenta
+    if (!this.estadoNoAplica()?.bloqueado || !pasaAAplica(v, this.observacionGuardada())) return false;
+    ctrl.setValue(this.observacionVigente, { emitEvent: false });
+    this.cdr.markForCheck();
+    void this.ofrecerLevantamiento('Esta persona está bloqueada por NO APLICA. Para marcarla APLICA, Gestión Humana tiene que levantar la restricción.');
+    return true;
+  }
+
+  /** Explica el bloqueo y, si el usuario quiere, abre la solicitud del bloque. */
+  private async ofrecerLevantamiento(texto: string): Promise<void> {
+    const st = this.estadoNoAplica();
+    const r = await Swal.fire({
+      icon: 'warning',
+      title: 'Candidato bloqueado por NO APLICA',
+      text: texto,
+      showCancelButton: true,
+      confirmButtonText: st?.pendiente ? 'Ver la solicitud' : (st?.puede_levantar ? 'Levantar restricción' : 'Solicitar autorización'),
+      cancelButtonText: 'Cerrar',
+      reverseButtons: true,
+    });
+    if (r.isConfirmed) await this.bloqueoNoAplica()?.pedir();
+  }
+
+  /**
+   * ms-hr rechazó el guardado por el NO APLICA: 409 (bloqueada) o 422 (falta el motivo).
+   * Se deshace el veredicto que no pasó y se explica.
+   */
+  private async alRechazoNoAplica(err: any, tipo: 'BLOQUEO' | 'MOTIVO'): Promise<void> {
+    if (tipo === 'MOTIVO') {
+      const c = this.ctrl('motivoNoAplica');
+      c.markAsTouched();
+      c.updateValueAndValidity({ emitEvent: false });
+      this.cdr.markForCheck();
+      await Swal.fire({
+        icon: 'warning', title: 'Falta el motivo del NO APLICA',
+        text: mensajeDelRechazo(err) || `Escriba por qué el candidato no es apto (mínimo ${MIN_MOTIVO_NO_APLICA} caracteres).`,
+      });
+      return;
+    }
+    const ctrl = this.ctrl('aplicaObservacion');
+    const guardada = this.observacionGuardada();
+    ctrl.setValue(guardada, { emitEvent: false });
+    this.observacionVigente = guardada;
+    this.applyAplicaObservacionRules(guardada);
+    this.cdr.markForCheck();
+    await this.bloqueoNoAplica()?.recargar();
+    await this.ofrecerLevantamiento(mensajeDelRechazo(err) || 'Esta persona está bloqueada por NO APLICA.');
+  }
+
+  private static escaparHtml(s: unknown): string {
+    return String(s ?? '').replace(/[&<>"']/g, (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
   }
 
   // =======================
@@ -1935,8 +2590,96 @@ export class FormEntrevistaComponent implements OnInit {
       .toUpperCase();
   }
 
+  // =======================
+  // Salud según ADRES (pedido #6)
+  // =======================
+  /**
+   * Régimen especial/excepción o "ADRES sin registro" del candidato abierto, para el
+   * chip de la ficha. Mismo dato que el aviso ámbar del pipeline
+   * (`/Robots/resultados-antecedentes`; ms-automation ya leyó el PDF de ADRES).
+   */
+  readonly saludAdres = signal<SaludAdres | null>(null);
+  private saludAdresClave = '';
+  /** Por cédula en esta sesión (null = revisada, nada que avisar). */
+  private static readonly saludAdresCache = new Map<string, SaludAdres | null>();
+
+  /** Llave de la última precarga pedida: si la persona cambia mientras responde, se descarta. */
+  private precargaClave = '';
+
+  /**
+   * Cédula buscada sin candidato: si los robots ya la consultaron, la entrevista
+   * arranca con la cédula y los nombres de ADRES en vez de en blanco. Solo llena
+   * campos VACÍOS y no marca el formulario como editado (no dispara guardado):
+   * el operador los revisa y guarda como siempre.
+   */
+  private precargarDesdeAntecedentes(): void {
+    const doc = cedulaPrecargable(this.documentoBuscado());
+    const clave = doc ? `${doc}#${this.consultaSeq()}` : '';
+    this.precargaClave = clave;
+    if (!doc || !isPlatformBrowser(this.platformId)) return;
+
+    this.robots.getResultadosLote([doc])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          if (this.precargaClave !== clave || this.candidatoSeleccionado()) return;
+          const nombres = nombresDesdeAdres(r?.[doc]?.nombre, r?.[doc]?.apellido);
+          if (!nombres) return;
+          const patch: Record<string, string> = {};
+          const vacio = (c: string) => !String(this.formVacante.get(c)?.value ?? '').trim();
+          if (vacio('numero_documento')) patch['numero_documento'] = doc;
+          for (const [k, v] of Object.entries(nombres)) {
+            if (v && vacio(k)) patch[k] = v.slice(0, 30);
+          }
+          if (!Object.keys(patch).length) return;
+          this.formVacante.patchValue(patch);
+          this.refreshSteps();
+          Swal.fire({
+            toast: true, position: 'top-end', timer: 6000, showConfirmButton: false,
+            icon: 'info',
+            title: 'Datos precargados de ADRES',
+            text: 'La cédula ya tenía consulta de antecedentes. Verifica los nombres antes de guardar.',
+          });
+        },
+        // Es una ayuda: sin respuesta, la entrevista queda en blanco como siempre.
+        error: () => { },
+      });
+  }
+
+  private cargarSaludAdres(cand: any): void {
+    const doc = String(cand?.numero_documento ?? '').trim();
+    const tipo = String(cand?.tipo_doc ?? '').trim() || null;
+    const clave = doc ? `${tipo ?? ''}|${doc}` : '';
+    this.saludAdresClave = clave;
+    const enCache = FormEntrevistaComponent.saludAdresCache.get(clave);
+    this.saludAdres.set(enCache ?? null);
+    if (!clave || enCache !== undefined || !isPlatformBrowser(this.platformId)) return;
+
+    this.robots.getResultadosAntecedentes(doc, tipo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          const v = saludAdresDe(r);
+          FormEntrevistaComponent.saludAdresCache.set(clave, v);
+          // El candidato pudo cambiar mientras respondía.
+          if (this.saludAdresClave === clave) this.saludAdres.set(v);
+        },
+        // Es un aviso, no un requisito: sin respuesta no se muestra nada.
+        error: () => { },
+      });
+  }
+
   private hydrateOfficeFromQuery() {
-    this.route.queryParamMap.subscribe((params) => {
+    // Oficinas que Selección ofrece para registros NUEVOS: `GET /gestion_admin/sedes/?seleccion=1`
+    // (ms-auth-admin V129: activa = 1 AND opera_seleccion = 1). Antes era una lista fija en
+    // este componente; ANDES y MONTE_VERDE salieron (pedido #3) sin dejar de ser sedes. Solo
+    // canoniza el `?oficina=` de la URL: la oficina que ya trae una entrevista vieja (aunque
+    // sea una de esas) se conserva tal cual al editar (ver `oficina:` en el patch).
+    // La lista es asíncrona: se espera a tenerla. Si falla del todo llega vacía y no se
+    // preasigna nada.
+    combineLatest([this.route.queryParamMap, this.sedesSeleccion.nombres()])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(([params, oficinas]) => {
       const raw = (params.get('oficina') || params.get('o') || '').trim();
 
       // La oficina siempre queda editable: el query param solo la preasigna.
@@ -1948,11 +2691,15 @@ export class FormEntrevistaComponent implements OnInit {
 
       const norm = this.normalizeOffice(raw);
       const mapOficinas = new Map(
-        this.oficinas.map((o) => [this.normalizeOffice(o), o])
+        oficinas.map((o) => [this.normalizeOffice(o), o])
       );
       const match = mapOficinas.get(norm);
 
-      if (match) {
+      // Como la lista llega después, el candidato pudo cargarse antes con la oficina
+      // de su entrevista: el query param solo preasigna si el campo está vacío o sigue
+      // con lo que él mismo puso (igual que antes, cuando corría antes del patch).
+      const actual = String(this.ctrl('oficina').value ?? '');
+      if (match && (!actual || actual === this.lockedOffice)) {
         this.ctrl('oficina').setValue(match, { emitEvent: false });
         this.lockedOffice = match;
       }
@@ -2023,7 +2770,33 @@ export class FormEntrevistaComponent implements OnInit {
   // =======================
   // Rellenar el form desde el candidato seleccionado
   // =======================
+  /** Correo de la ficha tal como lo devuelve ms-hr. */
+  private static correoDeFicha(cand: any): string {
+    const c = cand?.contacto ?? {};
+    return String(c.email || c.correo_electronico || '').trim();
+  }
+
+  /**
+   * Trae a este formulario el correo que cambió fuera de él (Cédula & Huella).
+   * Solo si el campo sigue con el valor que vino del servidor: lo que se haya
+   * escrito aquí a mano manda y se guarda como siempre.
+   */
+  private sincronizarCorreo(cand: any): void {
+    const nuevo = FormEntrevistaComponent.correoDeFicha(cand);
+    const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
+    if (!nuevo || norm(nuevo) === norm(this.correoServidor)) return;
+    const ctrl = this.formVacante.get('correo_electronico');
+    if (!ctrl) return;
+    if (norm(ctrl.value) === norm(this.correoServidor)) {
+      // Sin eventos: no es una edición y no debe disparar el autoguardado.
+      ctrl.setValue(nuevo, { emitEvent: false });
+      this.cdr.markForCheck();
+    }
+    this.correoServidor = nuevo;
+  }
+
   private rellenarForm(cand: any): void {
+    this.correoServidor = FormEntrevistaComponent.correoDeFicha(cand);
     if (!cand) return;
 
     console.log('Rellenando formulario con candidato:', cand);
@@ -2120,7 +2893,8 @@ export class FormEntrevistaComponent implements OnInit {
 
     const fechaNac = toDate(cand?.fecha_nacimiento);
     const fechaExp = toDate(info_cc?.fecha_expedicion);
-    const haceCuantoVive = this.mapHaceCuantoVive(residencia?.hace_cuanto_vive);
+    // Tal cual se guardó: se casa con el catálogo más abajo (1.4), sin reinterpretarlo.
+    const haceCuantoVive = String(residencia?.hace_cuanto_vive ?? '').trim();
 
     const estadoCivilRaw = cand?.estado_civil;
     const estadoCivilNorm = normalizeText(estadoCivilRaw);
@@ -2135,30 +2909,43 @@ export class FormEntrevistaComponent implements OnInit {
     // lista de áreas del formulario de la vacante, multi-valor ("A, B")— así que se sigue
     // leyendo de ahí como respaldo; si no matchea una opción válida, se deja '' para que el
     // evaluador lo elija (no metemos basura).
-    const VALID_TIPO_FLORES = ['CULTIVO', 'POSCOSECHA', 'AMBAS', 'OTROS'];
-    const tipoFloresGuardado = normalizeText(entrevistas?.[0]?.tipo_experiencia_flores);
-    const areaExpNorm = normalizeText(cand?.experiencia_resumen?.area_experiencia);
-    const tipoExperienciaFloresVal =
-      VALID_TIPO_FLORES.find((t) => tipoFloresGuardado.includes(t)) ||
-      VALID_TIPO_FLORES.find((t) => areaExpNorm.includes(t)) ||
-      '';
+    // Muchas filas guardan aquí un código de área («SECTOR FLORICULTOR (POSCOSECHA- …)»)
+    // o el texto de «¿Cuál?»: ver resolverTipoFlores.
+    const tipoFlores = resolverTipoFlores(
+      entrevistas?.[0]?.tipo_experiencia_flores,
+      cand?.experiencia_resumen?.area_experiencia,
+    );
+    const tipoExperienciaFloresVal = tipoFlores.tipo;
 
     // "¿Ha trabajado en empresas de flores?" vive en `entrevistas`. Antes se leía de
     // `experiencia_resumen.tiene_experiencia`, que es la pregunta GENERAL de experiencia
     // laboral: quien tenía experiencia sin ser en flores salía marcado como florista.
+    // Sin respuesta guardada se deja VACÍO (el evaluador la pregunta): el respaldo con
+    // `tiene_experiencia` seguía marcando «Sí» a quien solo dijo tener experiencia.
     const floresGuardado = String(entrevistas?.[0]?.cuenta_experiencia_flores ?? '').trim().toUpperCase();
     const experienciaFloresVal =
       floresGuardado === 'SI' || floresGuardado === 'SÍ' ? 'Sí'
       : floresGuardado === 'NO' ? 'No'
-      : cand?.experiencia_resumen?.tiene_experiencia ? 'Sí' : 'No';
+      : '';
 
     // Áreas: multi-selección del catálogo AREAS_EXPERIENCIA, guardada como lista separada
-    // por comas. Los códigos de tipo de experiencia en flores que los guardados viejos
-    // dejaron ahí no son áreas y se descartan.
-    const areasGuardadas = String(cand?.experiencia_resumen?.area_experiencia ?? '')
-      .split(',')
-      .map((x: string) => x.trim())
-      .filter((x: string) => !!x && !VALID_TIPO_FLORES.includes(x.toUpperCase()));
+    // por comas. Varios códigos llevan comas dentro: se resuelven contra el catálogo
+    // cuando llega (abajo, 1.3), no partiendo por coma.
+    const areaGuardada = cand?.experiencia_resumen?.area_experiencia ?? '';
+    this.areasExperienciaHistorico.set([]);
+
+    // Formación: la MISMA que imprime la ficha técnica (la que tiene institución,
+    // si no la que tiene año, si no la primera). Antes se tomaba formaciones[0]
+    // —sin orden en el backend— y el año de la entrevista no casaba con la ficha.
+    const forms: any[] = Array.isArray(cand?.formaciones) ? cand.formaciones : [];
+    const formacion = forms.find((f) => String(f?.institucion ?? '').trim())
+      ?? forms.find((f) => f?.anio_finalizacion != null && String(f.anio_finalizacion).trim() !== '')
+      ?? forms[0];
+    // Un año fuera de rango (p. ej. 30122020) no se precarga: saldría en rojo sin
+    // que la persona lo haya escrito; queda vacío para diligenciarlo.
+    const anioCargado = Number(formacion?.anio_finalizacion);
+    const anioCargadoValido = Number.isInteger(anioCargado) && anioCargado >= 1950
+      && anioCargado <= new Date().getFullYear() + 10;
 
     // 1) patchValue sin emitir eventos
     this.formVacante.patchValue(
@@ -2188,21 +2975,23 @@ export class FormEntrevistaComponent implements OnInit {
         whatsapp: contacto?.whatsapp || '',
         hace_cuanto_vive: haceCuantoVive || '',
 
-        nivel: cand?.formaciones?.[0]?.nivel || '',
-        estudiosExtra: this.nivelSuperiorNormalizado(cand?.formaciones?.[0]?.estudios_extra),
-        tituloObtenido: cand?.formaciones?.[0]?.titulo_obtenido || '',
-        institucionEstudio: cand?.formaciones?.[0]?.institucion || '',
-        anioFinalizacion: cand?.formaciones?.[0]?.anio_finalizacion ?? null,
+        nivel: formacion?.nivel || '',
+        estudiosExtra: this.nivelSuperiorNormalizado(formacion?.estudios_extra),
+        tituloObtenido: formacion?.titulo_obtenido || '',
+        institucionEstudio: formacion?.institucion || '',
+        anioFinalizacion: anioCargadoValido ? anioCargado : null,
         proyeccion1Ano: entrevistas?.[0]?.como_se_proyecta || evalAux?.motivacion || '',
         estudiaActualmente: !!cand?.vivienda?.estudia_actualmente,
         experienciaLaboral: cand?.experiencia_resumen?.tiene_experiencia === true ? 'SI'
           : cand?.experiencia_resumen?.tiene_experiencia === false ? 'NO' : '',
         experienciaFlores: experienciaFloresVal,
         tipoExperienciaFlores: tipoExperienciaFloresVal,
-        areaExperiencia: areasGuardadas,
+        areaExperiencia: [],
+        otroExperiencia: tipoFlores.cual,
         tiempoExperiencia: cand?.experiencia_resumen?.tiempo_experiencia_texto || '',
 
-        comoSeEntero: entrevistas?.[0]?.como_se_entero || '',
+        // Se resuelve contra el catálogo más abajo (1.2), cuando llegue la lista.
+        comoSeEntero: '',
         // Backend guarda 'SI' | 'NO' (CharField). El bug previo trataba el valor
         // como booleano, así que cualquier string truthy ('NO' incluido) caía a 'SI'.
         // Normalizamos: 'SI'/'SÍ' -> 'SI', 'NO' -> 'NO', resto -> null (sin selección).
@@ -2216,6 +3005,24 @@ export class FormEntrevistaComponent implements OnInit {
         aplicaObservacion: entrevistas?.[0]?.proceso?.aplica_o_no_aplica || '',
         motivoEspera: entrevistas?.[0]?.proceso?.motivo_espera || '',
         motivoNoAplica: entrevistas?.[0]?.proceso?.motivo_no_aplica || '',
+
+        // Del formulario público (vivienda, residencia anterior, mano, a cargo).
+        zurdoDiestro: cand?.zurdo_diestro || '',
+        tipoVivienda: cand?.vivienda?.tipo_vivienda || '',
+        caracteristicasVivienda: cand?.vivienda?.caracteristicas_vivienda || '',
+        numHabitaciones: cand?.vivienda?.num_habitaciones ?? null,
+        personasPorHabitacion: cand?.vivienda?.personas_por_habitacion ?? null,
+        serviciosVivienda: cand?.vivienda?.servicios || '',
+        lugarAnterior: residencia?.lugar_anterior || '',
+        razonMudanza: residencia?.razon_mudanza || '',
+        zonasDelPais: residencia?.zonas_del_pais || '',
+        dondeLeGustariaVivir: residencia?.donde_le_gustaria_vivir || '',
+        resAnteriorDepartamento: residencia?.residencia_anterior_departamento || '',
+        resAnteriorMunicipio: residencia?.residencia_anterior_municipio || '',
+        resAnteriorDireccion: residencia?.residencia_anterior_direccion || '',
+        resAnteriorBarrio: residencia?.residencia_anterior_barrio || '',
+        // El GET lo serializa `personas_acargo`; el upsert lo recibe `personas_a_cargo`.
+        personasACargo: evalAux?.personas_acargo || evalAux?.personas_a_cargo || '',
 
         // Opcionales evaluacion
         relacionFamiliar: evalAux?.relacion_familiar || '',
@@ -2236,6 +3043,8 @@ export class FormEntrevistaComponent implements OnInit {
       .subscribe((opts) => {
         const code = mapEstadoCivil(estadoCivilRaw, opts);
         this.formVacante.get('estado_civil')?.setValue(code || '', { emitEvent: false });
+        // Sin evento: el obligatorio del barrio de la pareja se recalcula a mano.
+        this.aplicarBarriosFamiliares();
 
         // Revalida por si tienes validación forzada por steps
         this.formVacante.get('estado_civil')?.updateValueAndValidity({ emitEvent: false });
@@ -2246,6 +3055,73 @@ export class FormEntrevistaComponent implements OnInit {
         }
       });
 
+    // 1.2) "¿Cómo se enteró de la vacante?" del formulario de contratación.
+    // `entrevistas[0]` es la más reciente, pero cuando se abre un proceso nuevo nace
+    // vacía y la respuesta queda en una anterior: se toma la más reciente que la tenga.
+    // '0', 'SI' y 'NO' son basura del Excel/legacy, no una respuesta.
+    const respuestaEntero = (v: any): string => {
+      const s = String(v ?? '').trim();
+      return ['', '0', 'SI', 'NO'].includes(s.toUpperCase()) ? '' : s;
+    };
+    const comoSeEnteroRaw =
+      entrevistas.map((e: any) => respuestaEntero(e?.como_se_entero)).find(Boolean) ?? '';
+    this.comoSeEnteroHistorico.set('');
+    if (comoSeEnteroRaw) {
+      // Compara sin tildes ni signos: el Excel trae "VOLANTES A PIE" y el catálogo
+      // "VOLANTES (A PIE)"; "PUNTO FISICO DIRECTO PREGUNTO..." frente a "PUNTO FÍSICO...".
+      const clave = (v: any) => normalizeText(v).replace(/[^A-Z0-9]+/g, ' ').trim();
+      this.comoSeEnteroOpciones$
+        .pipe(
+          filter((opts): opts is CatalogValue[] => Array.isArray(opts)),
+          take(1)
+        )
+        .subscribe((opts) => {
+          const buscada = clave(comoSeEnteroRaw);
+          const op = opts.find((o) => clave(o?.codigo) === buscada || clave(o?.descripcion) === buscada);
+          const ctrl = this.formVacante.get('comoSeEntero');
+          // No pisar lo que el evaluador ya haya escogido mientras cargaba la lista.
+          if (ctrl?.value) return;
+          if (!op) this.comoSeEnteroHistorico.set(comoSeEnteroRaw);
+          ctrl?.setValue(op ? op.codigo : comoSeEnteroRaw, { emitEvent: false });
+          ctrl?.updateValueAndValidity({ emitEvent: false });
+          this.cdr.markForCheck();
+        });
+    }
+
+    // 1.3) Áreas de experiencia contra el catálogo.
+    this.areasExperienciaCatalogo$
+      .pipe(filter((opts): opts is CatalogValue[] => Array.isArray(opts)), take(1))
+      .subscribe((opts) => {
+        const { codigos, sinEquivalente } = resolverAreasExperiencia(
+          areaGuardada,
+          opts.map((o) => String(o['codigo'] ?? '')),
+          [...TIPOS_FLORES],
+        );
+        this.areasExperienciaHistorico.set(sinEquivalente);
+        const ctrl = this.formVacante.get('areaExperiencia');
+        // No pisar lo que el evaluador ya haya escogido mientras cargaba la lista.
+        if (Array.isArray(ctrl?.value) && ctrl.value.length) return;
+        ctrl?.setValue([...codigos, ...sinEquivalente], { emitEvent: false });
+        ctrl?.updateValueAndValidity({ emitEvent: false });
+        this.cdr.markForCheck();
+      });
+
+    // 1.4) «¿Hace cuánto vive en la zona?» contra HACE_CUENTO_ZONA, el catálogo del
+    // formulario público. Lo que no es una opción se conserva y se pinta aparte.
+    this.tiempoZonaHistorico.set('');
+    if (haceCuantoVive) {
+      this.tiempoZonaOpciones$.pipe(take(1)).subscribe((opts) => {
+        const { valor, enCatalogo } = resolverTiempoZona(haceCuantoVive, opts);
+        const ctrl = this.ctrl('hace_cuanto_vive');
+        // No pisar lo que el evaluador ya haya escogido mientras cargaba la lista.
+        if (ctrl.value && ctrl.value !== haceCuantoVive) return;
+        if (!enCatalogo) this.tiempoZonaHistorico.set(valor);
+        ctrl.setValue(valor, { emitEvent: false });
+        ctrl.updateValueAndValidity({ emitEvent: false });
+        this.cdr.markForCheck();
+      });
+    }
+
     // 2) Validar secciones inmediatamente después del patch
     this.forceValidateStep(this.step1Ctrl, this.step1Fields);
     this.forceValidateStep(this.step2Ctrl, this.step2Fields);
@@ -2254,21 +3130,20 @@ export class FormEntrevistaComponent implements OnInit {
     this.ctrl('fecha_nacimiento').setValue(fechaNac, { emitEvent: true });
 
     // 4) “¿Con quién vive?”
-    const rawConvive = String(cand?.vivienda?.personas_con_quien_convive ?? '');
-    const tokens = rawConvive
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    // Las respuestas del formulario viejo («HERMANO», «MAMÁ, PAPÁ», «SOLO») no son
+    // códigos del catálogo actual («HERMANO(A)», «PADRE / MADRE», «VIVE SOLO(A)»):
+    // con igualdad exacta el campo salía vacío para ~80 % de las fichas. Se
+    // traducen y lo que no tiene equivalente se ofrece como opción propia.
+    const rawConvive = cand?.vivienda?.personas_con_quien_convive ?? '';
+    this.conQuienViveHistorico.set([]);
 
     this.conQuienViveOpciones$.pipe(take(1)).subscribe((opts) => {
-      const up = (x: any) => String(x ?? '').trim().toUpperCase();
-      const selectedCodes = tokens
-        .map((tok) => {
-          const TK = up(tok);
-          const found = opts.find((o) => up(o['codigo']) === TK || up(o['descripcion']) === TK);
-          return found ? String(found['codigo']) : null;
-        })
-        .filter((x): x is string => !!x);
+      const { codigos, sinEquivalente } = resolverConQuienVive(
+        rawConvive,
+        opts.map((o) => String(o['codigo'] ?? '')),
+      );
+      this.conQuienViveHistorico.set(sinEquivalente);
+      const selectedCodes = [...codigos, ...sinEquivalente];
 
       this.ctrl('personas_con_quien_convive').setValue(selectedCodes, { emitEvent: false });
       this.forceValidateStep(this.step3Ctrl, this.step3Fields);
@@ -2319,15 +3194,19 @@ export class FormEntrevistaComponent implements OnInit {
         telefonoReferenciaFamiliar1: fam1?.telefono || '',
         ocupacionReferenciaFamiliar1: fam1?.ocupacion || '',
         direccionReferenciaFamiliar1: fam1?.direccion || '',
+        tiempoConoceReferenciaFamiliar1: fam1?.tiempo_conoce || '',
         telefonoReferenciaFamiliar2: fam2?.telefono || '',
         ocupacionReferenciaFamiliar2: fam2?.ocupacion || '',
         direccionReferenciaFamiliar2: fam2?.direccion || '',
+        tiempoConoceReferenciaFamiliar2: fam2?.tiempo_conoce || '',
         telefonoReferenciaPersonal1: per1?.telefono || '',
         ocupacionReferenciaPersonal1: per1?.ocupacion || '',
         direccionReferenciaPersonal1: per1?.direccion || '',
+        tiempoConoceReferenciaPersonal1: per1?.tiempo_conoce || '',
         telefonoReferenciaPersonal2: per2?.telefono || '',
         ocupacionReferenciaPersonal2: per2?.ocupacion || '',
         direccionReferenciaPersonal2: per2?.direccion || '',
+        tiempoConoceReferenciaPersonal2: per2?.tiempo_conoce || '',
       },
       { emitEvent: false }
     );
@@ -2404,8 +3283,37 @@ export class FormEntrevistaComponent implements OnInit {
       { emitEvent: false },
     );
 
+    // 5.c) Parentescos contra PARENTESCOS_FAMILIARES. ms-hr guarda los del formulario
+    // viejo («HERMANO(A)», «TI@», «Cuñado/Cuñada»...), que no son códigos del catálogo
+    // («HERMAN@», «TÍ@», «CUÑAD@»): con igualdad exacta el select salía vacío.
+    const parentescosGuardados: Record<string, unknown> = {
+      parentescoReferenciaFamiliar1: fam1?.parentesco,
+      parentescoReferenciaFamiliar2: fam2?.parentesco,
+      parentescoReferenciaPersonal1: per1?.parentesco,
+      parentescoReferenciaPersonal2: per2?.parentesco,
+      parentescoFamiliarEmergencia: emergencia?.parentesco,
+    };
+    this.parentescosHistorico.set([]);
+    this.parentescosOpciones$.pipe(take(1)).subscribe((opts) => {
+      const codigos = (opts ?? []).map((o) => String(o['codigo'] ?? ''));
+      const historico: string[] = [];
+      for (const [campo, guardado] of Object.entries(parentescosGuardados)) {
+        const { codigo, sinEquivalente } = resolverParentesco(guardado, codigos);
+        const valor = codigo ?? sinEquivalente ?? '';
+        if (sinEquivalente && !historico.includes(sinEquivalente)) historico.push(sinEquivalente);
+        const ctrl = this.formVacante.get(campo);
+        // No pisar lo que el evaluador ya haya escogido mientras cargaba la lista.
+        if (!ctrl || (ctrl.value && ctrl.value !== (guardado ?? ''))) continue;
+        ctrl.setValue(valor, { emitEvent: false });
+        ctrl.updateValueAndValidity({ emitEvent: false });
+      }
+      this.parentescosHistorico.set(historico);
+      this.cdr.markForCheck();
+    });
+
     this.setHijosCount(hijosArr.length);
 
+    const siNo = (v: any): string => (v === true ? 'SI' : v === false ? 'NO' : '');
     hijosArr.forEach((h: any, i: number) => {
       const fg = this.hijosFA.at(i) as FormGroup;
       fg?.patchValue(
@@ -2413,11 +3321,24 @@ export class FormEntrevistaComponent implements OnInit {
           numero_de_documento: onlyDigits(h?.numero_de_documento),
           fecha_nac: toDate(h?.fecha_nac),
           tipo_documento: h?.tipo_documento || 'RC',
+          nombre: h?.nombre || '',
           primer_nombre: h?.primer_nombre || '',
           segundo_nombre: h?.segundo_nombre || '',
           primer_apellido: h?.primer_apellido || '',
           segundo_apellido: h?.segundo_apellido || '',
           sexo: h?.sexo || '',
+          ocupacion: h?.ocupacion || '',
+          curso: h?.curso || '',
+          vive_con_trabajador: siNo(h?.vive_con_trabajador),
+          tiene_discapacidad: siNo(h?.tiene_discapacidad),
+          cual_discapacidad: h?.cual_discapacidad || '',
+          es_hijastro: siNo(h?.es_hijastro),
+          custodia_legal: h?.custodia_legal || '',
+          otro_padre_nombre: h?.otro_padre_nombre || '',
+          otro_padre_documento: onlyDigits(h?.otro_padre_documento),
+          otro_padre_en_compania: siNo(h?.otro_padre_en_compania),
+          estudia_fundacion: siNo(h?.estudia_fundacion),
+          nivel_educativo: h?.nivel_educativo || '',
         },
         { emitEvent: false }
       );
@@ -2469,12 +3390,18 @@ export class FormEntrevistaComponent implements OnInit {
       );
     }
 
+    // 6.b) Selects con respuestas de formularios anteriores (revisión 2026-11-04).
+    this.resolverSelectsGuardados();
+
     // 7) Reaplicar reglas dinámicas para que los validadores condicionales coincidan con los valores cargados
     this.setupHijosValidators(this.ctrl('tieneHijos').value === true);
     this.applyExperienciaFloresRules(this.ctrl('experienciaFlores').value);
     this.applyTipoExperienciaFloresRules(this.ctrl('tipoExperienciaFlores').value);
     this.applyReferenciadoRules(this.ctrl('referenciado').value);
     this.applyAplicaObservacionRules(this.ctrl('aplicaObservacion').value);
+    this.aplicarNivelSuperior();
+    this.aplicarTituloPorGrado();
+    this.aplicarBarriosFamiliares();
 
     // 8) Forzar validación final de todas las secciones
     this.forceValidateStep(this.step3Ctrl, this.step3Fields);
@@ -2508,14 +3435,25 @@ export class FormEntrevistaComponent implements OnInit {
   }
 
   /**
-   * La `X` marca que el documento NO es cédula de ciudadanía.
+   * El número de documento viaja SOLO con dígitos (ADR-010): la `X` que antes se anteponía a
+   * los no-CC no se vuelve a escribir; el tipo va en `tipo_doc`. ms-hr encuentra la ficha por
+   * (grupo del tipo, variantes n / Xn), así que una ficha vieja con X se sigue actualizando.
    *
-   * Antes esto comparaba `tipo === 'CC'` contra el valor CRUDO del formulario.
-   * Con `'C.C'` —13793 filas en prod— la comparación fallaba, se enviaba
-   * `X<cédula>` y el backend creaba un Candidato NUEVO para una persona que ya
-   * existía. Era la fábrica activa de duplicados: cada entrevista guardada así
-   * sumaba una fila. Se canoniza antes de comparar.
+   * Historia: comparar `tipo === 'CC'` contra el valor CRUDO (`'C.C'`, 13793 filas) mandaba
+   * `X<cédula>` y creaba un Candidato NUEVO por cada entrevista: la X era la fábrica de duplicados.
    */
+  /**
+   * La lista de experiencias es el estado ENTERO (y una vacía debe borrar) solo
+   * si se cargó de la ficha de esta misma persona. Con el formulario en blanco
+   * —persona aún no consultada— una lista vacía no dice nada y no debe borrar.
+   */
+  private experienciasCompletas(raw: any): boolean {
+    // La X de "no es cédula" puede venir en un lado y no en el otro.
+    const doc = (v: any) => String(v ?? '').trim().replace(/^X/i, '');
+    const ced = doc(this.candidatoSeleccionado()?.numero_documento);
+    return !!ced && ced === doc(raw?.numero_documento);
+  }
+
   /** Guardado automático de la entrevista (ver `onSubmit`). */
   private async guardarEntrevistaSola(): Promise<void> {
     const raw = this.formVacante.getRawValue();
@@ -2533,26 +3471,42 @@ export class FormEntrevistaComponent implements OnInit {
       experiencias: Array.isArray(raw.experiencias)
         ? raw.experiencias.map((e: any) => ({ ...e, fecha_retiro: this.toYMD(e?.fecha_retiro) }))
         : [],
+      experiencias_completas: this.experienciasCompletas(raw),
       brigadaDe: raw.brigadaDe ?? '',
     };
 
-    const resp: any = await firstValueFrom(
-      this.candidateService.upsertCandidatoByDocumentoFromForm(
-        payload,
-        // "Entrevistado" solo con la entrevista completa, igual que el antiguo "Enviar".
-        completa ? { entrevistado: true } : undefined,
-        this.modificacionForzada()
-          ? { modificacion_forzada: true, modificado_por: this.modificadoPor() || null }
-          : undefined,
-      ),
-    );
+    let resp: any;
+    try {
+      resp = await firstValueFrom(
+        this.candidateService.upsertCandidatoByDocumentoFromForm(
+          payload,
+          // "Entrevistado" solo con la entrevista completa, igual que el antiguo "Enviar".
+          completa ? { entrevistado: true } : undefined,
+          this.modificacionForzada()
+            ? { modificacion_forzada: true, modificado_por: this.modificadoPor() || null }
+            : undefined,
+        ),
+      );
+    } catch (e: any) {
+      const rechazo = esRechazoNoAplica(e);
+      if (rechazo) {
+        void this.alRechazoNoAplica(e, rechazo);
+        throw new GuardadoIncompleto(rechazo === 'BLOQUEO'
+          ? 'Candidato bloqueado por NO APLICA: falta la autorización de Gestión Humana'
+          : 'Falta el motivo detallado del NO APLICA');
+      }
+      throw e;
+    }
     if (resp?.offline === true) {
       throw new GuardadoIncompleto('Sin conexión: se enviará al volver la conexión');
     }
+    // El historial del concepto cambió: que el bloque lo muestre ya.
+    void this.bloqueoNoAplica()?.recargar();
     this.formVacante.markAsPristine();
     // El padre recarga: si el proceso anterior era terminal, el backend abrió uno
     // nuevo y las píldoras / Historial tienen que verlo.
     this.guardado.emit();
+    this.nav.recargaInscripcion.update((n) => n + 1);
   }
 
   private normalizeDocForSubmit(tipo: string, raw: any): string {
@@ -2637,7 +3591,7 @@ export class FormEntrevistaComponent implements OnInit {
       const payload = {
         ...raw,
 
-        // Documento con regla X + dígitos si no es CC
+        // Documento: solo dígitos, sin la X de antes (ADR-010)
         numero_documento: this.normalizeDocForSubmit(
           raw.tipo_doc,
           raw.numero_documento
@@ -2662,6 +3616,7 @@ export class FormEntrevistaComponent implements OnInit {
             fecha_retiro: this.toYMD(e?.fecha_retiro),
           }))
           : [],
+        experiencias_completas: this.experienciasCompletas(raw),
 
         // Por si el backend espera string plano, no Date
         brigadaDe: raw.brigadaDe ?? '',
@@ -2692,6 +3647,7 @@ export class FormEntrevistaComponent implements OnInit {
       // el candidato. Si el proceso anterior era terminal, ahora hay uno nuevo y
       // debe reflejarse en las píldoras / Historial sin tener que re-buscar.
       this.guardado.emit();
+      this.nav.recargaInscripcion.update((n) => n + 1);
 
       const veredicto = this.ctrl('aplicaObservacion').value;
       await Swal.fire({
@@ -2707,6 +3663,13 @@ export class FormEntrevistaComponent implements OnInit {
       this.entrevistaEnviada.emit(veredicto ?? null);
     } catch (e: any) {
       console.error('[form-entrevista] Error al guardar:', e);
+
+      // ms-hr frena por el NO APLICA: bloqueada (409) o sin motivo (422).
+      const rechazoNoAplica = esRechazoNoAplica(e);
+      if (rechazoNoAplica) {
+        await this.alRechazoNoAplica(e, rechazoNoAplica);
+        return;
+      }
 
       let title = 'Error al guardar';
       let htmlMessage = '';
@@ -2750,8 +3713,8 @@ export class FormEntrevistaComponent implements OnInit {
         'nivel': 'Nivel de escolaridad',
         'experiencias': 'Experiencia laboral',
         'empresa': 'Empresa',
-        'tiempo_trabajado': 'Tiempo trabajado',
-        'labores_realizadas': 'Labores realizadas',
+        'tiempo_trabajado': 'Tiempo laborado',
+        'labores_realizadas': 'Labor que desempeñaba',
         'hijos': 'Hijos',
         'fecha_nac': 'Fecha de nacimiento del hijo',
         'numero_de_documento': 'Documento del hijo',

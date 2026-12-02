@@ -1,0 +1,430 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>compare_arrows</mat-icon> Datos</div>
+      <h1>Homologación</h1>
+      <p>
+        <strong>Homologar</strong> es traducir los códigos y textos que llegan de otros sistemas (bancos, Siigo, nómina, municipios…) al código
+        que usa Contabilidad; lo que no se puede traducir espera en cola y no se contabiliza hasta que alguien lo apruebe.
+      </p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="recargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+
+  @if (errorTablas()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="ho-hueco">{{ errorTablas() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargarTablas()">Reintentar</button>
+    </div>
+  }
+
+  <div class="ho-layout">
+    <!-- ── Tablas ─────────────────────────────────────────────────────────── -->
+    <aside class="fin-card ho-tablas" aria-label="Tablas de homologación">
+      <!-- Móvil: selector compacto -->
+      <label class="fin-campo ho-tablas__movil">
+        <span>Tabla</span>
+        <select class="fin-select" (change)="elegir($any($event.target).value)">
+          <option [value]="TODAS" [selected]="esTodas()">Toda la cola ({{ totalPendientes() }} sin homologar)</option>
+          @for (t of tablas(); track t.codigo) {
+            <option [value]="t.codigo" [selected]="t.codigo === sel()">{{ t.nombre }}{{ t.pendientes ? ' · ' + t.pendientes + ' pendientes' : '' }}</option>
+          }
+        </select>
+      </label>
+
+      <nav class="ho-tablas__lista">
+        <button type="button" class="ho-item ho-item--todas" [class.activo]="esTodas()" (click)="elegir(TODAS)" [attr.aria-current]="esTodas() ? 'true' : null">
+          <mat-icon>inbox</mat-icon>
+          <span class="ho-item__txt"><strong>Toda la cola</strong><small>No homologados de todas las tablas</small></span>
+          <span class="fin-chip" [class.fin-chip--warn]="totalPendientes() > 0">{{ totalPendientes() }}</span>
+        </button>
+        @if (cargandoTablas()) {
+          @for (i of [1, 2, 3, 4, 5]; track i) { <div class="fin-esqueleto ho-esq"></div> }
+        }
+        @for (g of grupos(); track g.dominio) {
+          <div class="ho-grupo">{{ g.nombre }}</div>
+          @for (t of g.tablas; track t.codigo) {
+            <button type="button" class="ho-item" [class.activo]="t.codigo === sel()" (click)="elegir(t.codigo)" [attr.aria-current]="t.codigo === sel() ? 'true' : null">
+              <span class="ho-item__txt">
+                <strong>{{ t.nombre }}</strong>
+                <small class="fin-mono">{{ t.codigo }}</small>
+              </span>
+              <span class="ho-item__n" [matTooltip]="t.entradas + ' entradas aprobadas'">{{ t.entradas }}</span>
+              @if (t.pendientes > 0) {
+                <span class="fin-chip fin-chip--warn" [matTooltip]="t.pendientes + ' valores sin homologar'">{{ t.pendientes }}</span>
+              }
+            </button>
+          }
+        }
+      </nav>
+    </aside>
+
+    <!-- ── Tabla elegida ──────────────────────────────────────────────────── -->
+    <section class="ho-principal">
+      @if (esTodas()) {
+        <div class="fin-card ho-cabeza">
+          <div class="ho-cabeza__txt">
+            <h2><mat-icon>inbox</mat-icon> Toda la cola de no homologados</h2>
+            <p>Valores que llegaron de cualquier fuente y no casaron con ninguna entrada. Elija una tabla para ver sus entradas o probarla.</p>
+          </div>
+        </div>
+      } @else if (tabla(); as t) {
+        <div class="fin-card ho-cabeza">
+          <div class="ho-cabeza__txt">
+            <h2>{{ t.nombre }}</h2>
+            <div class="ho-cabeza__chips">
+              <span class="fin-chip fin-mono">{{ t.codigo }}</span>
+              <span class="fin-chip fin-chip--info">{{ textoDominio(t.dominio) }}</span>
+              @if (t.source_system) { <span class="fin-chip">Fuente: {{ t.source_system }}</span> }
+            </div>
+            @if (t.descripcion) { <p>{{ t.descripcion }}</p> }
+          </div>
+          <div class="ho-cabeza__cifras">
+            <div><span class="fin-cifra">{{ t.entradas }}</span><small>entradas</small></div>
+            <div [class.ho-warn]="t.pendientes > 0"><span class="fin-cifra">{{ t.pendientes }}</span><small>sin homologar</small></div>
+          </div>
+        </div>
+      }
+
+      @if (sel()) {
+        <div class="ho-pestanas" role="tablist" aria-label="Contenido de la tabla">
+          @if (!esTodas()) {
+            <button type="button" role="tab" class="ho-pestana" [class.activa]="pestana() === 'entradas'" [attr.aria-selected]="pestana() === 'entradas'"
+                    (click)="pestana.set('entradas')">
+              <mat-icon>list_alt</mat-icon> Entradas <span class="fin-chip">{{ entradas().length }}</span>
+            </button>
+          }
+          <button type="button" role="tab" class="ho-pestana" [class.activa]="pestana() === 'pendientes'" [attr.aria-selected]="pestana() === 'pendientes'"
+                  (click)="pestana.set('pendientes')">
+            <mat-icon>pending_actions</mat-icon> Sin homologar <span class="fin-chip" [class.fin-chip--warn]="pendientes().length > 0">{{ pendientes().length }}</span>
+          </button>
+          @if (!esTodas()) {
+            <button type="button" role="tab" class="ho-pestana" [class.activa]="pestana() === 'probador'" [attr.aria-selected]="pestana() === 'probador'"
+                    (click)="pestana.set('probador')">
+              <mat-icon>science</mat-icon> Probador
+            </button>
+          }
+        </div>
+      }
+
+      @if (error()) {
+        <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+      }
+
+      <!-- ══ Entradas ═══════════════════════════════════════════════════════ -->
+      @if (pestana() === 'entradas' && tabla(); as t) {
+        @if (!formAbierto()) {
+          <div class="ho-barra">
+            <span class="fin-ayuda">
+              <strong>Exacto</strong> compara sin tildes, mayúsculas ni signos. <strong>Patrón</strong> usa <kbd>*</kbd> como comodín
+              («PAGO PSE *») o una expresión regular si empieza por <kbd>^</kbd>. Se evalúan primero las exactas de la empresa y luego por prioridad.
+            </span>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="abrirForm()"><mat-icon>add</mat-icon> Nueva entrada</button>
+          </div>
+        } @else {
+          <form class="fin-card ho-form" (submit)="$event.preventDefault(); guardar()" aria-labelledby="ho-form-titulo">
+            <div class="fin-card__cab">
+              <h3 id="ho-form-titulo"><mat-icon>add_link</mat-icon> Nueva entrada en «{{ t.nombre }}»</h3>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="formAbierto.set(false)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+            </div>
+            <div class="fin-card__cuerpo ho-form__rejilla">
+              <div class="fin-campo">
+                <span>Tipo</span>
+                <div class="ho-segmento" role="radiogroup" aria-label="Tipo de entrada">
+                  <button type="button" role="radio" [attr.aria-checked]="fTipo() === 'EXACTO'" [class.activo]="fTipo() === 'EXACTO'" (click)="fTipo.set('EXACTO')">Exacto</button>
+                  <button type="button" role="radio" [attr.aria-checked]="fTipo() === 'PATRON'" [class.activo]="fTipo() === 'PATRON'" (click)="fTipo.set('PATRON')">Patrón</button>
+                </div>
+              </div>
+              <label class="fin-campo ho-form__origen">
+                <span>{{ fTipo() === 'PATRON' ? 'Patrón' : 'Valor de origen' }}</span>
+                <input id="ho-origen" class="fin-input fin-mono" [class.fin-input--error]="!!errorPatron()" [value]="fOrigen()" (input)="fOrigen.set($any($event.target).value)"
+                       [placeholder]="fTipo() === 'PATRON' ? 'PAGO PSE *  ·  ^COMISION\\s+\\d+' : 'Ej.: Salud empleado'" autocomplete="off" spellcheck="false" />
+                @if (errorPatron()) {
+                  <small class="ho-error">El patrón no es válido: {{ errorPatron() }}</small>
+                } @else if (regexEfectiva()) {
+                  <small class="fin-ayuda">Se evalúa como <code class="fin-mono">{{ regexEfectiva() }}</code> (sin distinguir mayúsculas).</small>
+                } @else if (fTipo() === 'EXACTO' && fOrigen().trim()) {
+                  <small class="fin-ayuda">Clave comparada: <code class="fin-mono">{{ normalizado(fOrigen()) }}</code></small>
+                }
+              </label>
+              <div class="fin-campo ho-form__destino">
+                <span>Se homologa a</span>
+                @if (destinoEsCuenta()) {
+                  <app-fin-selector-cuenta [codigo]="fDestino()" (codigoChange)="fDestino.set($event)" placeholder="Código o nombre de la cuenta" />
+                } @else {
+                  <input class="fin-input fin-mono" list="ho-destinos" [value]="fDestino()" (input)="fDestino.set($any($event.target).value)"
+                         placeholder="Código de destino" autocomplete="off" spellcheck="false" />
+                  <datalist id="ho-destinos">
+                    @for (d of destinosConocidos(); track d) { <option [value]="d"></option> }
+                  </datalist>
+                }
+              </div>
+              <label class="fin-campo ho-form__prio">
+                <span>Prioridad</span>
+                <input type="number" class="fin-input fin-input--num" min="1" max="9999" [value]="fPrioridad()" (input)="fPrioridad.set(+$any($event.target).value)" />
+                <small class="fin-ayuda">Menor = se evalúa antes.</small>
+              </label>
+              <label class="fin-campo">
+                <span>Vigente desde</span>
+                <input type="date" class="fin-input" [value]="fDesde()" (input)="fDesde.set($any($event.target).value)" />
+                <small class="fin-ayuda">Vacío: desde siempre.</small>
+              </label>
+              <label class="fin-campo">
+                <span>Vigente hasta</span>
+                <input type="date" class="fin-input" [value]="fHasta()" (input)="fHasta.set($any($event.target).value)" [min]="fDesde()" />
+                <small class="fin-ayuda">Vacío: sin fecha final.</small>
+              </label>
+              <div class="fin-campo ho-form__alcance">
+                <span>Alcance</span>
+                <label class="fin-check"><input type="radio" name="ho-alcance" [checked]="!fGrupo()" (change)="fGrupo.set(false)" /> Solo {{ ctx.empresa()?.nombre_corto }}</label>
+                <label class="fin-check"><input type="radio" name="ho-alcance" [checked]="fGrupo()" (change)="fGrupo.set(true)" /> Todo el grupo</label>
+              </div>
+              <label class="fin-campo ho-form__prueba">
+                <span>Probar con un texto</span>
+                <input class="fin-input" [value]="fPrueba()" (input)="fPrueba.set($any($event.target).value)" placeholder="Pegue un valor real para ver si casa" />
+                @if (coincidePrueba() === true) {
+                  <small class="ho-ok"><mat-icon>check_circle</mat-icon> Casa: «{{ fPrueba() }}» → {{ fDestino() || '(destino)' }}</small>
+                } @else if (coincidePrueba() === false) {
+                  <small class="ho-no"><mat-icon>cancel</mat-icon> No casa con lo escrito</small>
+                }
+              </label>
+            </div>
+            @if (conflicto(); as c) {
+              <div class="fin-aviso fin-aviso--warn ho-form__aviso">
+                <mat-icon>warning</mat-icon>
+                <span>Ya existe una entrada exacta para ese valor: <strong class="fin-mono">{{ c.source_value }} → {{ c.target_value }}</strong>
+                  ({{ c.company_id ? 'de esta empresa' : 'del grupo' }}). Retírela si quiere reemplazarla.</span>
+              </div>
+            }
+            <div class="fin-card__pie">
+              <button type="button" class="fin-btn fin-btn--fantasma" (click)="formAbierto.set(false)">Cancelar</button>
+              <button type="submit" class="fin-btn fin-btn--primario" [disabled]="!puedeGuardar()">
+                <mat-icon>save</mat-icon> {{ guardando() ? 'Guardando…' : 'Crear entrada' }}
+              </button>
+            </div>
+          </form>
+        }
+
+        <app-tabla-estandar
+          id="fincore-homologacion-entradas"
+          [titulo]="'Homologación ' + t.codigo"
+          modulo="Contabilidad"
+          entidad="homologaciones"
+          [datos]="entradas()"
+          [columnas]="colsEntradas"
+          [filaId]="idEntrada"
+          [cargando]="cargando()"
+          [accionesMasivas]="masivasEntradas"
+          [filasPorPagina]="100"
+          busqueda="Buscar origen o destino…">
+          <ng-template tablaCelda="origen" let-e>
+            <span class="fin-mono ho-valor">{{ e.source_value }}</span>
+          </ng-template>
+          <ng-template tablaCelda="destino" let-e>
+            <span class="ho-flecha" aria-hidden="true">→</span> <strong class="fin-mono">{{ e.target_value }}</strong>
+          </ng-template>
+          <ng-template tablaAcciones let-e>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="editarVigencia(e)" [disabled]="ocupado() === e.id"
+                    matTooltip="Cambiar vigencia" aria-label="Cambiar vigencia"><mat-icon>event</mat-icon></button>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono ho-peligro" (click)="retirar(e)" [disabled]="ocupado() === e.id"
+                    matTooltip="Retirar entrada" aria-label="Retirar entrada"><mat-icon>remove_circle_outline</mat-icon></button>
+          </ng-template>
+          <ng-template tablaVacio>
+            <div class="fin-vacio">
+              <mat-icon>list_alt</mat-icon>
+              <h3>Esta tabla no tiene entradas</h3>
+              <p>Cree la primera o apruebe sugerencias de la cola.</p>
+              <button type="button" class="fin-btn fin-btn--primario" (click)="abrirForm()"><mat-icon>add</mat-icon> Nueva entrada</button>
+            </div>
+          </ng-template>
+        </app-tabla-estandar>
+      }
+
+      <!-- ══ Cola de no homologados ═════════════════════════════════════════ -->
+      @if (pestana() === 'pendientes' && sel()) {
+        <div class="fin-card ho-masivo">
+          <mat-icon class="ho-masivo__icono">bolt</mat-icon>
+          <label class="ho-masivo__txt" for="ho-umbral">
+            Aprobar todas las sugerencias con confianza de al menos
+          </label>
+          <input id="ho-umbral" type="range" min="50" max="100" step="1" [value]="umbral()" (input)="umbral.set(+$any($event.target).value)"
+                 aria-label="Confianza mínima" />
+          <span class="ho-masivo__pct fin-cifra">
+            <input type="number" class="fin-input fin-input--num" min="50" max="100" [value]="umbral()" (change)="umbral.set(+$any($event.target).value)"
+                   aria-label="Confianza mínima en porcentaje" /> %
+          </span>
+          <button type="button" class="fin-btn fin-btn--primario" [disabled]="!aprobables() || aprobandoMasivo()" (click)="aprobarMasivo()">
+            <mat-icon>done_all</mat-icon> {{ aprobandoMasivo() ? 'Aprobando…' : 'Aprobar ' + aprobables() }}
+          </button>
+        </div>
+
+        <app-tabla-estandar
+          id="fincore-homologacion-pendientes"
+          titulo="No homologados"
+          modulo="Contabilidad"
+          entidad="homologaciones pendientes"
+          [datos]="pendientes()"
+          [columnas]="colsPendientes()"
+          [filaId]="idPendiente"
+          [filaClase]="clasePendiente"
+          [cargando]="cargando()"
+          [accionesMasivas]="masivasPendientes"
+          busqueda="Buscar valor, sugerencia…"
+          (filaClick)="otroDestino($event)">
+          <ng-template tablaCelda="valor" let-p>
+            <button type="button" class="fin-enlace fin-mono ho-valor" (click)="otroDestino(p)" [attr.aria-label]="'Homologar ' + p.source_value">{{ p.source_value }}</button>
+          </ng-template>
+          <ng-template tablaCelda="sugerencia" let-p>
+            @if (p.sugerencia) { <strong class="fin-mono">{{ p.sugerencia }}</strong> } @else { <span class="fin-mute">Sin sugerencia</span> }
+          </ng-template>
+          <ng-template tablaCelda="confianza" let-p>
+            <span class="ho-conf" [class]="'ho-conf ho-conf--' + tonoConfianza(p.confianza)" [attr.aria-label]="'Confianza ' + pct(p.confianza) + ' %'">
+              <span class="ho-conf__barra"><span [style.width.%]="pct(p.confianza)"></span></span>
+              <span class="fin-cifra">{{ pct(p.confianza) }} %</span>
+            </span>
+          </ng-template>
+          <ng-template tablaAcciones let-p>
+            <div class="ho-acciones">
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono ho-ok" (click)="aprobar(p)" [disabled]="!p.sugerencia || ocupado() === p.id"
+                      [matTooltip]="p.sugerencia ? 'Aprobar: ' + p.source_value + ' → ' + p.sugerencia : 'Sin sugerencia: elija el destino'" aria-label="Aprobar la sugerencia">
+                <mat-icon>check</mat-icon>
+              </button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="otroDestino(p)" matTooltip="Elegir otro destino" aria-label="Elegir otro destino">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="comoPatron(p)" matTooltip="Crear un patrón a partir de este valor"
+                      aria-label="Crear patrón"><mat-icon>pattern</mat-icon></button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono ho-peligro" (click)="descartar(p)" [disabled]="ocupado() === p.id"
+                      matTooltip="Descartar de la cola (si vuelve a llegar, vuelve a la cola)" aria-label="Descartar de la cola"><mat-icon>block</mat-icon></button>
+            </div>
+          </ng-template>
+          <ng-template tablaVacio>
+            <div class="fin-vacio">
+              <mat-icon>task_alt</mat-icon>
+              <h3>La cola está vacía</h3>
+              <p>Todo lo que llegó {{ esTodas() ? '' : 'a esta tabla ' }}se pudo homologar (o se descartó). Cuando llegue un valor desconocido aparecerá aquí con una sugerencia.</p>
+            </div>
+          </ng-template>
+        </app-tabla-estandar>
+      }
+
+      <!-- ══ Probador [HOM-07] ══════════════════════════════════════════════ -->
+      @if (pestana() === 'probador' && tabla(); as t) {
+        <div class="fin-grid ho-probador">
+          <section class="fin-card">
+            <div class="fin-card__cab"><h3><mat-icon>science</mat-icon> Valores a probar</h3></div>
+            <div class="fin-card__cuerpo ho-probador__entrada">
+              <textarea class="fin-textarea fin-mono" rows="10" [value]="pruebaTexto()" (input)="pruebaTexto.set($any($event.target).value)"
+                        (keydown)="teclaProbador($event)" placeholder="Pegue valores, uno por línea (p. ej. una columna de Excel)" aria-label="Valores a probar"></textarea>
+              <div class="ho-probador__pie">
+                <span class="fin-ayuda">Se prueban contra las entradas aprobadas de «{{ t.nombre }}» sin guardar nada.</span>
+                <button type="button" class="fin-btn fin-btn--primario" (click)="probar()" [disabled]="!pruebaTexto().trim() || probando()">
+                  <mat-icon>play_arrow</mat-icon> {{ probando() ? 'Probando…' : 'Probar' }} <kbd class="ho-kbd">Ctrl ↵</kbd>
+                </button>
+              </div>
+            </div>
+          </section>
+          <section class="fin-card">
+            <div class="fin-card__cab">
+              <h3><mat-icon>fact_check</mat-icon> Cómo quedaría</h3>
+              @if (pruebas()?.length) {
+                <div class="ho-resumen">
+                  <span class="fin-chip fin-chip--ok">{{ resumenPruebas().ok }} homologados</span>
+                  <span class="fin-chip" [class.fin-chip--danger]="resumenPruebas().sin > 0">{{ resumenPruebas().sin }} sin homologar</span>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiarPruebas()" matTooltip="Copiar para Excel"
+                          aria-label="Copiar resultados"><mat-icon>content_copy</mat-icon></button>
+                </div>
+              }
+            </div>
+            @if (pruebas(); as ps) {
+              <div class="fin-tabla-envoltura ho-probador__tabla">
+                <table class="fin-tabla">
+                  <thead><tr><th>Valor</th><th>Resultado</th><th>Por qué</th></tr></thead>
+                  <tbody>
+                    @for (p of ps; track $index) {
+                      <tr>
+                        <td class="fin-mono">{{ p.valor }}</td>
+                        <td>
+                          @if (p.destino) { <strong class="fin-mono ho-ok">→ {{ p.destino }}</strong> }
+                          @else {
+                            <span class="fin-chip fin-chip--danger">Sin homologar</span>
+                            <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="abrirForm({ origen: p.valor })">
+                              <mat-icon>add</mat-icon> Crear
+                            </button>
+                          }
+                        </td>
+                        <td class="ho-explica">{{ p.explicacion }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="fin-vacio"><mat-icon>science</mat-icon><p>Pegue valores a la izquierda y pulse «Probar» para ver a qué se homologa cada uno.</p></div>
+            }
+          </section>
+        </div>
+      }
+
+      @if (!sel() && !cargandoTablas()) {
+        <div class="fin-card fin-vacio"><mat-icon>compare_arrows</mat-icon><h3>No hay tablas de homologación</h3></div>
+      }
+    </section>
+  </div>
+</div>
+
+<!-- ══ Homologar un valor de la cola ══════════════════════════════════════ -->
+@if (dialogo(); as p) {
+  <div class="fd-velo" (click)="dialogo.set(null)"></div>
+  <section class="fd" role="dialog" aria-modal="true" aria-labelledby="ho-dlg-titulo">
+    <header class="fd__cab">
+      <h2 id="ho-dlg-titulo"><mat-icon>compare_arrows</mat-icon> Homologar un valor</h2>
+      <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="dialogo.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="fd__cuerpo">
+      <dl class="ho-dl">
+        <div><dt>Valor recibido</dt><dd class="fin-mono"><strong>{{ p.source_value }}</strong></dd></div>
+        <div><dt>Tabla</dt><dd>{{ nombreTabla(p.mapping_table) }}</dd></div>
+        <div><dt>Visto</dt><dd>{{ p.veces }} vez/veces · desde {{ fechaCorta(p.primera_vez) }}</dd></div>
+        @if (p.ejemplo) { <div class="ho-dl__ancho"><dt>Ejemplo</dt><dd>{{ p.ejemplo }}</dd></div> }
+      </dl>
+      @if (p.sugerencia) {
+        <div class="ho-sugerencia">
+          <div class="ho-sugerencia__cab">
+            <span>Sugerencia</span>
+            <strong class="fin-mono">{{ p.sugerencia }}</strong>
+            <span class="ho-conf" [class]="'ho-conf ho-conf--' + tonoConfianza(p.confianza)">
+              <span class="ho-conf__barra"><span [style.width.%]="pct(p.confianza)"></span></span>
+              <span class="fin-cifra">{{ pct(p.confianza) }} %</span>
+            </span>
+          </div>
+          @if (p.explicacion) { <p>{{ p.explicacion }}</p> }
+          <button type="button" class="fin-btn fin-btn--exito" (click)="aprobar(p)" [disabled]="ocupado() === p.id"><mat-icon>check</mat-icon> Aprobar la sugerencia</button>
+        </div>
+      } @else {
+        <div class="fin-aviso fin-aviso--warn"><mat-icon>help</mat-icon><span>{{ p.explicacion || 'Sin sugerencia: indique el destino.' }}</span></div>
+      }
+      <div class="fin-campo">
+        <span>O elegir otro destino</span>
+        @if (esCuentaTabla(p.mapping_table)) {
+          <app-fin-selector-cuenta [codigo]="dDestino()" (codigoChange)="dDestino.set($event)" placeholder="Código o nombre de la cuenta" />
+        } @else {
+          <input class="fin-input fin-mono" [value]="dDestino()" (input)="dDestino.set($any($event.target).value)" (keydown.enter)="dDestino().trim() && aprobar(p, dDestino().trim())"
+                 placeholder="Código de destino" autocomplete="off" />
+        }
+      </div>
+    </div>
+    <footer class="fd__pie">
+      <div class="fd__pie-ayuda ho-dlg-extra">
+        <button type="button" class="fin-btn fin-btn--fantasma" (click)="comoPatron(p)"><mat-icon>pattern</mat-icon> Mejor, un patrón</button>
+        <button type="button" class="fin-btn fin-btn--fantasma ho-peligro" (click)="descartar(p)" [disabled]="ocupado() === p.id"><mat-icon>block</mat-icon> Descartar</button>
+      </div>
+      <button type="button" class="fin-btn" (click)="dialogo.set(null)">Cancelar</button>
+      <button type="button" class="fin-btn fin-btn--primario" [disabled]="!dDestino().trim() || ocupado() === p.id" (click)="aprobar(p, dDestino().trim())">
+        <mat-icon>done</mat-icon> Homologar a {{ dDestino().trim() || '…' }}
+      </button>
+    </footer>
+  </section>
+}

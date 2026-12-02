@@ -1,0 +1,161 @@
+<section class="sim" aria-labelledby="sim-titulo">
+  <h3 id="sim-titulo" class="sim-titulo"><mat-icon aria-hidden="true">science</mat-icon> Probar con un ejemplo</h3>
+  <app-tes-modo-prueba [compacto]="true" detalle="Ejemplo para entender las condiciones: no autoriza ni guarda nada." />
+
+  <form (submit)="simular($event)" novalidate autocomplete="off">
+    <div class="sim-persona">
+      <div class="tsr-campo">
+        <label for="sim-tope">Tope de la persona</label>
+        <div class="sim-con-unidad"><span aria-hidden="true">$</span>
+          <input id="sim-tope" type="text" inputmode="numeric" [value]="topePersona()" (input)="escribir('topePersona', $any($event.target).value)" />
+        </div>
+        <span class="ayuda">El de su condición (casi todos: el general).</span>
+      </div>
+      <div class="tsr-campo">
+        <label for="sim-deuda">Deuda</label>
+        <div class="sim-con-unidad"><span aria-hidden="true">$</span>
+          <input id="sim-deuda" type="text" inputmode="numeric" [value]="deuda()" (input)="escribir('deuda', $any($event.target).value)" />
+        </div>
+        <span class="ayuda">0 si no debe nada.</span>
+      </div>
+      <div class="tsr-campo">
+        <label for="sim-pendientes">Pendientes por ejecutar</label>
+        <div class="sim-con-unidad"><span aria-hidden="true">$</span>
+          <input id="sim-pendientes" type="text" inputmode="numeric" [value]="pendientes()" (input)="escribir('pendientes', $any($event.target).value)" />
+        </div>
+        <span class="ayuda">Bonos autorizados que aún no recibe.</span>
+      </div>
+      <div class="tsr-campo">
+        <label for="sim-meses">Antigüedad</label>
+        <div class="sim-con-unidad">
+          <input id="sim-meses" type="text" inputmode="numeric" [value]="meses()" (input)="escribir('meses', $any($event.target).value)" />
+          <span>meses</span>
+        </div>
+        <span class="ayuda">Meses que lleva en el contrato.</span>
+      </div>
+      <div class="tsr-campo">
+        <label for="sim-cuotas">Cuotas que pide</label>
+        <div class="sim-con-unidad">
+          <input id="sim-cuotas" type="text" inputmode="numeric" [value]="cuotas()" (input)="escribir('cuotas', $any($event.target).value)" />
+          <span>cuotas</span>
+        </div>
+        <span class="ayuda">Opcional: vacío = solo ver cuántas puede.</span>
+      </div>
+    </div>
+
+    <!-- ── Productos del ejemplo ── -->
+    <div class="sim-agregar">
+      <div class="tsr-campo sim-elegir">
+        <label for="sim-producto">Producto del listado</label>
+        <div class="sim-fila">
+          <select id="sim-producto" [value]="elegido()" (change)="elegido.set($any($event.target).value); errorLinea.set(null)">
+            <option value="">{{ ofrecidos().length ? 'Elige un producto…' : 'No hay productos activos con precio' }}</option>
+            @for (p of ofrecidos(); track p.id) {
+              <option [value]="'' + p.id">{{ p.nombre }} · {{ pesos(p.valor_referencia) }}</option>
+            }
+          </select>
+          <label for="sim-cantidad" class="sr-only">Cantidad</label>
+          <input id="sim-cantidad" class="sim-cantidad" type="text" inputmode="numeric" [value]="cantidad()" title="Cantidad"
+                 (input)="cantidad.set($any($event.target).value)" />
+          <button type="button" class="tsr-boton pequeno" id="sim-agregar" (click)="agregarDelListado()" [disabled]="!ofrecidos().length">
+            <mat-icon>add</mat-icon> Agregar
+          </button>
+        </div>
+      </div>
+      <div class="tsr-campo sim-libre">
+        <label for="sim-libre-precio">O un precio libre</label>
+        <div class="sim-fila">
+          <label for="sim-libre-nombre" class="sr-only">Nombre del producto de ejemplo</label>
+          <input id="sim-libre-nombre" type="text" maxlength="80" placeholder="Nombre (opcional)" [value]="nombreLibre()"
+                 (input)="nombreLibre.set($any($event.target).value)" />
+          <input id="sim-libre-precio" class="sim-precio" type="text" inputmode="numeric" placeholder="899.990" [value]="precioLibre()"
+                 (input)="precioLibre.set($any($event.target).value); errorLinea.set(null)" />
+          <button type="button" class="tsr-boton pequeno" id="sim-agregar-libre" (click)="agregarLibre()">
+            <mat-icon>add</mat-icon> Agregar
+          </button>
+        </div>
+      </div>
+    </div>
+    @if (errorLinea(); as e) { <p class="tes-error-campo sim-error-linea" role="alert">{{ e }}</p> }
+
+    @if (lineas().length) {
+      <ul class="sim-lineas" aria-label="Productos del ejemplo">
+        @for (l of lineas(); track l.clave) {
+          <li>
+            <span class="sim-linea-nombre">{{ l.nombre }}@if (l.cantidad > 1) { <span class="tes-tenue"> ×{{ l.cantidad }}</span> }</span>
+            <span class="sim-linea-precio tes-cifra">{{ pesos(l.precio) }} → {{ pesos(redondeado(l.precio)) }}</span>
+            <button type="button" class="tsr-boton pequeno sim-quitar" (click)="quitar(l.clave)" [attr.aria-label]="'Quitar ' + l.nombre" title="Quitar">
+              <mat-icon>close</mat-icon>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+
+    <div class="tes-botonera sim-botonera">
+      <button type="submit" class="tsr-boton principal" id="sim-simular" [disabled]="simulando() || !!lectura().problema" [attr.aria-busy]="simulando()">
+        <mat-icon>play_arrow</mat-icon> {{ simulando() ? 'Simulando…' : 'Ver qué pasa' }}
+      </button>
+      @if (lineas().length) {
+        <button type="button" class="tsr-boton" (click)="limpiar()" [disabled]="simulando()"><mat-icon>delete_sweep</mat-icon> Empezar de nuevo</button>
+      }
+      @if (lectura().problema; as pr) { <span class="tes-tenue sim-falta">{{ pr }}</span> }
+    </div>
+  </form>
+
+  @if (sinServicio()) {
+    <div class="tsr-alerta aviso sim-sin-servicio" role="note" id="sim-sin-servicio">
+      <mat-icon>schedule</mat-icon>
+      <div><span class="titulo">{{ textoNoDisponible }}</span>
+        <span class="detalle">Las condiciones de arriba ya se pueden leer y editar.</span></div>
+    </div>
+  }
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert" id="sim-error"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+  }
+
+  @if (resultado(); as r) {
+    <section class="sim-resultado" [class.permitido]="r.permitido" [class.negado]="!r.permitido" aria-live="polite" id="sim-resultado">
+      <header class="sim-veredicto">
+        <mat-icon aria-hidden="true">{{ r.permitido ? 'check_circle' : 'block' }}</mat-icon>
+        <strong>{{ r.permitido ? 'Se permite' : 'No se permite' }}</strong>
+        <span class="sim-chip" [class.supera]="r.supera_tope">
+          {{ r.supera_tope ? 'Supera el tope' : 'Dentro del tope' }} ({{ pesos(r.tope_referencia) }})
+        </span>
+      </header>
+
+      <dl class="sim-datos">
+        <div><dt>Valor del bono</dt><dd class="tes-cifra">{{ pesos(r.total) }}</dd></div>
+        <div><dt>Cupo</dt><dd class="tes-cifra">{{ pesos(r.cupo) }}</dd></div>
+        <div><dt>Cuotas permitidas</dt><dd>hasta {{ cuotasTexto(r.cuotas_maximas) }}</dd></div>
+        <div><dt>Sin observación</dt><dd>{{ r.cuotas_sin_observacion > 0 ? 'hasta ' + cuotasTexto(r.cuotas_sin_observacion) : 'nunca' }}</dd></div>
+        <div><dt>Observación obligatoria</dt><dd>{{ r.observacion_obligatoria ? 'Sí' : 'No' }}</dd></div>
+      </dl>
+
+      @if (r.lineas.length) {
+        <ul class="sim-lineas sim-lineas--resultado" aria-label="Cómo quedó cada producto">
+          @for (l of r.lineas; track $index) {
+            <li>
+              <span class="sim-linea-nombre">{{ l.nombre }}@if (l.cantidad > 1) { <span class="tes-tenue"> ×{{ l.cantidad }}</span> }</span>
+              <span class="sim-linea-precio tes-cifra">{{ pesos(l.precio) }} → {{ pesos(l.precio_redondeado) }} = {{ pesos(l.valor) }}</span>
+              <span class="sim-chip" [class.supera]="l.supera_tope">{{ l.supera_tope ? 'Supera' : 'Dentro' }}</span>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (!r.permitido && r.motivos.length) {
+        <div class="sim-motivos">
+          <strong>Por qué no:</strong>
+          <ul>@for (m of r.motivos; track $index) { <li>{{ m }}</li> }</ul>
+        </div>
+      }
+      @if (r.explicacion.length) {
+        <div class="sim-explicacion">
+          <strong>Cómo se calculó:</strong>
+          <ul>@for (x of r.explicacion; track $index) { <li>{{ x }}</li> }</ul>
+        </div>
+      }
+    </section>
+  }
+</section>

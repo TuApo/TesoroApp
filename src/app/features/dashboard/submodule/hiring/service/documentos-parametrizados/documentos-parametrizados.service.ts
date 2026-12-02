@@ -312,14 +312,56 @@ export class DocumentosParametrizadosService {
   }
 
   /**
+   * Documentos que la persona ya firmó y se pueden seguir editando (ficha y contrato de foráneos:
+   * primero la firma, después los datos), cada uno con su historial de cambios.
+   */
+  editablesFirmados(cedula: string): Observable<EditableFirmado[]> {
+    return this.http.get<EditableFirmado[]>(`${this.firma}/editables`, { params: { cedula } });
+  }
+
+  /**
+   * Versiones consolidadas de la ficha y el contrato de foráneos (se firman en papel): quién
+   * consolidó cada una, cuándo y qué campos cambiaron frente a la anterior.
+   */
+  historialVersiones(cedula: string): Observable<HistorialDocumento[]> {
+    return this.http.get<HistorialDocumento[]>(`${this.firma}/historial`, { params: { cedula } });
+  }
+
+  /**
+   * Cambia los datos de un documento ya firmado: ms-templates lo regenera, le vuelve a poner la misma
+   * firma del trabajador y lo consolida como versión nueva; queda quién cambió qué. 409
+   * DATOS_SOBRESCRIBEN (con `revision`) si toca datos de la persona y no se confirmó.
+   */
+  editarFirmado(clave: string, cedula: string, centroCostoId: number, valores: Record<string, string>,
+                usuario: UsuarioDocumento | null | undefined,
+                opciones: { motivo?: string | null; guardar?: boolean; confirmarSobrescritura?: boolean }): Observable<EdicionFirmadoResultado> {
+    return this.http.post<EdicionFirmadoResultado>(`${this.firma}/editar`, {
+      cedula, centro_costo_id: centroCostoId, clave, valores, motivo: opciones.motivo?.trim() || null,
+      guardar_datos: !!opciones.guardar, confirmar_sobrescritura: !!opciones.confirmarSobrescritura, ...datosSesion(usuario),
+    });
+  }
+
+  /**
    * Envía al correo del candidato los documentos a firmar, generados con lo diligenciado
    * (`valores` por clave de plantilla, del borrador de cada documento). `documentos` = claves
    * marcadas en el cuadro «Solicitar firma»; sin él, ms-templates envía todos los que requieren firma.
    */
   solicitarFirma(cedula: string, centroCostoId: number, valores: Record<string, Record<string, string>>,
-                 usuario?: UsuarioDocumento | null, documentos?: string[] | null
+                 usuario?: UsuarioDocumento | null, documentos?: string[] | null, confirmarFaltantes = false
   ): Observable<{ id: number; correo: string; documentos: number; expira_en: string }> {
     return this.http.post<{ id: number; correo: string; documentos: number; expira_en: string }>(`${this.firma}/solicitar`,
+      { cedula, centro_costo_id: centroCostoId, valores, ...(documentos ? { documentos } : {}), ...datosSesion(usuario),
+        ...(confirmarFaltantes ? { confirmar_faltantes: true } : {}) });
+  }
+
+  /**
+   * Campos que faltan en cada documento que se va a enviar a firmar (pedido 2026-11-25), con lo
+   * diligenciado; no escribe nada. Solo vienen los documentos a los que les falta algo.
+   */
+  faltantesFirma(cedula: string, centroCostoId: number, valores: Record<string, Record<string, string>>,
+                 usuario?: UsuarioDocumento | null, documentos?: string[] | null
+  ): Observable<{ documentos: { clave: string; nombre: string; faltan: string[] }[] }> {
+    return this.http.post<{ documentos: { clave: string; nombre: string; faltan: string[] }[] }>(`${this.firma}/faltantes`,
       { cedula, centro_costo_id: centroCostoId, valores, ...(documentos ? { documentos } : {}), ...datosSesion(usuario) });
   }
 
@@ -329,9 +371,10 @@ export class DocumentosParametrizadosService {
    * igual que por correo. `valores` = lo diligenciado en la vista de ese documento.
    */
   firmarPresencial(cedula: string, centroCostoId: number, clave: string, valores: Record<string, string>,
-                   usuario?: UsuarioDocumento | null): Observable<FirmaPresencial> {
+                   usuario?: UsuarioDocumento | null, confirmarFaltantes = false): Observable<FirmaPresencial> {
     return this.http.post<FirmaPresencial>(`${this.firma}/presencial`,
-      { cedula, centro_costo_id: centroCostoId, clave, valores, ...datosSesion(usuario) });
+      { cedula, centro_costo_id: centroCostoId, clave, valores, ...datosSesion(usuario),
+        ...(confirmarFaltantes ? { confirmar_faltantes: true } : {}) });
   }
 }
 
@@ -366,6 +409,32 @@ export interface EstadoFirma {
    * presencial (409). Opcional: un ms-templates anterior no lo manda.
    */
   diligenciar_antes?: DocumentoAFirmar[];
+  /**
+   * Cómo va la firma del contrato EN CURSO por las dos vías, correo y oficina (23-nov-2026). `ultima`
+   * solo mira el correo: una persona que firmó en la oficina seguía saliendo «sin firmar». Opcional:
+   * un ms-templates anterior no lo manda; null si no hay documentos que firmar.
+   */
+  firmas_contrato?: FirmasContrato | null;
+}
+
+/** Un documento que se debe firmar y, si ya se firmó para el contrato en curso, por dónde y cuándo. */
+export interface FirmaDocumentoContrato {
+  codigo: string;
+  nombre: string;
+  clave: string;
+  firmado: boolean;
+  canal: 'CORREO' | 'PRESENCIAL' | null;
+  firmada_en: string | null;
+}
+
+export interface FirmasContrato {
+  requeridos: number;
+  /** Cuántos de los requeridos ya tienen firma para este contrato (correo u oficina). */
+  firmados: number;
+  completa: boolean;
+  /** La más reciente de esas firmas (dd/MM/yyyy HH:mm:ss, hora de Colombia). */
+  ultima_firma_en: string | null;
+  documentos: FirmaDocumentoContrato[];
 }
 
 /**
@@ -378,6 +447,50 @@ export interface UsuarioDocumento {
   documento?: string | null;
   sede?: string | null;
 }
+
+/** Un campo cambiado después de la firma. */
+export interface CambioFirmado { campo: string; antes: string; despues: string; }
+
+/** Una edición tras la firma: la versión 1 es la firmada; la edición n deja la versión n + 1. */
+export interface EdicionFirmado {
+  numero: number;
+  version: number;
+  fecha: string;
+  usuario: string | null;
+  usuario_nombre: string | null;
+  motivo: string | null;
+  cambios: CambioFirmado[];
+  document_id: number | null;
+}
+
+/** Documento ya firmado que se puede editar (ms-templates `FirmaEdicionService`). */
+export interface EditableFirmado {
+  clave: string;
+  codigo: string;
+  nombre: string;
+  firmada_en: string;
+  canal: string;
+  /** Versión vigente: 1 = la firmada, sin ediciones. */
+  version: number;
+  ediciones: EdicionFirmado[];
+}
+
+/** Una versión consolidada (la 1 no tiene cambios: no hay con qué compararla). */
+export interface VersionDocumento {
+  version: number;
+  fecha: string;
+  usuario: string | null;
+  usuario_nombre: string | null;
+  usuario_documento: string | null;
+  proceso_id: number | null;
+  document_id: number | null;
+  cambios: CambioFirmado[];
+}
+
+/** Historial de versiones de un documento (ms-templates `FirmaEdicionService#historial`). */
+export interface HistorialDocumento { clave: string; codigo: string; nombre: string; versiones: VersionDocumento[]; }
+
+export interface EdicionFirmadoResultado { numero: number; version: number; document_id: number | null; cambios: CambioFirmado[]; }
 
 function datosSesion(u?: UsuarioDocumento | null): Record<string, string | null> {
   return {

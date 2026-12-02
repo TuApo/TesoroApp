@@ -1,0 +1,162 @@
+<div class="tn-pagina">
+  <header class="tn-encabezado">
+    <div>
+      <h1 class="tn-titulo"><mat-icon>dns</mat-icon> Servidor de la oficina</h1>
+      <p class="tn-subtitulo">Un computador de la oficina que mantiene turnos, televisores y kioscos funcionando cuando se cae internet. Al volver, sube todo a la nube.</p>
+    </div>
+    <div class="tn-acciones">
+      <app-selector-oficina />
+      <button type="button" class="tn-boton" data-prueba="actualizar" (click)="actualizar()"><mat-icon>refresh</mat-icon> Actualizar</button>
+    </div>
+  </header>
+
+  @if (nubeNoDisponible() && !panel()) {
+    <div class="tn-tarjeta tn-vacio" data-prueba="nodo-no-disponible"><mat-icon>hourglass_empty</mat-icon><strong>Aún no disponible</strong><span>El servidor de la oficina todavía no está activo en la plataforma.</span></div>
+  } @else {
+    @if (errorNube()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorNube() }}</div> }
+    @if (errorPanel()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorPanel() }}</div> }
+    @if (panelNoDisponible()) { <div class="tn-aviso"><mat-icon>hourglass_empty</mat-icon> El panel local del servidor aún no está disponible.</div> }
+    @if (avisoRevocar()) { <div class="tn-aviso tn-aviso--ok"><mat-icon>check_circle</mat-icon> {{ avisoRevocar() }}</div> }
+
+    @if (hayNodo()) {
+      @if (!nodoLocal()) {
+        <div class="tn-aviso" data-prueba="solo-nube"><mat-icon>info</mat-icon> Disco, PIN, equipos y audio solo se ven desde un computador de la oficina conectado al servidor.</div>
+      }
+      <div class="tn-rejilla">
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Modo actual</span><span class="valor valor--texto" data-prueba="modo">{{ modo() || 'Sin dato' }}</span><span class="ayuda">{{ nombreModo() }}</span></div>
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Última conexión</span><span class="valor valor--texto">{{ hace(ultimaConexion()) }}</span>@if (ultimaConexion()) { <span class="ayuda">{{ ultimaConexion() | date:'dd/MM/yyyy HH:mm' }}</span> }</div>
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Pendientes de subir</span><span class="valor">{{ pendientes() ?? '—' }}</span></div>
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Conflictos</span><span class="valor" [class.valor--alerta]="conflictos()">{{ conflictos() ?? '—' }}</span><span class="ayuda">Nada se descarta: quedan para revisar.</span></div>
+        @if (panel(); as p) {
+          <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Disco</span><span class="valor valor--texto" data-prueba="disco">{{ disco() }}</span></div>
+          <div class="tn-tarjeta tn-kpi"><span class="etiqueta">Audio faltante</span><span class="valor" [class.valor--alerta]="p.audio_faltante">{{ p.audio_faltante }}</span><span class="ayuda">Frases de voz que aún no están en el servidor.</span></div>
+        }
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">IP</span><span class="valor valor--texto tn-codigo">{{ ip() || 'Sin dato' }}</span></div>
+        <div class="tn-tarjeta tn-kpi"><span class="etiqueta">URL que se escribe en la TV</span><span class="valor valor--texto tn-codigo" data-prueba="url-tv">{{ urlTv() || 'Sin dato' }}</span></div>
+      </div>
+
+      @if (panel(); as p) {
+        <div class="tn-rejilla">
+          <section class="tn-tarjeta">
+            <h3><mat-icon>password</mat-icon> PIN de emparejamiento</h3>
+            <p class="nota">Se escribe en cada computador de la oficina para conectarlo a este servidor.</p>
+            <span class="pin tn-codigo" data-prueba="pin">{{ p.pin_emparejamiento || 'Sin PIN activo' }}</span>
+          </section>
+          <section class="tn-tarjeta">
+            <h3><mat-icon>devices</mat-icon> Equipos emparejados</h3>
+            @for (q of p.equipos; track q.id) {
+              <div class="fila"><span>{{ q.nombre }}</span><span class="nota">{{ hace(q.ultimo_uso) }}</span></div>
+            } @empty { <p class="nota">Ningún equipo emparejado.</p> }
+          </section>
+        </div>
+      }
+
+      <!-- Preparar sin internet: solo desde la LAN -->
+      @if (nodoLocal()) {
+        <section class="tn-tarjeta">
+          <h3><mat-icon>cloud_download</mat-icon> Preparar sin internet</h3>
+          <p class="nota">Descarga al servidor la publicidad, las listas y los catálogos de esta oficina. Hágalo antes de quedarse sin internet.</p>
+          @if (preparacionNoDisponible()) {
+            <div class="tn-aviso"><mat-icon>hourglass_empty</mat-icon> Aún no disponible.</div>
+          } @else {
+            @if (excedeLimite()) {
+              <div class="tn-aviso tn-aviso--error" data-prueba="excede-limite"><mat-icon>warning</mat-icon> Lo asignado excede el límite de disco: lo que no quepa no se descarga y no se verá sin internet.</div>
+            }
+            @if (errorPreparacion()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorPreparacion() }}</div> }
+            @if (preparacion(); as pr) {
+              @if (pr.total) {
+                <progress class="progreso" [value]="porcentaje()" max="100" [attr.aria-label]="'Preparación ' + porcentaje() + '%'"></progress>
+                <p class="nota" data-prueba="progreso">{{ pr.listos }} de {{ pr.total }} listos ({{ porcentaje() }} %)</p>
+              }
+              @if (pr.faltantes?.length) {
+                <p class="nota">Faltan {{ pr.faltantes.length }}: {{ pr.faltantes.join(', ') }}</p>
+              }
+            }
+            <div class="tn-acciones">
+              <button type="button" class="tn-boton tn-boton--primario" data-prueba="preparar" [disabled]="preparando()" (click)="preparar()"><mat-icon>cloud_download</mat-icon> {{ preparando() ? 'Preparando…' : 'Preparar sin internet' }}</button>
+            </div>
+          }
+        </section>
+      }
+    } @else if (!errorNube()) {
+      <div class="tn-tarjeta tn-vacio" data-prueba="sin-nodo"><mat-icon>dns</mat-icon><strong>Esta oficina no tiene servidor</strong><span>Funciona con la nube, como siempre. Si quiere seguir atendiendo cuando se caiga internet, registre un computador de la oficina con el código de abajo.</span></div>
+    }
+
+    @if (ctx.esAdmin()) {
+      <section class="tn-tarjeta" data-prueba="conflictos">
+        <h3><mat-icon>report_problem</mat-icon> Conflictos por revisar</h3>
+        @if (errorConflictos()) { <div class="tn-aviso tn-aviso--error espacio"><mat-icon>error</mat-icon> {{ errorConflictos() }}</div> }
+        @if (conflictosNoDisponible()) {
+          <div class="tn-aviso" data-prueba="conflictos-no-disponible"><mat-icon>hourglass_empty</mat-icon> Aún no disponible.</div>
+        } @else {
+          @for (c of conflictosLista(); track c.op_id) {
+            <div class="conflicto" [attr.data-conflicto]="c.op_id">
+              <div class="conflicto__datos">
+                <strong>{{ c.tipo }}</strong>
+                @if (c.mensaje) { <span>{{ c.mensaje }}</span> }
+                <span class="nota">{{ c.codigo || 'Sin código' }} · {{ (c.capturado_en || c.creado_en) | date:'dd/MM/yyyy HH:mm' }}</span>
+              </div>
+              <input class="campo-corto conflicto__nota" placeholder="Nota de la resolución" [attr.aria-label]="'Nota para ' + c.tipo" [value]="notas()[c.op_id] || ''" (input)="escribirNota(c.op_id, $event)">
+              <button type="button" class="tn-boton" [disabled]="resolviendo() === c.op_id || !(notas()[c.op_id] || '').trim()" (click)="resolverConflicto(c)"><mat-icon>task_alt</mat-icon> Resolver</button>
+            </div>
+          } @empty { @if (!errorConflictos()) { <p class="nota">No hay conflictos por revisar.</p> } }
+        }
+      </section>
+
+      <div class="tn-rejilla">
+        <section class="tn-tarjeta">
+          <h3><mat-icon>power_settings_new</mat-icon> Servidor en esta oficina</h3>
+          <p class="nota">Si está apagado, la oficina trabaja solo con la nube.</p>
+          @if (errorHabilitar()) { <div class="tn-aviso tn-aviso--error espacio"><mat-icon>error</mat-icon> {{ errorHabilitar() }}</div> }
+          <label class="tn-check"><input type="checkbox" data-prueba="habilitar" [checked]="!!nube()?.habilitado" [disabled]="habilitando() || !nube()" (change)="alternarHabilitado($event)"> Servidor habilitado</label>
+        </section>
+        <section class="tn-tarjeta">
+          <h3><mat-icon>vpn_key</mat-icon> Código de registro</h3>
+          <p class="nota">Se escribe una sola vez en el computador que hará de servidor.</p>
+          @if (codigoRegistro(); as c) {
+            <p class="pin tn-codigo" data-prueba="codigo-registro">{{ c.codigo }}</p>
+            <p class="nota">Vence: {{ c.vence_en | date:'dd/MM/yyyy HH:mm' }}</p>
+          }
+          @if (errorCodigo()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorCodigo() }}</div> }
+          <button type="button" class="tn-boton" data-prueba="generar-codigo" [disabled]="generandoCodigo() || !ctx.oficinaId()" (click)="generarCodigo()"><mat-icon>vpn_key</mat-icon> Generar código</button>
+        </section>
+        @if (nodo(); as n) {
+          <section class="tn-tarjeta">
+            <h3><mat-icon>block</mat-icon> Revocar servidor</h3>
+            <p class="nota">«{{ n.nombre }}» dejará de sincronizar. Use esto si el computador se perdió o se reemplazó.</p>
+            @if (errorRevocar()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorRevocar() }}</div> }
+            <button type="button" class="tn-boton tn-boton--peligro" data-prueba="revocar" [disabled]="revocando()" (click)="revocar()"><mat-icon>block</mat-icon> Revocar</button>
+          </section>
+        }
+      </div>
+    }
+  }
+
+  <!-- Solo en la app de escritorio -->
+  @if (puente) {
+    <section class="tn-tarjeta" data-prueba="este-equipo">
+      <h3><mat-icon>computer</mat-icon> Este equipo</h3>
+      @if (avisoEquipo()) { <div class="tn-aviso tn-aviso--ok espacio"><mat-icon>check_circle</mat-icon> {{ avisoEquipo() }}</div> }
+      @if (errorEquipo()) { <div class="tn-aviso tn-aviso--error espacio"><mat-icon>error</mat-icon> {{ errorEquipo() }}</div> }
+      <label class="tn-check espacio">
+        <input type="checkbox" data-prueba="es-servidor" [checked]="!!base.electron()?.es_servidor" [disabled]="ocupadoEquipo()" (change)="alternarServidor($event)">
+        Este equipo es el servidor de la oficina
+        @if (base.electron()?.es_servidor) { <span class="tn-chip" [ngClass]="base.electron()?.servidor_activo ? 'tn-chip--ok' : 'tn-chip--warn'">{{ base.electron()?.servidor_activo ? 'Activo' : 'Detenido' }}</span> }
+      </label>
+      <div class="tn-acciones espacio">
+        <button type="button" class="tn-boton" [disabled]="ocupadoEquipo()" (click)="modoPantalla()"><mat-icon>tv</mat-icon> Modo pantalla</button>
+        <input class="campo-corto" name="codigoKiosco" placeholder="Código del kiosco (opcional)" aria-label="Código del kiosco" [(ngModel)]="codigoKiosco">
+        <button type="button" class="tn-boton" [disabled]="ocupadoEquipo()" (click)="modoKiosco()"><mat-icon>touch_app</mat-icon> Modo kiosco</button>
+      </div>
+      <h3><mat-icon>lan</mat-icon> Conectar este equipo al servidor</h3>
+      <form class="tn-form" (ngSubmit)="conectar()">
+        <label class="tn-campo"><span>IP del servidor</span><input name="ip" data-prueba="ip" placeholder="192.168.1.20" [(ngModel)]="conexion.ip"></label>
+        <label class="tn-campo"><span>PIN</span><input name="pin" data-prueba="pin-campo" inputmode="numeric" maxlength="6" autocomplete="off" [(ngModel)]="conexion.pin"></label>
+        <label class="tn-campo"><span>Nombre de este equipo</span><input name="nombre" [(ngModel)]="conexion.nombre"></label>
+        <div class="tn-campo tn-campo--ancho"><div class="tn-acciones"><button type="submit" class="tn-boton tn-boton--primario" data-prueba="conectar" [disabled]="ocupadoEquipo() || !conexion.ip || !conexion.pin"><mat-icon>link</mat-icon> Conectar</button></div></div>
+      </form>
+    </section>
+  }
+
+  <div class="tn-aviso"><mat-icon>lightbulb</mat-icon><span>Para instalar el servidor: reserve la IP de este computador en el router, para que la URL de los televisores no cambie, y ejecute una vez <code>instalar-nodo.ps1</code> como administrador.</span></div>
+</div>

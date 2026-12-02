@@ -1,0 +1,388 @@
+/*
+ * Estilos comunes de las pantallas nuevas de Autorizaciones (bono de mercado, ejecución, calamidad,
+ * giros, préstamo programado). Van DESPUÉS de `treasury/styles/tesoreria-comun.css` en `styleUrls`.
+ *
+ * Los fondos suaves de tesorería-común son colores claros fijos; aquí se apuntan a los tokens del
+ * tema para que avisos, chips y alertas se lean igual en claro y en oscuro.
+ */
+
+:host {
+  display: block;
+  --tsr-verde-suave: var(--ok-bg);
+  --tsr-ambar-suave: var(--warn-bg);
+  --tsr-rojo-suave: var(--danger-bg);
+  --tsr-azul-suave: var(--info-bg);
+  --tsr-gris-suave: var(--surface-2);
+}
+
+.autz-ayuda {
+  margin: 8px 2px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* ── Dos columnas: lo que se decide (formulario) junto a lo que se mira (panel) ── */
+
+.autz-rejilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.autz-rejilla > * { min-width: 0; }
+
+@media (max-width: 960px) {
+  .autz-rejilla { grid-template-columns: minmax(0, 1fr); }
+  /* En una sola columna el cupo y la alerta de «hoy ya tiene movimientos» van ANTES del formulario:
+     la cajera los ve antes de llegar al botón de autorizar (caso de la señora Lola). */
+  .autz-rejilla > app-autz-panel-persona { order: -1; }
+}
+
+/* ── Formulario del mostrador: campos grandes, pensados para teclado ── */
+
+.autz-formulario h2 { margin-bottom: 4px; }
+
+.autz-formulario .autz-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.autz-campo-grande input {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 10px 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.autz-con-prefijo {
+  display: flex;
+  align-items: stretch;
+}
+
+.autz-con-prefijo .prefijo {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--tsr-borde);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+}
+
+.autz-con-prefijo input { border-radius: 0 6px 6px 0; min-width: 0; flex: 1; }
+
+.tsr-campo textarea { resize: vertical; min-height: 64px; width: 100%; box-sizing: border-box; }
+.tsr-campo select, .tsr-campo input { width: 100%; box-sizing: border-box; min-height: 42px; }
+
+.tsr-campo .error-campo {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-fg);
+  line-height: 1.4;
+}
+
+.tsr-campo.con-error input,
+.tsr-campo.con-error textarea,
+.tsr-campo.con-error select { border-color: var(--danger-fg); }
+
+.tsr-campo .obligatorio { color: var(--danger-fg); }
+
+/* Atajos (montos, cuotas): botones que se alcanzan con Tab y se pulsan con el dedo. */
+.autz-atajos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.autz-atajo {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 12px;
+  min-height: 36px !important;
+  border-radius: 999px;
+  border: 1px solid var(--tsr-borde);
+  background: var(--surface);
+  color: var(--tsr-texto);
+  cursor: pointer;
+}
+
+.autz-atajo:hover:not(:disabled) { background: var(--surface-2); }
+.autz-atajo:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+.autz-atajo:disabled { opacity: .45; cursor: not-allowed; }
+
+.autz-atajo.activo {
+  background: var(--tsr-verde);
+  border-color: var(--tsr-verde);
+  color: #fff;
+}
+
+/* Cuotas: radios nativos (flechas y Tab funcionan solos) vestidos de botones grandes.
+   Los selectores van con `.autz-cuotas` delante: la regla común `.tsr-campo label` (gris, 12,5 px) es más
+   específica que `.autz-cuota` sola tras el encapsulado y dejaba el número elegido casi invisible. */
+.autz-cuotas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.autz-cuotas .autz-cuota {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--tsr-borde);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--tsr-texto);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.autz-cuotas .autz-cuota input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.autz-cuotas .autz-cuota:hover { background: var(--surface-2); }
+
+.autz-cuotas .autz-cuota.activa {
+  background: var(--tsr-verde);
+  border-color: var(--tsr-verde);
+  color: #fff;
+}
+
+.autz-cuotas .autz-cuota:focus-within {
+  outline: 2px solid var(--tsr-verde);
+  outline-offset: 2px;
+}
+
+.autz-pie-formulario {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 6px;
+}
+
+/* Botonera dentro de un aviso: va a la izquierda, debajo del texto. */
+.autz-pie-formulario.izquierda { justify-content: flex-start; margin-top: 8px; }
+
+.autz-pie-formulario .nota {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.tsr-boton.grande {
+  font-size: 15px;
+  padding: 11px 20px;
+}
+
+/* Las alertas llevan icono: que no se encoja ni empuje el texto. */
+.tsr-alerta mat-icon { flex: none; font-size: 20px; width: 20px; height: 20px; margin-top: 1px; }
+.tsr-alerta > div { min-width: 0; }
+.tsr-alerta ul { margin: 6px 0 0; padding-left: 18px; }
+.tsr-alerta li { margin-bottom: 4px; }
+.tsr-alerta.critica mat-icon { color: var(--danger-fg); }
+.tsr-alerta.aviso mat-icon { color: var(--warn-fg); }
+.tsr-alerta.info mat-icon { color: var(--info-fg); }
+.tsr-alerta.ok { background: var(--ok-bg); border-color: var(--ok-fg); }
+.tsr-alerta.ok .titulo, .tsr-alerta.ok mat-icon { color: var(--ok-fg); }
+
+/* ── Resultado de una operación (autorizado, ejecutado, girado…) ── */
+
+.autz-resultado {
+  border: 1px solid var(--ok-border, var(--tsr-borde));
+  background: var(--ok-bg);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 14px;
+}
+
+.autz-resultado .rotulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ok-fg);
+  margin: 0 0 6px;
+}
+
+.autz-resultado .codigo {
+  font-family: var(--font-mono, monospace);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+  color: var(--tsr-texto);
+  margin: 0 0 8px;
+}
+
+.autz-resultado .detalle {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--tsr-texto);
+}
+
+.autz-opcion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.autz-opcion input { width: 18px; height: 18px; min-height: 0; }
+
+/* ── Pestañas simples (calamidad, programado) ── */
+
+.autz-pestanas {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--tsr-borde);
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+/* En el teléfono las pestañas bajan de renglón: con scroll lateral la última («Aprobación de giros»)
+   quedaba fuera de la vista y nadie sabía que existía. */
+@media (max-width: 600px) {
+  .autz-pestanas { flex-wrap: wrap; overflow-x: visible; gap: 0 2px; }
+  .autz-pestanas .autz-pestana { padding: 8px 10px; }
+}
+
+.autz-pestana {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.autz-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.autz-pestana:hover { color: var(--tsr-texto); }
+.autz-pestana:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: -2px; }
+
+.autz-pestana.activa {
+  color: var(--tsr-verde);
+  color: light-dark(var(--tsr-verde), #99f5e2);
+  border-bottom-color: currentColor;
+}
+
+/* ── Filtros encima de una tabla ── */
+
+.autz-filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 0 12px;
+  align-items: end;
+}
+
+.autz-filtros .acciones {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.autz-total {
+  font-size: 13.5px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.autz-total strong { color: var(--tsr-texto); font-variant-numeric: tabular-nums; }
+
+.autz-mono { font-family: var(--font-mono, monospace); font-size: 12.5px; }
+
+/* «Validar comprobante»: enlace con aspecto de botón (sin subrayado), que no se parte en dos renglones. */
+.autz-validar { text-decoration: none; white-space: nowrap; flex: none; }
+.autz-validar:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+
+@media (max-width: 700px) {
+  .autz-pie-formulario { justify-content: stretch; }
+  .autz-pie-formulario .tsr-boton { flex: 1 1 100%; justify-content: center; }
+  .autz-resultado .codigo { font-size: 21px; }
+}
+
+/* Los campos de un formulario van dentro de un fieldset: con `disabled` se apagan todos a la vez
+   mientras hay un envío en vuelo o sin resolver (nadie cambia un dato a mitad de camino). */
+.autz-campos {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.autz-campos:disabled { opacity: .7; }
+
+/* Nota bajo un monto cuando se escribieron centavos: se ve que no cuentan. */
+.tsr-campo .centavos { font-size: 12.5px; font-weight: 600; color: var(--warn-fg); }
+
+/* ── T10 · Libranza firmada en modo prueba (ronda 2, 24-nov): bloque plegado, opcional ── */
+.autz-firma-prueba {
+  margin: 12px 0; padding: 8px 12px; border: 1px dashed var(--violet-border, #DDD6FE); border-radius: 10px;
+  background: var(--surface, #fff);
+}
+.autz-firma-prueba > summary {
+  cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; font-size: 0.9rem;
+  list-style: none; min-height: 32px;
+}
+.autz-firma-prueba > summary::-webkit-details-marker { display: none; }
+.autz-firma-prueba[open] > summary { margin-bottom: 8px; }
+.autz-firma-etiqueta {
+  font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em;
+  color: var(--violet-fg, #6D28D9); background: var(--violet-bg, #EDE9FE); border-radius: 999px; padding: 1px 8px;
+}
+.autz-firma-nota { margin: 0 0 8px; font-size: 0.85rem; color: var(--text-2, inherit); }
+
+/* ── T-A3 (reunión 24-nov): el producto especial elegido, con su foto (bono, resultado) ── */
+.autz-producto-elegido {
+  display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px;
+  border-radius: 12px; border: 2px solid var(--info-border); background: var(--info-bg);
+}
+.autz-producto-foto {
+  width: 72px; height: 72px; flex: none; border-radius: 10px; overflow: hidden;
+  display: inline-flex; align-items: center; justify-content: center; background: #fff; border: 1px solid var(--border);
+}
+.autz-producto-foto img { width: 100%; height: 100%; object-fit: contain; }
+.autz-producto-foto mat-icon { color: #94a3b8; font-size: 32px; width: 32px; height: 32px; }
+.autz-producto-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-2); font-size: 13.5px; }
+.autz-producto-texto strong { color: var(--text); font-size: 15px; line-height: 1.3; }
+.autz-producto-rotulo { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--info-fg); }
+.tsr-boton.solo-icono { padding-left: 8px; padding-right: 8px; }

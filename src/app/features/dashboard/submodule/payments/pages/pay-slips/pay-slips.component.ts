@@ -87,6 +87,8 @@ export class PaySlipsComponent implements OnInit {
     if (this.user) {
       this.correo = this.user.correo_electronico;
     }
+    // El botón «Más acciones» depende del correo y llega después del primer pintado (OnPush).
+    this.cdr.markForCheck();
   }
 
   // isValidLink se usa en el HTML ahora
@@ -223,14 +225,7 @@ export class PaySlipsComponent implements OnInit {
           .sort((a: any, b: any) => (b?.id ?? 0) - (a?.id ?? 0));
 
         // Mapear datos para las columnas type_
-        this.dataList = desprendibles.map((item: any) => ({
-          ...item,
-          type_desprendibles: item.desprendibles,
-          type_certificaciones: item.certificaciones,
-          type_cartas_retiro: item.cartas_retiro,
-          type_carta_cesantias: item.carta_cesantias,
-          type_entrevista_retiro: item.entrevista_retiro
-        }));
+        this.dataList = desprendibles.map(filaDeTabla);
         // Enriquecer con los documentos ya migrados a gestión documental. Va
         // aparte y sin bloquear: si falla, la tabla queda con los enlaces de
         // Drive, igual que antes.
@@ -564,4 +559,25 @@ export class PaySlipsComponent implements OnInit {
     reader.readAsArrayBuffer(file);
   }
 
+}
+
+/**
+ * Una fila de `GET /Desprendibles/traerDesprendibles/{cédula}` lista para la tabla.
+ *
+ * ms-payroll responde las columnas compuestas en camelCase (`cartasRetiro`, `cartaCesantias`,
+ * `entrevistaRetiro`, `confirmacionEnvio`) y la tabla las leía en snake_case: salían siempre «-»
+ * (9.847 cartas de cesantías y 76.411 entrevistas de retiro ocultas; VERIFICACION-DESPRENDIBLES.md,
+ * 12-nov). Se leen las dos formas. Los enlaces se abren igual que antes (lógica de Drive sin cambios).
+ */
+export function filaDeTabla(item: any): any {
+  const de = (snake: string, camel: string) => item?.[snake] ?? item?.[camel];
+  return {
+    ...item,
+    confirmacion_envio: de('confirmacion_envio', 'confirmacionEnvio'),
+    type_desprendibles: item?.desprendibles,
+    type_certificaciones: item?.certificaciones,
+    type_cartas_retiro: de('cartas_retiro', 'cartasRetiro'),
+    type_carta_cesantias: de('carta_cesantias', 'cartaCesantias'),
+    type_entrevista_retiro: de('entrevista_retiro', 'entrevistaRetiro'),
+  };
 }

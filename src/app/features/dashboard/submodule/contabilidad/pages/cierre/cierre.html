@@ -1,0 +1,151 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>task_alt</mat-icon> Contabilidad · Cierre del mes</div>
+      <h1>{{ vista() === 'anual' ? 'Cierre anual' : 'Cierre del mes' }}</h1>
+      @if (vista() === 'anual') {
+        <p>El traslado de resultados del año en período 13, al 31 de diciembre: primero la previa, después el comprobante. Funciona cuando la empresa publicó su política de cierre.</p>
+      } @else {
+        <p>Lo que falta para cerrar cada módulo del mes, en orden: resuelva lo que bloquea, revise lo pendiente y cierre. Cerrar contabilidad general cierra todo el mes.</p>
+      }
+    </div>
+    <div class="fin-encabezado__acciones ci-acciones">
+      @if (vista() === 'anual') {
+        <div class="ci-mes" role="group" aria-label="Año">
+          <select class="ci-mes__sel ci-mes__anio" (change)="elegirMes(+$any($event.target).value, periodo())" aria-label="Año">
+            @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select>
+        </div>
+      } @else {
+        <div class="ci-mes" role="group" aria-label="Mes">
+          <button type="button" class="ci-mes__flecha" (click)="elegirMes(anio(), periodo() - 1)" aria-label="Mes anterior"><mat-icon>chevron_left</mat-icon></button>
+          <select class="ci-mes__sel" (change)="elegirMes(anio(), +$any($event.target).value)" aria-label="Mes">
+            @for (m of meses; track $index) { <option [value]="$index + 1" [selected]="$index + 1 === periodo()">{{ m }}</option> }
+          </select>
+          <select class="ci-mes__sel ci-mes__anio" (change)="elegirMes(+$any($event.target).value, periodo())" aria-label="Año">
+            @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+          </select>
+          <button type="button" class="ci-mes__flecha" (click)="elegirMes(anio(), periodo() + 1)" aria-label="Mes siguiente"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+        <button type="button" class="fin-btn" (click)="cargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Actualizar</button>
+      }
+    </div>
+  </div>
+
+  <div class="es-pestanas" role="tablist" aria-label="Tipo de cierre">
+    <button type="button" role="tab" [class.activa]="vista() === 'mes'" [attr.aria-selected]="vista() === 'mes'" (click)="cambiarVista('mes')">Cierre del mes</button>
+    <button type="button" role="tab" [class.activa]="vista() === 'anual'" [attr.aria-selected]="vista() === 'anual'" (click)="cambiarVista('anual')">Cierre anual (período 13)</button>
+  </div>
+
+  @if (vista() === 'anual') {
+    <app-fin-cierre-anual [anio]="anio()" />
+  } @else {
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="ci-flex">No se pudo revisar el cierre: {{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  @if (cargando() && !datos()) {
+    <div class="fin-card ci-resumen"><div class="fin-esqueleto" style="height:120px;width:120px;border-radius:50%"></div><div class="ci-flex"><div class="fin-esqueleto" style="height:22px;width:50%"></div><div class="fin-esqueleto" style="height:16px;width:70%;margin-top:10px"></div></div></div>
+    <div class="ci-tarjetas">@for (i of [1, 2, 3, 4, 5, 6, 7]; track i) { <div class="fin-card ci-tarjeta"><div class="fin-esqueleto" style="height:100px"></div></div> }</div>
+  }
+
+  @if (datos(); as d) {
+    @let c = conteo();
+    <!-- ── Avance ───────────────────────────────────────────────────── -->
+    <section class="fin-card ci-resumen" [class.ci-atenuado]="cargando()" aria-label="Avance del cierre">
+      <div class="ci-anillo" [class.ci-anillo--listo]="d.listo_para_cerrar" role="img" [attr.aria-label]="'Avance del cierre ' + d.avance_pct + ' %'">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ci-anillo__pista" cx="60" cy="60" r="52" />
+          <circle class="ci-anillo__valor" cx="60" cy="60" r="52" [attr.stroke-dasharray]="anillo().lleno + ' ' + anillo().c" transform="rotate(-90 60 60)" />
+        </svg>
+        <span class="ci-anillo__pct">{{ d.avance_pct }}<small>%</small></span>
+      </div>
+      <div class="ci-resumen__txt">
+        <h2>{{ etiquetaMes() }} <span class="fin-mute">· {{ fecha(d.desde) }} a {{ fecha(d.hasta) }}</span></h2>
+        @if (mesCerrado()) {
+          <span class="fin-chip fin-chip--ok ci-estado-mes"><mat-icon>lock</mat-icon> Mes cerrado</span>
+        } @else if (d.listo_para_cerrar) {
+          <span class="fin-chip fin-chip--ok ci-estado-mes"><mat-icon>task_alt</mat-icon> Listo para cerrar</span>
+        } @else {
+          <span class="fin-chip fin-chip--danger ci-estado-mes"><mat-icon>block</mat-icon> {{ d.bloqueos }} {{ d.bloqueos === 1 ? 'bloqueo' : 'bloqueos' }}</span>
+        }
+        <div class="ci-conteo">
+          <span class="ci-c ci-c--mal"><mat-icon>block</mat-icon> {{ c.BLOQUEA }} bloquean</span>
+          <span class="ci-c ci-c--warn"><mat-icon>warning</mat-icon> {{ c.PENDIENTE }} pendientes</span>
+          <span class="ci-c ci-c--ok"><mat-icon>check_circle</mat-icon> {{ c.OK }} listas</span>
+          <span class="ci-c ci-c--info"><mat-icon>info</mat-icon> {{ c.INFO }} informativas</span>
+        </div>
+        <p class="fin-mute ci-nota">Se actualiza al volver a esta pestaña después de resolver algo en otra pantalla.</p>
+      </div>
+    </section>
+
+    <!-- ── Sub-períodos ─────────────────────────────────────────────── -->
+    <section class="ci-tarjetas" [class.ci-atenuado]="cargando()" aria-label="Estado por módulo">
+      @for (t of tarjetas(); track t.codigo) {
+        @let sig = siguiente(t);
+        @let bloqueo = motivoBloqueo(t);
+        <article [class]="'fin-card ci-tarjeta ci-tarjeta--' + t.estado.toLowerCase() + (t.bloqueos > 0 && t.estado !== 'CERRADO' ? ' ci-tarjeta--bloq' : '')">
+          <div class="ci-tarjeta__cab">
+            <mat-icon class="ci-tarjeta__ico">{{ t.icono }}</mat-icon>
+            <strong>{{ t.nombre }}</strong>
+            <span class="ci-flex"></span>
+            <span [class]="'ci-est ci-est--' + t.estado.toLowerCase()"><mat-icon>{{ iconoSub(t.estado) }}</mat-icon> {{ estadosSub[t.estado] }}</span>
+          </div>
+          <div class="ci-tarjeta__cifras">
+            <span [class.ci-rojo]="t.bloqueos > 0"><b>{{ t.bloqueos }}</b> {{ t.bloqueos === 1 ? 'bloqueo' : 'bloqueos' }}</span>
+            <span [class.ci-ambar]="t.pendientes > 0"><b>{{ t.pendientes }}</b> {{ t.pendientes === 1 ? 'pendiente' : 'pendientes' }}</span>
+          </div>
+          <div class="ci-tarjeta__acc">
+            @if (sig) {
+              <span class="ci-acc-envoltura" [matTooltip]="bloqueo ?? ''">
+                <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--primario]="!bloqueo" (click)="avanzar(t)" [disabled]="!!bloqueo || trabajando() === t.codigo">
+                  <mat-icon>{{ trabajando() === t.codigo ? 'sync' : sig.icono }}</mat-icon> {{ sig.texto }}</button>
+              </span>
+              @if (bloqueo) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma ci-forzar" (click)="avanzar(t, true)" [disabled]="trabajando() === t.codigo">Forzar…</button> }
+              @if (t.estado === 'EN_CIERRE') { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="volverAbierto(t)" [disabled]="trabajando() === t.codigo" matTooltip="Volver a admitir movimientos"><mat-icon>lock_open</mat-icon></button> }
+            } @else {
+              <button type="button" class="fin-btn fin-btn--sm" (click)="reabrir(t)" [disabled]="trabajando() === t.codigo"><mat-icon>lock_open</mat-icon> Reabrir…</button>
+            }
+          </div>
+          @if (bloqueo && t.estado !== 'CERRADO') { <small class="ci-tarjeta__motivo">{{ bloqueo }}</small> }
+          @if (t.codigo === 'GL' && t.estado !== 'CERRADO') { <small class="ci-tarjeta__gl"><mat-icon>info</mat-icon> Cerrar contabilidad general cierra todos los módulos del mes.</small> }
+        </article>
+      }
+    </section>
+
+    <!-- ── Checklist ────────────────────────────────────────────────── -->
+    <section class="fin-card ci-lista" [class.ci-atenuado]="cargando()">
+      <div class="ci-lista__cab">
+        <h3><mat-icon>checklist</mat-icon> Verificaciones del mes</h3>
+        <span class="ci-flex"></span>
+        <label class="fin-check"><input type="checkbox" [checked]="soloPendientes()" (change)="soloPendientes.set($any($event.target).checked)" /> Solo lo que falta</label>
+      </div>
+      @for (g of grupos(); track g.codigo) {
+        <div class="ci-grupo">
+          <div class="ci-grupo__cab"><mat-icon>{{ g.icono }}</mat-icon> {{ g.nombre }}
+            <span [class]="'ci-est ci-est--sm ci-est--' + g.estado.toLowerCase()">{{ estadosSub[g.estado] }}</span></div>
+          @for (v of g.verifs; track v.codigo) {
+            <div [class]="'ci-verif ci-verif--' + v.estado.toLowerCase()">
+              <mat-icon class="ci-verif__ico" [attr.aria-label]="textoVerif(v.estado)">{{ icono(v.estado) }}</mat-icon>
+              <div class="ci-verif__txt">
+                <strong>{{ v.titulo }}</strong>
+                @if (v.detalle) { <span>{{ v.detalle }}</span> }
+              </div>
+              @if (v.cantidad) { <span class="ci-verif__n" [matTooltip]="'Cantidad: ' + v.cantidad">{{ v.cantidad }}</span> }
+              <span [class]="'ci-verif__estado ci-verif__estado--' + v.estado.toLowerCase()">{{ textoVerif(v.estado) }}</span>
+              @if (v.ruta) {
+                <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--primario]="v.estado === 'BLOQUEA'" [class.fin-btn--fantasma]="v.estado === 'OK'" (click)="resolver(v)">
+                  {{ v.estado === 'OK' ? 'Ver' : 'Resolver' }} <mat-icon>arrow_forward</mat-icon></button>
+              }
+            </div>
+          }
+        </div>
+      } @empty {
+        <div class="ci-vacio"><mat-icon>task_alt</mat-icon> {{ soloPendientes() ? 'No falta nada: todo está listo o es informativo.' : 'Sin verificaciones para el mes.' }}</div>
+      }
+    </section>
+  }
+  }
+</div>

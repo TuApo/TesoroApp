@@ -1,12 +1,13 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { environment } from '@/environments/environment';
 import { Observable, BehaviorSubject, combineLatest, of, from } from 'rxjs';
 import {
   map, shareReplay, switchMap, catchError, debounceTime, distinctUntilChanged, startWith,
-  mergeMap, toArray
+  mergeMap, toArray, tap
 } from 'rxjs/operators';
 import * as _moment from 'moment';
+import { conAliasCamel } from './claves-api';
 // @ts-ignore
 const moment = _moment.default || _moment;
 
@@ -21,8 +22,10 @@ import {
   Canal,
   Expediente,
   DocumentoExpediente,
+  GrupoDoc,
   ResumenPersona,
-  EmpresaUsuariaOpcion
+  EmpresaUsuariaOpcion,
+  EstadoTramiteFila
 } from '../models/afiliaciones-dashboard.models';
 
 /**
@@ -104,6 +107,36 @@ export class AfiliacionesGestionService {
     shareReplay(1)
   );
 
+
+  /**
+   * Toda respuesta de ms-hr pasa por `conAliasCamel`: ver `claves-api.ts`. El servicio lee los
+   * campos en camelCase y ms-hr los entrega en snake_case, asi que sin este paso cada campo de
+   * mas de una palabra llega vacio.
+   */
+  private apiGet<T>(url: string, options?: any): Observable<T> {
+    return this.http.get<any>(url, options).pipe(map(v => conAliasCamel(v) as T));
+  }
+
+  /**
+   * Estado del trámite EPS (y quién/cuándo lo movió) de unos contratos, para refrescar las
+   * columnas «Estado afil.» y «Responsable» sin recargar la página. Solo vienen los que tienen
+   * trámite; el resto queda «Sin trámite».
+   */
+  estadoTramite(procesoIds: number[]): Observable<EstadoTramiteFila[]> {
+    const params = new HttpParams().set('proceso_ids', procesoIds.join(','));
+    return this.http.get<any[]>(`${this.apiUrl}/contratos/estado-tramite`, { params }).pipe(
+      map(lista => (lista || []).map(e => ({
+        proceso_id: Number(e.proceso_id ?? e.procesoId),
+        estado_tramite: e.estado_tramite ?? e.estadoTramite ?? null,
+        estado_tramite_usuario: e.estado_tramite_usuario ?? e.estadoTramiteUsuario ?? null,
+        estado_tramite_fecha: this.toIso(e.estado_tramite_fecha ?? e.estadoTramiteFecha) || null,
+      }))));
+  }
+
+  private apiPost<T>(url: string, body: any, options?: any): Observable<T> {
+    return this.http.post<any>(url, body, options).pipe(map(v => conAliasCamel(v) as T));
+  }
+
   private toParams(f: any): HttpParams {
     let p = new HttpParams()
       .set('desde', moment(f.range.start).format('YYYY-MM-DD'))
@@ -136,7 +169,7 @@ export class AfiliacionesGestionService {
       if (empresa) params = params.set('empresa', empresa);
       if (empresaUsuaria) params = params.set('empresa_usuaria', empresaUsuaria);
       if (oficina) params = params.set('oficina', oficina);
-      return this.http.get<CatalogosResp>(
+      return this.apiGet<CatalogosResp>(
         `${this.apiUrl}/contratos/catalogos`, { params }).pipe(
         catchError(() => of({ oficinas: [], responsables: [], empresasUsuarias: [] } as CatalogosResp))
       );
@@ -150,12 +183,15 @@ export class AfiliacionesGestionService {
     this.catalogos$.pipe(map(c => c.empresasUsuarias || []));
 
   // ── Tabla (paginada server-side, se refresca tras mutaciones) ──────
+  /** Mensaje cuando la última carga de la tabla falló; null si cargó bien. */
+  readonly errorTabla = signal<string | null>(null);
+
   tablePage$: Observable<ContratacionesPage> = combineLatest([
     this.filters$, this.pageSubject, this.refreshSubject
   ]).pipe(
     switchMap(([f, pg]) => {
       const params = this.toParams(f).set('page', String(pg.page)).set('size', String(pg.size));
-      return this.http.get<any>(`${this.apiUrl}/contratos`, { params }).pipe(
+      return this.apiGet<any>(`${this.apiUrl}/contratos`, { params }).pipe(
         map(res => ({
           rows: (res?.results || []).map((r: any) => this.mapRow(r)),
           total: res?.total || 0
@@ -164,7 +200,15 @@ export class AfiliacionesGestionService {
         // qué va su traslado) se piden APARTE, en una sola llamada por página, y se emiten
         // como una segunda emisión: la tabla se pinta de inmediato y se enriquece después.
         switchMap(page => this.conResumen(page)),
-        catchError(() => of({ rows: [], total: 0 } as ContratacionesPage))
+        tap(() => this.errorTabla.set(null)),
+        // Un fallo NO es «0 registros»: se avisa en la pantalla con botón de reintentar. El 429
+        // (cupo del gateway agotado) se nombra aparte porque se arregla solo en segundos.
+        catchError((e: any) => {
+          this.errorTabla.set(e?.status === 429
+            ? 'El servidor está recibiendo demasiadas peticiones tuyas a la vez. Espera unos segundos y reintenta.'
+            : 'No se pudo cargar el listado' + (e?.status ? ` (error ${e.status})` : ' (sin conexión)') + '.');
+          return of({ rows: [], total: 0 } as ContratacionesPage);
+        })
       );
     }),
     startWith({ rows: [], total: 0 } as ContratacionesPage),
@@ -197,7 +241,7 @@ export class AfiliacionesGestionService {
 
   // ── Detalle / cédula ───────────────────────────────────────────────
   getCaso(candidatoId: number): Observable<CasoDetalle> {
-    return this.http.get<any>(`${this.apiUrl}/casos/${candidatoId}`).pipe(
+    return this.apiGet<any>(`${this.apiUrl}/casos/${candidatoId}`).pipe(
       map(r => ({
         candidato_id: r.candidatoId,
         contrato: r.contrato || null,
@@ -214,14 +258,11 @@ export class AfiliacionesGestionService {
    * mapeo — de ahí que sirva para alimentar el PDF con gente que no está en la página visible.
    */
   getContratoRow(candidatoId: number): Observable<ContratacionRow | null> {
-    return this.http.get<any>(`${this.apiUrl}/casos/${candidatoId}`).pipe(
+    return this.apiGet<any>(`${this.apiUrl}/casos/${candidatoId}`).pipe(
       map(r => (r?.contrato ? this.mapRow(r.contrato) : null)),
       catchError(() => of(null))
     );
   }
-
-  /** Máximo de filas que se resuelven de a una contra el backend (tope del PDF masivo). */
-  static readonly MAX_FILAS_PDF = 500;
 
   /**
    * Resuelve las filas completas de una lista de candidatos.
@@ -252,7 +293,7 @@ export class AfiliacionesGestionService {
   }
 
   getCedula(candidatoId: number): Observable<CedulaDoc> {
-    return this.http.get<any>(`${this.apiUrl}/casos/${candidatoId}/cedula`).pipe(
+    return this.apiGet<any>(`${this.apiUrl}/casos/${candidatoId}/cedula`).pipe(
       map(r => ({
         found: !!r.found, cedula: r.cedula, owner_id: r.ownerId, documentos: r.documentos || []
       } as CedulaDoc)),
@@ -269,7 +310,7 @@ export class AfiliacionesGestionService {
   getExpediente(candidatoId: number, maxPorGrupo?: number): Observable<Expediente> {
     let params = new HttpParams();
     if (maxPorGrupo) params = params.set('max_por_grupo', String(maxPorGrupo));
-    return this.http.get<any>(`${this.apiUrl}/casos/${candidatoId}/expediente`, { params }).pipe(
+    return this.apiGet<any>(`${this.apiUrl}/casos/${candidatoId}/expediente`, { params }).pipe(
       map(r => this.mapExpediente(candidatoId, r)),
       catchError(() => of(this.expedienteVacio(candidatoId)))
     );
@@ -282,7 +323,7 @@ export class AfiliacionesGestionService {
   resumenMasivo(cedulas: string[]): Observable<Map<string, ResumenPersona>> {
     const limpias = Array.from(new Set((cedulas || []).map(c => (c || '').trim()).filter(Boolean)));
     if (!limpias.length) return of(new Map<string, ResumenPersona>());
-    return this.http.post<any[]>(`${this.apiUrl}/expediente/resumen-masivo`, { cedulas: limpias }).pipe(
+    return this.apiPost<any[]>(`${this.apiUrl}/expediente/resumen-masivo`, { cedulas: limpias }).pipe(
       map(rows => {
         const out = new Map<string, ResumenPersona>();
         (rows || []).forEach(r => {
@@ -321,9 +362,40 @@ export class AfiliacionesGestionService {
     );
   }
 
+  /**
+   * TODOS los documentos que gestión documental tiene de esa cédula, sea del tipo que sea.
+   *
+   * El expediente de ms-hr solo consulta cédula, ADRES y traslado; esto va directo a
+   * ms-documents (`/api/v1/documents/by-owner`, sin filtro de tipo) para la pestaña «Otros».
+   * `latest=true` a propósito: ADRES acumula miles de versiones por cédula y pedirlas todas
+   * tumba la pantalla.
+   */
+  documentosDelDueno(cedula: string): Observable<DocumentoExpediente[]> {
+    const owner = (cedula || '').trim();
+    if (!owner) return of([]);
+    const params = new HttpParams().set('ownerId', owner).set('latest', 'true');
+    return this.apiGet<any>(`${this.base}/api/v1/documents/by-owner`, { params }).pipe(
+      map(r => (r?.documents || []).map((d: any) => ({
+        grupo: 'OTROS' as GrupoDoc,
+        document_id: d.document_id,
+        version_id: d.version_id ?? null,
+        owner_id: d.owner_id,
+        tipo: d.type_name,
+        archivo: d.file_name,
+        mime: d.mime_type,
+        tamano_bytes: d.size_bytes,
+        version: d.version_number,
+        vigente: d.latest !== false,
+        subido_en: d.uploaded_at,
+        registrado_en: d.created_at,
+      } as DocumentoExpediente))),
+      catchError(() => of([] as DocumentoExpediente[]))
+    );
+  }
+
   /** Último ADRES reportado por el robot (documento tipo ADRES de la persona). */
   getAdres(candidatoId: number): Observable<CedulaDoc> {
-    return this.http.get<any>(`${this.apiUrl}/casos/${candidatoId}/adres`).pipe(
+    return this.apiGet<any>(`${this.apiUrl}/casos/${candidatoId}/adres`).pipe(
       map(r => ({
         found: !!r.found, cedula: r.cedula, owner_id: r.ownerId, documentos: r.documentos || []
       } as CedulaDoc)),
@@ -345,22 +417,26 @@ export class AfiliacionesGestionService {
 
   // ── Mutaciones individuales ────────────────────────────────────────
   confirmar(candidatoId: number, validador: Validador, canal: Canal, nota?: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/casos/${candidatoId}/confirmar/${validador.toLowerCase()}`,
+    return this.apiPost<any>(`${this.apiUrl}/casos/${candidatoId}/confirmar/${validador.toLowerCase()}`,
       { canal, nota: nota || null });
   }
   registrarIntento(candidatoId: number, validador: Validador, canal: Canal, resultado: string, nota?: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/casos/${candidatoId}/intento-contacto`,
+    return this.apiPost<any>(`${this.apiUrl}/casos/${candidatoId}/intento-contacto`,
       { validador, canal, resultado, nota: nota || null });
   }
 
   // ── Mutaciones MASIVAS ─────────────────────────────────────────────
   confirmarMasivo(candidatoIds: number[], validador: Validador, canal: Canal, nota?: string): Observable<MasivoResult> {
-    return this.http.post<any>(`${this.apiUrl}/casos/confirmar-masivo`,
-      { candidatoIds, validador, canal, nota: nota || null }).pipe(map(r => this.mapMasivo(r)));
+    return this.apiPost<any>(`${this.apiUrl}/casos/confirmar-masivo`,
+      // ms-hr deserializa en snake_case: enviar 'candidatoIds' hacía que la lista llegara
+      // NULA y la acción masiva respondiera 0 procesados sin un solo error.
+      { candidato_ids: candidatoIds, validador, canal, nota: nota || null })
+      .pipe(map(r => this.mapMasivo(r)));
   }
   registrarIntentoMasivo(candidatoIds: number[], validador: Validador, canal: Canal, resultado: string, nota?: string): Observable<MasivoResult> {
-    return this.http.post<any>(`${this.apiUrl}/casos/intento-masivo`,
-      { candidatoIds, validador, canal, resultado, nota: nota || null }).pipe(map(r => this.mapMasivo(r)));
+    return this.apiPost<any>(`${this.apiUrl}/casos/intento-masivo`,
+      { candidato_ids: candidatoIds, validador, canal, resultado, nota: nota || null })
+      .pipe(map(r => this.mapMasivo(r)));
   }
 
   // ── Mapeo ──────────────────────────────────────────────────────────
@@ -479,6 +555,7 @@ export class AfiliacionesGestionService {
       estado_afiliacion: r.estadoAfiliacion,
       ingreso_confirmado: !!r.ingresoConfirmado,
       ingreso_confirmado_canal: r.ingresoConfirmadoCanal,
+      ingreso_confirmado_at: this.toIso(r.ingresoConfirmadoAt),
       coord_confirmado: !!r.coordConfirmado,
       nomina_confirmado: !!r.nominaConfirmado,
       pago_confirmado: !!r.pagoConfirmado,
@@ -504,7 +581,11 @@ export class AfiliacionesGestionService {
       salario: r.salario,
       adres_estado: r.adresEstado,
       adres_eps: r.adresEps,
-      adres_fecha: this.toIso(r.adresFecha)
+      adres_regimen: r.adresRegimen ?? r.adres_regimen,
+      adres_fecha: this.toIso(r.adresFecha),
+      estado_tramite: r.estadoTramite ?? null,
+      estado_tramite_usuario: r.estadoTramiteUsuario ?? null,
+      estado_tramite_fecha: this.toIso(r.estadoTramiteFecha) || null
     };
   }
 

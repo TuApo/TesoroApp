@@ -471,6 +471,9 @@ export interface IncapacidadV2 {
   // ── Extras ──────────────────────────────────────────────────────────
   soportes?: SoporteIncapacidad[];
   validacion?: ValidacionResponse;
+  /** Reunion 2026-11-24 (S-8): duracion imposible, marca calculada al leer (ver utils/fechas-por-revisar). */
+  fechasPorRevisar?: boolean;
+  motivoFechas?: string | null;
 }
 
 /** Fila de la tabla: `IncapacidadResumenResponse` del backend. */
@@ -530,10 +533,15 @@ export interface IncapacidadResumen {
   semanaRadicacion?: number | null;
   entidadGrupo?: 'APOYO' | 'ALIANZA' | null;
   entidadGrupoEtiqueta?: string | null;
+  /** Reunion 2026-11-24 (S-8): duracion imposible, marca calculada al leer (ver utils/fechas-por-revisar). */
+  fechasPorRevisar?: boolean;
+  motivoFechas?: string | null;
 }
 
 /** Filtros aceptados por `GET /Incapacidades/v2`. */
 export interface FiltrosIncapacidadV2 {
+  /** Reunion 2026-11-24 (S-8): solo las de duracion imposible. */
+  fechasPorRevisar?: boolean;
   /** Texto libre: cedula, nombre o consecutivo. */
   q?: string;
   cedula?: string;
@@ -619,6 +627,12 @@ export interface EmpleadoBusqueda {
   tipoDocumentoCanonico?: string | null;
   /** Solo en `/Incapacidades/v2/empleados/buscar`: la fecha de ingreso cruda si no se pudo leer. */
   fechaIngresoTexto?: string | null;
+  /**
+   * INC-2 (2026-11-11), solo en `/Incapacidades/v2/empleados/buscar`: id de la FICHA de
+   * contratacion. Un mismo numero puede tener varias fichas (CC y PPT): con el id, el autollenado
+   * trae el contrato mas reciente de ESA ficha y no el de otra con el mismo numero.
+   */
+  candidatoId?: number | null;
 }
 
 /**
@@ -630,6 +644,94 @@ export interface DatosContratacionResponse {
   datos_basicos?: DatosBasicosContratacion;
   contratacion?: BloqueContratacion;
   afp?: BloqueAfp;
+  /**
+   * Casos de Salud (20-nov-2026), clave ADITIVA: solo llega cuando contratacion no tiene contrato
+   * o le falta el celular o el correo. Es la ultima incapacidad ACTIVA de la persona (mismo tipo de
+   * documento): respaldo editable, nunca dato de contratacion.
+   */
+  ultima_incapacidad?: UltimaIncapacidadRespaldo;
+  /**
+   * Casos de Salud (20-nov-2026), clave ADITIVA: solo llega cuando el contrato elegido puede no ser
+   * el vigente (reingreso en nomina, proceso posterior sin contrato, contrato con retiro).
+   */
+  aviso_contrato?: AvisoContrato;
+  /**
+   * Reunion de Salud del 20-nov-2026 («que lea los reingresos de la base de nomina»), clave ADITIVA:
+   * de donde salio el contrato del autollenado. `NOMINA` = el ingreso mas reciente de nomina es
+   * posterior al contrato de contratacion (o contratacion no tiene ninguno) y el contrato a usar es
+   * `contratacion_vigente`, NO `contratacion` (que sigue trayendo el de contratacion tal cual).
+   */
+  fuente_contrato?: FuenteContrato | '';
+  /** Solo con `fuente_contrato = 'NOMINA'`: el contrato del ingreso de nomina, con las claves de `contratacion`. */
+  contratacion_vigente?: BloqueContratacionVigente;
+  /** Solo con `fuente_contrato = 'NOMINA'`: lo que dice nomina de ese ingreso, tal cual. */
+  contrato_nomina?: ContratoNomina;
+}
+
+export type FuenteContrato = 'NOMINA' | 'CONTRATACION';
+
+/** De donde salio cada dato de `contratacion_vigente`. */
+export type OrigenCampoVinculacion = 'NOMINA' | 'INCAPACIDAD_ANTERIOR' | 'CONTRATO_ANTERIOR';
+
+/**
+ * `contratacion_vigente`: mismas claves que `contratacion`. Claves de `origen_campos`: fechaIngreso,
+ * centroCosto, temporal, empresa, numeroContrato, cargo, eps, afp.
+ */
+export interface BloqueContratacionVigente extends BloqueContratacion {
+  origen_campos?: Partial<Record<string, OrigenCampoVinculacion | string>>;
+}
+
+export interface ContratoNomina {
+  /** dd/MM/yyyy. */
+  fecha_ingreso?: string;
+  finca?: string;
+  /** dd/MM/yyyy o vacio. */
+  fecha_retiro?: string;
+  vigente?: boolean;
+  /** "AL" | "TA" | "" (deducida del concepto de nomina). */
+  temporal?: string;
+}
+
+/** Ultima incapacidad activa de la persona (fechas en dd/MM/yyyy, como el resto del endpoint). */
+export interface UltimaIncapacidadRespaldo {
+  id?: number | null;
+  /** Inicio de esa incapacidad: es lo que dice el aviso «Tomado de la incapacidad del …». */
+  fecha_inicio?: string;
+  empresa?: string;
+  centro_costo?: string;
+  temporal?: string;
+  numero_contrato?: string;
+  cargo?: string;
+  fecha_ingreso?: string;
+  eps?: string;
+  afp?: string;
+  arl?: string;
+  celular?: string;
+  correo?: string;
+  oficina?: string;
+}
+
+/** Motivos de `aviso_contrato` (el backend puede mandar varios, en este orden). */
+export type MotivoAvisoContrato =
+  | 'INGRESO_EN_NOMINA_POSTERIOR'
+  | 'CONTRATO_TOMADO_DE_NOMINA'
+  | 'PROCESO_POSTERIOR_SIN_CONTRATO'
+  | 'CONTRATO_CON_RETIRO';
+
+/** Aviso de que el contrato que trae contratacion puede no ser el vigente. */
+export interface AvisoContrato {
+  /** Texto sencillo, listo para mostrar. */
+  texto: string;
+  motivos?: MotivoAvisoContrato[] | string[];
+  codigo_contrato?: string;
+  /** dd/MM/yyyy. */
+  fecha_ingreso_contrato?: string;
+  fecha_retiro_contrato?: string;
+  nomina_ingreso?: string;
+  nomina_finca?: string;
+  nomina_retiro?: string;
+  proceso_posterior_id?: number | null;
+  proceso_posterior_fecha?: string;
 }
 
 export interface DatosBasicosContratacion {
@@ -804,6 +906,12 @@ export interface RadicarPeticion {
 /** Resultado por fila de la carga masiva de radicados. */
 export interface FilaCargaMasivaRadicados {
   fila: number;
+  /**
+   * Código único leído de la fila, normalizado (iteración 3: la plantilla identifica la
+   * incapacidad por código de oficina o general). Vacío o ausente en archivos del formato
+   * anterior (Cédula + Fecha inicio) o si el backend todavía no lo envía.
+   */
+  codigo?: string | null;
   cedula: string;
   fechaInicio: string;
   numeroRadicado: string;
@@ -821,7 +929,13 @@ export interface ResultadoCargaMasivaRadicados {
 
 /** Trabajos asincronos de exportacion masiva. */
 /** ZIP_SEVENET y EXCEL_BASE_ACTUAL: reunion funcional 2026-10-05 (SEVENET y boton "Base actual"). */
-export type TipoExportJob = 'ZIP_SOPORTES' | 'EXCEL_CONSOLIDADO' | 'ZIP_SEVENET' | 'EXCEL_BASE_ACTUAL';
+/** EXCEL_CONSOLIDADO_ANTIGUO: consolidado con la plantilla antigua de 41 columnas (2026-10-09). */
+export type TipoExportJob =
+  | 'ZIP_SOPORTES'
+  | 'EXCEL_CONSOLIDADO'
+  | 'ZIP_SEVENET'
+  | 'EXCEL_BASE_ACTUAL'
+  | 'EXCEL_CONSOLIDADO_ANTIGUO';
 export type EstadoExportJob = 'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADO' | 'ERROR';
 
 export interface ExportJob {
@@ -836,6 +950,25 @@ export interface ExportJob {
   tamanoBytes: number | null;
   mensajeError: string | null;
   creadoEn: string | null;
+}
+
+/**
+ * Opciones del ZIP_SEVENET (respuesta de la funcional 2026-10-07): la semana va en el nombre de
+ * las carpetas y del archivo plano, y la carpeta base arma `ruta_imagen` (donde quedan los PDF en
+ * el computador de quien carga). `soloPlano` = solo los Excel, sin bajar PDF. Todo opcional:
+ * sin opciones el backend arma el ZIP como antes.
+ */
+export interface ExportOpcionesSevenet {
+  /** 1..9999. */
+  semanaSevenet?: number;
+  /** Maximo 200 caracteres; por defecto `C:\Users\AUXCART1\Desktop\SEVENET\`. */
+  carpetaBase?: string;
+  soloPlano?: boolean;
+  /**
+   * Reunion 2026-10-20: Apoyo y Alianza en UNA sola carpeta `SEMANA {N}` ("se puede unir ambas
+   * temporales"). Sin el campo, separadas como antes.
+   */
+  unirTemporales?: boolean;
 }
 
 /** Conteos de la cabecera en UNA llamada (`GET /Incapacidades/v2/resumen`). */

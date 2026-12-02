@@ -7,6 +7,7 @@ import { MatButtonModule } from '@angular/material/button';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import { TesoreriaService, ExcelImportResponse } from '../../service/teroreria/tesoreria.service';
+import { FilaRechazada, escaparHtml, filasRechazadasHtml, leerCedula } from '../../../tesoreria/compartido/utiles/cedula';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -329,14 +330,41 @@ export class UploadTreasuryComponent {
       return Number.isFinite(n) ? n : 0;
     };
 
+    // Lectura ESTRICTA (12-nov-2026, L-T-V2): antes se juntaban todos los dígitos de la celda («12345678.0» →
+    // 123456780, «AB123456» → 123456) y se escribía el saldo a quien tuviera ese número. Lo que no sea una cédula
+    // se rechaza SIN escribir: si hay alguna, se avisa antes (con la lista) y se pide confirmar las válidas.
+    const rechazadas = filasRechazadasDeSaldos(rows, dataRows, colCedula);
+    if (rechazadas.length) {
+      const validas = dataRows.length - rechazadas.length;
+      if (validas === 0) {
+        Swal.fire({ icon: 'error', title: 'Ninguna cédula se pudo leer', html: filasRechazadasHtml(rechazadas), width: '600px' });
+        return;
+      }
+      const confirm = await Swal.fire({
+        icon: 'warning',
+        title: '¿Actualizar los saldos de las filas válidas?',
+        html: `Se actualizarán los saldos de <b>${validas}</b> filas.` + filasRechazadasHtml(rechazadas),
+        showCancelButton: true,
+        confirmButtonText: 'Sí, actualizar',
+        cancelButtonText: 'Cancelar',
+        width: '600px',
+      });
+      if (!confirm.isConfirmed) return;
+      Swal.fire({ icon: 'info', title: 'Procesando...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    }
+
     let updated = 0;
     let errors: { cedula: string; error: string }[] = [];
 
     for (let i = 0; i < dataRows.length; i++) {
       const row = dataRows[i];
-      const cedula = this.normalizarCedula(row[colCedula]);
+      const cedula = leerCedula(row[colCedula]).cedula;
       if (!cedula) {
-        errors.push({ cedula: String(row[colCedula] ?? ''), error: 'Cédula inválida (sin dígitos)' });
+        // Rechazada al leer (ya avisada arriba): no se escribe y cuenta como error de su fila en el resumen.
+        errors.push({
+          cedula: `Fila ${rows.indexOf(row) + 1} «${escaparHtml(String(row[colCedula] ?? '').trim())}»`,
+          error: 'No se entiende como cédula: no se envió',
+        });
         continue;
       }
       const saldos = toNum(row[colSaldos]);
@@ -377,19 +405,25 @@ export class UploadTreasuryComponent {
       return;
     }
 
-    const cedulas = rows.slice(1)
-      .map((r: any[]) => this.normalizarCedula(r[colCedula]))
-      .filter((c: string) => c !== '');
+    // Lectura ESTRICTA (12-nov-2026): antes se juntaban todos los dígitos de la celda («12345678.0» → 123456780,
+    // «AB123456» → 123456) y se inactivaba a quien tuviera ese número. Ahora lo que no sea una cédula se
+    // rechaza, se muestra y NO se envía. Las repetidas se envían una sola vez.
+    const { cedulas, rechazadas } = cedulasParaInactivar(rows.slice(1), colCedula);
 
     if (cedulas.length === 0) {
-      Swal.fire('Aviso', 'No se encontraron cédulas en el archivo.', 'info');
+      if (rechazadas.length) {
+        Swal.fire({ icon: 'error', title: 'Ninguna cédula se pudo leer', html: filasRechazadasHtml(rechazadas), width: '600px' });
+      } else {
+        Swal.fire('Aviso', 'No se encontraron cédulas en el archivo.', 'info');
+      }
       return;
     }
 
     const confirm = await Swal.fire({
       icon: 'warning',
       title: '¿Confirmar inactivación?',
-      html: `Se marcarán <b>${cedulas.length}</b> personas como <b>INACTIVAS</b>.`,
+      html: `Se marcarán <b>${cedulas.length}</b> personas como <b>INACTIVAS</b>.` + filasRechazadasHtml(rechazadas),
+      width: rechazadas.length ? '600px' : undefined,
       showCancelButton: true,
       confirmButtonText: 'Sí, inactivar',
       cancelButtonText: 'Cancelar',
@@ -411,7 +445,9 @@ export class UploadTreasuryComponent {
       }
     }
 
-    this.mostrarResultadoBatch('Estados actualizados', cedulas.length, updated, errors);
+    // Las filas rechazadas también salen en el resumen, como error de su fila.
+    for (const r of rechazadas) errors.push({ cedula: `Fila ${r.fila} «${escaparHtml(r.valor)}»`, error: 'No se entiende como cédula: no se envió' });
+    this.mostrarResultadoBatch('Estados actualizados', cedulas.length + rechazadas.length, updated, errors);
   }
 
   /** Lee un archivo Excel y retorna las filas como array de arrays */
@@ -495,4 +531,39 @@ export class UploadTreasuryComponent {
     });
   }
 
+}
+
+/**
+ * Cédulas a inactivar de las filas de datos de la hoja (sin la fila de títulos), leídas con la
+ * función estricta compartida: las que no se entienden se devuelven aparte con su número de fila
+ * de Excel (los datos empiezan en la fila 2) y las repetidas se cuentan una sola vez.
+ */
+export function cedulasParaInactivar(filas: any[][], colCedula: number): { cedulas: string[]; rechazadas: FilaRechazada[] } {
+  const cedulas: string[] = [];
+  const rechazadas: FilaRechazada[] = [];
+  filas.forEach((fila, i) => {
+    const leida = leerCedula(fila?.[colCedula]);
+    if (leida.problema) rechazadas.push({ fila: i + 2, valor: String(fila?.[colCedula] ?? '').trim(), problema: leida.problema });
+    else if (leida.cedula && !cedulas.includes(leida.cedula)) cedulas.push(leida.cedula);
+  });
+  return { cedulas, rechazadas };
+}
+
+/**
+ * Filas de «Actualizar saldos (masivo)» cuya cédula no se entiende con la lectura estricta compartida,
+ * con su número de fila de Excel (`filas` es la hoja completa, con los títulos en la fila 1).
+ */
+export function filasRechazadasDeSaldos(filas: any[][], filasDeDatos: any[][], colCedula: number): FilaRechazada[] {
+  const rechazadas: FilaRechazada[] = [];
+  for (const fila of filasDeDatos) {
+    const leida = leerCedula(fila?.[colCedula]);
+    if (!leida.cedula) {
+      rechazadas.push({
+        fila: filas.indexOf(fila) + 1,
+        valor: String(fila?.[colCedula] ?? '').trim(),
+        problema: leida.problema ?? 'La cédula está vacía.',
+      });
+    }
+  }
+  return rechazadas;
 }

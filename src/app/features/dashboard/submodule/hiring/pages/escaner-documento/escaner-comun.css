@@ -1,0 +1,131 @@
+/* Común a las pestañas del Escáner de documento: tarjetas, botones, campos, avisos. */
+/* ── Botones ───────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box;
+  font: inherit; font-weight: 700; font-size: 16px; border-radius: 999px; min-height: 52px;
+  padding: 12px 18px; border: 1.5px solid transparent; cursor: pointer; width: 100%; text-align: center;
+}
+.btn.grande { min-height: 64px; font-size: 18px; }
+.btn mat-icon { flex: none; }
+.btn-sigue { background: var(--verde); color: var(--verde-oscuro); box-shadow: 0 6px 16px rgba(141, 214, 3, .28); }
+.btn-atras { background: #fff; border-color: var(--linea); color: var(--gris); }
+.btn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.btn:focus-visible { outline: 3px solid var(--verde-oscuro); outline-offset: 2px; }
+
+/* ── Pasos ─────────────────────────────────────────────── */
+.pasos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.pasos li {
+  display: flex; gap: 12px; align-items: flex-start;
+  background: #fff; border: 1px solid var(--linea); border-radius: 14px; padding: 12px 14px;
+}
+.pasos .num {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--verde-oscuro); color: #fff; font-weight: 700; font-size: 14px;
+}
+.pasos p { margin: 3px 0 0; font-size: 14px; line-height: 1.45; color: var(--texto); }
+
+/* ── Tarjetas ──────────────────────────────────────────── */
+.tarjeta {
+  background: #fff; border: 1px solid var(--linea); border-radius: 18px; padding: 16px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.tarjeta h2 { margin: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.tarjeta p { margin: 0; }
+.tarjeta ul { margin: 0; padding-left: 20px; line-height: 1.45; }
+.tarjeta.mal { border-color: #fca5a5; background: #fff7f7; }
+.tarjeta.ok { border-color: #86efac; background: #f0fdf4; align-items: center; text-align: center; }
+.tarjeta.ok > mat-icon { color: #15803d; font-size: 48px; width: 48px; height: 48px; }
+.tarjeta.cargando { flex-direction: row; align-items: center; justify-content: center; gap: 14px; color: var(--gris); padding: 24px; }
+.giro {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid var(--linea); border-top-color: var(--verde-oscuro); animation: giro .8s linear infinite;
+}
+@keyframes giro { to { transform: rotate(360deg); } }
+.nombre { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.sutil { color: var(--gris); font-size: 13px; line-height: 1.45; }
+.alerta { color: #92400e; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.aviso {
+  margin: 0; display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.4;
+  padding: 10px 12px; border-radius: 12px; background: #f3f4f6;
+}
+.aviso mat-icon { flex: none; font-size: 20px; width: 20px; height: 20px; }
+.aviso.alerta { background: #fef3c7; color: #92400e; }
+.aviso.error { background: #fee2e2; color: #991b1b; }
+
+/* ── Fotos ─────────────────────────────────────────────── */
+.fotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fotos figure { margin: 0; background: #fff; border: 1px solid var(--linea); border-radius: 12px; padding: 6px; }
+.fotos img { width: 100%; aspect-ratio: 85.6 / 54; object-fit: cover; border-radius: 8px; display: block; }
+.fotos figcaption { font-size: 12px; color: var(--gris); text-align: center; margin-top: 4px; }
+
+/* ── Datos leídos ──────────────────────────────────────── */
+.datos { margin: 0; display: grid; gap: 8px; }
+.datos div { display: flex; flex-direction: column; gap: 2px; }
+.datos dt { color: var(--gris); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.datos dd { margin: 0; font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
+.campo input {
+  font: inherit; font-size: 22px; font-weight: 700; letter-spacing: .05em; color: var(--texto); text-transform: none;
+  border: 1.5px solid var(--linea); border-radius: 12px; padding: 12px 14px; width: 100%; box-sizing: border-box; background: #fff;
+}
+.campo input:focus { outline: 2px solid var(--verde); border-color: var(--verde-oscuro); }
+
+/* ── Comparación: bloques en el celular, tabla en pantallas anchas ── */
+.comparar { display: flex; flex-direction: column; gap: 8px; }
+.cmp-cab { display: none; }
+.cmp-fila {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "campo marca" "a b";
+  gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--linea); border-radius: 12px; background: #fff;
+}
+.cmp-fila.si { border-color: #bbf7d0; }
+.cmp-fila.no { border-color: #fca5a5; background: #fff7f7; }
+.cmp-campo { grid-area: campo; font-size: 12px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; align-self: center; }
+.cmp-marca { grid-area: marca; justify-self: end; display: flex; }
+.cmp-valor { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
+.cmp-valor:nth-of-type(2) { grid-area: a; }
+.cmp-valor:nth-of-type(3) { grid-area: b; }
+.cmp-valor small { font-weight: 500; font-size: 11px; color: var(--gris); }
+.cmp-fila.no .cmp-valor { color: #b91c1c; }
+.cmp-marca mat-icon { font-size: 22px; width: 22px; height: 22px; }
+mat-icon.si { color: #15803d; }
+mat-icon.no { color: #b91c1c; }
+mat-icon.nd { color: #9ca3af; }
+
+.verifico {
+  display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.4; cursor: pointer;
+  padding: 12px; border-radius: 12px; background: var(--verde-suave);
+}
+.verifico input { width: 22px; height: 22px; margin: 0; accent-color: var(--verde-oscuro); flex: none; }
+
+
+/* ── Pantallas anchas (tableta / computador) ───────────── */
+@media (min-width: 640px) {
+  .tarjeta { padding: 20px; }
+  .btn:not(.grande) { width: auto; min-width: 220px; align-self: flex-start; }
+  .tarjeta.ok .btn, .tarjeta.mal .btn { align-self: center; }
+
+  .comparar { gap: 0; border: 1px solid var(--linea); border-radius: 12px; overflow: hidden; }
+  .cmp-cab, .cmp-fila {
+    display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr) 36px; grid-template-areas: none;
+    gap: 12px; align-items: center; padding: 10px 14px; border: 0; border-radius: 0;
+  }
+  .cmp-cab { background: #f8faf7; font-size: 12px; color: var(--gris); font-weight: 600; }
+  .cmp-fila { border-top: 1px solid var(--linea); }
+  .cmp-campo, .cmp-marca, .cmp-valor:nth-of-type(2), .cmp-valor:nth-of-type(3) { grid-area: auto; }
+  .cmp-valor small { display: none; }
+  .cmp-marca { justify-self: center; }
+}
+@media (max-width: 340px) { .fotos { grid-template-columns: 1fr; } }
+
+/* Selector de tipo de documento (como el campo de número). */
+.campo select {
+  font: inherit; font-size: 16px; font-weight: 600; color: var(--texto); text-transform: none; letter-spacing: 0;
+  border: 1.5px solid var(--linea); border-radius: 12px; padding: 12px 14px; width: 100%; box-sizing: border-box; background: #fff;
+}
+.campo select:focus { outline: 2px solid var(--verde); border-color: var(--verde-oscuro); }
+.foto-lista { width: 132px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; border: 3px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
+
+/* El nombre es lo que hay que confirmar: más grande que el resto de datos. */
+.datos dd.nombre { font-size: 20px; line-height: 1.25; }

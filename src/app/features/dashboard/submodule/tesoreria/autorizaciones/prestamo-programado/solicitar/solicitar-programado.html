@@ -1,0 +1,299 @@
+<!-- Mientras se envía (o no se sabe si quedó) no se puede cambiar de persona: `inert` apaga el buscador. -->
+<div class="tsr-tarjeta buscador-tarjeta" [attr.inert]="bloqueada() ? '' : null">
+  <app-buscador-persona (seleccionada)="alElegirPersona($event)" />
+  <p class="autz-ayuda">
+    Escribe la cédula, el nombre o el código de contrato. Con un solo resultado, Enter lo elige.
+  </p>
+</div>
+
+<!--
+  Solicitud en duda: va fuera del formulario para verse siempre (también tras un F5, mientras la
+  persona se vuelve a consultar o si su panel no carga). No se suelta hasta que la cajera elija.
+-->
+@if (incierto()) {
+  @let i = incierto()!;
+  @let para = enviadaPara();
+  @let enviada = solicitudEnDuda();
+  <div class="tsr-alerta critica incierto" role="alert">
+    <mat-icon>help_outline</mat-icon>
+    <div>
+      <span class="titulo">No sabemos si la solicitud quedó registrada</span>
+      <span class="detalle">{{ i.mensaje }}</span>
+      @if (enviada) {
+        <span class="detalle">
+          Lo que se envió: <strong>{{ pesos(enviada.monto) }}</strong> en
+          {{ enviada.cuotas }} {{ enviada.cuotas === 1 ? 'cuota' : 'cuotas' }},
+          {{ enviada.quincena_pago ? 'para la quincena del ' + fechaCorta(enviada.quincena_pago) : 'para la próxima quincena' }}
+          @if (enviada.observacion) { · «{{ enviada.observacion }}» }
+          · para {{ para?.nombre || para?.documento }}.
+        </span>
+      }
+      <span class="detalle">
+        Una solicitud repetida no se reconoce como la misma: si ya quedó y se envía otra vez, quedarían dos.
+        Por eso no se puede cambiar nada, ni salir de aquí, hasta revisar las solicitudes en estudio
+        de {{ para?.nombre || para?.documento }} y elegir una de las opciones de abajo (aunque recargues la página, la duda sigue).
+      </span>
+
+      @if (comprobando()) {
+        <span class="detalle" role="status">Consultando las solicitudes en estudio de esta persona…</span>
+      } @else if (errorComprobacion()) {
+        <span class="detalle"><strong>No se pudieron consultar:</strong> {{ errorComprobacion() }}</span>
+      } @else if (enEstudio() !== null) {
+        @let lista = enEstudio()!;
+        @if (lista.length) {
+          <span class="detalle"><strong>Solicitudes en estudio de esta persona ({{ lista.length }}):</strong></span>
+          <ul class="pp-en-estudio">
+            @for (s of lista; track s.id) {
+              <li>
+                <span class="autz-mono">{{ s.codigo }}</span> ·
+                <strong>{{ pesos(s.monto) }}</strong> en {{ s.cuotas }} {{ s.cuotas === 1 ? 'cuota' : 'cuotas' }} ·
+                solicitada {{ fechaHora(s.solicitado_en) || '—' }}
+              </li>
+            }
+          </ul>
+          <span class="detalle">
+            Si la que acabas de enviar está en la lista, quedó registrada: no la vuelvas a enviar.
+          </span>
+        } @else {
+          <span class="detalle">
+            <strong>Esta persona no tiene solicitudes en estudio:</strong> la que enviaste no aparece.
+          </span>
+        }
+      }
+
+      <div class="autz-atajos">
+        @if (!comprobando() && (errorComprobacion() || enEstudio() !== null)) {
+          <button type="button" class="autz-atajo" (click)="comprobarTrasIncierto()">Volver a consultar</button>
+        }
+        <button type="button" class="autz-atajo" [disabled]="!puedeReintentarTrasIncierto()"
+                (click)="reintentarTrasIncierto()">
+          No aparece: volver a intentar
+        </button>
+        <button type="button" class="autz-atajo" [disabled]="!puedeReintentarTrasIncierto()"
+                (click)="dejarTrasIncierto()">
+          {{ (enEstudio()?.length ?? 0) > 0 ? 'Ya aparece: atender a otra persona' : 'No reenviar: atender a otra persona' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (vivo.cargando()) {
+  <div class="tsr-tarjeta tsr-cargando" role="status">Consultando a la persona…</div>
+} @else if (!panel() && vivo.error()) {
+  <div class="tsr-alerta critica" role="alert">
+    <mat-icon>cloud_off</mat-icon>
+    <div>
+      <span class="titulo">No se pudo consultar a la persona</span>
+      <span class="detalle">{{ vivo.error()?.mensaje }}</span>
+      <div class="reintento">
+        <button type="button" class="tsr-boton pequeno" (click)="reintentarPanel()">
+          <mat-icon>refresh</mat-icon> Reintentar
+        </button>
+      </div>
+    </div>
+  </div>
+} @else if (panel()) {
+  @let p = panel()!;
+  @if (!p.existe) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>person_off</mat-icon>
+      <div>
+        <span class="titulo">Esta persona no está en tesorería</span>
+        <span class="detalle">
+          {{ p.mensaje || 'No aparece con el documento ' + p.numero_documento + '. Revisa el número o consulta con tesorería.' }}
+        </span>
+      </div>
+    </div>
+  } @else {
+    <div class="autz-rejilla">
+
+      <!-- ── Lo que se pide ── -->
+      <section class="tsr-tarjeta autz-formulario">
+        @if (creada()) {
+          @let c = creada()!;
+          @let para = enviadaPara();
+          <div class="autz-resultado" role="status">
+            <p class="rotulo"><mat-icon>check_circle</mat-icon> Solicitud registrada</p>
+            <p class="codigo">
+              {{ c.codigo }}
+              <span class="tsr-chip pp-estado" [class]="'tsr-chip pp-estado ' + claseEstado(c.estado)">{{ etiquetaEstado(c.estado) }}</span>
+            </p>
+            <p class="detalle">
+              <strong>{{ pesos(c.monto) }}</strong> en
+              <strong>{{ c.cuotas }} {{ c.cuotas === 1 ? 'cuota' : 'cuotas' }}</strong>
+              @if (para) { para {{ para.nombre || para.documento }} }
+            </p>
+            <p class="detalle">
+              @if (c.quincena_pago) { Se pagaría en la quincena del <strong>{{ fechaCorta(c.quincena_pago) }}</strong>. }
+              @if (c.solicitado_por) { Registró {{ c.solicitado_por }}@if (c.solicitado_en) { · {{ fechaHora(c.solicitado_en) }} }. }
+            </p>
+            <p class="detalle">
+              Todavía <strong>no está aprobada</strong>: quien administra tesorería la estudia y la aprueba o la niega.
+            </p>
+          </div>
+
+          @if (c.evaluacion) {
+            @let d = c.evaluacion!;
+            <div class="pp-dictamen" [class.cumple]="d.aprobado" [class.no-cumple]="!d.aprobado">
+              <h3>
+                <mat-icon>{{ d.aprobado ? 'task_alt' : 'report' }}</mat-icon>
+                {{ d.aprobado ? 'Dictamen: cumple las condiciones del préstamo' : 'Dictamen: hoy no cumple todas las condiciones' }}
+              </h3>
+              @if (!d.aprobado && d.motivo) { <p>{{ d.motivo }}</p> }
+              @if (d.cupo_disponible !== null && d.cupo_disponible !== undefined) {
+                <p>Cupo disponible para préstamo: <strong>{{ pesos(d.cupo_disponible) }}</strong></p>
+              }
+              @if (reglasDelDictamen().length) {
+                <ul>
+                  @for (r of reglasDelDictamen(); track r.codigo) {
+                    <li><strong>{{ r.nombre }}</strong>@if (r.mensaje) {: {{ r.mensaje }} }</li>
+                  }
+                </ul>
+              }
+              <p class="nota">
+                El dictamen es información para quien estudia la solicitud. No la bloquea: la decisión se toma en «Estudio».
+              </p>
+            </div>
+          }
+
+          <div class="autz-pie-formulario">
+            <button #botonOtra type="button" class="tsr-boton principal grande" (click)="otra()">
+              <mat-icon>person_search</mat-icon> Otra solicitud
+            </button>
+          </div>
+        } @else {
+          <h2><mat-icon>edit_note</mat-icon> Solicitar préstamo programado</h2>
+          <p class="autz-sub">
+            La solicitud queda en estudio; no se entrega dinero en el mostrador.
+            @if (montoMaximo() !== null) { Hasta {{ pesos(montoMaximo()) }}. }
+            @if (cuotasMaximas() !== null) { Hasta {{ cuotasMaximas() }} cuotas quincenales. }
+          </p>
+
+          @if (rechazo()) {
+            @let r = rechazo()!;
+            <div class="tsr-alerta critica" role="alert">
+              <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+              <div>
+                <span class="titulo">{{ tituloRechazo() }}</span>
+                <span class="detalle">{{ r.mensaje }}</span>
+              </div>
+            </div>
+          }
+
+          @if (dictamenPrevioNegativo()) {
+            <div class="tsr-alerta info">
+              <mat-icon>info</mat-icon>
+              <div>
+                <span class="detalle">
+                  La persona hoy no cumple todas las condiciones del préstamo. La solicitud se puede registrar igual:
+                  lo que no cumpla queda anotado como dictamen para quien la estudia.
+                </span>
+              </div>
+            </div>
+          }
+
+          <form (submit)="solicitar($event)" novalidate autocomplete="off">
+            <fieldset class="autz-campos" [disabled]="bloqueada()">
+
+            <div class="tsr-campo autz-campo-grande" [class.con-error]="!!errorValor()">
+              <label for="pp-valor">Monto solicitado <span class="obligatorio">*</span></label>
+              <div class="autz-con-prefijo">
+                <span class="prefijo" aria-hidden="true">$</span>
+                <input #campoValor id="pp-valor" type="text" inputmode="decimal" placeholder="0"
+                       [value]="valorTexto()" (input)="alEscribirValor(campoValor)"
+                       (focus)="alEntrarAlValor(campoValor)" (blur)="alSalirDelValor(campoValor)"
+                       [attr.aria-invalid]="!!errorValor()" aria-describedby="pp-valor-ayuda" />
+              </div>
+              <div id="pp-valor-ayuda" aria-live="polite">
+                @if (conCentavos() && valor() !== null) {
+                  <span class="centavos">Sin centavos: se toma {{ pesos(valor()) }}.</span>
+                }
+                @if (errorValor()) {
+                  <span class="error-campo">{{ errorValor() }}</span>
+                  @if (montoMaximo() !== null && (valor() ?? 0) > montoMaximo()!) {
+                    <div class="autz-atajos">
+                      <button type="button" class="autz-atajo" (click)="ponerValor(montoMaximo()!)">
+                        Usar el máximo: {{ pesos(montoMaximo()) }}
+                      </button>
+                    </div>
+                  }
+                } @else if (valorCuota() !== null) {
+                  <span class="ayuda">Serían {{ cuotas() }} {{ cuotas() === 1 ? 'cuota' : 'cuotas' }} de aproximadamente {{ pesos(valorCuota()) }}.</span>
+                }
+              </div>
+            </div>
+
+            <div class="tsr-campo" [class.con-error]="verErrorCuotas()">
+              <label id="pp-cuotas-rotulo" for="pp-cuotas">Cuotas quincenales <span class="obligatorio">*</span></label>
+              @if (opcionesCuotas().length) {
+                <div class="autz-cuotas" role="radiogroup" aria-labelledby="pp-cuotas-rotulo">
+                  @for (n of opcionesCuotas(); track n) {
+                    <label class="autz-cuota" [class.activa]="cuotas() === n">
+                      <input type="radio" name="pp-cuotas" [value]="n" [checked]="cuotas() === n"
+                             (change)="elegirCuotas(n)" />
+                      <span>{{ n }}</span>
+                    </label>
+                  }
+                </div>
+              } @else {
+                <!-- Texto y no `number`: «2.5» o «1e1» se ven tal cual y se señalan, nunca se envían como otro número. -->
+                <input #campoCuotas id="pp-cuotas" type="text" inputmode="numeric" autocomplete="off"
+                       [value]="cuotasTexto()" (input)="escribirCuotas(campoCuotas.value)"
+                       [attr.aria-invalid]="verErrorCuotas()" />
+              }
+              @if (verErrorCuotas()) { <span class="error-campo">{{ errorCuotas() }}</span> }
+            </div>
+
+            <div class="tsr-fila">
+              <div class="tsr-campo">
+                <label for="pp-quincena">Quincena de pago</label>
+                <select #campoQuincena id="pp-quincena" [value]="quincena()" (change)="quincena.set(campoQuincena.value)">
+                  <option value="" [selected]="quincena() === ''">La próxima quincena</option>
+                  @for (q of quincenas(); track q.quincena) {
+                    <option [value]="q.quincena" [selected]="quincena() === q.quincena">{{ fechaCorta(q.quincena) }}</option>
+                  }
+                </select>
+                <span class="ayuda">Es la quincena deseada; la definitiva se fija al aprobar.</span>
+              </div>
+
+              <div class="tsr-campo">
+                <label for="pp-observacion">Observación</label>
+                <input #campoObservacion id="pp-observacion" type="text" maxlength="250" placeholder="Opcional"
+                       [value]="observacion()" (input)="observacion.set(campoObservacion.value)" />
+              </div>
+            </div>
+
+            <div class="autz-pie-formulario">
+              <span class="nota" aria-live="polite">{{ notaDelBoton() }}</span>
+              <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="otra()">Cancelar</button>
+              <button type="submit" class="tsr-boton principal grande" [disabled]="!puedeSolicitar()"
+                      [attr.aria-busy]="enviando()">
+                <mat-icon>send</mat-icon>
+                {{ enviando() ? 'Registrando…' : 'Registrar solicitud' }}
+                @if (!enviando() && valor() !== null) { {{ pesos(valor()) }} }
+              </button>
+            </div>
+            </fieldset>
+          </form>
+        }
+      </section>
+
+      <!-- ── Lo que se mira ── -->
+      <app-autz-panel-persona
+        [panel]="p"
+        [tipo]="'PROGRAMADO'"
+        [recalculando]="vivo.recalculando()"
+        [montoSolicitado]="creada() ? null : valor()"
+        [errorActualizacion]="vivo.error()?.mensaje ?? null" />
+    </div>
+
+    <app-autz-historial-reciente [movimientos]="p.historial_reciente" />
+  }
+} @else {
+  <div class="tsr-tarjeta tsr-vacio">
+    <mat-icon class="icono">person_search</mat-icon>
+    <p>Busca a la persona que solicita el préstamo.</p>
+    <p class="sugerencia">Verás su cupo y su historial antes de registrar la solicitud.</p>
+  </div>
+}

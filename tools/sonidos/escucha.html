@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escucha de sonidos TuApo</title>
+<style>
+  :root { --fondo:#f7f6f2; --panel:#fff; --tinta:#1d2422; --suave:#5e6b67; --linea:#d9dcd6; --acento:#146c43; --mal:#a3262f; }
+  @media (prefers-color-scheme: dark) { :root { --fondo:#111513; --panel:#1b211e; --tinta:#eef1ee; --suave:#a2aea9; --linea:#2e3733; --acento:#5fcf9b; --mal:#f08a92; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 80px; background:var(--fondo); color:var(--tinta); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:880px; margin:0 auto; }
+  h1 { font-size:1.5rem; margin:0 0 4px; }
+  h2 { font-size:1.1rem; margin:28px 0 8px; }
+  p { color:var(--suave); margin:0 0 12px; }
+  .barra { display:flex; flex-wrap:wrap; gap:16px; align-items:center; background:var(--panel); border:1px solid var(--linea); border-radius:8px; padding:12px; margin:16px 0; }
+  .barra label { display:flex; gap:6px; align-items:center; }
+  .fila { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:10px; align-items:center; background:var(--panel); border:1px solid var(--linea); border-radius:8px; padding:8px 10px; margin-bottom:6px; }
+  .fila b { font-weight:600; }
+  .fila small { display:block; color:var(--suave); }
+  button { font:inherit; cursor:pointer; color:var(--tinta); background:transparent; border:1px solid var(--linea); border-radius:6px; padding:6px 10px; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--acento); outline-offset:1px; }
+  .tocar { width:44px; height:44px; padding:0; border-color:var(--acento); color:var(--acento); }
+  .juicio { display:flex; gap:4px; }
+  .juicio button[aria-pressed="true"].ok { background:var(--acento); color:#fff; border-color:var(--acento); }
+  .juicio button[aria-pressed="true"].rehacer { background:var(--mal); color:#fff; border-color:var(--mal); }
+  input[type=range] { width:140px; }
+  textarea { width:100%; min-height:120px; margin-top:8px; background:var(--panel); color:var(--tinta); border:1px solid var(--linea); border-radius:8px; padding:8px; font:13px/1.5 ui-monospace, monospace; }
+  @media (max-width:520px) { .fila { grid-template-columns:44px minmax(0,1fr); } .juicio { grid-column:1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Escucha de sonidos TuApo</h1>
+  <p>Prueba cada sonido y márcalo. Abre este archivo desde <code>tools/sonidos/</code> en un navegador, con el árbol del proyecto al lado. Tus marcas quedan en este navegador; copia el resumen del final para compartirlas.</p>
+
+  <div class="barra">
+    <label>Formato
+      <select id="formato"><option value="webm">Opus / WebM</option><option value="m4a">AAC / M4A</option></select>
+    </label>
+    <label>Volumen <input id="volumen" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+    <button id="parar" type="button">Parar</button>
+  </div>
+
+  <div id="listas"></div>
+
+  <h2>Resumen</h2>
+  <p>Qué vigilar: que no canse tras oírlo muchas veces, que el motivo sol–do–mi se reconozca, que las alertas no asusten, que Navidad y Halloween conserven el sentido de cada evento y que las melodías estén bien.</p>
+  <button id="copiar" type="button">Copiar resumen</button>
+  <textarea id="resumen" readonly aria-label="Resumen de la revisión"></textarea>
+</main>
+<script>
+const EVENTOS = ['ingreso','salida','tap','navegar','abrir','confirmar','exito','exito-lote','advertencia','error','error-urgente','notificacion','escaneo-ok','escaneo-falla','logro'];
+const TEMPORADA = ['ingreso','salida','exito-lote','notificacion','logro'];
+const GRUPOS = [
+  { titulo:'Base', paquete:'base', items:EVENTOS },
+  { titulo:'Navidad', paquete:'navidad', items:TEMPORADA },
+  { titulo:'Halloween', paquete:'halloween', items:TEMPORADA },
+  { titulo:'Música de Navidad', paquete:'navidad/musica', items:['noche-de-paz','adeste-fideles'], musica:true },
+];
+const CLAVE = 'tuapo.escucha.sonidos';
+let marcas = {};
+try { marcas = JSON.parse(localStorage.getItem(CLAVE) || '{}'); } catch (e) {}
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(marcas)); } catch (e) {} };
+
+const reproductor = new Audio();
+const formato = document.getElementById('formato');
+const volumen = document.getElementById('volumen');
+reproductor.volume = Number(volumen.value);
+volumen.addEventListener('input', () => { reproductor.volume = Number(volumen.value); });
+document.getElementById('parar').addEventListener('click', () => reproductor.pause());
+
+function tocar(paquete, nombre, musica) {
+  reproductor.pause();
+  reproductor.loop = !!musica;
+  reproductor.src = `../../public/sonidos/${paquete}/${nombre}.${formato.value}`;
+  reproductor.currentTime = 0;
+  reproductor.play().catch(() => { alert('No se pudo reproducir. Revisa que el archivo exista y que el formato sea compatible.'); });
+}
+
+function pintarResumen() {
+  const lineas = [];
+  for (const g of GRUPOS) for (const n of g.items) {
+    const m = marcas[`${g.paquete}/${n}`];
+    if (m) lineas.push(`${g.paquete}/${n}: ${m}`);
+  }
+  document.getElementById('resumen').value = lineas.join('\n') || 'Sin marcas todavía.';
+}
+
+const raiz = document.getElementById('listas');
+for (const g of GRUPOS) {
+  const h = document.createElement('h2');
+  h.textContent = g.titulo;
+  raiz.appendChild(h);
+  for (const n of g.items) {
+    const id = `${g.paquete}/${n}`;
+    const fila = document.createElement('div');
+    fila.className = 'fila';
+    fila.innerHTML = `<button class="tocar" type="button" aria-label="Reproducir ${n}">▶</button>
+      <div><b>${n}</b>${g.musica ? '<small>Se repite en bucle: escucha el empalme.</small>' : ''}</div>
+      <div class="juicio">
+        <button class="ok" type="button" aria-pressed="false">Bien</button>
+        <button class="rehacer" type="button" aria-pressed="false">Rehacer</button>
+      </div>`;
+    fila.querySelector('.tocar').addEventListener('click', () => tocar(g.paquete, n, g.musica));
+    const ok = fila.querySelector('.ok'), mal = fila.querySelector('.rehacer');
+    const sync = () => { ok.setAttribute('aria-pressed', marcas[id] === 'bien'); mal.setAttribute('aria-pressed', marcas[id] === 'rehacer'); };
+    const marcar = (v) => () => { marcas[id] = marcas[id] === v ? undefined : v; if (!marcas[id]) delete marcas[id]; guardar(); sync(); pintarResumen(); };
+    ok.addEventListener('click', marcar('bien'));
+    mal.addEventListener('click', marcar('rehacer'));
+    sync();
+    raiz.appendChild(fila);
+  }
+}
+pintarResumen();
+document.getElementById('copiar').addEventListener('click', () => {
+  const t = document.getElementById('resumen');
+  t.select();
+  if (navigator.clipboard) navigator.clipboard.writeText(t.value).catch(() => {}); else document.execCommand('copy');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,286 @@
+<section class="dr" aria-labelledby="dr-titulo">
+  <app-tes-modo-prueba
+    detalle="Decisiones que quedaron abiertas en la reunión del 20-nov. Aquí no cambia nada solo: cada opción se elige y se confirma con un motivo." />
+
+  <header class="dr-cabecera">
+    <div>
+      <h2 id="dr-titulo"><mat-icon>how_to_vote</mat-icon> Decisiones pendientes de la reunión</h2>
+      <p class="dr-explica">
+        Lo que hay hoy, las opciones y lo que cambia con cada una, medido sobre los datos reales.
+        @if (datos(); as d) { <span class="dr-medido">Medido el {{ fechaHora(d.consultado_en) }}</span> }
+      </p>
+    </div>
+    <button type="button" class="tsr-boton pequeno" (click)="cargar()" [disabled]="cargando()">
+      <mat-icon>refresh</mat-icon> {{ cargando() ? 'Midiendo…' : 'Volver a medir' }}
+    </button>
+  </header>
+
+  @if (sinPermiso()) {
+    <div class="tsr-alerta info" role="note"><mat-icon>lock</mat-icon><div>
+      <span class="titulo">Solo para quien decide</span>
+      <span class="detalle">Estas decisiones las ven administración, gerencia y la coordinación de tesorería.</span></div></div>
+  } @else if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div>
+      <span class="detalle">{{ e }}</span>
+      <button type="button" class="tes-enlace" (click)="cargar()">Reintentar</button></div></div>
+  } @else if (cargando() && !datos()) {
+    <p class="dr-cargando" role="status">Midiendo las decisiones…</p>
+  }
+
+  @if (hecho(); as h) {
+    <div class="tsr-alerta info" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ h }}</span></div></div>
+  }
+
+  <!-- ── Confirmación (una a la vez) ── -->
+  @if (pendiente(); as p) {
+    <div class="dr-confirmar tsr-tarjeta" role="dialog" aria-modal="false" aria-labelledby="dr-confirmar-titulo">
+      <h3 id="dr-confirmar-titulo"><mat-icon>fact_check</mat-icon> ¿Confirmas el cambio de {{ p.clave }}?</h3>
+      <p class="dr-cambio"><span class="dr-de">{{ p.antes }}</span> <mat-icon>arrow_forward</mat-icon> <strong class="dr-a">{{ p.despues }}</strong></p>
+      <p class="dr-impacto">{{ p.impacto }}</p>
+      @if (p.pideMotivo) {
+        <div class="tsr-campo" [class.con-error]="motivo() !== '' && !motivoValido()">
+          <label for="dr-motivo">Motivo (queda en la auditoría de tesorería con tu usuario)</label>
+          <input #campoMotivo id="dr-motivo" type="text" maxlength="400" autocomplete="off"
+                 placeholder="Ej.: Lo decidió gerencia en la reunión del 24-nov"
+                 [value]="motivo()" (input)="motivo.set(campoMotivo.value)" />
+          @if (motivo() !== '' && !motivoValido()) { <span class="tes-error-campo">Escribe al menos 10 caracteres.</span> }
+        </div>
+      }
+      @if (errorCambio(); as ec) {
+        <div class="tsr-alerta critica" role="alert"><mat-icon>error_outline</mat-icon><div><span class="detalle">{{ ec }}</span></div></div>
+      }
+      <div class="dr-botonera">
+        <button type="button" class="tsr-boton" (click)="cancelar()" [disabled]="enviando()">Cancelar</button>
+        <button type="button" class="tsr-boton principal" (click)="confirmar()" [disabled]="enviando() || !motivoValido()">
+          <mat-icon>check</mat-icon> {{ enviando() ? 'Guardando…' : 'Sí, cambiar' }}
+        </button>
+      </div>
+    </div>
+  }
+
+  @if (datos()) {
+    <div class="dr-lista">
+
+      <!-- ═════════ D1 · Aplicar saldos desde la web ═════════ -->
+      @if (d1(); as d) {
+        <article class="tsr-tarjeta dr-decision" aria-labelledby="dr-d1">
+          <header class="dr-dec-cabeza">
+            <span class="dr-clave">D1</span>
+            <h3 id="dr-d1">«Aplicar saldos» desde la web</h3>
+            <span class="dr-chip" [class.dr-chip--ok]="aplicarEncendido()">
+              Hoy: {{ aplicarEncendido() ? 'encendido' : 'apagado' }}
+            </span>
+          </header>
+          <p class="dr-que">
+            Es el paso 3 de <strong>Consulta › Cargas masivas › Actualización de saldos</strong>: escribir en tesorería el saldo y el
+            descuento de fondo de cada persona según el archivo de nómina o los desprendibles. Apagado, la pantalla cruza y muestra
+            el resultado, pero <strong>no cambia el saldo de nadie</strong>.
+          </p>
+
+          <div class="dr-medicion">
+            <h4><mat-icon>query_stats</mat-icon> Lo medido</h4>
+            <ul>
+              @if (d.medicion?.ultima_carga; as c) {
+                <li>Última carga (n.º {{ c.id }}, corte {{ fechaCorta(c.fecha_corte) }}, {{ c.estado === 'PREVISUALIZADA' ? 'solo previsualizada' : c.estado.toLowerCase() }}):
+                  si se aplicara, <strong>{{ conMiles(c.personas_que_cambian) }} personas</strong> cambiarían
+                  ({{ conMiles(c.suben) }} suben de saldo, {{ conMiles(c.bajan) }} bajan; el resto cambia solo el fondo).</li>
+              }
+              @if (escritorioPorDia(); as e) {
+                <li>El programa de escritorio sigue autorizando: <strong>{{ conMiles(e.promedio) }} autorizaciones por día</strong> en promedio
+                  (hasta {{ conMiles(e.maximo) }}) en los últimos {{ e.dias }} días con movimiento; la web, {{ conMiles(e.web) }}.</li>
+              }
+              @if (d.medicion?.personas_cambiadas_ultimos_7_dias !== null && d.medicion?.personas_cambiadas_ultimos_7_dias !== undefined) {
+                <li>La sincronización con el escritorio cambió a <strong>{{ conMiles(d.medicion.personas_cambiadas_ultimos_7_dias) }} personas</strong>
+                  en los últimos 7 días (mercados, préstamos, bloqueos).</li>
+              }
+              <li>Cargas aplicadas desde la web hasta hoy: {{ conMiles(d.medicion?.cargas_aplicadas ?? 0) || '0' }}.</li>
+            </ul>
+          </div>
+
+          <div class="dr-opciones">
+            <div class="dr-opcion" [class.actual]="!aplicarEncendido()">
+              <strong>Seguir apagado</strong>
+              <span>El saldo se sigue cargando en el escritorio; la web solo cruza y exporta. No cambia nada.</span>
+            </div>
+            <div class="dr-opcion" [class.actual]="aplicarEncendido()">
+              <strong>Encender</strong>
+              <span>La carga de la web escribe saldo y fondo (con confirmación, bitácora y «Deshacer» en Cargas hechas).
+                Exige instalar primero el parche de la sincronización.</span>
+            </div>
+          </div>
+
+          <div class="dr-candado">
+            <mat-icon>lock</mat-icon>
+            <div>
+              <strong>Por qué no se enciende desde esta pantalla</strong>
+              <p>
+                La sincronización con el escritorio (cada 15 minutos) compara la fila completa de cada persona. A quien se le
+                apliquen saldos aquí, el escritorio <strong>deja de traerle sus cambios</strong> (mercados entregados allá,
+                desbloqueos) hasta que se arregle. El parche ya está preparado y probado en seco: deja el saldo y el fondo a la web
+                y todo lo demás al escritorio. Desde la plataforma no se puede comprobar si el parche está instalado, así que
+                encender se hace en el servidor, en el mismo paso que instala el parche (lo hace Daniel; instrucciones en
+                <code>{{ d.parche_etl?.carpeta }}LEEME.md</code>). Apagar sí se puede desde aquí.
+              </p>
+            </div>
+          </div>
+
+          <div class="dr-botonera">
+            @if (aplicarEncendido()) {
+              <button type="button" class="tsr-boton" (click)="pedirApagarD1()"><mat-icon>toggle_off</mat-icon> Apagar «Aplicar saldos»</button>
+            } @else {
+              <button type="button" class="tsr-boton" disabled aria-describedby="dr-d1"
+                      title="Se enciende en el servidor, junto con el parche de la sincronización">
+                <mat-icon>lock</mat-icon> Encender · bloqueado hasta instalar el parche
+              </button>
+            }
+          </div>
+        </article>
+      }
+
+      <!-- ═════════ D2 · Fondo de empleados en la deuda ═════════ -->
+      @if (d2(); as d) {
+        <article class="tsr-tarjeta dr-decision" aria-labelledby="dr-d2">
+          <header class="dr-dec-cabeza">
+            <span class="dr-clave">D2</span>
+            <h3 id="dr-d2">Fondo de empleados en la deuda del cupo</h3>
+            <span class="dr-chip">Hoy: {{ modoFondo() === 'SUMAR' ? 'sumar las dos' : modoFondo() === 'UNA_VEZ' ? 'una sola vez' : 'no contar' }}</span>
+          </header>
+          <p class="dr-que">
+            La deuda que resta cupo en el bono suma el fondo de empleados de <strong>dos columnas</strong> (la del archivo de saldos y la
+            de la BASE de la quincena), igual que el escritorio. En muchas personas es el mismo descuento contado dos veces.
+          </p>
+          @if (d.medicion; as m) {
+            <div class="dr-medicion">
+              <h4><mat-icon>query_stats</mat-icon> Lo medido (en vivo)</h4>
+              <ul>
+                <li>{{ conMiles(m.activos_con_fondo) }} de {{ conMiles(m.activos) }} activos tienen fondo;
+                  <strong>{{ conMiles(m.con_las_dos_columnas) }}</strong> lo tienen en las dos columnas y
+                  {{ conMiles(m.con_el_mismo_valor) }} con el mismo valor exacto.</li>
+                @if (d.caso; as c) {
+                  <li>Caso de la reunión (C.C. {{ c.documento }}): deuda {{ pesos(c.deuda_SUMAR) }} hoy ·
+                    {{ pesos(c.deuda_UNA_VEZ) }} contando una vez · {{ pesos(c.deuda_NO_CONTAR) }} sin contar el fondo
+                    (su desprendible dice 0).</li>
+                }
+              </ul>
+              @if (d.medicion_cupo; as mc) {
+                <p class="dr-nota">Las cifras de cupo son de la medición del {{ fechaHora(mc.medido_en) }} sobre {{ conMiles(mc.personas_medidas) }}
+                  personas con fondo (el cupo depende del tramo de días de cada una).</p>
+              }
+            </div>
+          }
+          <div class="dr-opciones">
+            @for (o of opcionesFondo; track o.valor) {
+              <div class="dr-opcion" [class.actual]="modoFondo() === o.valor">
+                <strong>{{ o.titulo }} @if (modoFondo() === o.valor) { <span class="dr-chip dr-chip--ok dr-hoy">hoy</span> }</strong>
+                <span>{{ o.explica }}</span>
+                <span class="dr-efecto">{{ impactoFondo(o.valor) }}</span>
+                @if (modoFondo() !== o.valor) {
+                  <button type="button" class="tsr-boton pequeno" (click)="pedirModoFondo(o.valor)" [disabled]="!!pendiente()">
+                    Elegir esta opción
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        </article>
+      }
+
+      <!-- ═════════ D3 · Producto especial ═════════ -->
+      @if (d3(); as d) {
+        <article class="tsr-tarjeta dr-decision" aria-labelledby="dr-d3">
+          <header class="dr-dec-cabeza">
+            <span class="dr-clave">D3</span>
+            <h3 id="dr-d3">Producto especial: tope, cuotas y días</h3>
+            <span class="dr-chip dr-chip--aviso">Tope por confirmar</span>
+          </header>
+          <p class="dr-que">
+            Bicicleta, televisor, lavadora… En el Bono mercado, con un producto especial el bono puede ir hasta
+            <strong>{{ valorNumero(d, 'PRODUCTO_ESPECIAL_CUOTAS_MAXIMAS') ?? 12 }} cuotas</strong> y, si la persona lleva
+            <strong>{{ valorNumero(d, 'PRODUCTO_ESPECIAL_DIAS_MINIMOS') ?? 61 }} días o más</strong>, el cupo de ese bono queda
+            <strong>exacto en el precio del producto</strong>, redondeado a $10.000 hacia arriba, sin pasar del
+            <strong>tope especial ({{ pesos(valorNumero(d, 'PRODUCTO_ESPECIAL_TOPE')) }})</strong> (reunión del 24-nov, T-A5: una bicicleta de
+            $899.990 da cupo $900.000; no es «cupo + producto»). Mientras no termine de pagarlo, no puede sacar otro.
+          </p>
+          @if (d.medicion; as m) {
+            <div class="dr-medicion">
+              <h4><mat-icon>query_stats</mat-icon> Lo medido (en vivo)</h4>
+              <ul>
+                @if (m.activos_con_dias_minimos; as a) {
+                  <li><strong>{{ conMiles(a.con_dias_minimos) }}</strong> de {{ conMiles(a.activos) }} activos llevan {{ m.dias_minimos }} días o más
+                    (podrían pedir un producto especial por encima del tope normal)@if (a.sin_fecha_legible) {; {{ conMiles(a.sin_fecha_legible) }} sin fecha de ingreso legible}.</li>
+                }
+                <li>Productos en el listado: {{ conMiles(m.productos_en_el_listado ?? 0) || '0' }} ·
+                  bonos hechos con producto especial: {{ conMiles(m.bonos_con_producto_especial ?? 0) || '0' }}.</li>
+                @if (m.deuda_cero; as dc) {
+                  <li><strong>¿Deuda en cero para sacar un producto especial? (T-A6)</strong>
+                    {{ dc.valor === 'si' ? 'Sí' : 'No' }} — pendiente de que tesorería lo consulte; mientras tanto, apagado
+                    (con deuda también puede). @if (!dc.existe) { Aún no tiene parámetro: se crea cuando se decida. }</li>
+                }
+              </ul>
+            </div>
+          }
+          <div class="dr-campos">
+            <div class="tsr-campo">
+              <label for="dr-tope">Tope especial (hoy {{ pesos(valorNumero(d, 'PRODUCTO_ESPECIAL_TOPE')) }})</label>
+              <input #cTope id="dr-tope" type="text" inputmode="numeric" autocomplete="off" placeholder="Sin cambio"
+                     [value]="propuestaTope()" (input)="propuestaTope.set(cTope.value)" />
+            </div>
+            <div class="tsr-campo">
+              <label for="dr-cuotas">Cuotas máximas (hoy {{ valorNumero(d, 'PRODUCTO_ESPECIAL_CUOTAS_MAXIMAS') }})</label>
+              <input #cCuotas id="dr-cuotas" type="text" inputmode="numeric" autocomplete="off" placeholder="Sin cambio"
+                     [value]="propuestaCuotas()" (input)="propuestaCuotas.set(cCuotas.value)" />
+            </div>
+            <div class="tsr-campo">
+              <label for="dr-dias">Días mínimos (hoy {{ valorNumero(d, 'PRODUCTO_ESPECIAL_DIAS_MINIMOS') }})</label>
+              <input #cDias id="dr-dias" type="text" inputmode="numeric" autocomplete="off" placeholder="Sin cambio"
+                     [value]="propuestaDias()" (input)="propuestaDias.set(cDias.value)" />
+            </div>
+          </div>
+          @for (e of cambiosD3().errores; track e) { <p class="tes-error-campo">{{ e }}</p> }
+          <div class="dr-botonera">
+            <button type="button" class="tsr-boton" (click)="irAEspeciales.emit()"><mat-icon>pedal_bike</mat-icon> Ver el listado de productos</button>
+            <button type="button" class="tsr-boton principal" (click)="pedirCambioD3()"
+                    [disabled]="!cambiosD3().hay || cambiosD3().errores.length > 0 || !!pendiente()">
+              <mat-icon>save</mat-icon> Guardar estos valores
+            </button>
+          </div>
+        </article>
+      }
+
+      <!-- ═════════ T10 · Libranza firmada ═════════ -->
+      @if (t10(); as d) {
+        <article class="tsr-tarjeta dr-decision" aria-labelledby="dr-t10">
+          <header class="dr-dec-cabeza">
+            <span class="dr-clave">T10</span>
+            <h3 id="dr-t10">Libranza firmada (decide gerencia)</h3>
+            <span class="dr-chip dr-chip--aviso">Las dos en prueba</span>
+          </header>
+          <p class="dr-que">
+            Para no depender del papel: guardar con la autorización una <strong>foto o escaneo</strong> de la libranza firmada, o que la
+            persona <strong>firme en la pantalla</strong> (celular o tablet) al autorizar o al entregar; esa firma sale en la libranza
+            reimpresa junto al código QR. Hoy las dos opciones están disponibles y son <strong>opcionales</strong>: no frenan nada.
+            Lo guardado no se puede borrar.
+          </p>
+          <div class="dr-medicion">
+            <h4><mat-icon>query_stats</mat-icon> Lo medido</h4>
+            <ul>
+              @if (d.medicion?.disponible) {
+                <li>Guardadas hasta hoy: {{ conMiles(d.medicion.firmas) || '0' }} (libranzas: {{ conMiles(d.medicion.libranzas) || '0' }} ·
+                  firmas en pantalla: {{ conMiles(d.medicion.en_pantalla) || '0' }} · fotos o escaneos: {{ conMiles(d.medicion.fotos_o_escaneos) || '0' }}).</li>
+              } @else {
+                <li>Todavía no está instalada en el servidor.</li>
+              }
+              <li>Dónde se ve: Historial › abrir un movimiento › «Libranza firmada»; Bono mercado y Préstamo por calamidad después de
+                autorizar; Ejecución de bonos después de entregar.</li>
+            </ul>
+          </div>
+          <div class="dr-opciones">
+            <div class="dr-opcion"><strong>Foto o escaneo</strong><span>La cajera sigue imprimiendo y, ya firmada, le toma una foto. Para tesorería es un paso de más (reproceso).</span></div>
+            <div class="dr-opcion"><strong>Firma en pantalla</strong><span>La persona firma con el dedo; no hace falta escanear. La libranza impresa la lleva.</span></div>
+            <div class="dr-opcion"><strong>Las dos, o ninguna</strong><span>Se deja lo que gerencia elija; el resto se quita de la pantalla después de la reunión.</span></div>
+          </div>
+        </article>
+      }
+    </div>
+  }
+</section>

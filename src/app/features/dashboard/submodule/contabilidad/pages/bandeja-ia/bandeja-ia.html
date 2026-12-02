@@ -1,0 +1,276 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>document_scanner</mat-icon> Operación · Bandeja de lectura con IA</div>
+      <h1>Bandeja de lectura con IA</h1>
+      <p>La IA lee las fotos y PDF de los soportes; usted revisa lo que leyó al lado del original, corrige y aprueba. Lo de baja confianza pide dos personas; las compras aprobadas llegan a Facturas de compra.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <label class="fin-btn bi-subir" [class.bi-deshab]="!!progreso()"><input type="file" accept="image/*,application/pdf" multiple (change)="subirYLeer($event)" [disabled]="!!progreso()" />
+        <mat-icon>upload_file</mat-icon> Subir y leer</label>
+    </div>
+  </div>
+
+  <!-- Cabecera: estado de la IA, pendientes y franjas -->
+  <section class="bi-cab">
+    @let e = estado();
+    <div class="fin-card bi-ia" [class.bi-ia--off]="e && !e.disponible">
+      <div class="bi-ia__t"><mat-icon>{{ e?.disponible ? 'smart_toy' : 'cloud_off' }}</mat-icon>
+        <span><b>{{ e ? (e.disponible ? 'IA disponible' : 'IA no disponible') : 'Consultando la IA…' }}</b>@if (e && !e.habilitada) { <small class="bi-rojo">deshabilitada para la empresa</small> }</span></div>
+      @if (e) {
+        <div class="bi-umbrales">
+          <span class="fin-chip fin-chip--ok" matTooltip="Confianza mínima para aprobación directa">Automática ≥ {{ pct(e.auto) }}</span>
+          <span class="fin-chip fin-chip--warn" matTooltip="Revisa una persona">Bandeja ≥ {{ pct(e.bandeja) }}</span>
+          <span class="fin-chip fin-chip--danger" matTooltip="Revisan dos personas">Doble &lt; {{ pct(e.bandeja) }}{{ e.monto_doble ? ' o ≥ ' + compacto(e.monto_doble) : '' }}</span>
+          <span class="fin-chip">{{ e.auto_enviar ? 'Las automáticas se envían solas' : 'Nada se envía sin aprobación' }}</span>
+        </div>
+      }
+    </div>
+    <div class="fin-card bi-pend">
+      <span class="bi-pend__n"><b>{{ pendientes().length }}</b><small>pendientes de leer</small></span>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="leerPendientes()" [disabled]="!pendientes().length || !!progreso() || !e?.disponible"><mat-icon>auto_awesome</mat-icon> Leer con IA</button>
+    </div>
+    <div class="bi-franjas">
+      @for (f of ['DOBLE', 'BANDEJA', 'AUTO']; track f) {
+        <button type="button" class="fin-card bi-franja" [class]="'fin-card bi-franja bi-franja--' + f.toLowerCase()" [class.activa]="fFranja() === f" (click)="filtrar({ franja: fFranja() === f ? '' : f })">
+          <b>{{ conteoFranja()[f] || 0 }}</b><small>{{ textoFranja(f) }}</small></button>
+      }
+      @if (errores()) { <button type="button" class="fin-card bi-franja bi-franja--error" (click)="filtrar({ estado: 'ERROR' })"><b>{{ errores() }}</b><small>con error</small></button> }
+    </div>
+  </section>
+
+  @if (progreso(); as pr) {
+    <div class="fin-card bi-progreso" role="status" aria-live="polite">
+      <mat-icon class="bi-gira">autorenew</mat-icon><span><b>{{ pr.titulo }}</b> · {{ pr.hecho }} de {{ pr.total }} (unos segundos por soporte)</span>
+      <span class="bi-barra"><i [style.width.%]="pr.total ? (pr.hecho / pr.total) * 100 : 0"></i></span>
+    </div>
+  }
+
+  <div class="bi-pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" class="bi-pestana" [class.activa]="vista() === 'bandeja'" [attr.aria-selected]="vista() === 'bandeja'" (click)="elegirVista('bandeja')"><mat-icon>inbox</mat-icon> Bandeja</button>
+    <button type="button" role="tab" class="bi-pestana" [class.activa]="vista() === 'metricas'" [attr.aria-selected]="vista() === 'metricas'" (click)="elegirVista('metricas')"><mat-icon>query_stats</mat-icon> Métricas</button>
+    <button type="button" role="tab" class="bi-pestana" [class.activa]="vista() === 'bitacora'" [attr.aria-selected]="vista() === 'bitacora'" (click)="elegirVista('bitacora')"><mat-icon>history</mat-icon> Bitácora de la IA</button>
+  </div>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="bi-flex">{{ error() }}</span><button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div> }
+
+  <!-- ══ Bandeja ═════════════════════════════════════════════════════ -->
+  @if (vista() === 'bandeja') {
+    <section class="fin-card bi-tabla-card" [class.bi-atenuado]="cargando()">
+      <div class="bi-herr">
+        <select class="fin-select" [value]="fFranja()" (change)="filtrar({ franja: $any($event.target).value })" aria-label="Franja">
+          <option value="">Todas las franjas</option><option value="DOBLE">Doble revisión</option><option value="BANDEJA">Bandeja</option><option value="AUTO">Automática</option></select>
+        <select class="fin-select" [value]="fEstado()" (change)="filtrar({ estado: $any($event.target).value })" aria-label="Estado">
+          <option value="">Por revisar (y con error)</option><option value="EXTRAIDA">Por revisar</option><option value="APROBADA_1">Primera aprobación</option>
+          <option value="ERROR">Con error</option><option value="ENVIADA">Enviadas a Compras</option><option value="ARCHIVADA">Archivadas</option><option value="RECHAZADA">Rechazadas</option></select>
+        <span class="bi-flex"></span>
+        <button type="button" class="fin-btn fin-btn--exito" (click)="aprobarSeleccionadas()" [disabled]="!seleccionadas().length || !!progreso()"
+          matTooltip="Solo automáticas o de bandeja, por revisar y sin hallazgos de severidad alta"><mat-icon>done_all</mat-icon> Aprobar seleccionados ({{ seleccionadas().length }})</button>
+      </div>
+      <div class="bi-tabla-env">
+        <table class="fin-tabla bi-tabla">
+          <thead><tr>
+            <th class="bi-col-sel"><input type="checkbox" [checked]="!!elegibles().length && seleccionadas().length === elegibles().length" [disabled]="!elegibles().length" (change)="alternarTodas()" aria-label="Seleccionar todas las aprobables" /></th>
+            <th>Franja · confianza</th><th>Emisor</th><th>NIT</th><th>Número</th><th>Fecha</th><th class="fin-cifra">Total</th><th>Tipo</th><th>Hallazgos</th><th>Estado</th></tr></thead>
+          <tbody>
+            @for (f of ordenadas(); track f.id) {
+              <tr class="bi-fila" [class.activa]="detalle()?.id === f.id" (click)="abrir(f.id)">
+                <td class="bi-col-sel" (click)="$event.stopPropagation()">
+                  <input type="checkbox" [checked]="seleccion().has(f.id)" [disabled]="!aprobableEnLote(f)" (change)="alternar(f)" [attr.aria-label]="'Seleccionar ' + (f.emisor ?? f.archivo)"
+                    [matTooltip]="aprobableEnLote(f) ? '' : f.franja === 'DOBLE' ? 'Doble revisión: se aprueba una por una' : 'No se aprueba en lote'" /></td>
+                <td class="bi-nowrap"><span [class]="claseFranja(f.franja)">{{ textoFranja(f.franja) }}</span> <span [class]="claseConfianza(f.confianza_min)">{{ pct(f.confianza_min) }}</span></td>
+                <td>{{ f.emisor ?? '—' }}<small class="bi-sub">{{ f.archivo }}</small></td>
+                <td class="fin-mono">{{ f.emisor_nit ?? '—' }}</td>
+                <td class="fin-mono">{{ f.numero ?? '—' }}</td>
+                <td class="bi-nowrap">{{ f.fecha ? fecha(f.fecha) : '—' }}</td>
+                <td class="fin-cifra"><b>{{ f.total === null ? '—' : cifra(f.total) }}</b></td>
+                <td>{{ textoTipoDoc(f.tipo_documento) }}</td>
+                <td class="bi-hall">@for (h of f.hallazgos; track $index) { <span [class]="claseSeveridad(h.severidad)" [matTooltip]="h.mensaje">{{ h.codigo }}</span> }
+                  @if (f.error) { <span class="fin-chip fin-chip--danger" [matTooltip]="f.error">ERROR</span> }</td>
+                <td><span [class]="claseEstado(f.estado)">{{ textoEstado(f.estado) }}</span>@if (f.aprobado1_por) { <small class="bi-sub">aprobó {{ f.aprobado1_por }}</small> }</td>
+              </tr>
+            } @empty { <tr><td colspan="10" class="bi-sin">{{ cargando() ? 'Cargando…' : 'La bandeja está vacía: suba soportes o lea los pendientes.' }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Métricas ════════════════════════════════════════════════════ -->
+  @if (vista() === 'metricas') {
+    @if (metricas(); as m) {
+      <section class="bi-kpis">
+        <div class="fin-card bi-kpi"><span>Llamadas al modelo</span><b>{{ m.llamadas.total }}</b><small>{{ m.llamadas.ok }} correctas · {{ m.llamadas.total - m.llamadas.ok }} con error</small></div>
+        <div class="fin-card bi-kpi"><span>Tiempo promedio</span><b>{{ (m.llamadas.ms_promedio / 1000).toFixed(1).replace('.', ',') }} s</b><small>por llamada</small></div>
+        @for (f of m.por_franja; track f.franja) {
+          <div class="fin-card bi-kpi" [class]="'fin-card bi-kpi bi-kpi--' + f.franja.toLowerCase()"><span>{{ textoFranja(f.franja) }}</span><b>{{ f.n }}</b><small>confianza media {{ pct(f.confianza_media) }}</small></div>
+        }
+      </section>
+      <section class="fin-card bi-prec">
+        <div class="bi-sec-cab"><mat-icon>target</mat-icon><strong>Precisión por campo</strong><span class="fin-mute">campos que quien revisa no tuvo que corregir · meta {{ pct(m.meta_por_campo) }}</span></div>
+        @for (c of m.precision_por_campo; track c.campo) {
+          <div class="bi-prec__fila">
+            <span class="bi-prec__campo">{{ textoCampo(c.campo) }}</span>
+            <span class="bi-prec__barra" [attr.aria-label]="textoCampo(c.campo) + ' ' + pct(c.precision)">
+              <i [style.width.%]="anchoPrecision(c.precision)" [class.bi-prec__i--ok]="c.precision >= m.meta_por_campo" [class.bi-prec__i--mal]="c.revisadas && c.precision < m.meta_por_campo"></i>
+              <em [style.left.%]="m.meta_por_campo * 100"></em></span>
+            <span class="bi-prec__n">{{ c.revisadas ? pct(c.precision) : 'sin revisadas' }}<small>{{ c.revisadas }} revisada(s) · {{ c.corregidas }} corregida(s)</small></span>
+          </div>
+        }
+      </section>
+      <section class="fin-card bi-estados">
+        <div class="bi-sec-cab"><mat-icon>donut_small</mat-icon><strong>Lecturas por estado</strong></div>
+        <div class="bi-chips">@for (x of m.por_estado; track x.estado) { <span [class]="claseEstado(x.estado)">{{ textoEstado(x.estado) }} · {{ x.n }}</span> }</div>
+      </section>
+    } @else { <div class="fin-card"><div class="fin-esqueleto" style="height:160px"></div></div> }
+  }
+
+  <!-- ══ Bitácora ════════════════════════════════════════════════════ -->
+  @if (vista() === 'bitacora') {
+    <section class="fin-card bi-tabla-card">
+      <p class="fin-mute bi-nota bi-pad">Cada llamada al modelo queda con su versión y huella del prompt, la huella de la entrada y el resultado: permite auditar y reproducir lo que la IA respondió [P-08].</p>
+      <div class="bi-tabla-env">
+        <table class="fin-tabla bi-tabla bi-tabla--ancha">
+          <thead><tr><th>Fecha</th><th>Propósito · canal</th><th>Modelo</th><th>Prompt</th><th>Hash del prompt</th><th>Hash de la entrada</th><th class="fin-cifra">Duración</th><th>Resultado</th><th>Inicio de la salida</th></tr></thead>
+          <tbody>
+            @for (l of llamadas() ?? []; track l.id) {
+              <tr><td class="bi-nowrap">{{ fechaHora(l.creado_en) }}<small class="bi-sub">{{ l.usuario }}</small></td><td>{{ l.proposito }}<small class="bi-sub">{{ l.canal }}</small></td>
+                <td class="fin-mono">{{ l.modelo }}</td><td class="fin-mono">{{ l.prompt_version }}</td>
+                <td class="fin-mono" [matTooltip]="l.prompt_sha256">{{ corto(l.prompt_sha256) }}…</td><td class="fin-mono" [matTooltip]="l.entrada_sha256">{{ corto(l.entrada_sha256) }}…</td>
+                <td class="fin-cifra">{{ (l.duracion_ms / 1000).toFixed(1).replace('.', ',') }} s</td>
+                <td>@if (l.ok) { <span class="fin-chip fin-chip--ok">OK</span> } @else { <span class="fin-chip fin-chip--danger" [matTooltip]="l.error ?? ''">Error</span> }</td>
+                <td class="bi-salida fin-mono" [matTooltip]="l.salida_inicio ?? ''">{{ l.salida_inicio ?? (l.error ?? '—') }}</td></tr>
+            } @empty { <tr><td colspan="9" class="bi-sin">{{ llamadas() ? 'Sin llamadas registradas.' : 'Cargando…' }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <!-- ══ Revisión: original a la izquierda, campos a la derecha ══════ -->
+  @if (detalle(); as d) {
+    <section class="bi-rev" role="dialog" aria-modal="true" aria-labelledby="bi-rev-tit">
+      <header class="bi-rev__cab">
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar()" aria-label="Volver a la bandeja" matTooltip="Volver (Esc)"><mat-icon>arrow_back</mat-icon></button>
+        <div class="bi-flex">
+          <h2 id="bi-rev-tit">{{ d.archivo?.nombre ?? 'Soporte' }}</h2>
+          <div class="bi-rev__chips"><span [class]="claseFranja(d.franja)">{{ textoFranja(d.franja) }}</span><span [class]="claseConfianza(d.confianza_min)">confianza mínima {{ pct(d.confianza_min) }}</span>
+            <span [class]="claseEstado(d.estado)">{{ textoEstado(d.estado) }}</span>
+            @if (d.llamada) { <span class="fin-mute bi-llamada">{{ d.llamada.modelo }} · {{ d.llamada.prompt_version }} · {{ (d.llamada.duracion_ms / 1000).toFixed(1).replace('.', ',') }} s</span> }</div>
+        </div>
+        <div class="bi-rev__nav">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="mover(-1)" [disabled]="indiceActual() <= 0" matTooltip="Anterior (Alt+←)"><mat-icon>chevron_left</mat-icon></button>
+          <span class="fin-mute">{{ indiceActual() + 1 }} / {{ ordenadas().length }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="mover(1)" [disabled]="indiceActual() >= ordenadas().length - 1" matTooltip="Siguiente (Alt+→)"><mat-icon>chevron_right</mat-icon></button>
+        </div>
+      </header>
+      <div class="bi-rev__cuerpo" [class.bi-atenuado]="cargandoDetalle()">
+        <!-- Original -->
+        <div class="bi-visor">
+          <div class="bi-visor__herr">
+            @if (!archivoUrl()?.pdf) {
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="ajustarZoom(-0.25)" aria-label="Alejar"><mat-icon>zoom_out</mat-icon></button>
+              <span class="bi-zoom">{{ Math.round(zoom() * 100) }} %</span>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="ajustarZoom(0.25)" aria-label="Acercar"><mat-icon>zoom_in</mat-icon></button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="zoom.set(1)">Ajustar</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="giro.set((giro() + 90) % 360)" aria-label="Girar"><mat-icon>rotate_right</mat-icon></button>
+            } @else { <span class="fin-mute">PDF: use el zoom del visor</span> }
+            <span class="bi-flex"></span>
+            @if (archivoUrl(); as a) { <a class="fin-btn fin-btn--sm fin-btn--fantasma" [href]="a.url" target="_blank" rel="noopener"><mat-icon>open_in_new</mat-icon> Abrir</a> }
+          </div>
+          <div class="bi-visor__lienzo">
+            @if (archivoUrl(); as a) {
+              @if (a.pdf) { <iframe [src]="pdfSeguro()" title="Soporte original (PDF)"></iframe> }
+              @else { <img [src]="a.url" alt="Soporte original" [style.width.%]="zoom() * 100" [style.transform]="'rotate(' + giro() + 'deg)'" /> }
+            } @else { <div class="bi-visor__carga"><mat-icon>image</mat-icon> Cargando el original…</div> }
+            @if (archivoUrl()?.pdf) { <p class="bi-visor__nota fin-mute">¿No ve el PDF? Use «Abrir» para verlo en otra pestaña.</p> }
+          </div>
+        </div>
+
+        <!-- Campos -->
+        <div class="bi-form">
+          @if (d.estado === 'ERROR') {
+            <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span class="bi-flex"><b>La IA no pudo leer este soporte.</b> {{ d.error }}</span>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="reintentar()" [disabled]="trabajando()"><mat-icon>replay</mat-icon> Reintentar</button></div>
+          }
+          @if (d.estado === 'APROBADA_1') {
+            <div class="fin-aviso fin-aviso--info"><mat-icon>how_to_reg</mat-icon><span><b>Primera aprobación de {{ d.aprobado1_por }}</b>{{ d.aprobado1_en ? ' · ' + fechaHora(d.aprobado1_en) : '' }}.
+              Falta la de otra persona (franja doble).</span></div>
+          }
+          @if (d.estado === 'ENVIADA') {
+            <div class="fin-aviso fin-aviso--ok"><mat-icon>task_alt</mat-icon><span class="bi-flex"><b>Enviada a Compras</b>{{ d.aprobado2_por ? ' · aprobó ' + d.aprobado2_por : '' }}{{ d.documento_soporte_id ? ' · con borrador de documento soporte' : '' }}.</span>
+              @if (d.factura_compra_id) { <button type="button" class="fin-btn fin-btn--sm" (click)="irACompras(d.factura_compra_id)"><mat-icon>inventory</mat-icon> Ver la factura de compra</button> }</div>
+          }
+          @if (d.estado === 'RECHAZADA') { <div class="fin-aviso fin-aviso--error"><mat-icon>block</mat-icon><span><b>Rechazada:</b> {{ d.motivo_rechazo }}</span></div> }
+          @if (d.estado === 'ARCHIVADA') { <div class="fin-aviso fin-aviso--ok"><mat-icon>inventory_2</mat-icon><span><b>Archivada</b> (revisada, no es un documento de compra).</span></div> }
+
+          @for (h of d.hallazgos; track $index) {
+            <div class="bi-hallazgo" [class]="'bi-hallazgo bi-hallazgo--' + (h.severidad || 'BAJA').toLowerCase()"><span [class]="claseSeveridad(h.severidad)">{{ h.severidad }}</span>
+              <span class="bi-flex"><b>{{ h.codigo }}</b> · {{ h.mensaje }}</span></div>
+          }
+
+          <div class="bi-campos">
+            @for (c of campos; track c.clave) {
+              @let cf = conf(c.clave);
+              @let corr = corregido(c.clave);
+              <label class="bi-campo" [class.bi-campo--ancho]="c.tipo === 'area' || c.clave === 'emisor_nombre'" [class.bi-campo--editado]="editado(c.clave)" [class.bi-campo--revisar]="porRevisar(c.clave)" [attr.data-campo]="c.clave">
+                <span class="bi-campo__t">{{ c.nombre }}
+                  <span [class]="claseConfianza(cf)" [matTooltip]="cf === null ? 'La IA no dio confianza para este campo' : 'Confianza de la IA'">{{ cf === null ? 's/d' : pct(cf) }}</span>
+                  @if (enTexto(c.clave); as t) { <span class="fin-chip" [class.fin-chip--ok]="t === 'si'" [class.fin-chip--warn]="t === 'no'" matTooltip="¿Aparece este valor en el texto del PDF? Es una ayuda: un valor puede estar y ser de otro campo">{{ t === 'si' ? 'en el PDF' : 'no hallado' }}</span> }
+                  @if (corr) { <span class="fin-chip fin-chip--violeta" [matTooltip]="'La IA leyó: ' + corr.ia">corregido</span> }
+                  @if (editado(c.clave)) { <button type="button" class="bi-deshacer" (click)="$event.preventDefault(); deshacer(c.clave)" matTooltip="Volver a lo que leyó la IA"><mat-icon>undo</mat-icon></button> }</span>
+                @switch (c.tipo) {
+                  @case ('select') {
+                    <select class="fin-select" (change)="cambiar(c.clave, $any($event.target).value)" [disabled]="!['EXTRAIDA', 'APROBADA_1'].includes(d.estado)">
+                      <option value="" [selected]="!valores()[c.clave]">—</option>
+                      @for (o of c.opciones ?? []; track o) { <option [value]="o" [selected]="o === valores()[c.clave]">{{ c.clave === 'tipo_documento' ? textoTipoDoc(o) : o }}</option> }</select>
+                  }
+                  @case ('area') { <textarea class="fin-textarea" rows="2" [value]="val(c.clave)" (input)="cambiar(c.clave, $any($event.target).value)" [disabled]="!['EXTRAIDA', 'APROBADA_1'].includes(d.estado)"></textarea> }
+                  @case ('fecha') { <input class="fin-input" type="date" [value]="val(c.clave)" (change)="cambiar(c.clave, $any($event.target).value)" [disabled]="!['EXTRAIDA', 'APROBADA_1'].includes(d.estado)" /> }
+                  @case ('monto') { <input class="fin-input fin-input--num" inputmode="decimal" [value]="val(c.clave)" (input)="cambiar(c.clave, $any($event.target).value)" [disabled]="!['EXTRAIDA', 'APROBADA_1'].includes(d.estado)" /> }
+                  @default { <input class="fin-input" [class.fin-mono]="c.clave.endsWith('nit') || c.clave === 'numero'" [value]="val(c.clave)" (input)="cambiar(c.clave, $any($event.target).value)" [disabled]="!['EXTRAIDA', 'APROBADA_1'].includes(d.estado)" /> }
+                }
+              </label>
+            }
+          </div>
+
+          @if (lineas().length) {
+            <details class="bi-lineas"><summary>{{ lineas().length }} línea(s) del documento</summary>
+              <table class="fin-tabla"><thead><tr><th>Descripción</th><th class="fin-cifra">Cantidad</th><th class="fin-cifra">Valor</th></tr></thead>
+                <tbody>@for (l of lineas(); track $index) { <tr><td>{{ l.descripcion }}</td><td class="fin-cifra">{{ l.cantidad ?? '—' }}</td><td class="fin-cifra">{{ l.valor === null ? '—' : cifra(l.valor) }}</td></tr> }</tbody></table>
+            </details>
+          }
+
+          @if (d.propuesta; as p) {
+            <div class="bi-propuesta">
+              <h4 class="bi-sec"><span>Propuesta contable</span></h4>
+              <div class="bi-prop__fila"><mat-icon>badge</mat-icon>
+                @if (p.tercero_id && !p.tercero_nuevo) { <span>Proveedor existente: <button type="button" class="fin-enlace" (click)="verTercero(p.tercero_id, p.tercero_nombre)">{{ p.tercero_nombre }}</button></span> }
+                @else { <span><b>Se creará el proveedor</b> al enviar{{ valores()['emisor_nombre'] ? ': ' + valores()['emisor_nombre'] : '' }}.</span> }</div>
+              <div class="bi-prop__fila"><mat-icon>account_tree</mat-icon>
+                @if (p.cuenta) { <span>Cuenta sugerida <button type="button" class="fin-enlace fin-mono" (click)="verCuenta(p.cuenta)">{{ p.cuenta }}</button>
+                  @if (p.cuenta_confianza !== null && p.cuenta_confianza !== undefined) { <span [class]="claseConfianza(p.cuenta_confianza)">{{ pct(p.cuenta_confianza) }}</span> }
+                  @if (p.cc) { · CC {{ p.cc }} } @if (p.regla) { · regla <span class="fin-mono">{{ p.regla }}</span> }</span> }
+                @else { <span class="fin-mute">Sin cuenta sugerida: se propone en Compras.</span> }</div>
+              @if (p.cuenta_explicacion) { <p class="bi-prop__exp">{{ p.cuenta_explicacion }}</p> }
+            </div>
+          }
+        </div>
+      </div>
+      <footer class="bi-rev__pie">
+        <span class="bi-atajos fin-mute"><kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> navegar · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> aprobar · <kbd>Alt</kbd>+<kbd>J</kbd> siguiente por revisar · <kbd>Alt</kbd>+<kbd>R</kbd> rechazar · <kbd>Tab</kbd> campos</span>
+        <span class="bi-flex"></span>
+        @if (nEditados()) { <span class="fin-chip fin-chip--violeta">{{ nEditados() }} campo(s) corregido(s)</span> }
+        @if (['EXTRAIDA', 'APROBADA_1', 'ERROR'].includes(d.estado)) {
+          <button type="button" class="fin-btn fin-btn--fantasma bi-peligro" (click)="rechazar()" [disabled]="trabajando()"><mat-icon>block</mat-icon> Rechazar</button>
+        }
+        @if (['EXTRAIDA', 'APROBADA_1'].includes(d.estado)) {
+          @let mot = motivoNoAprobar();
+          @if (mot) { <small class="bi-motivo">{{ mot }}</small> }
+          <span [matTooltip]="mot ?? ''"><button type="button" class="fin-btn fin-btn--exito" (click)="aprobar()" [disabled]="!!mot || trabajando()"><mat-icon>verified</mat-icon> {{ accionAprobar() }}</button></span>
+        }
+      </footer>
+    </section>
+  }
+</div>

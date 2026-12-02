@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+/** Comprueba en navegador la integración con la plataforma: campana, buscador, móvil y que otros módulos no cambien. */
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module';
+const require = createRequire(process.env.PW_RESOLVER || import.meta.url); const { chromium } = require('playwright-core');
+const a = Object.fromEntries(process.argv.slice(2).map(x => { const m = x.match(/^--([^=]+)=?(.*)$/); return [m[1], m[2] || '1']; }));
+const raiz = path.join(a.dist, 'browser'); const O = a.salida; fs.mkdirSync(O, { recursive: true });
+const PUERTO = 4612; const ORIGEN = `http://127.0.0.1:${PUERTO}`; const API = a.api || 'http://127.0.0.1:4545'; const CANARIO = a.canario || 'http://127.0.0.1:18131';
+const b64 = b => Buffer.from(b).toString('base64url'); const SEC = fs.readFileSync(a.secreto, 'utf8').trim();
+const ahora = Math.floor(Date.now() / 1000);
+const base = b64(JSON.stringify({ alg: 'HS512', typ: 'JWT', kid: 'demo' })) + '.' + b64(JSON.stringify({ sub: '11111111-2222-4333-8444-555555555555', iss: 'tuapo-platform', iat: ahora, nbf: ahora, exp: ahora + 86400, typ: 'access', jti: crypto.randomUUID(), email: 'recorrido@example.com', doc: '1099999999', nombre: 'Recorrido UI', rol: 'ADMIN', roles: ['ADMIN'], perms: [] }));
+const JWT = base + '.' + crypto.createHmac('sha512', SEC).update(base).digest('base64url');
+const USER = { id: 1, numero_de_documento: '1099999999', documento: '1099999999', nombre: 'Recorrido UI', primer_nombre: 'Recorrido', primer_apellido: 'UI', correo_electronico: 'recorrido@example.com', rol: { nombre: 'ADMIN' }, roles: ['ADMIN'], sede: { nombre: 'P' }, sedes: [], debe_cambiar_password: false, permisos_tree: [{ id: 'c', nombre: 'Contabilidad', ruta: '/dashboard/contabilidad', icono: 'account_balance', leer: true, acciones: ['LEER'], permisos: ['LEER'], hijos: [] }] };
+const idx = ['index.html', 'index.csr.html'].map(n => path.join(raiz, n)).find(fs.existsSync); const IDX = fs.readFileSync(idx, 'utf8').replace('<base href="./">', '<base href="/">');
+const T = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
+http.createServer((q, r) => { const p = path.join(raiz, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (p.startsWith(raiz) && fs.existsSync(p) && fs.statSync(p).isFile()) { r.writeHead(200, { 'content-type': T[path.extname(p)] ?? 'application/octet-stream' }); fs.createReadStream(p).pipe(r); } else { r.writeHead(200, { 'content-type': 'text/html' }); r.end(IDX); } }).listen(PUERTO, '127.0.0.1');
+const em = await (await fetch(`${CANARIO}/api/v1/fincore/empresas`, { headers: { Authorization: 'Bearer ' + JWT } })).json();
+const EMP = (Array.isArray(em) ? em : em.filas).find(e => e.codigo === 'DEMO_PRUEBAS');
+const b = await chromium.launch({ executablePath: a.chrome, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] });
+const res = []; const ok = (n, v, x = '') => { res.push([v ? 'OK' : 'FALLA', n, x]); console.log(v ? 'OK   ' : 'FALLA', n, x); };
+async function ctx(w) {
+  const c = await b.newContext({ viewport: { width: w, height: 900 }, serviceWorkers: 'block' });
+  await c.addInitScript(([t, u, e]) => { localStorage.setItem('token', t); localStorage.setItem('user', JSON.stringify(u)); localStorage.setItem('fincore.empresa', e); localStorage.setItem('offline.validado.' + u.documento, String(Date.now())); }, [JWT, USER, EMP.id]);
+  await c.route('**/*', async r => { const q = r.request(); const u = new URL(q.url()); if (u.origin === ORIGEN || u.protocol === 'data:' || u.protocol === 'blob:') return r.continue(); if (u.origin !== API) return r.abort(); const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H }); if (!u.pathname.startsWith('/api/v1/fincore')) return r.fulfill({ status: 200, headers: H, json: /unread|sin-leer|no-leidas/i.test(u.pathname) ? { count: 2 } : /turnos\/.*panel/.test(u.pathname) ? { casos: [] } : [] }); if (q.method() !== 'GET') return r.fulfill({ status: 200, headers: H, json: {} }); const h = { ...q.headers(), authorization: 'Bearer ' + JWT }; delete h.host; delete h.origin; const x = await r.fetch({ url: CANARIO + u.pathname + u.search, headers: h }); await r.fulfill({ response: x, headers: { ...x.headers(), ...H } }); });
+  return c;
+}
+const c = await ctx(1440); const p = await c.newPage();
+await p.goto(ORIGEN + '/#/dashboard/contabilidad/inicio'); await p.waitForSelector('.fin-barra', { timeout: 60000 }); await p.waitForTimeout(3500);
+ok('una sola campana', await p.locator('button.campana').count() === 1 && await p.locator('.fin-icono').count() === 0);
+ok('sin marca propia', (await p.locator('.fin-rail').innerText()).indexOf('FinCore') < 0);
+ok('sin buscador propio', await p.locator('.fin-buscar').count() === 0 && await p.locator('app-fin-buscador').count() === 0);
+const globo = await p.locator('button.campana .globo').innerText().catch(() => ''); ok('globo suma pendientes', Number(globo.trim()) > 2, globo.trim());
+await p.locator('button.campana').click(); await p.waitForSelector('.sec-modulo'); await p.waitForTimeout(500);
+ok('pendientes en la campana', await p.locator('.sec-aviso').count() > 0, String(await p.locator('.sec-aviso').count()));
+ok('severidad presente', await p.locator('.sec-aviso[data-sev]').count() > 0);
+await p.screenshot({ path: path.join(O, 'campana-1440.png') });
+await p.locator('.sec-aviso').first().click(); await p.waitForTimeout(2000); const u1 = p.url(); ok('el pendiente navega', !u1.endsWith('/inicio'), u1.split('#')[1]);
+await p.locator('button.campana').click(); await p.waitForSelector('.sec-modulo__todos'); await p.locator('.sec-modulo__todos').click(); await p.waitForTimeout(1500); ok('«Ver todos» va al inicio', p.url().includes('/inicio'), p.url().split('#')[1]);
+await p.keyboard.press('Control+k'); await p.waitForTimeout(400); ok('Ctrl K abre el de la plataforma', await p.locator('.sm-panel').count() === 1);
+ok('grupo de pantallas del módulo', (await p.locator('.sm-panel').innerText()).toLowerCase().includes('pantallas de contabilidad'));
+await p.locator('input.sm-input').fill('1110'); await p.waitForTimeout(2500); const tx = await p.locator('.sm-panel').innerText(); ok('busca cuentas', tx.toLowerCase().includes('cuentas'), tx.split('\n').slice(0, 4).join(' / '));
+await p.screenshot({ path: path.join(O, 'buscador-1440.png') });
+await p.locator('.sm-item', { hasText: '1110' }).first().click(); await p.waitForTimeout(1500); ok('abre la vista previa', await p.locator('.fin--panel').count() === 1); await p.screenshot({ path: path.join(O, 'panel-1440.png') }); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+ok('Escape cierra el panel', await p.locator('.fin--panel').count() === 0);
+await p.evaluate(() => { location.hash = '/dashboard'; }); await p.waitForTimeout(2500);
+await p.locator('button.campana').click(); await p.waitForTimeout(800); ok('fuera del módulo no queda la sección', await p.locator('.sec-modulo').count() === 0); await p.keyboard.press('Escape'); await p.waitForTimeout(200); await p.mouse.click(700, 500); await p.waitForTimeout(200);
+await p.keyboard.press('Control+k'); await p.waitForTimeout(400); const ph = await p.locator('input.sm-input').getAttribute('placeholder'); ok('fuera del módulo vuelve el placeholder', ph.includes('módulo, formulario'), ph);
+await c.close();
+const m = await ctx(390); const q = await m.newPage(); await q.goto(ORIGEN + '/#/dashboard/contabilidad/inicio'); await q.waitForSelector('.fin-barra', { timeout: 60000 }); await q.waitForTimeout(2500);
+await q.locator('.fin-barra__menu').click(); await q.waitForTimeout(500); const r = await q.locator('.fin-rail').boundingBox(); ok('el riel móvil abre', r.x === 0 && r.width > 200, JSON.stringify(r)); await q.screenshot({ path: path.join(O, 'riel-390.png') });
+await q.locator('.fin-nav__item', { hasText: 'Terceros' }).click(); await q.waitForTimeout(2500); ok('el riel móvil cierra al navegar', (await q.locator('.fin-rail').boundingBox()).x < 0);
+await q.locator('button.campana').click(); await q.waitForTimeout(1200); await q.screenshot({ path: path.join(O, 'campana-390.png') }); const pa = await q.locator('section.panel[role=dialog]').boundingBox(); ok('la campana cabe en móvil', pa.x >= 0 && pa.x + pa.width <= 390, JSON.stringify(pa));
+await m.close(); await b.close();
+fs.writeFileSync(path.join(O, 'integracion.txt'), res.map(r => r.join('\t')).join('\n') + '\n'); console.log('FIN', res.filter(r => r[0] === 'FALLA').length, 'fallas'); process.exit(0);

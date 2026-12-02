@@ -3,7 +3,7 @@
   <aside class="ev__paleta">
     <h4>Añadir bloque</h4>
     @for (t of TIPOS; track t) {
-      <button type="button" class="ev__tipo" (click)="agregar(t)" [title]="NOMBRE[t]"><mat-icon>{{ ICONO[t] }}</mat-icon><span>{{ NOMBRE[t] }}</span></button>
+      <button type="button" class="ev__tipo" (click)="agregar(t)" [title]="seVeEnTvViejo(t) ? NOMBRE[t] : NOMBRE[t] + '. ' + AVISO_TV_VIEJO"><mat-icon>{{ ICONO[t] }}</mat-icon><span>{{ NOMBRE[t] }}</span></button>
     }
     <div class="ev__ayuda">Arrastre para mover, tire de las esquinas para cambiar el tamaño. Flechas para ajustar, Supr para quitar.</div>
   </aside>
@@ -43,6 +43,7 @@
           <button type="button" class="tn-boton tn-boton--fantasma tn-boton--icono ev__peligro" title="Quitar" (click)="eliminar(b.id)"><mat-icon>delete</mat-icon></button>
         </div>
       </div>
+      @if (!seVeEnTvViejo(b.tipo)) { <p class="ev__aviso"><mat-icon>warning</mat-icon> {{ AVISO_TV_VIEJO }}</p> }
 
       <div class="ev__grupo">
         <span class="ev__grupo-titulo">Posición y tamaño (%)</span>
@@ -88,6 +89,8 @@
             <label class="ev__campo"><span>Ajuste de las piezas</span>
               <select [ngModel]="prop(b, 'ajuste', 'CONTENER')" (ngModelChange)="propSet('ajuste', $event)"><option value="CONTENER">Contener</option><option value="CUBRIR">Cubrir</option></select>
             </label>
+            @if (piezasConInternet().length) { <p class="ev__aviso"><mat-icon>wifi_off</mat-icon> Requiere internet: {{ piezasConInternet().join(', ') }}. Sin internet estas piezas se saltan.</p> }
+            @else if (!prop(b, 'playlist_id', null)) { <p class="ev__nota">Las piezas de YouTube o Vimeo requieren internet: sin él se saltan.</p> }
           </div>
         }
         @case ('RELOJ') {
@@ -145,7 +148,17 @@
           </div>
         }
         @case ('CROQUIS') {
-          <div class="ev__grupo"><span class="ev__grupo-titulo">Mini-mapa</span><p class="ev__nota">Muestra el croquis publicado de la oficina y resalta el área del turno que se está cantando.</p></div>
+          <div class="ev__grupo">
+            <span class="ev__grupo-titulo">Plano de la oficina</span>
+            <label class="ev__campo"><span>Cómo se ve</span>
+              <select [ngModel]="prop(b, 'modo', 'auto')" (ngModelChange)="propSet('modo', $event)">
+                <option value="auto">3D (si el televisor no puede, 2D)</option>
+                <option value="3d">3D</option>
+                <option value="2d">2D (plano dibujado)</option>
+              </select>
+            </label>
+            <p class="ev__nota">Muestra el plano publicado y, cuando se canta un turno, ilumina el puesto exacto a donde debe ir la persona (baliza y luces del área parpadeando). Necesita «Mostrar plano» activado en la configuración de la pantalla.</p>
+          </div>
         }
       }
 

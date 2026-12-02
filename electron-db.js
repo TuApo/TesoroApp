@@ -251,17 +251,66 @@ async function gcOrphanUploads() {
   if (removed > 0) log.info(`[electron-db] GC: ${removed} archivo(s) huérfano(s) eliminados.`);
 }
 
-function closeDatabase() {
-  if (db) {
-    db.close((err) => {
+// Peticiones del renderer en curso, para no cerrar la BD con una escritura a medias.
+const enVuelo = new Set();
+let cierre = null;
+
+/**
+ * Espera lo que esté en curso (hasta `topeMs`: el apagado no se puede colgar por esto) y cierra.
+ * Desde que se llama, las peticiones nuevas se rechazan, así el renderer ve el error en vez de un
+ * guardado falso. Idempotente.
+ */
+function closeDatabase(topeMs = 5000) {
+  if (cierre) return cierre;
+  if (!db) return Promise.resolve();
+  cierre = (async () => {
+    const fin = Date.now() + topeMs;
+    while (enVuelo.size > 0 && Date.now() < fin) {
+      await Promise.race([
+        Promise.allSettled([...enVuelo]),
+        new Promise((r) => setTimeout(r, fin - Date.now())),
+      ]);
+    }
+    if (enVuelo.size > 0) log.warn(`[electron-db] Se cierra con ${enVuelo.size} petición(es) sin terminar.`);
+    const abierta = db;
+    db = null;
+    await new Promise((resolve) => abierta.close((err) => {
       if (err) log.error('[electron-db] Error cerrando DB:', err.message);
       else log.info('[electron-db] DB cerrada correctamente.');
-    });
-    db = null;
-  }
+      resolve();
+    }));
+  })();
+  return cierre;
 }
 
+/** Filas por subir de cualquier usuario. Rechaza si no se puede saber. */
+function contarPendientes() {
+  return new Promise((resolve, reject) => {
+    if (!db) return reject(new Error('DB no inicializada'));
+    db.get(`SELECT COUNT(*) AS n FROM sync_queue WHERE status IN ('pending', 'syncing')`, [], (err, fila) => {
+      if (err) return reject(err);
+      resolve(fila ? fila.n : 0);
+    });
+  });
+}
+
+/** Misma forma que `ipcMain.handle`, pero anotando qué hay en curso. */
+const ipcConSeguimiento = {
+  handle(canal, fn) {
+    ipcMain.handle(canal, (...args) => {
+      if (cierre) return Promise.reject('La base local se está cerrando');
+      const p = Promise.resolve().then(() => fn(...args));
+      const quitar = () => enVuelo.delete(p);
+      enVuelo.add(p);
+      p.then(quitar, quitar);
+      return p;
+    });
+  },
+};
+
 function setupIpcHandlers() {
+  const ipcMain = ipcConSeguimiento;
+
   // --- Cola de solicitudes pendientes ---
   ipcMain.handle('db:save-request-queue', (event, payload) => {
     assertAllowedIpcSender(event);
@@ -289,8 +338,8 @@ function setupIpcHandlers() {
       // la cola del anterior. Si no llega, devolvemos todo (compat retro).
       const userId = opts && typeof opts === 'object' ? opts.userId : null;
       const sql = userId
-        ? `SELECT * FROM sync_queue WHERE status = 'pending' AND (user_id IS NULL OR user_id = ?) ORDER BY timestamp ASC`
-        : `SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY timestamp ASC`;
+        ? `SELECT * FROM sync_queue WHERE status = 'pending' AND (user_id IS NULL OR user_id = ?) ORDER BY id ASC`
+        : `SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY id ASC`;
       const params = userId ? [userId] : [];
       db.all(sql, params, (err, rows) => {
         if (err) return reject(err.message);
@@ -530,7 +579,7 @@ function setupIpcHandlers() {
         return resolve({ success: true, changes: 0 });
       }
       const pattern = `%${prefix}%`;
-      db.run('DELETE FROM api_cache WHERE url LIKE ?', [pattern], function (err) {
+      db.run("DELETE FROM api_cache WHERE url LIKE ? AND url NOT LIKE 'auth\\_offline\\_%' ESCAPE '\\'", [pattern], function (err) {
         if (err) return reject(err.message);
         resolve({ success: true, changes: this.changes });
       });
@@ -548,7 +597,8 @@ function setupIpcHandlers() {
     assertAllowedIpcSender(event);
     return new Promise((resolve, reject) => {
       if (!db) return reject('DB no inicializada');
-      db.run('DELETE FROM api_cache', function (err) {
+      // La credencial para entrar sin red no es caché: si se borra, quien sale sin señal queda fuera.
+      db.run("DELETE FROM api_cache WHERE url NOT LIKE 'auth\\_offline\\_%' ESCAPE '\\'", function (err) {
         if (err) return reject(err.message);
         // VACUUM compacta y reduce recuperación de páginas borradas.
         db.run('VACUUM', () => resolve({ success: true }));
@@ -556,63 +606,22 @@ function setupIpcHandlers() {
     });
   });
 
-  // Wipe explícito de la cola de mutaciones. Solo se llama en logout MANUAL
-  // del usuario y previa confirmación en la UI (puede haber pendientes que
-  // se perderían). En 401 NO se llama; usar db:clear-cache.
+  // Lo pendiente de subir no se borra desde el renderer (invariante I1 de
+  // PLAN-OFFLINE-ESCRITORIO-MOVIL.md). Antes este canal vaciaba la cola de TODOS los usuarios del
+  // equipo, incluidas las filas `failed`. Se mantiene para no romper llamadores viejos.
   ipcMain.handle('db:clear-queue', (event) => {
     assertAllowedIpcSender(event);
-    return new Promise((resolve, reject) => {
-      if (!db) return reject('DB no inicializada');
-
-      // Recogemos paths de disco antes del DELETE; CASCADE borra las filas de
-      // sync_queue_files pero no los archivos.
-      db.all('SELECT stored_path FROM sync_queue_files', [], (selErr, rows) => {
-        const files = selErr ? [] : (rows || []);
-        for (const row of files) safeUnlink(row.stored_path);
-
-        // Fallback: si quedaron huérfanos por crashes, barremos el directorio.
-        try {
-          const dir = uploadsDir();
-          if (fs.existsSync(dir)) {
-            for (const entry of fs.readdirSync(dir)) {
-              safeUnlink(path.join(dir, entry));
-            }
-          }
-        } catch { /* noop */ }
-
-        db.run('DELETE FROM sync_queue', function (delErr) {
-          if (delErr) return reject(delErr.message);
-          resolve({ success: true });
-        });
-      });
-    });
+    return { success: true, conservada: true };
   });
 
-  // Wipe completo (cache + cola). Mantenido por compatibilidad con cualquier
-  // caller existente. Internamente compone clear-cache + clear-queue.
+  // Igual: solo la caché de lecturas; la cola y sus archivos se quedan.
   ipcMain.handle('db:clear-user-data', (event) => {
     assertAllowedIpcSender(event);
     return new Promise((resolve, reject) => {
       if (!db) return reject('DB no inicializada');
-      db.all('SELECT stored_path FROM sync_queue_files', [], (selErr, rows) => {
-        const files = selErr ? [] : (rows || []);
-        for (const row of files) safeUnlink(row.stored_path);
-        try {
-          const dir = uploadsDir();
-          if (fs.existsSync(dir)) {
-            for (const entry of fs.readdirSync(dir)) {
-              safeUnlink(path.join(dir, entry));
-            }
-          }
-        } catch { /* noop */ }
-
-        db.serialize(() => {
-          db.run('DELETE FROM sync_queue');
-          db.run('DELETE FROM api_cache', function (delErr) {
-            if (delErr) return reject(delErr.message);
-            db.run('VACUUM', () => resolve({ success: true }));
-          });
-        });
+      db.run("DELETE FROM api_cache WHERE url NOT LIKE 'auth\\_offline\\_%' ESCAPE '\\'", function (err) {
+        if (err) return reject(err.message);
+        db.run('VACUUM', () => resolve({ success: true, conservada: true }));
       });
     });
   });
@@ -643,4 +652,4 @@ function setupIpcHandlers() {
   });
 }
 
-module.exports = { initDatabase, closeDatabase };
+module.exports = { initDatabase, closeDatabase, contarPendientes };

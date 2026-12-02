@@ -1,0 +1,320 @@
+<a class="pd-volver" [routerLink]="['..']" queryParamsHandling="preserve"><mat-icon>arrow_back</mat-icon>Peticiones</a>
+
+@if (cargando() && !d()) {
+  <div class="centro"><mat-spinner diameter="34" /></div>
+} @else if (error() && !d()) {
+  <div class="error"><mat-icon>error</mat-icon>{{ error() }}</div>
+} @else if (d(); as p) {
+  @let sem = semaforo(p);
+  @let est = estadoDe(p);
+  @let pl = plazo(p);
+
+  <!-- ───────── Cabecera ───────── -->
+  <header class="tarjeta pd-cab">
+    <div class="pd-tit">
+      <div class="pd-fila">
+        <h2>{{ p.radicado }}</h2>
+        @if (p.semaforo !== 'CERRADO') {
+          <span class="chip" [attr.data-tono]="sem.tono"><mat-icon>{{ sem.icono }}</mat-icon>{{ sem.texto }}</span>
+        }
+        <span class="chip" [attr.data-tono]="est.tono"><mat-icon>{{ est.icono }}</mat-icon>{{ est.texto }}</span>
+        @if (!puede()) { <span class="chip" data-tono="neutro" matTooltip="No puedes cambiar esta petición"><mat-icon>visibility</mat-icon>Solo lectura</span> }
+      </div>
+      <p class="pd-asunto">{{ p.asunto || '(sin asunto)' }}</p>
+      @if (p.resumen) { <p class="pd-resumen">{{ p.resumen }}</p> }
+      <div class="pd-meta">
+        <span class="pd-buzon" matTooltip="Buzón donde llegó"><mat-icon>alternate_email</mat-icon><span class="pd-correo">{{ p.cuenta_direccion || 'Buzón' }}</span></span>
+        @if (p.cuenta_proposito && PROPOSITOS[p.cuenta_proposito]; as pr) {
+          <span class="chip" data-tono="info"><mat-icon>{{ pr.icono }}</mat-icon>{{ pr.texto }}</span>
+        }
+        <span><mat-icon>category</mat-icon>{{ p.tipo_nombre || 'Sin tipo' }}@if (p.categoria_nombre) { · {{ p.categoria_nombre }} }</span>
+        @if (clasifico(p); as c) { <span class="muted"><mat-icon>auto_awesome</mat-icon>Clasificó: {{ c }}</span> }
+      </div>
+    </div>
+
+    <div class="pd-der">
+      <div class="pd-plazo" [attr.data-tono]="pl.tono">
+        <strong>{{ pl.texto }}</strong>
+        @if (p.vence_en) { <span>Vence: {{ diaTexto(p.vence_en) }}</span> }
+        @if (p.dias_habiles && p.semaforo !== 'CERRADO') { <small>Término: {{ diasTipo(p) }}</small> }
+      </div>
+      <div class="acciones pd-acc">
+        @if (p.hilo_id) {
+          <a mat-stroked-button class="btn-chico" [routerLink]="['/dashboard/tareas/bandeja']" [queryParams]="qpHilo(p.hilo_id)">
+            <mat-icon>forum</mat-icon>Abrir conversación</a>
+        }
+        @if (puede()) {
+          @if (p.estado === 'RECIBIDA') {
+            <button mat-stroked-button class="btn-chico" (click)="cambiarEstado('EN_TRAMITE')" [disabled]="!!ocupado()"><mat-icon>pending_actions</mat-icon>Marcar en trámite</button>
+          }
+          @if (p.estado === 'RECIBIDA' || p.estado === 'EN_TRAMITE' || p.estado === 'RESPONDIDA') {
+            <button mat-flat-button class="btn-chico" (click)="cambiarEstado('CERRADA')" [disabled]="!!ocupado()"><mat-icon>task_alt</mat-icon>Cerrar</button>
+          } @else {
+            <button mat-stroked-button class="btn-chico" (click)="reabrir()" [disabled]="!!ocupado()"><mat-icon>undo</mat-icon>Reabrir</button>
+          }
+          <button mat-icon-button class="pd-mas" [matMenuTriggerFor]="mas" aria-label="Más acciones" matTooltip="Más acciones"><mat-icon>more_vert</mat-icon></button>
+          <mat-menu #mas="matMenu">
+            <button mat-menu-item (click)="irANota()"><mat-icon>sticky_note_2</mat-icon>Agregar nota</button>
+            <button mat-menu-item (click)="fusionar()"><mat-icon>merge</mat-icon>Fusionar con…</button>
+            <button mat-menu-item (click)="corregirFecha()"><mat-icon>edit_calendar</mat-icon>Corregir fecha</button>
+            @if (!p.respuesta_estado && p.estado !== 'DESCARTADA') {
+              <button mat-menu-item (click)="marcarRespondida()"><mat-icon>mark_email_read</mat-icon>Marcar respondida (otro correo)</button>
+            }
+            @if (p.estado !== 'DESCARTADA') {
+              <button mat-menu-item (click)="cambiarEstado('DESCARTADA')"><mat-icon>block</mat-icon>Descartar</button>
+            }
+          </mat-menu>
+        }
+      </div>
+    </div>
+  </header>
+
+  <!-- ───────── Posible duplicado ───────── -->
+  @if (duplicado(); as dup) {
+    <div class="pd-dup" role="status">
+      <mat-icon>content_copy</mat-icon>
+      <span>Puede ser la misma petición que <b>{{ dup.radicado || 'otra ya radicada' }}</b>.</span>
+      <div class="acciones">
+        <a mat-stroked-button class="btn-chico" [routerLink]="['..', dup.id]" queryParamsHandling="preserve"><mat-icon>open_in_new</mat-icon>Ver</a>
+        @if (puede() && p.estado !== 'DESCARTADA') {
+          <button mat-flat-button class="btn-chico" (click)="unirADuplicado()" [disabled]="!!ocupado()"><mat-icon>merge</mat-icon>Unir a esa</button>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="pd-cuerpo">
+    <!-- ───────── Línea de tiempo ───────── -->
+    <section class="tarjeta pd-linea-tarjeta" aria-label="Línea de tiempo">
+      <h3><mat-icon>timeline</mat-icon>Línea de tiempo
+        <span class="pd-cuenta muted">{{ (p.mensajes || []).length }} {{ (p.mensajes || []).length === 1 ? 'correo' : 'correos' }}</span></h3>
+      <ol class="pd-linea">
+        @for (it of linea(); track it.k) {
+          @if (it.m; as m) {
+            @let r = rol(m);
+            <li class="pd-msj" [attr.data-dir]="m.direccion">
+              <span class="pd-punto" [attr.data-tono]="r.tono" [matTooltip]="m.direccion === 'SALIENTE' ? 'Enviado desde el buzón' : 'Recibido en el buzón'">
+                <mat-icon>{{ m.direccion === 'SALIENTE' ? 'call_made' : 'call_received' }}</mat-icon></span>
+              <article class="pd-msj-tarjeta">
+                <header class="pd-msj-cab">
+                  <span class="chip" [attr.data-tono]="r.tono"><mat-icon>{{ r.icono }}</mat-icon>{{ r.texto }}</span>
+                  <span class="pd-dir muted">{{ m.direccion === 'SALIENTE' ? 'Enviado' : 'Recibido' }}</span>
+                  <time>{{ fechaLarga(m.fecha) }}</time>
+                </header>
+                <div class="pd-de"><b>{{ m.remitente_nombre || m.remitente || 'Sin remitente' }}</b>@if (m.remitente_nombre && m.remitente && m.remitente_nombre !== m.remitente) {
+                  <span class="muted"> &lt;{{ m.remitente }}&gt;</span>}</div>
+                @if (correos(m.destinatarios); as para) { <div class="pd-para">Para: {{ para }}</div> }
+                @if (m.asunto) { <div class="pd-msj-asunto">{{ m.asunto }}</div> }
+                @if (m.vista_previa) { <p class="pd-prev">{{ m.vista_previa }}</p> }
+                @if (m.fecha_original) {
+                  <div class="pd-orig"><mat-icon>history</mat-icon><span>Fecha del correo original: <b>{{ fechaLarga(m.fecha_original) }}</b></span></div>
+                }
+                @if (m.hilo_id) {
+                  <a class="pd-link" [routerLink]="['/dashboard/tareas/bandeja']" [queryParams]="qpHilo(m.hilo_id)">Ver en la conversación</a>
+                }
+              </article>
+            </li>
+          } @else if (it.e; as e) {
+            @let ev = evento(e);
+            <li class="pd-ev" [attr.data-tipo]="e.tipo">
+              <span class="pd-punto pd-punto--ev"><mat-icon>{{ ev.icono }}</mat-icon></span>
+              <div class="pd-ev-cuerpo">
+                <span class="pd-ev-texto"><b>{{ ev.texto }}</b>@if (e.descripcion) {<span class="pd-ev-desc">{{ e.descripcion }}</span>}</span>
+                <span class="pd-ev-pie muted">{{ e.actor_nombre || 'Sistema' }} · {{ fechaLarga(e.creado_en) }}</span>
+              </div>
+            </li>
+          }
+        } @empty {
+          <li class="muted pd-vacio">Sin movimientos todavía.</li>
+        }
+      </ol>
+      @if (puede()) {
+        <div class="pd-nota">
+          <textarea #notaEl rows="2" maxlength="2000" placeholder="Agregar una nota (queda en la línea de tiempo con tu nombre)" aria-label="Nota"
+                    [ngModel]="nota()" (ngModelChange)="nota.set($event)"></textarea>
+          <button mat-flat-button class="btn-chico" (click)="notar()" [disabled]="!nota().trim() || ocupado() === 'nota'"><mat-icon>sticky_note_2</mat-icon>Anotar</button>
+        </div>
+      }
+    </section>
+
+    <aside class="pd-lado">
+      <!-- ───────── Fecha que cuenta ───────── -->
+      <section class="tarjeta pd-fecha">
+        <h3><mat-icon>event</mat-icon>Fecha que cuenta para el término</h3>
+        <p class="pd-fecha-valor">{{ fechaLarga(p.recibido_primera_vez_en) }}</p>
+        <p class="pd-linea-info" [attr.data-fuente]="p.fuente_fecha"><mat-icon>{{ iconoFuente(p.fuente_fecha) }}</mat-icon><span>{{ FUENTES_FECHA[p.fuente_fecha] || p.fuente_fecha }}</span></p>
+        @if (fechasDifieren(p.recibido_primera_vez_en, p.llego_al_buzon_en)) {
+          <p class="pd-linea-info"><mat-icon>inbox</mat-icon><span>Llegó a este buzón: {{ fechaLarga(p.llego_al_buzon_en) }}</span></p>
+        }
+        @if (p.reenviada_en) {
+          <p class="pd-linea-info"><mat-icon>forward</mat-icon>
+            <span>Reenviada al asesor el {{ fechaLarga(p.reenviada_en) }}@if (correos(p.reenviada_a); as a) { a <b class="pd-correo">{{ a }}</b>}</span></p>
+        }
+        @if (puede()) {
+          <button mat-stroked-button class="btn-chico" (click)="corregirFecha()" [disabled]="!!ocupado()"><mat-icon>edit_calendar</mat-icon>Corregir fecha</button>
+        }
+      </section>
+
+      <!-- ───────── Respuesta ───────── -->
+      <section class="tarjeta pd-resp" [attr.data-tono]="tonoRespuesta(p)">
+        <h3><mat-icon>reply</mat-icon>Respuesta</h3>
+        @if (p.respuesta_estado === 'DETECTADA') {
+          <p class="pd-texto">La sincronización detectó una respuesta enviada desde este mismo buzón el <b>{{ fechaLarga(p.respondida_en) }}</b>@if (p.respondida_desde) {
+            (<span class="pd-correo">{{ p.respondida_desde }}</span>)}.</p>
+          <p class="pd-texto muted">¿Es la respuesta de fondo o solo un acuse de recibo?</p>
+          @if (p.respondida_a_tiempo !== null) {
+            <div class="pd-chips">
+              <span class="chip" [attr.data-tono]="p.respondida_a_tiempo ? 'ok' : 'peligro'">{{ p.respondida_a_tiempo ? 'A tiempo' : 'Fuera de término' }}</span>
+            </div>
+          }
+          @if (puede()) {
+            <div class="acciones">
+              <button mat-flat-button class="btn-chico" (click)="confirmarRespuesta()" [disabled]="!!ocupado()"><mat-icon>verified</mat-icon>Confirmar respuesta</button>
+              <button mat-stroked-button class="btn-chico" (click)="descartarRespuesta()" [disabled]="!!ocupado()"><mat-icon>done</mat-icon>No era respuesta (era un acuse)</button>
+            </div>
+          }
+        } @else if (p.respuesta_estado === 'CONFIRMADA' || p.respuesta_estado === 'MANUAL') {
+          <p class="pd-texto">Respondida el <b>{{ fechaLarga(p.respondida_en) }}</b>
+            desde <b class="pd-correo">{{ p.respondida_desde || (p.respuesta_misma_cuenta ? (p.cuenta_direccion || 'este buzón') : 'otro correo') }}</b>.</p>
+          <div class="pd-chips">
+            @if (p.respuesta_misma_cuenta !== null) {
+              <span class="chip" [attr.data-tono]="p.respuesta_misma_cuenta ? 'info' : 'violeta'">
+                <mat-icon>{{ p.respuesta_misma_cuenta ? 'inbox' : 'alternate_email' }}</mat-icon>{{ p.respuesta_misma_cuenta ? 'Mismo correo' : 'Otro correo' }}</span>
+            }
+            @if (p.respondida_a_tiempo !== null) {
+              <span class="chip" [attr.data-tono]="p.respondida_a_tiempo ? 'ok' : 'peligro'">
+                <mat-icon>{{ p.respondida_a_tiempo ? 'check_circle' : 'running_with_errors' }}</mat-icon>{{ p.respondida_a_tiempo ? 'A tiempo' : 'Fuera de término' }}</span>
+            }
+            <span class="chip" data-tono="neutro">{{ p.respuesta_estado === 'MANUAL' ? 'Marcada a mano' : 'Confirmada' }}</span>
+          </div>
+          @if (puede()) {
+            @if (p.respuesta_estado === 'MANUAL') {
+              <button mat-button class="btn-chico" (click)="quitarRespuestaManual()" [disabled]="!!ocupado()"><mat-icon>undo</mat-icon>Quitar la respuesta</button>
+            } @else {
+              <button mat-button class="btn-chico" (click)="descartarRespuesta()" [disabled]="!!ocupado()"><mat-icon>undo</mat-icon>No era respuesta (era un acuse)</button>
+            }
+          }
+        } @else if (p.estado === 'DESCARTADA') {
+          <p class="pd-texto muted">Descartada: no corre término.</p>
+        } @else if (p.requiere_respuesta) {
+          <p class="pd-texto"><b>Sin respuesta todavía.</b>
+            @if (p.vence_en) {
+              @if (p.semaforo === 'VENCIDA') { El término venció el {{ diaTexto(p.vence_en) }}. }
+              @else if (p.semaforo === 'VENCE_HOY') { El término vence hoy. }
+              @else { Hay plazo hasta el {{ diaTexto(p.vence_en) }}. }
+            }</p>
+          <p class="pd-texto muted">La respuesta se envía desde el correo; si sale de este buzón, la sincronización la detecta sola.</p>
+          @if (puede()) {
+            <button mat-stroked-button class="btn-chico" (click)="marcarRespondida()" [disabled]="!!ocupado()"><mat-icon>mark_email_read</mat-icon>Marcar respondida (desde otro correo)</button>
+          }
+        } @else {
+          <p class="pd-texto muted">No requiere respuesta (informativa).</p>
+        }
+      </section>
+
+      <!-- ───────── Datos ───────── -->
+      <section class="tarjeta pd-datos">
+        <h3><mat-icon>edit_note</mat-icon>Datos
+          @if (puede() && hayCambios()) { <span class="chip pd-sin-guardar" data-tono="aviso">Sin guardar</span> }</h3>
+        @if (puede()) {
+          @if (form(); as f) {
+            <div class="pd-form">
+              <label>Tipo
+                <select name="tipo" [ngModel]="f.tipo_codigo" (ngModelChange)="campo('tipo_codigo', $event)">
+                  <option value="">Sin tipo</option>
+                  @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
+                </select>
+                <small class="pd-ayuda">{{ diasTipo(tipoElegido()) }}</small>
+              </label>
+              <label>Categoría
+                <select name="categoria" [ngModel]="f.categoria_codigo" (ngModelChange)="campo('categoria_codigo', $event)">
+                  <option value="">Sin categoría</option>
+                  @for (g of gruposCategoria(); track g.clave) {
+                    <optgroup [label]="g.titulo">
+                      @for (c of g.items; track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }
+                    </optgroup>
+                  }
+                </select>
+              </label>
+              <label>Término (días hábiles)
+                <input type="number" name="dias" min="1" max="365" inputmode="numeric" [ngModel]="f.dias_habiles"
+                       (ngModelChange)="campo('dias_habiles', $event == null ? '' : '' + $event)" [placeholder]="tipoElegido()?.dias_habiles ?? ''" />
+                <small class="pd-ayuda">A mano solo si el plazo es otro (p. ej. el que fije el juzgado en una tutela).</small>
+              </label>
+              <label>Estado
+                <select name="estado" [ngModel]="f.estado" (ngModelChange)="campo('estado', $event)">
+                  @for (e of estados; track e) { <option [value]="e">{{ ESTADOS[e].texto }}</option> }
+                </select>
+              </label>
+              <label class="pd-check">
+                <input type="checkbox" name="requiere" [ngModel]="f.requiere_respuesta" (ngModelChange)="campo('requiere_respuesta', $event)" />
+                ¿Requiere respuesta?
+              </label>
+              <label>Peticionario
+                <input name="nombre" autocomplete="off" [ngModel]="f.peticionario_nombre" (ngModelChange)="campo('peticionario_nombre', $event)" />
+              </label>
+              <label>Documento
+                <input name="documento" inputmode="numeric" autocomplete="off" [value]="f.peticionario_documento" (input)="documento($any($event.target))" />
+              </label>
+              <label>Correo del peticionario
+                <input type="email" name="correo" autocomplete="off" [class.pd-mal]="correoInvalido()"
+                       [ngModel]="f.peticionario_correo" (ngModelChange)="campo('peticionario_correo', $event)" />
+                @if (correoInvalido()) { <small class="pd-ayuda pd-ayuda--mal">Revisa el correo.</small> }
+              </label>
+              <label>Empresa que radicó / reenvió
+                <input name="empresa" autocomplete="off" [ngModel]="f.empresa_origen" (ngModelChange)="campo('empresa_origen', $event)" />
+              </label>
+
+              <div class="pd-campo pd-ancho">
+                <span>Asesor</span>
+                @if (f.asesor_nombre) {
+                  <div class="pd-asesor"><mat-icon>person</mat-icon><b class="ellipsis">{{ f.asesor_nombre }}</b>
+                    <button mat-icon-button class="pd-x" (click)="quitarAsesor()" matTooltip="Quitar asesor" aria-label="Quitar asesor"><mat-icon>close</mat-icon></button>
+                  </div>
+                }
+                <div class="pd-buscar">
+                  <mat-icon>search</mat-icon>
+                  <input name="asesor" autocomplete="off" aria-label="Buscar asesor" [placeholder]="f.asesor_nombre ? 'Cambiar asesor…' : 'Buscar por nombre, correo o documento'"
+                         [ngModel]="asesorQ()" (ngModelChange)="buscarAsesor($event)" (keydown.escape)="buscarAsesor('')" />
+                  @if (buscandoAsesor()) { <mat-spinner diameter="16" /> }
+                </div>
+                @if (asesores().length) {
+                  <ul class="pd-personas">
+                    @for (x of asesores(); track x.id) {
+                      <li><button type="button" (click)="elegirAsesor(x)"><b>{{ x.nombre }}</b>
+                        <small class="muted">{{ x.correo }}@if (x.sede) { · {{ x.sede }} }@if (x.rol) { · {{ x.rol }} }</small></button></li>
+                    }
+                  </ul>
+                } @else if (asesorSinResultados()) {
+                  <small class="muted">Nadie con ese nombre.</small>
+                }
+              </div>
+            </div>
+
+            @if (cambiaTipo()) {
+              <p class="pd-aviso"><mat-icon>info</mat-icon><span>Al guardar, el vencimiento se recalcula con el término del tipo nuevo.</span></p>
+            }
+            <div class="acciones pd-guardar">
+              <button mat-flat-button class="btn-chico" (click)="guardar()" [disabled]="!hayCambios() || correoInvalido() || !!ocupado()">
+                @if (ocupado() === 'guardar') { <mat-spinner diameter="16" /> } Guardar cambios</button>
+              <button mat-button class="btn-chico" (click)="descartarCambios()" [disabled]="!hayCambios() || !!ocupado()">Descartar</button>
+            </div>
+          }
+        } @else {
+          <dl class="pd-dl">
+            <div><dt>Tipo</dt><dd>{{ p.tipo_nombre || 'Sin tipo' }} <small class="muted">({{ diasTipo(p) }})</small></dd></div>
+            <div><dt>Categoría</dt><dd>{{ p.categoria_nombre || '—' }}</dd></div>
+            <div><dt>Estado</dt><dd>{{ est.texto }}</dd></div>
+            <div><dt>¿Requiere respuesta?</dt><dd>{{ p.requiere_respuesta ? 'Sí' : 'No' }}</dd></div>
+            <div><dt>Peticionario</dt><dd>{{ p.peticionario_nombre || '—' }}</dd></div>
+            <div><dt>Documento</dt><dd>{{ p.peticionario_documento || '—' }}</dd></div>
+            <div><dt>Correo</dt><dd class="pd-correo">{{ p.peticionario_correo || '—' }}</dd></div>
+            <div><dt>Empresa que radicó / reenvió</dt><dd>{{ p.empresa_origen || '—' }}</dd></div>
+            <div class="pd-ancho"><dt>Asesor</dt><dd>{{ p.asesor_nombre || '—' }}</dd></div>
+          </dl>
+          <p class="pd-solo muted"><mat-icon>visibility</mat-icon>Solo lectura</p>
+        }
+      </section>
+    </aside>
+  </div>
+}

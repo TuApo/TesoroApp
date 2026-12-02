@@ -9,7 +9,9 @@ import {
   Output,
   PLATFORM_ID,
   ViewChild,
+  inject,
 } from '@angular/core';
+import { SonidoService } from '../../../../../../core/sonido/sonido.service';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -91,6 +93,7 @@ export class QrScannerComponent implements OnDestroy {
   private ultimoEn = 0;
 
   private readonly esNavegador: boolean;
+  private readonly sonido = inject(SonidoService);
 
   constructor(
     @Inject(PLATFORM_ID) platformId: object,
@@ -259,9 +262,11 @@ export class QrScannerComponent implements OnDestroy {
         this.emitir(texto);
       } else {
         this.error = 'No se encontró ningún QR en esa imagen. Acércate más y evita reflejos.';
+        this.sonido.tocar('escaneo-falla');
       }
     } catch {
       this.error = 'No se pudo leer la imagen.';
+      this.sonido.tocar('escaneo-falla');
     } finally {
       this.cargando = false;
       this.cdr.markForCheck();
@@ -369,6 +374,7 @@ export class QrScannerComponent implements OnDestroy {
     if (texto === this.ultimoCodigo && ahora - this.ultimoEn < 3000) return;
     this.ultimoCodigo = texto;
     this.ultimoEn = ahora;
+    this.sonido.tocar('escaneo-ok');
     this.leido.emit(texto);
   }
 

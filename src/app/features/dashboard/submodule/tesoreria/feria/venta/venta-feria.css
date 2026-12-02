@@ -1,0 +1,379 @@
+/*
+ * Venta rápida de feria: pensada para el pulgar y para leerse de lejos.
+ * Todas las clases llevan prefijo `fer-`: hay CSS global sin encapsular para nombres genéricos
+ * (`.nombre`, `.titulo`) que se colaría en los botones.
+ */
+
+/* ── Tira de arriba: la feria y cómo va el día ── */
+.fer-tira {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 20px;
+  align-items: center;
+  padding: 12px 18px;
+}
+.fer-tira .fer-feria { margin-bottom: 0; max-width: 520px; }
+.fer-totales { text-align: right; }
+.fer-totales__alcance {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.fer-totales__cifras { display: flex; gap: 18px; justify-content: flex-end; }
+.fer-totales__cifras div { display: flex; flex-direction: column; align-items: flex-end; }
+.fer-totales strong {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.fer-totales__cifras span {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+/* ── Venta: combos a un lado y la caja (recuadro + cédula + vender) al otro ── */
+.fer-venta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px 22px;
+  align-items: start;
+}
+.fer-venta__combos, .fer-venta__caja { min-width: 0; }
+/* El título va dentro de una columna: no le llegan los estilos de `.tsr-tarjeta > h2`. */
+.fer-venta__combos > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.fer-venta__combos > h2 mat-icon {
+  font-size: 19px;
+  width: 19px;
+  height: 19px;
+  color: var(--tsr-verde);
+  color: light-dark(var(--tsr-verde), #99f5e2);
+}
+
+@media (min-width: 1100px) {
+  .fer-venta { grid-template-columns: minmax(0, 1.1fr) minmax(360px, 1fr); }
+  /* Con la pantalla ancha la caja queda a la vista aunque haya muchos combos. */
+  .fer-venta__caja { position: sticky; top: 8px; }
+  /* Reserva el alto del recuadro: la cédula no salta cuando aparece o se va un resultado. */
+  .fer-recuadro { min-height: 168px; }
+}
+
+/* ── Combos: botones grandes ── */
+.fer-combos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.fer-combo {
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 86px !important;
+  padding: 10px 12px;
+  text-align: left;
+  border: 2px solid var(--tsr-borde);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--tsr-texto);
+  cursor: pointer;
+  transition: border-color .12s ease, background .12s ease;
+}
+.fer-combo:hover { background: var(--surface-2); }
+.fer-combo:focus-visible { outline: 3px solid var(--tsr-verde); outline-offset: 2px; }
+.fer-combo__nombre {
+  display: block;
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.fer-combo__categoria {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.fer-combo__precio { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fer-combo.elegido {
+  border-color: var(--tsr-verde);
+  background: var(--tsr-verde);
+  color: #fff;
+}
+.fer-combo.elegido .fer-combo__categoria { color: rgba(255, 255, 255, .85); }
+
+.fer-falta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger-fg);
+}
+.fer-falta mat-icon { font-size: 20px; width: 20px; height: 20px; }
+
+/* ── Recuadro de encima de la cédula: lo que se le lee a la persona ── */
+.fer-recuadro { margin-bottom: 10px; scroll-margin-top: 76px; }
+.fer-recuadro > * { margin-bottom: 8px; }
+.fer-recuadro > *:last-child { margin-bottom: 0; }
+.fer-recuadro__vacio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--tsr-borde);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.fer-recuadro__vacio mat-icon { flex: none; opacity: .6; }
+
+.fer-tarjeta {
+  border: 1px solid var(--tsr-borde);
+  border-radius: 10px;
+  padding: 12px 16px;
+  background: var(--surface-2);
+}
+.fer-tarjeta--previa { background: var(--info-bg); border-color: var(--info-fg, var(--tsr-borde)); }
+.fer-tarjeta--no { background: var(--danger-bg); border-color: var(--danger-fg, var(--tsr-borde)); }
+.fer-tarjeta--curso { background: var(--surface-2); }
+.fer-tarjeta__rotulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.fer-tarjeta__rotulo mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.fer-tarjeta__detalle { margin: 0; font-size: 14px; line-height: 1.45; color: var(--tsr-texto); }
+.fer-tarjeta__motivo { margin: 6px 0 0; font-size: 13.5px; font-weight: 600; color: var(--danger-fg); line-height: 1.4; }
+.fer-tarjeta__aviso {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--tsr-texto);
+}
+.fer-tarjeta__aviso mat-icon { flex: none; font-size: 17px; width: 17px; height: 17px; color: var(--warn-fg); }
+
+/* Nombre grande (en la previa y en la venta hecha): es lo que se confirma con la persona. */
+.fer-nombre {
+  margin: 2px 0 2px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  color: var(--tsr-texto);
+}
+.fer-cupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 6px 0 0;
+  font-size: 16px;
+  color: var(--tsr-texto);
+}
+.fer-cupo strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+.fer-cupo .tsr-chip { align-self: center; }
+
+.fer-hecha { margin-bottom: 8px; padding: 14px 16px; }
+.fer-hecha .fer-codigo { margin-top: 6px; font-family: var(--font-mono, monospace); font-size: 12.5px; color: var(--muted); }
+
+.fer-rechazo { font-size: 15px; padding: 12px 14px; margin-bottom: 0; }
+.fer-rechazo mat-icon { font-size: 26px; width: 26px; height: 26px; }
+.fer-rechazo__titulo {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--danger-fg);
+}
+.fer-rechazo .fer-quien { display: block; font-weight: 600; margin-bottom: 2px; }
+.fer-sugerencia { margin-top: 10px; white-space: normal; text-align: left; }
+
+/* ── Cédula, cantidad, cuotas y el botón ── */
+.fer-cobro { display: flex; flex-direction: column; gap: 4px; }
+.fer-cedula { margin-bottom: 6px; }
+.fer-cedula input {
+  font-size: 30px;
+  letter-spacing: 0.04em;
+  padding: 10px 14px;
+  min-height: 60px;
+}
+.fer-opciones { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-bottom: 10px; }
+.fer-opcion__rotulo {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.fer-cantidad { display: flex; align-items: center; gap: 8px; }
+.fer-cantidad output {
+  min-width: 34px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fer-cantidad .autz-atajo { min-width: 44px; min-height: 42px !important; font-size: 20px; line-height: 1; }
+.fer-vender {
+  justify-content: center;
+  font-size: 18px;
+  padding: 14px 18px;
+  min-height: 58px !important;
+  width: 100%;
+  box-sizing: border-box;
+}
+.fer-vender mat-icon { flex: none; font-size: 24px; width: 24px; height: 24px; }
+.fer-vender__texto { display: inline-flex; gap: 6px; min-width: 0; overflow: hidden; }
+.fer-vender__combo { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fer-vender__valor { flex: none; font-variant-numeric: tabular-nums; }
+.fer-vender__valor::before { content: '·'; margin-right: 6px; }
+
+/* ── Últimas ventas ── */
+.fer-buscar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.fer-buscar input {
+  flex: 1 1 220px;
+  min-width: 0;
+  font: inherit;
+  padding: 8px 10px;
+  min-height: 40px;
+  border: 1px solid var(--tsr-borde);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--tsr-texto);
+}
+.fer-buscar input:focus { outline: 2px solid var(--tsr-verde); outline-offset: -1px; border-color: var(--tsr-verde); }
+.fer-buscar .tsr-boton.pequeno { min-height: 40px !important; }
+.fer-ventas { list-style: none; margin: 0; padding: 0; }
+.fer-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.fer-fila:last-child { border-bottom: 0; }
+.fer-fila__quien { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fer-fila__nombre { font-weight: 600; overflow-wrap: anywhere; }
+.fer-fila__meta { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.fer-fila__cuanto { display: flex; align-items: center; gap: 10px; flex: none; }
+.fer-fila__monto { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fer-fila.anulada .fer-fila__nombre, .fer-fila.anulada .fer-fila__monto { text-decoration: line-through; opacity: .6; }
+.fer-fila .tsr-boton.pequeno { min-height: 36px !important; }
+
+/* ── Teléfono ── */
+@media (max-width: 700px) {
+  .fer-tira { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; }
+  .fer-tira .ayuda { display: none; }
+  .fer-totales { text-align: left; }
+  .fer-totales__cifras { justify-content: flex-start; }
+  .fer-totales__cifras div { align-items: flex-start; }
+  .fer-totales strong { font-size: 18px; }
+  .fer-combos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .fer-combo { min-height: 68px !important; padding: 8px 10px; gap: 2px; }
+  .fer-combo__nombre { font-size: 14.5px; }
+  .fer-combo__precio { font-size: 15.5px; }
+  .fer-recuadro__vacio { display: none; }
+  .fer-cedula input { font-size: 26px; min-height: 54px; }
+  .fer-nombre { font-size: 19px; }
+  .fer-cupo strong { font-size: 19px; }
+  .fer-fila { flex-wrap: wrap; }
+}
+
+/* Venta pendiente de aclarar: «Reintentar» (la misma venta) o «Atender a otra persona». */
+.fer-acciones-pendiente { display: flex; flex-wrap: wrap; gap: 8px; }
+.fer-acciones-pendiente .fer-sugerencia { margin-top: 10px; }
+.fer-cedula input[readonly] { background: var(--surface-2); cursor: not-allowed; }
+
+/* ── Atajos de teclado (fila de cien ventas por hora) ── */
+.fer-combo { position: relative; }
+.fer-atajo,
+.fer-teclas kbd {
+  font: 600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 3px 5px;
+  border: 1px solid var(--tsr-borde);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.fer-combo .fer-atajo { position: absolute; top: 8px; right: 8px; }
+.fer-combo.elegido .fer-atajo { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .45); color: #fff; }
+.fer-combo .fer-combo__nombre { padding-right: 46px; }
+.fer-teclas {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 2;
+  color: var(--muted);
+  text-align: center;
+}
+.fer-hecha .acciones { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.fer-hecha .acciones .fer-atajo { margin-left: 4px; }
+.fer-libranza-fila mat-icon { font-size: 18px; width: 18px; height: 18px; }
+
+/* En pantallas táctiles no hay teclado físico: los atajos sobran. */
+@media (hover: none) and (pointer: coarse), (max-width: 700px) {
+  .fer-atajo, .fer-teclas { display: none; }
+  .fer-combo .fer-combo__nombre { padding-right: 0; }
+}
+
+/* ── L-T-C2c: de qué oficina sale la mercancía ── */
+.fer-inventario { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font-size: 13px; }
+.fer-inventario label { font-weight: 600; color: var(--muted); }
+.fer-inventario select {
+  font: inherit; min-height: 36px; padding: 4px 8px; max-width: 100%;
+  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text);
+}
+
+/* ── Imagen del combo en su botón (si tiene): arriba, a lo ancho; sin imagen el botón queda como siempre ── */
+.fer-combo__imagen {
+  display: block;
+  width: 100%;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--surface-2);
+  pointer-events: none;
+  user-select: none;
+}
+.fer-combo.con-imagen { justify-content: flex-start; }
+.fer-combo.con-imagen .fer-combo__precio { margin-top: auto; }
+/* El atajo queda encima de la foto: con fondo sólido (el del botón elegido es translúcido) para que se lea sobre cualquier imagen. */
+.fer-combo.con-imagen .fer-atajo { top: 14px; right: 16px; }
+.fer-combo.con-imagen.elegido .fer-atajo { background: var(--tsr-verde); border-color: currentColor; color: inherit; }
+/* El nombre ya no comparte línea con el atajo. */
+.fer-combo.con-imagen .fer-combo__nombre { padding-right: 0; margin-top: 2px; }
+
+@media (max-width: 700px) {
+  .fer-combo__imagen { height: 58px; border-radius: 6px; }
+}

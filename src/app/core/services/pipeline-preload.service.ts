@@ -1,9 +1,21 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '@/environments/environment';
 import { NetworkStatusService } from './network-status.service';
 import { PermissionsService } from './permissions.service';
+import { tokenVigente } from '../utils/sesion-vigente';
+import { puenteOffline } from '../offline/puente-offline';
+import { detectarPlataforma } from '../security/plataforma.util';
+
+const esMovil = () => ['android', 'ios'].includes(detectarPlataforma());
+
+interface Pendiente {
+  numero: string;
+  tipo: string;
+  /** Recién inscritos y primeras filas: además bajan el formulario completo de Consulta. */
+  conFormulario: boolean;
+}
 
 /**
  * Precarga los datos del pipeline de contratación para uso offline.
@@ -12,20 +24,30 @@ import { PermissionsService } from './permissions.service';
  * ya que la info precargada unicamente la consume esa vista.
  *
  * Flujo:
- * 1. Llama a candidatos-tabla/ para obtener la lista de cédulas activas en el pipeline.
- * 2. Para cada candidato NO rechazado y NO contratado, precarga:
- *    - Datos completos del candidato (by-document?full=1)
- *    - Biometría
- *    - Documentos de examen médico (type=32)
- *    - Documentos ARL (type=30)
- *    - Historial de procesos (by-document-min)
+ * 1. Pasada completa de candidatos-tabla/: los que no están contratados, del más nuevo al más viejo.
+ * 2. Cada 2 min, solo lo cambiado desde la última vez (`desde`), incluidos los contratados que
+ *    volvieron a llenar el formulario. Entra DELANTE de la pasada completa, que puede tardar
+ *    horas: quien se inscribió justo antes del corte de internet no puede esperar a que acabe.
  * 3. Cada respuesta se cachea automáticamente por el offlineInterceptor.
  */
 @Injectable({ providedIn: 'root' })
 export class PipelinePreloadService {
-  private isPreloading = false;
+  private static readonly DELTA_MS = 2 * 60_000;
+  private static readonly COMPLETA_MS = 6 * 60 * 60_000;
+  /** Sin `desde` en el backend (versión anterior) la lista entera no se pide más que antes. */
+  private static readonly SIN_DELTA_MS = 10 * 60_000;
+  private static readonly CON_FORMULARIO = 200;
+
   private base = `${(environment.apiUrl || '').replace(/\/$/, '')}/gestion_contratacion`;
   private docBase = `${(environment.apiUrl || '').replace(/\/$/, '')}/gestion_documental`;
+  private apiBase = (environment.apiUrl || '').replace(/\/$/, '');
+
+  private cola: Pendiente[] = [];
+  private vaciando = false;
+  private consultando = false;
+  private cursor: string | null = null;
+  private ultimaConsulta = 0;
+  private ultimaCompleta = 0;
 
   private readonly http = inject(HttpClient);
   private readonly networkService = inject(NetworkStatusService);
@@ -35,70 +57,83 @@ export class PipelinePreloadService {
     this.networkService.isOnline$.subscribe(isOnline => {
       if (isOnline) {
         // Esperar unos segundos para que el syncQueue() termine primero
-        setTimeout(() => this.preloadPipelineData(), 5000);
+        setTimeout(() => void this.preloadPipelineData(), 5000);
       }
     });
   }
 
   async preloadPipelineData(): Promise<void> {
-    if (this.isPreloading || !this.networkService.isOnline) return;
+    if (this.consultando || !this.networkService.isOnline) return;
+    // Sin sesión o con el token vencido no se pide nada: un 401 borraría la caché offline.
+    if (!tokenVigente()) return;
+    if (!this.permissions.canUseSeleccionPipeline()) return;
+    // Electron guarda en su SQLite; el APK en el puente IndexedDB, que ahí cifra la caché (I7). En el
+    // navegador no se precarga: no hay sello y la caché quedaría en claro.
+    if (!(window as any).electron?.db && !(esMovil() && puenteOffline()?.db)) return;
 
-    const rol = this.permissions.getNormalizedRoleName() || '(vacio)';
-    console.log(`[Preload] Rol detectado: "${rol}".`);
+    const ahora = Date.now();
+    const espera = this.cursor ? PipelinePreloadService.DELTA_MS : PipelinePreloadService.SIN_DELTA_MS;
+    if (this.ultimaConsulta && ahora - this.ultimaConsulta < espera) return;
 
-    if (!this.permissions.canUseSeleccionPipeline()) {
-      console.log('[Preload] Usuario sin acceso a SELECCION o rol administrativo. Precarga omitida.');
-      return;
-    }
-
-    const electron = (window as any).electron;
-    if (!electron?.db) return;
-
-    this.isPreloading = true;
+    const completa = !this.cursor || ahora - this.ultimaCompleta >= PipelinePreloadService.COMPLETA_MS;
+    this.consultando = true;
+    this.ultimaConsulta = ahora;
 
     try {
-      // 1. Obtener lista de todos los candidatos en el pipeline
-      const candidatos: any[] = await firstValueFrom(
-        this.http.get<any[]>(`${this.base}/contratacion/candidatos-tabla/`)
+      const params: Record<string, string> = !completa && this.cursor ? { desde: this.cursor } : {};
+      const filas = await firstValueFrom(
+        this.http.get<any[]>(`${this.base}/contratacion/candidatos-tabla/`, { params })
       );
+      if (!Array.isArray(filas)) return;
 
-      if (!candidatos || !Array.isArray(candidatos)) return;
-
-      // 2. Filtrar solo los que están activos en el pipeline (no contratados, no rechazados)
-      //    El endpoint retorna "contratado" como boolean
-      const activos = candidatos.filter(c => !c.contratado && c.numero);
-
-      // Deduplicar por número de documento
-      const seen = new Set<string>();
-      const unicos = activos.filter(c => {
-        const doc = String(c.numero).trim();
-        if (seen.has(doc)) return false;
-        seen.add(doc);
-        return true;
-      });
-
-      console.log(`[Preload] ${unicos.length} candidatos activos en pipeline. Precargando datos...`);
-
-      // 3. Para cada candidato, precargar los endpoints que usa el recruitment-pipeline
-      for (let i = 0; i < unicos.length; i += 2) {
-        // Si perdimos conexión durante la precarga, parar
-        if (!this.networkService.isOnline) {
-          console.warn('[Preload] Conexión perdida. Precarga pausada.');
-          break;
-        }
-
-        const batch = unicos.slice(i, i + 2);
-
-        await Promise.allSettled(
-          batch.flatMap(c => this.preloadCandidate(String(c.numero).trim()))
-        );
+      if (completa) this.ultimaCompleta = ahora;
+      for (const f of filas) {
+        if (f?.actualizado && (!this.cursor || f.actualizado > this.cursor)) this.cursor = f.actualizado;
       }
-
-      console.log('[Preload] Precarga del pipeline completada.');
+      this.encolar(filas, completa);
+      void this.vaciar();
     } catch (e) {
       console.warn('[Preload] Error en precarga del pipeline:', e);
     } finally {
-      this.isPreloading = false;
+      this.consultando = false;
+    }
+  }
+
+  private encolar(filas: any[], completa: boolean): void {
+    const vistos = new Set<string>();
+    const nuevos: Pendiente[] = [];
+    for (const f of filas) {
+      const numero = String(f?.numero ?? '').trim();
+      if (!numero || (completa && f.contratado)) continue;
+      const tipo = String(f?.tipo_documento ?? '').trim();
+      const llave = `${tipo}|${numero}`;
+      if (vistos.has(llave)) continue;
+      vistos.add(llave);
+      nuevos.push({ numero, tipo, conFormulario: !completa || nuevos.length < PipelinePreloadService.CON_FORMULARIO });
+    }
+    if (completa) {
+      // Un teléfono no baja la oficina entera (horas de datos y cientos de MB): los más recientes, que son
+      // los que se atienden hoy. Los que entran después llegan por el delta.
+      this.cola = esMovil() ? nuevos.slice(0, PipelinePreloadService.CON_FORMULARIO) : nuevos;
+    } else {
+      // Sale de donde estuviera: va delante y no se descarga dos veces.
+      this.cola = [...nuevos, ...this.cola.filter(p => !vistos.has(`${p.tipo}|${p.numero}`))];
+    }
+  }
+
+  private async vaciar(): Promise<void> {
+    if (this.vaciando) return;
+    this.vaciando = true;
+    try {
+      while (this.cola.length) {
+        if (!this.networkService.isOnline || !tokenVigente()) {
+          console.warn('[Preload] Conexión perdida. Precarga pausada.');
+          return;
+        }
+        await Promise.allSettled(this.cola.splice(0, 2).flatMap(p => this.preloadCandidate(p)));
+      }
+    } finally {
+      this.vaciando = false;
     }
   }
 
@@ -106,42 +141,24 @@ export class PipelinePreloadService {
    * Precarga todos los datos que el recruitment-pipeline necesita para un candidato.
    * Cada GET pasa por el offlineInterceptor que cachea automáticamente la respuesta.
    */
-  private preloadCandidate(cedula: string): Promise<any>[] {
+  private preloadCandidate({ numero: cedula, tipo, conFormulario }: Pendiente): Promise<any>[] {
     const safe = encodeURIComponent(cedula);
+    const pedir = (url: string, params: Record<string, string> = {}) =>
+      firstValueFrom(this.http.get(url, { params })).catch(() => null);
+
+    // Mismo orden de parámetros que getCandidatoPorDocumento: la caché se busca por URL exacta.
+    const ficha: Record<string, string> = { full: '1', include_queue: '1' };
+    if (tipo) ficha['tipo_doc'] = tipo;
 
     return [
-      // Datos completos del candidato
-      firstValueFrom(
-        this.http.get(`${this.base}/candidatos/by-document/${safe}/`, {
-          params: { full: '1', include_queue: '1' }
-        })
-      ).catch(() => null),
-
-      // Biometría
-      firstValueFrom(
-        this.http.get(`${this.base}/biometria/${safe}/`)
-      ).catch(() => null),
-
-      // Documentos de examen médico (type 32)
-      firstValueFrom(
-        this.http.get(`${this.docBase}/documentos/`, {
-          params: { cedula, type: '32' }
-        })
-      ).catch(() => null),
-
-      // Documentos ARL (type 30)
-      firstValueFrom(
-        this.http.get(`${this.docBase}/documentos/`, {
-          params: { cedula, type: '30' }
-        })
-      ).catch(() => null),
-
-      // Historial de procesos mini
-      firstValueFrom(
-        this.http.get(`${this.base}/procesos/by-document-min/`, {
-          params: { numero_documento: cedula }
-        })
-      ).catch(() => null),
+      pedir(`${this.base}/candidatos/by-document/${safe}/`, ficha),
+      pedir(`${this.base}/biometria/${safe}/`),
+      pedir(`${this.docBase}/documentos/`, { cedula, type: '32' }),
+      pedir(`${this.docBase}/documentos/`, { cedula, type: '30' }),
+      pedir(`${this.base}/procesos/by-document-min/`, { numero_documento: cedula }),
+      // Sin esto una persona reportada se atendería sin red sin ninguna alerta.
+      pedir(`${this.apiBase}/vetados/vetados/${cedula}`),
+      ...(conFormulario ? [pedir(`${this.base}/consulta-formularios/`, { cedula })] : []),
     ];
   }
 }

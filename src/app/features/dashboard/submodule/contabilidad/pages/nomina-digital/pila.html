@@ -1,0 +1,212 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>badge</mat-icon> Operación · Nómina digital</div>
+      <h1>PILA</h1>
+      <p>Planilla E del mes laborado, armada con la misma liquidación del asiento. La validación previa revisa cada campo del registro tipo 2 y el
+        tipo de cotizante con su vigencia a la fecha de pago. Mientras las tarifas y la especificación no estén validadas, es una vista previa.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar">
+        <mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="validar()" [disabled]="ocupado() === 'validar'">
+        <mat-icon>{{ ocupado() === 'validar' ? 'hourglass_top' : 'fact_check' }}</mat-icon> Validación previa</button>
+      <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="ocupado() === 'generar'">
+        <mat-icon>{{ ocupado() === 'generar' ? 'hourglass_top' : 'post_add' }}</mat-icon> Generar planilla</button>
+    </div>
+  </div>
+
+  <nav class="nd-nav" aria-label="Nómina digital">
+    <a routerLink="../../nomina"><mat-icon>badge</mat-icon> Liquidaciones y asiento</a>
+    <a routerLink="../electronica" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>receipt</mat-icon> Nómina electrónica</a>
+    <a routerLink="../pila" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>health_and_safety</mat-icon> PILA</a>
+    <a routerLink="../conciliacion" routerLinkActive="activa" ariaCurrentWhenActive="page"><mat-icon>rule_folder</mat-icon> Conciliación</a>
+  </nav>
+
+  <div class="nd-filtros">
+    <label>Mes laborado
+      <input class="fin-input" type="month" [value]="mes()" (change)="cambiarMes($any($event.target).value)" />
+    </label>
+    <label>Fecha de pago prevista
+      <input class="fin-input" type="date" [value]="fechaPago()" (change)="cambiarFecha('pago', $any($event.target).value)" />
+    </label>
+    <label matTooltip="Valida con las normas que se conocían ese día (vigencia bitemporal de los tipos de cotizante)">Con lo que se sabía el
+      <input class="fin-input" type="date" [value]="conocidoAl()" (change)="cambiarFecha('conocido', $any($event.target).value)" />
+    </label>
+  </div>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button></div>
+  }
+
+  @if (validacion(); as v) {
+    <section class="fin-card nd-bloque" aria-label="Resultado de la validación previa">
+      <h2><mat-icon>fact_check</mat-icon> Validación previa · <span [class]="ESTADO[v.estado].chip">{{ ESTADO[v.estado].texto }}</span></h2>
+      <p class="fin-mute">{{ v.validacion.errores }} error(es) y {{ v.validacion.advertencias }} advertencia(s) con pago el {{ fecha(v.validacion.fecha_pago) }}
+        y las normas conocidas el {{ fecha(v.validacion.conocido_al) }}. No se guardó nada.</p>
+      <ul class="nd-lista">
+        @for (o of v.validacion.planilla; track $index) {
+          <li [class]="o.nivel === 'ERROR' ? 'nd-obs--error' : 'nd-obs--advertencia'"><span class="nd-campo">{{ o.campo }}</span>{{ o.mensaje }}</li>
+        }
+        @for (l of v.lineas_con_observaciones; track l.secuencia) {
+          @for (o of l.errores; track $index) {
+            <li [class]="o.nivel === 'ERROR' ? 'nd-obs--error' : 'nd-obs--advertencia'">
+              <span class="nd-campo">{{ o.campo }}</span><span class="fin-mono">{{ l.empleado }}</span> · {{ l.tipo_linea === 'PRINCIPAL' ? 'principal' : l.novedad }} · {{ o.mensaje }}</li>
+          }
+        }
+      </ul>
+    </section>
+  }
+
+  @if (resultado(); as r) {
+    <div class="fin-aviso" [class.fin-aviso--ok]="r.nivel === 'ok'" [class.fin-aviso--warn]="r.nivel === 'warn'" [class.fin-aviso--error]="r.nivel === 'error'" role="status">
+      <mat-icon>{{ r.nivel === 'ok' ? 'check_circle' : r.nivel === 'warn' ? 'science' : 'error' }}</mat-icon><span>{{ r.texto }}</span></div>
+  }
+
+  @if (planilla(); as p) {
+    @if (simulada()) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>science</mat-icon>
+        <span>Esta planilla solo pasó por el simulador: no se cargó en ningún operador ni se pagó. Se puede volver a generar.</span></div>
+    }
+    @if (p.validacion.vista_previa_marcada) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>gpp_maybe</mat-icon>
+        <span>Vista previa marcada: usa valores o reglas pendientes de validación. Solo puede ir al simulador; ningún archivo sale para un operador real.
+          @if (p.validacion.reglas_propuestas.length) { Reglas propuestas: {{ p.validacion.reglas_propuestas.join('; ') }}. }</span></div>
+    }
+    <div class="nd-kpis">
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Planilla v{{ p.version }}</span>
+        <span class="nd-kpi__v"><span [class]="ESTADO[p.estado].chip">{{ ESTADO[p.estado].texto }}</span></span>
+        <span class="nd-kpi__p">Período {{ p.periodo_no_salud }} · salud {{ p.periodo_salud }} · pago previsto {{ fecha(p.fecha_pago) }} · normas al {{ fecha(p.validacion.conocido_al) }}</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Cotizantes</span>
+        <span class="nd-kpi__v">{{ p.cotizantes }}</span>
+        <span class="nd-kpi__p">{{ p.lineas.length }} líneas del registro tipo 2</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Observaciones</span>
+        <span class="nd-kpi__v">{{ p.validacion.errores }} <span class="fin-mute">/ {{ p.validacion.advertencias }}</span></span>
+        <span class="nd-kpi__p">errores / advertencias</span>
+      </div>
+      <div class="fin-card nd-kpi">
+        <span class="nd-kpi__n">Total de aportes</span>
+        <span class="nd-kpi__v fin-cifra">{{ pesos(n(p.total_aportes)) }}</span>
+        <span class="nd-kpi__p">@if (p.radicado) { {{ p.operador === 'SIMULADO' ? 'Radicado simulado' : 'Radicado' }} {{ p.radicado }} } @else if (p.estado === 'CARGANDO') { Carga por confirmar } @else { Sin cargar }</span>
+      </div>
+    </div>
+
+    <div class="nd-acciones">
+      @if (p.estado === 'VALIDADA' || p.estado === 'VALIDADA_PREVIA') {
+        <button finEscritura type="button" class="fin-btn fin-btn--primario" (click)="cargarOperador()" [disabled]="ocupado() === 'cargar'"><mat-icon>cloud_upload</mat-icon> Cargar al simulador</button>
+      }
+      @if (p.estado === 'CARGANDO' || p.estado === 'CARGADA' || p.estado === 'CARGADA_SIMULADA') {
+        <button finEscritura type="button" class="fin-btn" (click)="consultar()" [disabled]="ocupado() === 'consultar'"><mat-icon>sync</mat-icon> Consultar estado</button>
+      }
+      <label class="fin-check"><input type="checkbox" [checked]="soloObservaciones()" (change)="soloObservaciones.set($any($event.target).checked)" /> Solo líneas con observaciones</label>
+    </div>
+
+    <div class="nd-grid2">
+      @if (p.validacion.planilla.length) {
+        <section class="fin-card nd-bloque" aria-label="Encabezado de la planilla">
+          <h2><mat-icon>assignment</mat-icon> Encabezado (registro tipo 1)</h2>
+          <ul class="nd-lista">
+            @for (o of p.validacion.planilla; track $index) {
+              <li [class]="o.nivel === 'ERROR' ? 'nd-obs--error' : 'nd-obs--advertencia'"><span class="nd-campo">{{ o.campo }}</span>{{ o.mensaje }}</li>
+            }
+          </ul>
+        </section>
+      }
+      <section class="fin-card nd-bloque" aria-label="Aportes por subsistema">
+        <h2><mat-icon>account_balance</mat-icon> Aportes por subsistema</h2>
+        <table class="nd-mini"><tbody>
+          @for (t of totales(); track t[0]) { <tr><td>{{ nombreTotal(t[0]) }}</td><td class="nd-num">{{ pesos(n(t[1])) }}</td></tr> }
+        </tbody></table>
+      </section>
+      @if (pendientes().length) {
+        <section class="fin-card nd-bloque" aria-label="Parámetros pendientes">
+          <h2><mat-icon>gpp_maybe</mat-icon> Valores sin confirmar</h2>
+          <ul class="nd-lista">
+            @for (x of pendientes(); track x.clave) {
+              <li><span class="nd-campo">{{ etiquetaPendiente(x.estado) }}</span><span [matTooltip]="x.norma ?? ''">{{ x.clave }}</span></li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla">
+        <thead>
+          <tr><th>#</th><th>Cotizante</th><th>Línea</th><th>Tipo</th><th class="nd-num">Días P/S/R/C</th><th class="nd-num">IBC pensión</th>
+            <th class="nd-num">Pensión</th><th class="nd-num">Salud</th><th class="nd-num">Riesgos</th><th class="nd-num">CCF</th><th class="nd-num">Total</th><th>Observaciones</th></tr>
+        </thead>
+        <tbody>
+          @for (l of lineas(); track l.id) {
+            <tr class="nd-fila" tabindex="0" (click)="alternar(l)" (keydown.enter)="alternar(l)" (keydown.space)="$event.preventDefault(); alternar(l)"
+                [attr.aria-expanded]="abierta() === l.id" [class.fin-fila--sel]="abierta() === l.id">
+              <td class="fin-mono">{{ l.secuencia }}</td>
+              <td class="fin-mono">{{ l.empleado_numero }}</td>
+              <td>{{ linea(l) }}</td>
+              <td class="fin-mono">{{ l.tipo_cotizante ?? '—' }}</td>
+              <td class="nd-num">{{ l.dias_pension }}/{{ l.dias_salud }}/{{ l.dias_arl }}/{{ l.dias_ccf }}</td>
+              <td class="nd-num">{{ pesos(n(l.ibc_pension)) }}</td>
+              <td class="nd-num">{{ pesos(n(l.cot_pension) + n(l.fsp_solidaridad) + n(l.fsp_subsistencia)) }}</td>
+              <td class="nd-num">{{ pesos(n(l.cot_salud)) }}</td>
+              <td class="nd-num">{{ pesos(n(l.cot_arl)) }}</td>
+              <td class="nd-num">{{ pesos(n(l.cot_ccf)) }}</td>
+              <td class="nd-num"><b>{{ pesos(n(l.total_aportes)) }}</b></td>
+              <td>
+                @if (errores(l, 'ERROR')) { <span class="fin-chip fin-chip--danger">{{ errores(l, 'ERROR') }} error(es)</span> }
+                @if (errores(l, 'ADVERTENCIA')) { <span class="fin-chip fin-chip--warn">{{ errores(l, 'ADVERTENCIA') }} adv.</span> }
+              </td>
+            </tr>
+            @if (abierta() === l.id) {
+              <tr class="nd-detalle"><td colspan="12">
+                <div class="nd-grid2">
+                  <div>
+                    <h3 class="fin-mute">Observaciones</h3>
+                    <ul class="nd-lista">
+                      @for (o of l.errores; track $index) {
+                        <li [class]="o.nivel === 'ERROR' ? 'nd-obs--error' : 'nd-obs--advertencia'"><span class="nd-campo">{{ o.campo }}</span>{{ o.mensaje }}</li>
+                      } @empty { <li>Sin observaciones.</li> }
+                    </ul>
+                  </div>
+                  <div>
+                    <h3 class="fin-mute">Campos del registro tipo 2 (valor canónico)</h3>
+                    <table class="nd-mini"><tbody>
+                      @for (c of campos(l); track c[0]) { <tr><th class="fin-mono">{{ c[0] }}</th><td>{{ c[1] }}</td></tr> }
+                    </tbody></table>
+                  </div>
+                </div>
+              </td></tr>
+            }
+          } @empty {
+            <tr><td colspan="12" class="fin-vacio">Sin líneas.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (cargando()) {
+    <div class="fin-card nd-bloque" aria-busy="true"><div class="fin-esqueleto"></div></div>
+  } @else if (!error()) {
+    <div class="fin-vacio">No hay planilla de {{ mes() }}. Haga la validación previa o genérela cuando las liquidaciones del mes estén recibidas.</div>
+  }
+
+  <app-fin-informe-aportes [mes]="mes()" />
+
+  <section class="fin-card nd-bloque" aria-label="Tipos de cotizante con vigencia">
+    <h2><mat-icon>history</mat-icon> Tipos de cotizante con vigencia bitemporal</h2>
+    <table class="nd-mini">
+      <thead><tr><th>Código</th><th>Nombre</th><th>Aplica a</th><th>Se supo</th><th>Norma</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (t of tipos(); track $index) {
+          <tr><td class="fin-mono">{{ t.codigo }}</td><td>{{ t.nombre }}</td><td>{{ vigencia(t) }}</td><td>{{ conocimiento(t) }}</td>
+            <td [matTooltip]="t.nota ?? ''">{{ t.norma }}</td>
+            <td><span [class]="t.estado === 'VIGENTE' ? 'fin-chip fin-chip--ok' : 'fin-chip fin-chip--warn'">{{ t.estado === 'VIGENTE' ? 'Vigente' : 'Por validar' }}</span></td></tr>
+        }
+      </tbody>
+    </table>
+  </section>
+</div>

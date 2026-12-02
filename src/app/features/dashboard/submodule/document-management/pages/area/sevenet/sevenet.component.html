@@ -1,0 +1,81 @@
+<section class="sv">
+  <header class="sv__cab">
+    <h1>Archivo Sevenet</h1>
+    <p>Archivo del SGDEA Sevenet consultado desde TuApo, sin mover los documentos.</p>
+  </header>
+
+  <div class="sv__vivo" role="note">
+    <div class="sv__vivo-txt">
+      <app-origen-chip origen="SEVENET" />
+      <span><strong>Consulta en vivo.</strong> Los documentos siguen en el servidor de Sevenet; cada PDF se lee de allá al abrirlo y la consulta
+        queda registrada. TuApo solo guarda el árbol normalizado, el mapeo de tipos, las etiquetas y la auditoría.</span>
+    </div>
+    @if (estado(); as s) {
+      <dl class="sv__estado">
+        <div><dt>Respaldo de Sevenet</dt><dd>{{ respaldo(s.respaldo ?? s.ultima_corrida?.respaldo) }}</dd></div>
+        <div><dt>Documentos</dt><dd>{{ numero(s.conteos?.documentos) }}</dd></div>
+        <div><dt>Carpetas</dt><dd>{{ numero(s.conteos?.carpetas ?? s.conteos?.nodos) }}</dd></div>
+        <div><dt>Personas</dt><dd>{{ numero(s.conteos?.personas) }}</dd></div>
+        <div><dt>Última sincronización</dt>
+          <dd>{{ fecha(s.ultima_corrida?.terminado_en ?? s.ultima_corrida?.iniciado_en) }}
+            @if (s.ultima_corrida && s.ultima_corrida.estado !== 'OK') { <small>({{ s.ultima_corrida.estado.toLowerCase().replace('_', ' ') }})</small> }</dd></div>
+      </dl>
+      @if (s.montaje && !s.montaje.disponible) {
+        <p class="sv__error" role="alert">El recurso de Sevenet no está montado en el servidor: se puede navegar y buscar, pero los PDF no abren hasta que vuelva.</p>
+      }
+      @if (s.etl_en_curso) { <p class="sv__aviso" role="status">Sincronizando con el último respaldo de Sevenet: algunos conteos pueden cambiar.</p> }
+    } @else if (errorEstado(); as e) {
+      <p class="sv__error" role="alert">{{ e }} <button mat-button type="button" (click)="cargarEstado()">Reintentar</button></p>
+    }
+  </div>
+
+  <mat-tab-group [selectedIndex]="indice()" (selectedIndexChange)="cambiarPestana($event)" [preserveContent]="true" mat-stretch-tabs="false">
+    <mat-tab label="Árbol">
+      <ng-template matTabContent>
+        <div class="sv__dos">
+          <app-arbol-sevenet [elegido]="docArbol()" (elegir)="docArbol.set($event.id)" />
+          @if (docArbol() !== null) {
+            <app-documento-sevenet [idArchivo]="docArbol()" />
+          } @else {
+            <div class="sv__vacio">
+              <mat-icon aria-hidden="true">folder_open</mat-icon>
+              <p>Abre una carpeta y elige un documento para ver sus metadatos, índices y el PDF en vivo desde Sevenet.</p>
+            </div>
+          }
+        </div>
+      </ng-template>
+    </mat-tab>
+
+    <mat-tab label="Buscar">
+      <ng-template matTabContent>
+        <div class="sv__pestana">
+          <app-buscar-sevenet [cedulaInicial]="cedulaInicial" (elegir)="elegirBusqueda($event.id)" />
+          <div #panelBusqueda>
+            @if (docBusqueda() !== null) { <app-documento-sevenet [idArchivo]="docBusqueda()" /> }
+          </div>
+        </div>
+      </ng-template>
+    </mat-tab>
+
+    @if (esAdmin) {
+      <mat-tab label="Mapeo">
+        <ng-template matTabContent>
+          <div class="sv__pestana">
+            <mat-button-toggle-group class="sv__vista" [value]="vistaMapeo()" (change)="vistaMapeo.set($event.value)" aria-label="Qué mapear"
+              hideSingleSelectionIndicator>
+              <mat-button-toggle value="tipos">Tipos documentales</mat-button-toggle>
+              <mat-button-toggle value="dependencias">Dependencias</mat-button-toggle>
+            </mat-button-toggle-group>
+            @if (vistaMapeo() === 'tipos') { <app-mapeo-tipos-sevenet /> } @else { <app-mapeo-dependencias-sevenet /> }
+          </div>
+        </ng-template>
+      </mat-tab>
+    }
+
+    <mat-tab label="Docling">
+      <ng-template matTabContent>
+        <div class="sv__pestana"><app-docling-sevenet /></div>
+      </ng-template>
+    </mat-tab>
+  </mat-tab-group>
+</section>

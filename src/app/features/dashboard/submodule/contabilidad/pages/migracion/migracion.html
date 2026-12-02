@@ -1,0 +1,616 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga">Datos · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Migración y pruebas</h1>
+      <p>Traiga el plan de cuentas, los terceros, los saldos y la cartera del sistema anterior. Nada se graba hasta que la
+        simulación concilie al peso; todo lo que se ejecuta se puede revertir.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button class="fin-btn fin-btn--primario" (click)="abrirNuevo()" [disabled]="creando()"><mat-icon>add</mat-icon>Nuevo lote</button>
+    </div>
+  </header>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div>
+  }
+
+  <div class="mig" [class.mig--con-lote]="!!loteId()">
+    <!-- ── Lotes ─────────────────────────────────────────────── -->
+    <aside class="mig-lista">
+      @if (creando()) {
+        <form class="fin-card mig-nuevo" (ngSubmit)="crear()">
+          <div class="fin-card__cab"><h3><mat-icon>add_box</mat-icon>Nuevo lote</h3>
+            <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="creando.set(false)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+          </div>
+          <div class="fin-card__cuerpo mig-form">
+            <label class="fin-campo"><span>Nombre</span>
+              <input class="fin-input" name="nombre" [ngModel]="nNombre()" (ngModelChange)="nNombre.set($event)" required maxlength="160">
+            </label>
+            <label class="fin-campo"><span>Sistema de origen</span>
+              <select class="fin-select" name="sistema" [ngModel]="nSistema()" (ngModelChange)="nSistema.set($event)">
+                @for (s of plantillas()?.sistemas ?? []; track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }
+              </select>
+              <small class="fin-ayuda">{{ notaSistema(nSistema()) }}</small>
+            </label>
+            <label class="fin-campo"><span>Fecha de los saldos iniciales</span>
+              <input class="fin-input" type="date" name="corte" [ngModel]="nCorte()" (ngModelChange)="nCorte.set($event)" required>
+              <small class="fin-ayuda">El comprobante de apertura se contabiliza con esta fecha; los históricos deben ser posteriores.</small>
+            </label>
+            <label class="fin-check" [matTooltip]="empresaSandbox() ? '' : 'Solo en empresas de PRUEBAS (sandbox)'">
+              <input type="checkbox" name="anon" [ngModel]="nAnon()" (ngModelChange)="nAnon.set($event)" [disabled]="!empresaSandbox()">
+              Anonimizar terceros (datos reales en pruebas, con DV válido)
+            </label>
+            <label class="fin-campo"><span>Descripción (opcional)</span>
+              <textarea class="fin-textarea" name="desc" rows="2" [ngModel]="nDesc()" (ngModelChange)="nDesc.set($event)"></textarea>
+            </label>
+          </div>
+          <div class="fin-card__pie">
+            <button type="button" class="fin-btn" (click)="creando.set(false)">Cancelar</button>
+            <button type="submit" class="fin-btn fin-btn--primario" [disabled]="trabajando() === 'crear' || !nNombre().trim() || !nCorte()">
+              <mat-icon>check</mat-icon>Crear lote</button>
+          </div>
+        </form>
+      }
+
+      <div class="fin-card">
+        <div class="fin-card__cab"><h3><mat-icon>inventory_2</mat-icon>Lotes</h3><span class="fin-mute">{{ lotes().length }}</span></div>
+        @if (cargando() && !lotes().length) {
+          <div class="fin-card__cuerpo mig-esq">@for (i of [1, 2, 3]; track i) { <div class="fin-esqueleto"></div> }</div>
+        } @else if (!lotes().length) {
+          <div class="fin-vacio">
+            <mat-icon>move_up</mat-icon>
+            <h3>Sin lotes todavía</h3>
+            <p>Un lote agrupa los archivos de una migración y guarda su historia.</p>
+            <button class="fin-btn fin-btn--primario" (click)="abrirNuevo()"><mat-icon>add</mat-icon>Crear el primero</button>
+          </div>
+        } @else {
+          <ul class="mig-lotes">
+            @for (l of lotes(); track l.id) {
+              <li>
+                <button class="mig-lote" [class.mig-lote--activo]="l.id === loteId()" (click)="elegir(l.id)">
+                  <span class="mig-lote__icono" [attr.data-estado]="l.estado"><mat-icon>{{ estados[l.estado]?.icono ?? 'inventory_2' }}</mat-icon></span>
+                  <span class="mig-lote__txt">
+                    <strong>{{ l.nombre }}</strong>
+                    <small>{{ nombreSistema(l.sistema_origen) }} · corte {{ fecha(l.fecha_corte) }}</small>
+                    <span class="mig-lote__chips">
+                      <span class="fin-chip {{ estados[l.estado]?.chip }}">{{ estados[l.estado]?.texto ?? l.estado }}</span>
+                      @if (num(l.errores) > 0) { <span class="fin-chip fin-chip--danger">{{ l.errores }} con error</span> }
+                      @if (num(l.checks_rojos) > 0) { <span class="fin-chip fin-chip--warn">{{ l.checks_rojos }} en rojo</span> }
+                      @if (l.anonimizar) { <span class="fin-chip fin-chip--violeta"><mat-icon>visibility_off</mat-icon>anónimo</span> }
+                    </span>
+                  </span>
+                  <span class="mig-lote__num fin-cifra">{{ cifra(num(l.filas)) }}<small>filas</small></span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+
+      @if (empresaSandbox()) {
+        <div class="fin-card mig-sandbox">
+          <div class="fin-card__cab"><h3><mat-icon>science</mat-icon>Datos de prueba</h3><span class="fin-chip fin-chip--violeta">PRUEBAS</span></div>
+          <div class="fin-card__cuerpo">
+            <p class="fin-mute mig-sandbox__txt">Genere movimientos sintéticos (nómina, facturación, compras, bancos) para ensayar reportes, conciliaciones y cierres sin datos reales.</p>
+            <div class="mig-sandbox__fila">
+              <label class="fin-campo"><span>Meses</span>
+                <input class="fin-input fin-input--num" type="number" min="1" max="12" [ngModel]="sMeses()" (ngModelChange)="sMeses.set(+$event)">
+              </label>
+              <label class="fin-campo"><span>Semilla (opcional)</span>
+                <input class="fin-input fin-input--num" type="number" [ngModel]="sSemilla()" (ngModelChange)="sSemilla.set($event === '' || $event === null ? null : +$event)" placeholder="aleatoria">
+              </label>
+              <button class="fin-btn" (click)="generarSinteticos()" [disabled]="trabajo()?.['estado'] === 'EN_CURSO'"><mat-icon>auto_awesome</mat-icon>Generar</button>
+            </div>
+
+            <div class="mig-escenarios">
+              <h4>Escenarios</h4>
+              @if (errorEscenarios()) {
+                <p class="fin-mute mig-sandbox__txt">{{ errorEscenarios() }}</p>
+              } @else if (!escenarios().length) {
+                <p class="fin-mute mig-sandbox__txt">No hay escenarios disponibles.</p>
+              } @else {
+                <label class="fin-campo"><span>Escenario</span>
+                  <select class="fin-select" [ngModel]="escCodigo()" (ngModelChange)="escCodigo.set($event)">
+                    @for (e of escenarios(); track e.codigo) { <option [value]="e.codigo">{{ e.nombre || e.codigo }}</option> }
+                  </select>
+                </label>
+                @if (escenarioElegido()?.descripcion; as d) { <p class="fin-mute mig-sandbox__txt">{{ d }}</p> }
+                <div class="mig-escenarios__campos">
+                  <label class="fin-campo"><span>Meses</span>
+                    <input class="fin-input fin-input--num" type="number" min="1" max="12" [ngModel]="escMeses()" (ngModelChange)="escMeses.set(numeroOpcional($event))" placeholder="según escenario">
+                  </label>
+                  <label class="fin-campo"><span>Semilla</span>
+                    <input class="fin-input fin-input--num" type="number" [ngModel]="escSemilla()" (ngModelChange)="escSemilla.set(numeroOpcional($event))" placeholder="por defecto">
+                  </label>
+                  <label class="fin-campo"><span>Hasta</span>
+                    <input class="fin-input" type="date" [ngModel]="escHasta()" (ngModelChange)="escHasta.set($event ?? '')">
+                  </label>
+                </div>
+                <button class="fin-btn mig-escenarios__generar" (click)="generarEscenario()" [disabled]="!escenarioElegido() || escLanzando() || trabajo()?.['estado'] === 'EN_CURSO'"><mat-icon>dataset</mat-icon>Generar escenario</button>
+              }
+            </div>
+
+            @if (trabajo(); as t) {
+              <div class="mig-trabajo">
+                <div class="mig-trabajo__barra"><span [style.width.%]="t['estado'] === 'TERMINADO' ? 100 : avance(t)"></span></div>
+                <small class="fin-mute">
+                  @switch (t['estado']) {
+                    @case ('EN_CURSO') { Generando… {{ avance(t) }} % }
+                    @case ('TERMINADO') { Listo: los datos ya se ven en Inicio, comprobantes y reportes. }
+                    @default { Falló: {{ t['mensaje'] }} }
+                  }
+                </small>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </aside>
+
+    <!-- ── Detalle del lote ─────────────────────────────────── -->
+    <section class="mig-detalle">
+      @if (!loteId()) {
+        <div class="fin-card mig-guia">
+          <div class="fin-card__cab"><h3><mat-icon>route</mat-icon>Cómo funciona</h3></div>
+          <ol class="mig-guia__pasos">
+            <li><mat-icon>upload_file</mat-icon><div><strong>Archivos</strong><span>Suba Excel o CSV por entidad (o descargue la plantilla). Contabilidad reconoce los encabezados de Siigo, Alegra, World Office, Helisa, ContaPyme u Odoo y usted confirma el mapeo.</span></div></li>
+            <li><mat-icon>fact_check</mat-icon><div><strong>Validación</strong><span>Cada fila se revisa: NIT y DV, cuentas de movimiento, terceros, documentos y dimensiones que exige cada cuenta, y que los saldos cuadren al peso.</span></div></li>
+            <li><mat-icon>science</mat-icon><div><strong>Simulación</strong><span>Se aplica todo y se concilia dentro de una transacción que se deshace: ve exactamente lo que pasaría, sin dejar rastro.</span></div></li>
+            <li><mat-icon>play_circle</mat-icon><div><strong>Ejecución</strong><span>Todo o nada: saldos iniciales en un comprobante de migración, detallado por factura donde la cartera cruza.</span></div></li>
+            <li><mat-icon>verified</mat-icon><div><strong>Aprobación</strong><span>Con la conciliación en verde (o las diferencias justificadas) y por una persona distinta de quien ejecutó.</span></div></li>
+          </ol>
+          <div class="fin-card__pie"><button class="fin-btn fin-btn--primario" (click)="abrirNuevo()"><mat-icon>add</mat-icon>Nuevo lote</button></div>
+        </div>
+      } @else if (!lote()) {
+        <div class="fin-card fin-card__cuerpo mig-esq">@for (i of [1, 2, 3, 4]; track i) { <div class="fin-esqueleto"></div> }</div>
+      } @else {
+        @let l = lote()!;
+        <div class="fin-card mig-cab">
+          <button class="fin-btn fin-btn--fantasma fin-btn--sm mig-volver" (click)="elegir(null)"><mat-icon>arrow_back</mat-icon>Lotes</button>
+          <div class="mig-cab__fila">
+            <div class="mig-cab__titulo">
+              <h2>{{ l.nombre }}</h2>
+              <div class="mig-cab__meta">
+                <span class="fin-chip {{ estados[l.estado]?.chip }}"><mat-icon>{{ estados[l.estado]?.icono }}</mat-icon>{{ estados[l.estado]?.texto }}</span>
+                @if (semaforo(); as s) {
+                  <span class="mig-semaforo" [attr.data-s]="s" [matTooltip]="controles().deSimulacion ? 'Conciliación de la simulación' : 'Conciliación del lote ejecutado'">
+                    <i></i>{{ s === 'VERDE' ? 'Conciliado' : s === 'AMARILLO' ? 'Justificado' : 'Diferencias' }}</span>
+                }
+                <span class="fin-mute">{{ nombreSistema(l.sistema_origen) }} · saldos al {{ fecha(l.fecha_corte) }}</span>
+                @if (l.anonimizar) { <span class="fin-chip fin-chip--violeta"><mat-icon>visibility_off</mat-icon>Terceros anonimizados</span> }
+              </div>
+              @if (l.descripcion) { <p class="fin-mute mig-cab__desc">{{ l.descripcion }}</p> }
+            </div>
+            <div class="mig-cab__acciones">
+              @switch (l.estado) {
+                @case ('BORRADOR') {
+                  <button class="fin-btn fin-btn--primario" (click)="validar()" [disabled]="!l.archivos_det.length || !!trabajando()">
+                    <mat-icon>{{ trabajando() === 'validar' ? 'hourglass_top' : 'fact_check' }}</mat-icon>Validar</button>
+                }
+                @case ('CON_ERRORES') {
+                  <button class="fin-btn fin-btn--primario" (click)="validar()" [disabled]="!!trabajando()">
+                    <mat-icon>{{ trabajando() === 'validar' ? 'hourglass_top' : 'refresh' }}</mat-icon>Validar de nuevo</button>
+                }
+                @case ('VALIDADO') {
+                  <button class="fin-btn fin-btn--primario" (click)="simular()" [disabled]="!!trabajando()">
+                    <mat-icon>{{ trabajando() === 'simular' ? 'hourglass_top' : 'science' }}</mat-icon>Simular (sin grabar)</button>
+                }
+                @case ('SIMULADO') {
+                  <button class="fin-btn" (click)="simular()" [disabled]="!!trabajando()"><mat-icon>science</mat-icon>Simular de nuevo</button>
+                  <button class="fin-btn fin-btn--exito" (click)="ejecutar()" [disabled]="!!trabajando()">
+                    <mat-icon>{{ trabajando() === 'ejecutar' ? 'hourglass_top' : 'play_arrow' }}</mat-icon>Ejecutar</button>
+                }
+                @case ('EJECUTADO') {
+                  <button class="fin-btn fin-btn--peligro" (click)="revertir()" [disabled]="!!trabajando()"><mat-icon>undo</mat-icon>Revertir</button>
+                  <button class="fin-btn" (click)="reconciliar()" [disabled]="!!trabajando()" matTooltip="Volver a calcular los controles"><mat-icon>sync</mat-icon>Conciliar</button>
+                  <button class="fin-btn fin-btn--exito" (click)="aprobar()" [disabled]="!l.puede_aprobar || !!trabajando()"
+                          [matTooltip]="l.puede_aprobar ? '' : 'Debe aprobarlo una persona distinta de quien lo ejecutó'">
+                    <mat-icon>verified</mat-icon>Aprobar</button>
+                }
+                @case ('APROBADO') {
+                  <button class="fin-btn fin-btn--peligro" (click)="revertir()" [disabled]="!!trabajando()" matTooltip="Solo administradores"><mat-icon>undo</mat-icon>Revertir</button>
+                }
+              }
+              @if (editable()) {
+                <button class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="descartar()" matTooltip="Descartar lote" aria-label="Descartar lote"><mat-icon>delete_outline</mat-icon></button>
+              }
+            </div>
+          </div>
+
+          <ol class="mig-pasos">
+            @for (p of pasos(); track p.titulo; let i = $index) {
+              <li [attr.data-estado]="p.estado">
+                <span class="mig-pasos__n">
+                  @switch (p.estado) {
+                    @case ('hecho') { <mat-icon>check</mat-icon> }
+                    @case ('error') { <mat-icon>priority_high</mat-icon> }
+                    @default { {{ i + 1 }} }
+                  }
+                </span>
+                <span class="mig-pasos__txt"><strong>{{ p.titulo }}</strong><small>{{ p.detalle }}</small></span>
+              </li>
+            }
+          </ol>
+
+          @if (l.estado === 'REVERTIDO') {
+            <div class="fin-aviso fin-aviso--warn"><mat-icon>undo</mat-icon>
+              <span>Revertido por {{ l.revertido_por }} el {{ fechaHora(l.revertido_en) }}: {{ l.motivo_reversion }}</span></div>
+          }
+          @if (l.simulacion && !l.simulacion['ok']) {
+            <div class="fin-aviso fin-aviso--error"><mat-icon>science</mat-icon>
+              <span><b>La simulación no pasó:</b> {{ l.simulacion['error'] }}. Nada quedó grabado; corrija y valide de nuevo.</span></div>
+          }
+          @for (m of mensajesLote(); track m.texto) {
+            <div class="fin-aviso" [class.fin-aviso--error]="m.nivel === 'ERROR'" [class.fin-aviso--warn]="m.nivel !== 'ERROR'">
+              <mat-icon>{{ m.nivel === 'ERROR' ? 'error' : 'warning' }}</mat-icon><span>{{ m.texto }}</span></div>
+          }
+        </div>
+
+        @if (totales(); as t) {
+          <div class="mig-kpis">
+            @if (t['saldos_lineas'] !== undefined) {
+              <div class="fin-card mig-kpi">
+                <span>Saldos iniciales</span>
+                <strong class="fin-cifra">{{ pesos(t['saldos_debitos']) }}</strong>
+                <small [class.fin-neg]="num(t['saldos_diferencia']) !== 0" [class.fin-pos]="num(t['saldos_diferencia']) === 0">
+                  <mat-icon>{{ num(t['saldos_diferencia']) === 0 ? 'check_circle' : 'error' }}</mat-icon>
+                  {{ num(t['saldos_diferencia']) === 0 ? 'Débitos = créditos' : 'Diferencia ' + pesos(t['saldos_diferencia']) }} · {{ t['saldos_lineas'] }} líneas</small>
+              </div>
+            }
+            @if (t['cxc_total'] !== undefined) {
+              <div class="fin-card mig-kpi">
+                <span>Cartera abierta</span>
+                <strong class="fin-cifra">{{ pesos(t['cxc_total']) }}</strong>
+                <small>{{ t['cxc_grupos_cruzan'] }} cliente(s) cruzan al peso @if (num(t['cxc_grupos_no_cruzan'])) { · <b class="fin-neg">{{ t['cxc_grupos_no_cruzan'] }} no</b> }</small>
+              </div>
+            }
+            @if (t['cxp_total'] !== undefined) {
+              <div class="fin-card mig-kpi">
+                <span>Cuentas por pagar abiertas</span>
+                <strong class="fin-cifra">{{ pesos(t['cxp_total']) }}</strong>
+                <small>{{ t['cxp_grupos_cruzan'] }} proveedor(es) cruzan @if (num(t['cxp_grupos_no_cruzan'])) { · <b class="fin-neg">{{ t['cxp_grupos_no_cruzan'] }} no</b> }</small>
+              </div>
+            }
+            @if (t['comprobantes_validos'] !== undefined) {
+              <div class="fin-card mig-kpi">
+                <span>Comprobantes históricos</span>
+                <strong class="fin-cifra">{{ t['comprobantes_validos'] }}</strong>
+                <small>{{ pesos(t['comprobantes_debitos']) }} en débitos @if (num(t['comprobantes_con_error'])) { · <b class="fin-neg">{{ t['comprobantes_con_error'] }} con error</b> }</small>
+              </div>
+            }
+            @if (t['cuentas_nuevas'] !== undefined || t['terceros_nuevos'] !== undefined) {
+              <div class="fin-card mig-kpi">
+                <span>Maestros nuevos</span>
+                <strong class="fin-cifra">{{ num(t['cuentas_nuevas']) + num(t['terceros_nuevos']) }}</strong>
+                <small>{{ num(t['cuentas_nuevas']) }} cuentas · {{ num(t['terceros_nuevos']) }} terceros</small>
+              </div>
+            }
+          </div>
+        }
+
+        <!-- Plan de cuentas de origen y su destino [HOM-10] -->
+        <div class="fin-card">
+          <div class="fin-card__cab">
+            <h3><mat-icon>account_tree</mat-icon>Plan de cuentas de origen</h3>
+            <span>
+              <label class="fin-check"><input type="checkbox" [checked]="soloSinDestino()" (change)="verPlanCuentas($any($event.target).checked)" /> Solo sin destino</label>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="verPlanCuentas()" [disabled]="cargandoPlan()"><mat-icon>visibility</mat-icon> Ver</button>
+            </span>
+          </div>
+          @if (planCuentas(); as p) {
+            <div class="fin-card__cuerpo">
+              <p>{{ p['resumen']?.cuentas_en_archivo }} cuenta(s) ·
+                <b [class.fin-neg]="num(p['resumen']?.cuentas_sin_destino) > 0">{{ p['resumen']?.cuentas_sin_destino }} con saldo y sin destino</b>
+                @if (num(p['resumen']?.saldo_sin_destino) > 0) { · {{ pesos(p['resumen']?.saldo_sin_destino) }} }</p>
+              @if (p['nota_homologadas']) { <p class="fin-mute">{{ p['nota_homologadas'] }}</p> }
+              <table class="fin-tabla">
+                <thead><tr><th>Código</th><th>Nombre</th><th style="text-align:right">Saldo</th><th>Destino</th><th>Cómo</th></tr></thead>
+                <tbody>
+                  @for (c of p['cuentas']; track c.codigo) {
+                    <tr [style.color]="c.sin_destino ? 'var(--fin-danger, #c62828)' : null" [style.font-weight]="c.sin_destino ? 600 : null">
+                      <td class="fin-mono">{{ c.codigo }}</td><td>{{ c.nombre }}</td><td style="text-align:right">{{ pesos(c.saldo) }}</td>
+                      <td class="fin-mono">{{ c.destino ?? 'Sin destino' }}</td>
+                      <td>{{ c.tipo_destino }}@if (c.posible_agrupacion) { · agrupación }@if (c.conflicto_homologacion) { · revisar homologación }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <!-- Archivos por entidad, en el orden en que se aplican -->
+        <div class="fin-card">
+          <div class="fin-card__cab"><h3><mat-icon>folder_open</mat-icon>Archivos del lote</h3>
+            <span class="fin-mute mig-orden">Se aplican en este orden · Excel (.xlsx) o CSV</span></div>
+          <div class="mig-entidades">
+            @for (x of entidades(); track x.ent.codigo; let i = $index) {
+              <div class="mig-ent" [class.mig-ent--cargada]="!!x.archivo" [class.mig-ent--sobre]="arrastrando() === x.ent.codigo"
+                   [attr.data-estado]="x.archivo?.estado" (dragover)="sobre(x.ent.codigo, $event)" (dragleave)="arrastrando.set(null)" (drop)="soltar(x.ent.codigo, $event)">
+                <div class="mig-ent__cab">
+                  <span class="mig-ent__n">{{ i + 1 }}</span>
+                  <mat-icon class="mig-ent__icono">{{ x.ent.icono }}</mat-icon>
+                  <div class="mig-ent__titulo"><strong>{{ x.ent.nombre }}</strong>
+                    @if (x.archivo; as a) {
+                      <small class="fin-mute" [matTooltip]="'sha256 ' + a.sha256">{{ a.nombre }} · {{ cifra(a.filas) }} filas</small>
+                    } @else { <small class="fin-mute">Opcional</small> }
+                  </div>
+                  @if (x.archivo; as a) {
+                    <span class="fin-chip" [class.fin-chip--ok]="a.estado === 'VALIDADO'" [class.fin-chip--danger]="a.estado === 'CON_ERRORES'">
+                      {{ a.estado === 'VALIDADO' ? 'Validado' : a.estado === 'CON_ERRORES' ? 'Con errores' : 'Sin validar' }}</span>
+                  }
+                </div>
+                @if (x.archivo; as a) {
+                  @if (a.estado !== 'CARGADO') {
+                    <div class="mig-barra" [matTooltip]="a.validas + ' válidas · ' + a.existentes + ' ya existían · ' + a.errores + ' con error · ' + omitidas(a) + ' omitidas'">
+                      <span class="ok" [style.width.%]="pct(a, a.validas - a.advertencias)"></span>
+                      <span class="warn" [style.width.%]="pct(a, a.advertencias)"></span>
+                      <span class="info" [style.width.%]="pct(a, a.existentes)"></span>
+                      <span class="err" [style.width.%]="pct(a, a.errores)"></span>
+                    </div>
+                    <div class="mig-ent__conteos">
+                      <button class="fin-enlace" (click)="abrirFilas(a, 'VALIDA')"><b>{{ a.validas }}</b> válidas</button>
+                      @if (a.advertencias) { <button class="fin-enlace mig-warn" (click)="abrirFilas(a, 'ADVERTENCIA')"><b>{{ a.advertencias }}</b> con aviso</button> }
+                      @if (a.existentes) { <button class="fin-enlace" (click)="abrirFilas(a, 'EXISTENTE')"><b>{{ a.existentes }}</b> ya existen</button> }
+                      @if (a.errores) { <button class="fin-enlace mig-err" (click)="abrirFilas(a, 'ERROR')"><b>{{ a.errores }}</b> con error</button> }
+                      @if (omitidas(a)) { <button class="fin-enlace fin-mute" (click)="abrirFilas(a, 'OMITIDA')"><b>{{ omitidas(a) }}</b> omitidas</button> }
+                    </div>
+                  } @else if (a.sin_mapear.length) {
+                    <div class="fin-aviso fin-aviso--warn mig-ent__aviso"><mat-icon>link_off</mat-icon><span>Falta asignar columnas: revise el mapeo.</span></div>
+                  } @else {
+                    <p class="fin-mute mig-ent__desc">Mapeo listo · encabezados en la fila {{ a.perfil?.fila_encabezados }}. Valide el lote.</p>
+                  }
+                  <div class="mig-ent__acciones">
+                    <button class="fin-btn fin-btn--sm" (click)="abrirFilas(a, '')"><mat-icon>table_rows</mat-icon>Filas</button>
+                    <button class="fin-btn fin-btn--sm" (click)="abrirMapeo(a)"><mat-icon>swap_horiz</mat-icon>Mapeo</button>
+                    @if (editable()) {
+                      <label class="fin-btn fin-btn--sm fin-btn--fantasma" matTooltip="Reemplazar archivo"><mat-icon>upload</mat-icon>
+                        <input type="file" accept=".csv,.txt,.xlsx,.xls" hidden #rep (change)="elegirArchivo(x.ent.codigo, rep)"></label>
+                      <button class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="quitar(a)" matTooltip="Quitar" aria-label="Quitar archivo"><mat-icon>close</mat-icon></button>
+                    }
+                  </div>
+                } @else {
+                  <p class="fin-mute mig-ent__desc">{{ x.ent.descripcion }}</p>
+                  <div class="mig-ent__acciones">
+                    @if (editable()) {
+                      <label class="fin-btn fin-btn--sm fin-btn--primario" [class.mig-deshab]="trabajando()?.startsWith('subir')">
+                        <mat-icon>{{ trabajando() === 'subir:' + x.ent.codigo ? 'hourglass_top' : 'upload_file' }}</mat-icon>Subir archivo
+                        <input type="file" accept=".csv,.txt,.xlsx,.xls" hidden #inp (change)="elegirArchivo(x.ent.codigo, inp)">
+                      </label>
+                    }
+                    <button class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="plantillaCsv(x.ent.codigo)"><mat-icon>download</mat-icon>Plantilla</button>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- Conciliación (de la simulación o del lote ejecutado) -->
+        @if (controles().lista.length || creadosTexto().length) {
+          <div class="fin-card">
+            <div class="fin-card__cab">
+              <h3><mat-icon>rule</mat-icon>Conciliación {{ controles().deSimulacion ? 'de la simulación' : 'del lote' }}</h3>
+              <span class="fin-mute">Tolerancia cero</span>
+            </div>
+            @if (creadosTexto().length) {
+              <div class="mig-creados">
+                @for (c of creadosTexto(); track c.etiqueta) {
+                  <div><span>{{ c.etiqueta }}</span><strong>{{ c.creados }}</strong><small>{{ controles().deSimulacion ? 'se crearían' : 'creados' }}@if (c.existentes) { · {{ c.existentes }} ya existían }</small></div>
+                }
+              </div>
+            }
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla mig-controles">
+                <thead><tr><th></th><th>Control</th><th class="fin-cifra">Esperado</th><th class="fin-cifra">Obtenido</th><th class="fin-cifra">Diferencia</th><th></th></tr></thead>
+                <tbody>
+                  @for (c of controles().lista; track c.codigo) {
+                    <tr [class.mig-fila-roja]="c.estado === 'ROJO'">
+                      <td class="mig-luz"><i [attr.data-s]="c.estado"></i></td>
+                      <td>
+                        <div class="mig-control">{{ c.nombre }}</div>
+                        @if (c.justificacion) { <small class="fin-mute"><mat-icon inline>comment</mat-icon> {{ c.justificacion }} — {{ c.justificado_por }}</small> }
+                      </td>
+                      <td class="fin-cifra">{{ c.esperado === null ? '—' : cifra(c.esperado) }}</td>
+                      <td class="fin-cifra">{{ c.obtenido === null ? '—' : cifra(c.obtenido) }}</td>
+                      <td class="fin-cifra" [class.fin-neg]="num(c.diferencia) !== 0">{{ cifra(num(c.diferencia)) || '0' }}</td>
+                      <td class="mig-control__acc">
+                        @if (filasDetalle(c)) {
+                          <button class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="alternar(c.codigo)"><mat-icon>{{ abiertos().has(c.codigo) ? 'expand_less' : 'expand_more' }}</mat-icon>Detalle</button>
+                        }
+                        @if (c.estado === 'ROJO' && l.estado === 'EJECUTADO') {
+                          <button class="fin-btn fin-btn--sm" (click)="justificar(c)"><mat-icon>comment</mat-icon>Justificar</button>
+                        }
+                      </td>
+                    </tr>
+                    @if (abiertos().has(c.codigo) && filasDetalle(c); as d) {
+                      <tr class="mig-sub"><td></td><td colspan="5">
+                        <div class="mig-sub__titulo">{{ d.titulo }}</div>
+                        <table class="mig-subtabla">
+                          <thead><tr>@for (col of d.columnas; track col) { <th [class.fin-cifra]="esMonto(col)">{{ col }}</th> }</tr></thead>
+                          <tbody>
+                            @for (r of d.filas; track $index) {
+                              <tr>@for (col of d.columnas; track col) {
+                                @if (col === 'cuenta') { <td><button class="fin-enlace fin-mono" (click)="abrirCuenta(r[col])">{{ r[col] }}</button></td> }
+                                @else { <td [class.fin-cifra]="esMonto(col)">{{ esMonto(col) ? cifra(num(r[col])) : r[col] }}</td> }
+                              }</tr>
+                            }
+                          </tbody>
+                        </table>
+                      </td></tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+
+        @if (l.comprobantes.length || l.simulacion?.['comprobantes']?.length) {
+          <div class="fin-card">
+            <div class="fin-card__cab"><h3><mat-icon>receipt_long</mat-icon>Comprobantes {{ l.comprobantes.length ? 'del lote' : 'que se crearían' }}</h3></div>
+            <div class="fin-tabla-envoltura">
+              <table class="fin-tabla">
+                <thead><tr><th>Número</th><th>Fecha</th><th>Descripción</th><th>Estado</th><th class="fin-cifra">Total</th></tr></thead>
+                <tbody>
+                  @if (l.comprobantes.length) {
+                    @for (c of l.comprobantes; track c['id']) {
+                      <tr class="mig-clic" (click)="abrirComprobante(c['id'])">
+                        <td><span class="fin-enlace fin-mono">{{ c['numero'] }}</span></td>
+                        <td>{{ fecha(c['fecha']) }}</td>
+                        <td>{{ c['descripcion'] }}</td>
+                        <td><span class="fin-chip" [class.fin-chip--ok]="c['estado'] === 'CONTABILIZADO'">{{ c['estado'] }}</span>
+                          @if (c['accion'] === 'EXISTENTE') { <span class="fin-chip fin-chip--info">ya existía</span> }
+                          @if (c['accion'] === 'REVERSION') { <span class="fin-chip">reversa</span> }</td>
+                        <td class="fin-cifra">{{ cifra(c['total']) }}</td>
+                      </tr>
+                    }
+                  } @else {
+                    @for (c of l.simulacion!['comprobantes']; track c['id']) {
+                      <tr>
+                        <td><span class="fin-mono">{{ c['numero'] }}</span> <span class="fin-chip fin-chip--violeta">simulado</span></td>
+                        <td>{{ fecha(c['fecha']) }}</td>
+                        <td>{{ c['clase'] === 'SALDOS_INICIALES' ? 'Saldos iniciales' : 'Histórico ' + (c['origen'] ?? '') }} · {{ c['lineas'] }} líneas</td>
+                        <td>—</td>
+                        <td class="fin-cifra">{{ cifra(c['total']) }}</td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+
+        <div class="fin-card">
+          <div class="fin-card__cab"><h3><mat-icon>history</mat-icon>Bitácora del lote</h3></div>
+          <ul class="mig-bitacora">
+            @for (b of l.bitacora; track $index) {
+              <li><mat-icon>{{ eventos[b.evento] ?? 'circle' }}</mat-icon>
+                <div><strong>{{ b.detalle || b.evento }}</strong><small class="fin-mute">{{ b.usuario }} · {{ fechaHora(b.en) }}</small></div></li>
+            }
+          </ul>
+        </div>
+      }
+    </section>
+  </div>
+</div>
+
+<!-- ── Ventanas: mapeo y filas ───────────────────────────────── -->
+@if (modal(); as m) {
+  <div class="mig-velo" (click)="modal.set(null)"></div>
+  <div class="mig-modal" role="dialog" aria-modal="true" [class.mig-modal--ancho]="m === 'filas'">
+    @if (archivo(); as a) {
+      <div class="mig-modal__cab">
+        <div><strong>{{ m === 'mapeo' ? 'Mapeo de columnas' : 'Filas' }} · {{ a.entidad_nombre }}</strong><small class="fin-mute">{{ a.nombre }} · {{ cifra(a.filas) }} filas</small></div>
+        <button class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="modal.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+
+      @if (m === 'mapeo') {
+        <div class="mig-modal__cuerpo">
+          @if (editable()) { <button type="button" class="fin-btn fin-btn--sm" (click)="proponerConIa(a)" [disabled]="proponiendo()"><mat-icon>auto_awesome</mat-icon> Proponer con IA</button> }
+          @if (notaIa()) { <p class="fin-aviso fin-aviso--info" role="status">{{ notaIa() }}</p> }
+          <p class="fin-mute mig-mapeo__ayuda">Asigne cada campo de Contabilidad a una columna del archivo. Las sugerencias salen de los encabezados; los campos con * son obligatorios.</p>
+          <div class="mig-mapeo">
+            @for (c of entidad(a.entidad)?.campos ?? []; track c.campo) {
+              <label class="mig-mapeo__fila" [class.mig-mapeo__fila--falta]="c.obligatorio && mapeoEdit()[c.campo] === null">
+                <span class="mig-mapeo__campo">{{ c.nombre }}@if (c.obligatorio) { <b>*</b> }</span>
+                <mat-icon class="fin-mute">arrow_back</mat-icon>
+                <select class="fin-select" [ngModel]="mapeoEdit()[c.campo] ?? ''" (ngModelChange)="asignar(c.campo, $event)" [disabled]="!editable()">
+                  <option value="">— sin asignar —</option>
+                  @for (col of a.columnas; track $index) { <option [value]="$index">{{ col || 'Columna ' + ($index + 1) }}</option> }
+                </select>
+              </label>
+            }
+          </div>
+          <div class="mig-sec">Vista previa del archivo · encabezados en la fila {{ a.perfil?.fila_encabezados }}</div>
+          <div class="fin-tabla-envoltura mig-previa">
+            <table class="fin-tabla">
+              <thead>
+                <tr>@for (col of a.columnas; track $index) {
+                  <th [class.mig-col--asignada]="!!campoDeColumna($index)">
+                    <div>{{ col || '(sin nombre)' }}</div>
+                    <small class="mig-col__campo">{{ campoDeColumna($index) ?? '—' }}</small>
+                  </th>
+                }</tr>
+                <tr class="mig-perfil">@for (p of a.perfil?.columnas ?? []; track p.indice) {
+                  <td><span class="fin-chip">{{ p.tipo }}</span> <small class="fin-mute">{{ p.distintos }} dist. · {{ p.vacios }} vacías</small></td>
+                }</tr>
+              </thead>
+              <tbody>
+                @for (r of a.muestra ?? []; track r.fila) {
+                  <tr>@for (col of a.columnas; track $index) { <td>{{ r.celdas[$index] }}</td> }</tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="mig-modal__pie">
+          @if (faltanObligatorios().length) { <span class="fin-neg mig-falta"><mat-icon>link_off</mat-icon>Falta: {{ faltanObligatorios().join(', ') }}</span> }
+          <button class="fin-btn" (click)="modal.set(null)">Cerrar</button>
+          @if (editable()) {
+            <button class="fin-btn" (click)="guardarMapeo(false)" [disabled]="trabajando() === 'mapeo'">Guardar</button>
+            <button class="fin-btn fin-btn--primario" (click)="guardarMapeo(true)" [disabled]="trabajando() === 'mapeo' || faltanObligatorios().length > 0">
+              <mat-icon>fact_check</mat-icon>Guardar y validar</button>
+          }
+        </div>
+      } @else {
+        <div class="mig-filas__barra">
+          <div class="mig-filtros">
+            @for (e of ['PROBLEMAS', 'ERROR', 'ADVERTENCIA', 'VALIDA', 'EXISTENTE', 'OMITIDA', '']; track e) {
+              @if (e === '' || e === 'PROBLEMAS' || conteoEstado(e) > 0) {
+                <button class="mig-filtro" [class.mig-filtro--activo]="filtroFila() === e" (click)="filtrar(e)">
+                  {{ e === '' ? 'Todas' : e === 'PROBLEMAS' ? 'Con problemas' : estadosFila[e].texto }} <b>{{ conteoEstado(e) }}</b></button>
+              }
+            }
+          </div>
+          <input class="fin-input mig-buscar" placeholder="Buscar en las filas…" [ngModel]="textoFila()" (ngModelChange)="textoFila.set($event)" (keyup.enter)="paginaFila.set(0); cargarFilas()">
+        </div>
+        <div class="mig-modal__cuerpo mig-modal__cuerpo--tabla">
+          @if (!filas().length) {
+            <div class="fin-vacio"><mat-icon>check_circle</mat-icon><h3>Nada que mostrar</h3><p>No hay filas con este filtro.</p></div>
+          } @else {
+            <table class="fin-tabla mig-filas">
+              <thead><tr><th>Fila</th><th>Estado</th>@for (col of a.columnas; track $index) { <th>{{ col }}</th> }<th>Diagnóstico</th></tr></thead>
+              <tbody>
+                @for (f of filas(); track f.fila) {
+                  <tr class="mig-clic" [class.mig-fila--abierta]="filaAbierta() === f.fila" (click)="filaAbierta.set(filaAbierta() === f.fila ? null : f.fila)">
+                    <td class="fin-mono fin-mute">{{ f.fila }}</td>
+                    <td><span class="fin-chip {{ estadosFila[f.estado]?.chip }}">{{ estadosFila[f.estado]?.texto ?? f.estado }}</span></td>
+                    @for (col of a.columnas; track $index) {
+                      @let msg = mensajeDeColumna(f, $index);
+                      <td [class.mig-celda--err]="msg?.nivel === 'ERROR'" [class.mig-celda--warn]="msg?.nivel === 'ADVERTENCIA'" [matTooltip]="msg?.texto ?? ''">{{ f.celdas[$index] }}</td>
+                    }
+                    <td class="mig-diag">
+                      @for (m of f.mensajes ?? []; track $index) {
+                        <div [class.fin-neg]="m.nivel === 'ERROR'" [class.mig-warn]="m.nivel !== 'ERROR'">{{ m.texto }}</div>
+                      }
+                    </td>
+                  </tr>
+                  @if (filaAbierta() === f.fila) {
+                    <tr class="mig-sub"><td></td><td [attr.colspan]="a.columnas.length + 2">
+                      <div class="mig-plata">
+                        <span class="mig-sub__titulo">Normalizado (plata)</span>
+                        @for (p of plataLista(f.plata); track p.k) { <span class="mig-plata__par"><small>{{ p.k }}</small>{{ p.v }}</span> }
+                        @if (f.oro_id) {
+                          <button class="fin-btn fin-btn--sm" (click)="$event.stopPropagation(); abrirOro(f)"><mat-icon>open_in_new</mat-icon>Ver en Contabilidad</button>
+                        }
+                      </div>
+                    </td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+        <div class="mig-modal__pie">
+          <span class="fin-mute">{{ cifra(filasTotal()) }} filas · página {{ paginaFila() + 1 }} de {{ paginas() }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="pagina(-1)" [disabled]="paginaFila() === 0" aria-label="Página anterior"><mat-icon>chevron_left</mat-icon></button>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="pagina(1)" [disabled]="paginaFila() + 1 >= paginas()" aria-label="Página siguiente"><mat-icon>chevron_right</mat-icon></button>
+          @if (editable()) { <button class="fin-btn" (click)="abrirMapeo(a)"><mat-icon>swap_horiz</mat-icon>Mapeo</button> }
+        </div>
+      }
+    }
+  </div>
+}

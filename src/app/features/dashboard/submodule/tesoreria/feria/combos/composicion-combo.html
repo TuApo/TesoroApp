@@ -1,0 +1,90 @@
+<section class="fc-composicion" aria-labelledby="fcc-titulo">
+  <h3 id="fcc-titulo"><mat-icon>inventory_2</mat-icon> Qué lleva el combo (inventario)</h3>
+
+  @if (cargando()) {
+    <p class="tsr-cargando" role="status">Consultando qué lleva el combo…</p>
+  } @else if (estado() === 'no-disponible') {
+    <p class="fcc-nota" id="fcc-no-disponible">
+      <mat-icon>schedule</mat-icon>
+      El descuento de inventario en feria todavía no está activo en el servidor. Cuando lo esté, aquí se dice qué productos lleva el combo.
+    </p>
+  } @else if (estado() === 'error') {
+    <div class="tsr-alerta aviso" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <div>
+        <span class="detalle">{{ errorCarga()?.mensaje }}</span>
+        <button type="button" class="tsr-boton pequeno" (click)="cargar(combo().id)"><mat-icon>refresh</mat-icon> Reintentar</button>
+      </div>
+    </div>
+  } @else {
+    <p class="fcc-nota">
+      Cada venta descuenta estos productos del inventario de la oficina donde se vende (el mismo de Comercializadora).
+      @if (textoModo(); as t) { <strong>{{ t }}</strong> }
+    </p>
+
+    @if (renglones().length === 0) {
+      <p class="fcc-vacio" id="fcc-vacio">Sin productos: este combo no descuenta inventario.</p>
+    } @else {
+      <ul class="fcc-lista">
+        @for (r of renglones(); track r.sku; let i = $index) {
+          <li class="fcc-renglon">
+            <span class="fcc-producto">
+              <span class="fcc-nombre">{{ r.nombre || r.sku }}</span>
+              @if (r.nombre) { <span class="codigo">{{ r.sku }}</span> }
+            </span>
+            <label class="fcc-cantidad">
+              <span class="visually-hidden">Unidades de {{ r.nombre || r.sku }} por combo</span>
+              <input #cant type="text" inputmode="numeric" [id]="'fcc-cantidad-' + i" [value]="r.cantidad"
+                     [disabled]="!puedeEditar() || guardando()" [class.con-error]="!!errores()[i]"
+                     (input)="escribirCantidad(r.sku, cant.value)" />
+              <span class="fcc-und">und</span>
+            </label>
+            @if (puedeEditar()) {
+              <button type="button" class="tsr-boton pequeno peligro" [disabled]="guardando()"
+                      [attr.aria-label]="'Quitar ' + (r.nombre || r.sku)" (click)="quitar(r.sku)">
+                <mat-icon>delete</mat-icon>
+              </button>
+            }
+            @if (errores()[i]; as e) { <span class="error-campo fcc-error">{{ e }}</span> }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (puedeEditar()) {
+      <div class="tsr-campo fcc-buscar">
+        <label for="fcc-buscar">Agregar un producto del inventario</label>
+        <input #campoBuscar id="fcc-buscar" type="search" placeholder="Nombre o código (arroz, kit aseo…)"
+               [value]="busqueda()" (input)="buscar(campoBuscar.value)" />
+        @if (buscando()) { <span class="ayuda" role="status">Buscando…</span> }
+        @else if (errorBusqueda(); as eb) { <span class="error-campo" role="alert">{{ eb }}</span> }
+        @else if (busqueda().trim().length >= 2 && resultados().length === 0) { <span class="ayuda">No hay productos con ese nombre.</span> }
+      </div>
+      @if (resultados().length) {
+        <div class="fcc-resultados" role="group" aria-label="Productos del catálogo">
+          @for (p of resultados(); track p.sku) {
+            <button type="button" class="fcc-resultado" [attr.aria-label]="'Agregar ' + p.nombre + ' (' + p.sku + ')'" (click)="agregar(p)">
+              <mat-icon>add_circle</mat-icon> {{ p.nombre }} <span class="codigo">{{ p.sku }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      @if (errorGuardar(); as e) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div><span class="titulo">No se guardó la composición</span><span class="detalle">{{ e.mensaje }}</span></div>
+        </div>
+      }
+      @if (aviso(); as a) {
+        <div class="tsr-alerta ok" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div>
+      }
+      <div class="fcc-pie">
+        <button type="button" id="fcc-guardar" class="tsr-boton principal" [disabled]="guardando() || !valido() || !hayCambios()"
+                (click)="guardar()">
+          <mat-icon>save</mat-icon> {{ guardando() ? 'Guardando…' : 'Guardar qué lleva el combo' }}
+        </button>
+      </div>
+    }
+  }
+</section>

@@ -1,0 +1,182 @@
+/* Consolidación: perímetro, KPI, hallazgos, hoja de consolidación, intercompañía, estados y corridas. Solo tokens del tema. */
+
+:host button { min-height: 0 !important; }
+
+.cs-flex { flex: 1; min-width: 0; }
+.cs-atenuado { opacity: .55; pointer-events: none; transition: opacity .15s; }
+.cs-nota { font-size: 12.5px; margin: 0; }
+.cs-rojo { color: var(--danger-fg); }
+.cs-sub { display: block; font-size: 11px; color: var(--muted); }
+.cs-sin { text-align: center; padding: 18px; color: var(--muted); }
+.cs-pad { padding: 10px 14px 14px; }
+.cs-esq { padding: 14px; }
+a.fin-btn { text-decoration: none; }
+
+.cs-acciones { align-items: flex-end; }
+.cs-sel { display: inline-flex; align-items: center; gap: 6px; font: 700 11.5px var(--font-sans); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.cs-sel .fin-select { width: auto; max-width: 260px; height: 36px; text-transform: none; }
+
+.cs-vacio { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 18px; }
+.cs-vacio > mat-icon { font-size: 36px; width: 36px; height: 36px; color: var(--primary); }
+.cs-vacio > div { flex: 1; min-width: 220px; }
+.cs-vacio p { margin: 4px 0 0; font-size: 13px; }
+.cs-vacio--sm > mat-icon { color: var(--success); }
+
+/* Perímetro y período */
+.cs-barra { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; }
+.cs-miembros { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cs-miembro { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; }
+.cs-miembro small { font-size: 11.5px; color: var(--muted); }
+.cs-miembro mat-icon { font-size: 15px; width: 15px; height: 15px; align-self: center; color: var(--warning); }
+.cs-miembro--matriz { border-color: var(--warning); }
+.cs-periodo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cs-foto { align-items: center; }
+
+/* KPI */
+.cs-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.cs-kpi { display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; min-width: 0; border-top: 3px solid var(--border-strong); }
+.cs-kpi--mal { border-top-color: var(--danger); }
+.cs-kpi__t { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cs-kpi > b { font: 800 21px/1.15 var(--font-sans); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-kpi__chip .fin-chip { display: inline-flex; align-items: center; gap: 4px; }
+.cs-kpi__chip mat-icon { font-size: 15px; width: 15px; height: 15px; }
+.cs-kpi__p { font-size: 11.5px; color: var(--muted); }
+
+/* Hallazgos */
+.cs-dif { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--danger); }
+.cs-dif__cab { display: flex; align-items: center; gap: 8px; color: var(--danger-fg); }
+.cs-dif p { margin: 0; font-size: 13px; color: var(--text-2); }
+.cs-dif__cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.cs-dif__item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--danger-bg); }
+.cs-dif__item span { font: 700 11.5px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; color: var(--danger-fg); }
+.cs-dif__item b { font: 800 19px var(--font-sans); text-align: left; color: var(--danger-fg); }
+.cs-dif__item small { font-size: 12px; color: var(--text-2); }
+.cs-dif > .fin-btn { align-self: flex-start; }
+.cs-hallazgos { display: flex; flex-direction: column; gap: 6px; }
+.cs-cod { font-size: 10.5px; opacity: .7; }
+
+/* Pestañas */
+.cs-pestanas { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.cs-pestana { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: transparent; color: var(--muted); font: 700 13.5px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.cs-pestana mat-icon { font-size: 18px; width: 18px; height: 18px; }
+.cs-pestana:hover { color: var(--text); }
+.cs-pestana.activa { color: var(--brand-blue-strong, var(--primary)); border-bottom-color: var(--primary); }
+.cs-pestana:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.cs-pestana__n { min-width: 20px; height: 20px; border-radius: 10px; padding: 0 7px; display: inline-grid; place-items: center; background: var(--surface-3); color: var(--text-2); font: 800 11px var(--font-sans); }
+.cs-pestana__n--mal { background: var(--danger-bg); color: var(--danger-fg); }
+
+/* Hoja */
+.cs-hoja { padding: 0; min-width: 0; overflow: hidden; }
+.cs-herr { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; }
+.cs-buscar { width: 260px; max-width: 100%; height: 34px; }
+.cs-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 9px; overflow: hidden; }
+.cs-seg button { height: 30px; padding: 0 10px; border: 0; background: var(--surface); color: var(--text-2); font: 700 12px var(--font-sans); cursor: pointer; }
+.cs-seg button + button { border-left: 1px solid var(--border); }
+.cs-seg button.activo { background: var(--primary); color: #fff; }
+.cs-hoja__env { overflow: auto; max-height: min(70vh, 820px); border-top: 1px solid var(--border); }
+.cs-tabla { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12.5px; }
+.cs-tabla th, .cs-tabla td { padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.cs-tabla thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: right; vertical-align: bottom; }
+.cs-tabla thead th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 10.5px; }
+.cs-th-emp { display: inline-flex; align-items: center; gap: 3px; color: var(--text-2); }
+.cs-th-emp mat-icon { font-size: 14px; width: 14px; height: 14px; color: var(--warning); }
+.cs-tabla .cs-col-cta { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 260px; max-width: 320px; box-shadow: 1px 0 0 var(--border); white-space: normal; }
+.cs-tabla thead th.cs-col-cta { z-index: 3; text-align: left; }
+.cs-col-emp, .cs-col-num { min-width: 128px; text-align: right; }
+.cs-tabla td.cs-col-elim, .cs-tabla th.cs-col-elim { background: color-mix(in srgb, var(--violet-bg, #EDE9FE) 55%, var(--surface)); }
+.cs-tabla td.cs-col-cons { background: var(--surface-2); }
+.cs-cta { font-weight: 700; margin-right: 6px; }
+.cs-nom { color: var(--text-2); }
+.cs-clase th, .cs-clase td { background: var(--surface-3); font: 800 12px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); }
+.cs-subtotal th, .cs-subtotal td { background: var(--surface-2); font-weight: 800; border-bottom: 2px solid var(--border-strong); }
+.cs-subtotal td.cs-col-elim { background: color-mix(in srgb, var(--violet-bg, #EDE9FE) 70%, var(--surface-2)); }
+.cs-elim { color: var(--violet-fg); font-weight: 700; }
+.cs-fila-dif td, .cs-fila-dif th { background: var(--danger-bg) !important; color: var(--danger-fg); font-weight: 700; }
+.cs-celda { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cs-celda:hover { color: var(--link); text-decoration: underline; }
+.cs-celda:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+.cs-tabla tbody tr:hover td { filter: brightness(0.985); }
+.cs-leyenda { padding: 8px 12px 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cs-muestra { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.cs-muestra--elim { background: var(--violet-fg); }
+.cs-muestra--dif { background: var(--danger); }
+
+/* Intercompañía */
+.cs-ic { display: flex; flex-direction: column; gap: 10px; }
+.cs-par { padding: 0; overflow: hidden; }
+.cs-par__cab { display: flex; align-items: center; gap: 8px; padding: 10px 14px; flex-wrap: wrap; }
+.cs-par__cab strong { display: inline-flex; align-items: center; gap: 6px; }
+.cs-par__cab mat-icon { color: var(--muted); font-size: 18px; width: 18px; height: 18px; }
+.cs-par__resumen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 14px 10px; }
+.cs-par__resumen > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; min-width: 0; }
+.cs-par__resumen span { font: 700 11px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cs-par__resumen b { text-align: left; }
+.cs-par__dif { background: var(--ok-bg) !important; }
+.cs-par__dif--mal { background: var(--danger-bg) !important; color: var(--danger-fg); }
+.cs-tabla-env { overflow-x: auto; min-width: 0; }
+
+/* Estados */
+.cs-estados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.cs-est { padding: 0; min-width: 0; overflow: hidden; }
+.cs-est--ancho { grid-column: 1 / -1; }
+.cs-est__cab { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 12px 14px 6px; }
+.cs-est__cab h3 { margin: 0; font: 800 15px var(--font-sans); color: var(--text); }
+.cs-est__cab .fin-mute { font-size: 12px; }
+.cs-est__tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cs-est__tabla td, .cs-est__tabla th { padding: 5px 14px; text-align: left; font-weight: 500; }
+.cs-est__tabla td.fin-cifra { text-align: right; font-variant-numeric: tabular-nums; }
+.cs-est__tabla td:first-child { padding-left: 26px; color: var(--text-2); }
+.cs-est__grupo th { padding-top: 12px; font: 800 11.5px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.cs-est__sub th, .cs-est__sub td { font-weight: 700; }
+.cs-est__total th, .cs-est__total td { font-weight: 800; border-top: 1px solid var(--border-strong); background: var(--surface-2); }
+.cs-est__pie { display: flex; align-items: center; gap: 10px; padding: 10px 14px 12px; flex-wrap: wrap; }
+
+/* Corridas */
+.cs-corridas { padding: 0; overflow: hidden; }
+.cs-corridas .cs-est__cab { align-items: center; padding-bottom: 10px; }
+.cs-acc { text-align: right; white-space: nowrap; }
+.cs-activa td { background: var(--surface-2); font-weight: 600; }
+
+/* Diálogos */
+.cs-velo { position: fixed; inset: 0; z-index: 890; background: var(--overlay, rgba(15, 23, 42, .45)); }
+.cs-dlg { position: fixed; z-index: 891; top: calc(50% + 28px); left: 50%; transform: translate(-50%, -50%); width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 150px);
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg, 18px); box-shadow: var(--shadow-lg); }
+.cs-dlg--angosto { width: min(520px, calc(100vw - 32px)); }
+.cs-dlg__cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.cs-dlg__cab h2 { margin: 0; display: flex; align-items: center; gap: 8px; font: 800 17px var(--font-sans); color: var(--text); }
+.cs-dlg__cab h2 mat-icon { color: var(--primary); }
+.cs-dlg__cuerpo { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+.cs-dlg__cuerpo p { margin: 0; }
+.cs-dlg__pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.cs-rejilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cs-miembros-tabla td { vertical-align: middle; }
+.cs-miembros-tabla .fin-select { height: 32px; }
+.cs-col-pct { width: 130px; }
+.cs-pct { display: inline-flex; align-items: center; gap: 6px; }
+.cs-pct .fin-input { width: 80px; height: 32px; }
+.cs-excluida td { opacity: .5; }
+.cs-metodos { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cs-metodos div { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.cs-metodos dt { font-weight: 800; font-size: 12.5px; }
+.cs-metodos dd { margin: 2px 0 0; font-size: 12px; color: var(--text-2); }
+.cs-errores { margin: 0; padding: 8px 12px 8px 28px; border-radius: 10px; background: var(--danger-bg); color: var(--danger-fg); font-size: 12.5px; }
+
+/* Responsive */
+@media (max-width: 1300px) { .cs-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .cs-estados { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  .cs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cs-kpi > b { font-size: 17px; }
+  .cs-acciones { width: 100%; }
+  .cs-sel { flex: 1 1 100%; }
+  .cs-sel .fin-select { flex: 1; max-width: none; }
+  .cs-barra { padding: 10px; }
+  .cs-periodo { width: 100%; }
+  .cs-buscar { width: 100%; }
+  .cs-tabla .cs-col-cta { min-width: 170px; max-width: 190px; }
+  .cs-col-emp, .cs-col-num { min-width: 110px; }
+  .cs-par__resumen { grid-template-columns: minmax(0, 1fr); }
+  .cs-rejilla, .cs-metodos { grid-template-columns: minmax(0, 1fr); }
+  .cs-dlg, .cs-dlg--angosto { top: auto; bottom: 0; left: 0; transform: none; width: 100vw; max-height: 88vh; border-radius: 18px 18px 0 0; }
+}

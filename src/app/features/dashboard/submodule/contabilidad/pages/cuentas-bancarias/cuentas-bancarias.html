@@ -1,0 +1,432 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">account_box</mat-icon> Operación · Cuentas de pago de terceros</div>
+      <h1>Cuentas de beneficiarios</h1>
+      <p>Registre en lote las cuentas bancarias de trabajadores y proveedores. Cada lote lo aprueban <strong>dos personas distintas</strong> de quien lo cargó; en un cambio de cuenta la nueva queda bloqueada para pagos durante el plazo del parámetro.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="plantilla()"><mat-icon>download</mat-icon> Plantilla CSV</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="alternarCarga()" [attr.aria-expanded]="cargaAbierta()">
+        <mat-icon>{{ cargaAbierta() ? 'close' : 'upload_file' }}</mat-icon> {{ cargaAbierta() ? 'Cerrar carga' : 'Cargar lote' }}
+      </button>
+    </div>
+  </header>
+
+  <!-- ══ KPI ════════════════════════════════════════════════════════════════ -->
+  <section class="cb-kpis" aria-label="Indicadores">
+    <button type="button" class="fin-card fin-kpi cb-kpi" [class.cb-kpi--alerta]="puedoAprobar() > 0" (click)="pestana.set('lotes')">
+      <span class="fin-kpi__nombre">Lotes por aprobar <mat-icon>fact_check</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : puedoAprobar() }}</span>
+      <span class="fin-kpi__pie">{{ porAprobar().length }} en aprobación · los que usted puede aprobar</span>
+    </button>
+    <button type="button" class="fin-card fin-kpi cb-kpi" (click)="pestana.set('lotes')">
+      <span class="fin-kpi__nombre">Activadas este mes <mat-icon>verified</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargando() ? '…' : activadasMes() }}</span>
+      <span class="fin-kpi__pie">cuentas de lotes aprobados del mes</span>
+    </button>
+    <div class="fin-card fin-kpi cb-kpi cb-kpi--fijo">
+      <span class="fin-kpi__nombre">Cambios en bloqueo <mat-icon>lock_clock</mat-icon></span>
+      <span class="fin-kpi__valor">{{ enBloqueo() ?? '…' }}</span>
+      <span class="fin-kpi__pie">cuenta nueva aún no pagable</span>
+    </div>
+    <button type="button" class="fin-card fin-kpi cb-kpi" [class.cb-kpi--alerta]="individuales().length > 0" (click)="pestana.set('individuales')">
+      <span class="fin-kpi__nombre">Individuales pendientes <mat-icon>person_add</mat-icon></span>
+      <span class="fin-kpi__valor">{{ cargandoPendientes() ? '…' : individuales().length }}</span>
+      <span class="fin-kpi__pie">registradas una por una, sin aprobar</span>
+    </button>
+  </section>
+
+  <!-- ══ CARGA DE UN LOTE ═══════════════════════════════════════════════════ -->
+  @if (cargaAbierta()) {
+    <section class="fin-card cb-carga" aria-label="Cargar lote de cuentas">
+      <div class="fin-card__cab">
+        <h2><mat-icon>upload_file</mat-icon> Cargar lote de cuentas</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="alternarCarga()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo cb-carga__cuerpo">
+        @if (resultado(); as r) {
+          <!-- Resumen del servidor -->
+          <div class="fin-aviso fin-aviso--ok"><mat-icon>task_alt</mat-icon>
+            <span>Se creó el lote <strong>{{ r.numero }}</strong> con {{ r.validas }} cuenta(s) por aprobar. Ahora lo aprueban dos personas distintas de usted.</span>
+          </div>
+          <div class="cb-resumen">
+            <div class="cb-resumen__item cb-resumen__item--ok"><strong>{{ r.validas }}</strong><span>válidas</span></div>
+            <div class="cb-resumen__item" [class.cb-resumen__item--warn]="r.cambios > 0"><strong>{{ r.cambios }}</strong><span>cambios de cuenta</span></div>
+            <div class="cb-resumen__item"><strong>{{ r.sin_cambio }}</strong><span>ya registradas</span></div>
+            <div class="cb-resumen__item" [class.cb-resumen__item--error]="r.con_error > 0"><strong>{{ r.con_error }}</strong><span>con error</span></div>
+          </div>
+          @if (r.errores.length) {
+            <div class="cb-errores-mini">
+              <table class="fin-tabla">
+                <thead><tr><th class="fin-cifra">Fila</th><th>Documento</th><th>Motivo</th></tr></thead>
+                <tbody>
+                  @for (e of r.errores.slice(0, 8); track e.fila) {
+                    <tr><td class="fin-cifra">{{ e.fila }}</td><td class="fin-mono">{{ e.documento || '—' }}</td><td>{{ e.motivo }}</td></tr>
+                  }
+                </tbody>
+              </table>
+              @if (r.errores.length > 8) { <p class="fin-ayuda">… y {{ r.errores.length - 8 }} error(es) más en el detalle del lote.</p> }
+            </div>
+          }
+          <div class="cb-carga__acciones">
+            @if (r.errores.length) { <button type="button" class="fin-btn fin-btn--sm" (click)="descargarErrores()"><mat-icon>download</mat-icon> Errores (CSV)</button> }
+            <button type="button" class="fin-btn fin-btn--sm" (click)="limpiarCarga()"><mat-icon>upload_file</mat-icon> Cargar otro</button>
+            <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="verResultado()"><mat-icon>open_in_new</mat-icon> Ver el lote</button>
+          </div>
+        } @else {
+          <div class="cb-carga__grid">
+            <label class="cb-drop" [class.cb-drop--sobre]="arrastrando()" [class.cb-drop--listo]="!!archivo()"
+                   (dragover)="$event.preventDefault(); arrastrando.set(true)" (dragleave)="arrastrando.set(false)" (drop)="soltar($event)">
+              <input type="file" accept=".csv,.txt,text/csv" (change)="elegir($event)" class="cb-drop__input">
+              <mat-icon>{{ archivo() ? 'description' : 'cloud_upload' }}</mat-icon>
+              @if (archivo(); as f) {
+                <strong>{{ f.name }}</strong>
+                <span>{{ previa()?.total ?? 0 }} fila(s) · clic para cambiar el archivo</span>
+              } @else {
+                <strong>Arrastre aquí el CSV o haga clic para elegirlo</strong>
+                <span>Separado por «;» o «,», con encabezado. Columnas: documento, banco, tipo_cuenta, numero_cuenta (tipo_documento, banco_nombre y titular son opcionales).</span>
+              }
+            </label>
+            <div class="cb-carga__lado">
+              <label class="fin-campo">
+                <span>Descripción del lote</span>
+                <input class="fin-input" [value]="descripcion()" (input)="descripcion.set($any($event.target).value)" maxlength="200" placeholder="Ej.: Cuentas trabajadores nuevos agosto">
+              </label>
+              <p class="fin-ayuda">¿No tiene el formato? <button type="button" class="fin-enlace" (click)="plantilla()">Descargue la plantilla</button>. El tipo de documento por defecto es 13 (cédula).
+                El tipo de cuenta acepta «Ahorros», «Corriente» o «Depósito electrónico».</p>
+            </div>
+          </div>
+
+          @if (errorLectura()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorLectura() }}</span></div> }
+
+          @if (previa(); as p) {
+            @if (p.faltan.length) {
+              <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon>
+                <span>Faltan columnas obligatorias: <strong>{{ p.faltan.join(', ') }}</strong>. Encabezado leído: {{ p.encabezado.join(', ') }}.</span>
+              </div>
+            }
+            <div class="cb-columnas" aria-label="Columnas reconocidas">
+              @for (c of camposPrevia; track c) {
+                <span [class]="p.columnas[c] >= 0 ? 'fin-chip fin-chip--ok' : 'fin-chip'">
+                  <mat-icon>{{ p.columnas[c] >= 0 ? 'check' : 'remove' }}</mat-icon>{{ nombreColumna(c) }}
+                </span>
+              }
+            </div>
+            <div class="cb-previa">
+              <table class="fin-tabla">
+                <thead>
+                  <tr><th class="fin-cifra">#</th><th>Documento</th><th>Banco</th><th>Tipo</th><th>Cuenta</th><th>Titular</th><th>Revisión</th></tr>
+                </thead>
+                <tbody>
+                  @for (f of p.filas; track f.n) {
+                    <tr [class.cb-previa__fila--aviso]="f.avisos.length">
+                      <td class="fin-cifra fin-mute">{{ f.n }}</td>
+                      <td class="fin-mono">{{ f.tipo_documento }} {{ f.documento || '—' }}</td>
+                      <td>{{ f.banco || '—' }}@if (f.banco_nombre) { <span class="fin-mute"> · {{ f.banco_nombre }}</span> }</td>
+                      <td>{{ f.tipo_normalizado ? tiposCuenta[f.tipo_normalizado] : (f.tipo_cuenta || '—') }}</td>
+                      <td class="fin-mono">{{ f.numero_cuenta || '—' }}</td>
+                      <td>{{ f.titular || '(del tercero)' }}</td>
+                      <td>
+                        @if (f.avisos.length) { <span class="cb-aviso-fila"><mat-icon>warning</mat-icon>{{ f.avisos.join(' · ') }}</span> }
+                        @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon>Formato OK</span> }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="fin-ayuda">
+              Vista previa de {{ p.filas.length }} de {{ p.total }} fila(s) (las primeras y las que tienen avisos), leída en su navegador.
+              @if (contarAvisos()) { <strong class="cb-txt-warn">{{ contarAvisos() }} fila(s) con formato dudoso</strong> — el servidor las reportará como error y no bloquean el resto. }
+              Que el tercero exista, que la cuenta ya esté registrada o que sea un cambio lo decide el servidor al enviar.
+            </p>
+            <div class="cb-carga__acciones">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="limpiarCarga()">Descartar</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="enviar()" [disabled]="!!p.faltan.length || enviando()">
+                <mat-icon>{{ enviando() ? 'hourglass_top' : 'send' }}</mat-icon> {{ enviando() ? 'Enviando…' : 'Crear lote con ' + p.total + ' fila(s)' }}
+              </button>
+            </div>
+          }
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ══ PESTAÑAS ═══════════════════════════════════════════════════════════ -->
+  <nav class="cb-tabs" role="tablist" aria-label="Vistas">
+    <button type="button" role="tab" [class.activo]="pestana() === 'lotes'" [attr.aria-selected]="pestana() === 'lotes'" (click)="pestana.set('lotes')">
+      <mat-icon>inventory_2</mat-icon> Lotes <span class="cb-cuenta">{{ lotes().length }}</span>
+    </button>
+    <button type="button" role="tab" [class.activo]="pestana() === 'individuales'" [attr.aria-selected]="pestana() === 'individuales'" (click)="pestana.set('individuales')">
+      <mat-icon>person_add</mat-icon> Individuales pendientes
+      <span class="cb-cuenta" [class.cb-cuenta--warn]="individuales().length > 0">{{ individuales().length }}</span>
+    </button>
+  </nav>
+
+  @if (pestana() === 'lotes') {
+    @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+    <app-tabla-estandar
+      id="fincore-cuentas-lotes"
+      titulo="Lotes de cuentas bancarias"
+      modulo="Contabilidad"
+      entidad="lotes"
+      [datos]="lotes()"
+      [columnas]="columnasLotes"
+      [filaId]="idLote"
+      [filaClase]="claseLote"
+      [cargando]="cargando()"
+      [seleccionable]="false"
+      [filasPorPagina]="25"
+      busqueda="Buscar lote, descripción o quién lo cargó…"
+      textoDetalle="Abrir"
+      (filaClick)="abrir($event.id)">
+      <ng-template tablaCelda="numero" let-l>
+        <button type="button" class="fin-enlace fin-mono cb-nowrap" (click)="abrir(l.id)">{{ l.numero }}</button>
+      </ng-template>
+      <ng-template tablaCelda="fecha" let-l>
+        <span class="cb-benef"><span>{{ fechaHora(l.creado_en) }}</span><small>{{ l.creado_por || '—' }} · {{ fuentes[l.fuente] ?? l.fuente }}</small></span>
+      </ng-template>
+      <ng-template tablaCelda="descripcion" let-l>
+        <span class="cb-benef"><span>{{ l.descripcion || '—' }}</span>@if (l.archivo_nombre) { <small>{{ l.archivo_nombre }}</small> }</span>
+      </ng-template>
+      <ng-template tablaCelda="conteos" let-l>
+        <span class="cb-conteos">
+          <span class="fin-chip fin-chip--ok" matTooltip="Cuentas válidas del lote">{{ l.validas }} válida{{ l.validas === 1 ? '' : 's' }}</span>
+          @if (l.cambios > 0) { <span class="fin-chip fin-chip--warn" matTooltip="Cambian la cuenta vigente: la nueva queda en bloqueo">{{ l.cambios }} cambio{{ l.cambios === 1 ? '' : 's' }}</span> }
+          @if (l.con_error > 0) { <span class="fin-chip fin-chip--danger" matTooltip="Filas que no entraron al lote">{{ l.con_error }} error{{ l.con_error === 1 ? '' : 'es' }}</span> }
+          @if (l.sin_cambio > 0) { <span class="fin-chip" matTooltip="Ya estaban registradas con la misma cuenta">{{ l.sin_cambio }} ya reg.</span> }
+        </span>
+      </ng-template>
+      <ng-template tablaCelda="aprobaciones" let-l>
+        <span class="cb-barra" [attr.aria-label]="nAprobaciones(l) + ' de ' + l.aprobaciones_requeridas + ' aprobaciones'">
+          <span class="cb-barra__pista"><span class="cb-barra__lleno" [class.cb-barra__lleno--ok]="l.estado === 'APROBADO'" [class.cb-barra__lleno--no]="l.estado === 'RECHAZADO'" [style.width.%]="pct(l)"></span></span>
+          <span class="cb-barra__txt">{{ nAprobaciones(l) }}/{{ l.aprobaciones_requeridas }}</span>
+          @if (l.puedo_aprobar) { <span class="fin-chip fin-chip--info cb-chip-mini" matTooltip="Usted puede aprobarlo">usted</span> }
+        </span>
+      </ng-template>
+      <ng-template tablaVacio>
+        <div class="fin-vacio">
+          <mat-icon>account_box</mat-icon>
+          <h3>Aún no hay lotes</h3>
+          <p>Descargue la plantilla, llénela con las cuentas y cárguela con «Cargar lote».</p>
+        </div>
+      </ng-template>
+    </app-tabla-estandar>
+  } @else {
+    <p class="fin-ayuda cb-ayuda">Cuentas registradas una por una (desde Terceros) que esperan su doble aprobación. Las de un lote se aprueban con el lote.</p>
+    <app-tabla-estandar
+      id="fincore-cuentas-individuales"
+      titulo="Cuentas individuales por aprobar"
+      modulo="Contabilidad"
+      entidad="cuentas"
+      [datos]="individuales()"
+      [columnas]="columnasPendientes"
+      [filaId]="idPendiente"
+      [cargando]="cargandoPendientes()"
+      [seleccionable]="false"
+      [filasPorPagina]="25"
+      anchoAcciones="130px"
+      vacio="No hay cuentas individuales esperando aprobación.">
+      <ng-template tablaCelda="tercero" let-c>
+        <button type="button" class="fin-enlace" (click)="tercero(c.party_id)" [matTooltip]="'Ficha de ' + c.tercero_nombre">{{ c.tercero_nombre }}</button>
+      </ng-template>
+      <ng-template tablaAcciones let-c>
+        @let motivo = motivoNoAprobarCuenta(c);
+        <span [matTooltip]="motivo ?? 'Registrar su aprobación'">
+          <button type="button" class="fin-btn fin-btn--sm" [class.fin-btn--primario]="!motivo" (click)="aprobarCuenta(c)" [disabled]="!!motivo || !!ocupado()">
+            <mat-icon>{{ ocupado() === c.id ? 'hourglass_top' : 'check' }}</mat-icon> Aprobar
+          </button>
+        </span>
+      </ng-template>
+    </app-tabla-estandar>
+  }
+</div>
+
+<!-- ══ DETALLE DEL LOTE ═════════════════════════════════════════════════════ -->
+@if (selId()) {
+  <div class="cb-velo" (click)="cerrar()"></div>
+  <aside class="cb-drill" role="dialog" aria-modal="true" aria-labelledby="cb-drill-tit">
+    <header class="cb-drill__cab">
+      <div class="cb-drill__tit">
+        <small>Lote de cuentas{{ detalle() ? ' · ' + (detalle()!.archivo_nombre || detalle()!.fuente) : '' }}</small>
+        <h2 id="cb-drill-tit">
+          <span class="fin-mono">{{ detalle()?.numero ?? '…' }}</span>
+          @if (detalle(); as d) { <span [class]="chipLote(d.estado)">{{ estadoLote(d.estado).texto }}</span> }
+        </h2>
+        @if (detalle()?.descripcion) { <p>{{ detalle()!.descripcion }}</p> }
+      </div>
+      <button type="button" class="fin-btn fin-btn--icono fin-btn--fantasma" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+
+    <div class="cb-drill__cuerpo">
+      @if (errorDetalle()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div> }
+      @if (cargandoDetalle() && !detalle()) {
+        <div class="cb-esq"><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto" style="width:60%"></div></div>
+      }
+      @if (detalle(); as d) {
+        <!-- Stepper -->
+        <ol class="cb-pasos" aria-label="Estado del lote">
+          @for (p of pasos(); track p.clave; let i = $index) {
+            <li [class.hecho]="p.hecho" [class.rechazado]="p.clave === 'RECHAZADO'"
+                [class.actual]="!p.hecho && (i === 0 || pasos()[i - 1].hecho)">
+              <span class="cb-pasos__punto">
+                <mat-icon>{{ p.clave === 'RECHAZADO' ? 'block' : p.hecho ? 'check' : (p.clave === 'APROBACIONES' ? 'how_to_reg' : 'radio_button_unchecked') }}</mat-icon>
+              </span>
+              <div>
+                <strong>{{ p.titulo }}</strong>
+                @if (p.clave === 'APROBACIONES') {
+                  @for (a of d.aprobaciones; track a.ref) { <small>{{ a.nombre || a.ref }} · {{ fechaHora(a.en) }}</small> }
+                  @if (!d.aprobaciones.length) { <small>{{ d.estado === 'EN_APROBACION' ? 'nadie ha aprobado aún' : '—' }}</small> }
+                } @else {
+                  @if (p.detalle) { <small>{{ p.detalle }}</small> }
+                  @if (p.extra) { <small class="fin-mute">{{ p.extra }}</small> }
+                }
+              </div>
+            </li>
+          }
+        </ol>
+
+        @if (d.estado === 'RECHAZADO' && d.motivo) {
+          <div class="fin-aviso fin-aviso--error"><mat-icon>block</mat-icon><span><strong>Rechazado:</strong> {{ d.motivo }}. Ninguna de sus cuentas quedó activa.</span></div>
+        }
+
+        @if (d.estado === 'EN_APROBACION') {
+          <div class="cb-acciones">
+            <button type="button" class="fin-btn fin-btn--exito" (click)="aprobar()" [disabled]="!d.puedo_aprobar || !!ocupado()">
+              <mat-icon>{{ ocupado() === 'aprobar' ? 'hourglass_top' : 'verified' }}</mat-icon>
+              Aprobar ({{ d.aprobaciones.length + 1 }}/{{ d.aprobaciones_requeridas }})
+            </button>
+            <button type="button" class="fin-btn fin-btn--peligro" (click)="rechazar()" [disabled]="!!ocupado()">
+              <mat-icon>{{ ocupado() === 'rechazar' ? 'hourglass_top' : 'block' }}</mat-icon> Rechazar
+            </button>
+            @if (motivoNoAprobar(); as m) { <span class="cb-acciones__motivo"><mat-icon>info</mat-icon>{{ m }}</span> }
+          </div>
+        }
+
+        <div class="cb-resumen cb-resumen--compacto">
+          <div class="cb-resumen__item"><strong>{{ d.filas }}</strong><span>filas</span></div>
+          <div class="cb-resumen__item cb-resumen__item--ok"><strong>{{ d.validas }}</strong><span>válidas</span></div>
+          <div class="cb-resumen__item" [class.cb-resumen__item--warn]="d.cambios > 0"><strong>{{ d.cambios }}</strong><span>cambios</span></div>
+          <div class="cb-resumen__item"><strong>{{ d.sin_cambio }}</strong><span>ya registradas</span></div>
+          <div class="cb-resumen__item" [class.cb-resumen__item--error]="d.con_error > 0"><strong>{{ d.con_error }}</strong><span>errores</span></div>
+        </div>
+
+        <nav class="cb-tabs cb-tabs--drill" role="tablist" aria-label="Contenido del lote">
+          <button type="button" role="tab" [class.activo]="tabDetalle() === 'cuentas'" (click)="tabDetalle.set('cuentas')">
+            <mat-icon>account_balance</mat-icon> Cuentas <span class="cb-cuenta">{{ d.cuentas.length }}</span>
+          </button>
+          <button type="button" role="tab" [class.activo]="tabDetalle() === 'errores'" (click)="tabDetalle.set('errores')">
+            <mat-icon>error_outline</mat-icon> Errores <span class="cb-cuenta" [class.cb-cuenta--error]="d.errores.length > 0">{{ d.errores.length }}</span>
+          </button>
+          <button type="button" role="tab" [class.activo]="tabDetalle() === 'aprobaciones'" (click)="tabDetalle.set('aprobaciones')">
+            <mat-icon>how_to_reg</mat-icon> Aprobaciones <span class="cb-cuenta">{{ d.aprobaciones.length }}</span>
+          </button>
+        </nav>
+
+        @switch (tabDetalle()) {
+          @case ('cuentas') {
+            <div class="cb-filtro" role="group" aria-label="Filtrar por estado">
+              <button type="button" [class.activo]="filtroEstado() === ''" (click)="filtroEstado.set('')">Todas · {{ d.cuentas.length }}</button>
+              @for (e of ['PENDIENTE_APROBACION', 'ACTIVA', 'RECHAZADA', 'INACTIVA']; track e) {
+                @if (conteoCuentas().get(e)) {
+                  <button type="button" [class.activo]="filtroEstado() === e" (click)="filtroEstado.set(e)">{{ textoEstadoCuenta(e) }} · {{ conteoCuentas().get(e) }}</button>
+                }
+              }
+              @if (cambiosDetalle()) {
+                <button type="button" [class.activo]="filtroEstado() === 'CAMBIO'" (click)="filtroEstado.set('CAMBIO')">Cambios · {{ cambiosDetalle() }}</button>
+              }
+            </div>
+            <app-tabla-estandar
+              id="fincore-cuentas-lote-cuentas"
+              [titulo]="'Cuentas del lote ' + d.numero"
+              modulo="Contabilidad"
+              entidad="cuentas"
+              [datos]="cuentasFiltradas()"
+              [columnas]="columnasCuentas"
+              [filaId]="idCuenta"
+              [seleccionable]="false"
+              [filasPorPagina]="50"
+              vacio="Ninguna cuenta en este estado.">
+              <ng-template tablaCelda="tercero" let-c>
+                <span class="cb-benef">
+                  <button type="button" class="fin-enlace" (click)="tercero(c.party_id)" [matTooltip]="'Ficha de ' + c.tercero">{{ c.tercero }}</button>
+                  <small>{{ tipoDoc(c.tipo_documento) }} {{ c.documento }}@if (c.titular && c.titular !== c.tercero) { · titular {{ c.titular }} }</small>
+                </span>
+              </ng-template>
+              <ng-template tablaCelda="banco" let-c>
+                <span class="cb-benef"><span>{{ c.banco_codigo }} {{ nombreBanco(c.banco_codigo, c.banco_nombre) }}</span><small>{{ tiposCuenta[c.tipo] ?? c.tipo }}</small></span>
+              </ng-template>
+              <ng-template tablaCelda="numero" let-c><span class="fin-mono">{{ c.numero }}</span></ng-template>
+              <ng-template tablaCelda="cambio" let-c>
+                @if (c.reemplaza_id) {
+                  <span class="cb-cambio">
+                    <span class="fin-chip fin-chip--warn"><mat-icon>swap_horiz</mat-icon>Cambio</span>
+                    <span class="cb-cambio__de fin-mono">{{ c.anterior_banco }} {{ c.anterior_numero }} → {{ c.banco_codigo }} {{ c.numero }}</span>
+                    @if (c.bloqueada_hasta) {
+                      <small [class.cb-txt-warn]="enBloqueoAhora(c)">
+                        <mat-icon>{{ enBloqueoAhora(c) ? 'lock_clock' : 'lock_open' }}</mat-icon>
+                        {{ enBloqueoAhora(c) ? (c.estado === 'ACTIVA' ? 'bloqueada hasta' : 'bloqueo hasta') : 'bloqueo venció' }} {{ corta(c.bloqueada_hasta) }}
+                      </small>
+                    } @else if (c.estado === 'PENDIENTE_APROBACION') {
+                      <small><mat-icon>lock_clock</mat-icon> el bloqueo corre desde la aprobación</small>
+                    }
+                  </span>
+                } @else { <span class="fin-mute">Nueva</span> }
+              </ng-template>
+            </app-tabla-estandar>
+          }
+          @case ('errores') {
+            @if (d.errores.length) {
+              <div class="cb-fila-acciones">
+                <span class="fin-ayuda">Filas que no entraron al lote. Corríjalas y cárguelas en un lote nuevo.</span>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="descargarErrores()"><mat-icon>download</mat-icon> Descargar CSV</button>
+              </div>
+              <app-tabla-estandar
+                id="fincore-cuentas-lote-errores"
+                [titulo]="'Errores del lote ' + d.numero"
+                modulo="Contabilidad"
+                entidad="errores"
+                [datos]="d.errores"
+                [columnas]="columnasErrores"
+                [filaId]="idError"
+                [seleccionable]="false"
+                [filasPorPagina]="50">
+              </app-tabla-estandar>
+            } @else {
+              <div class="fin-vacio"><mat-icon>task_alt</mat-icon><h3>Sin errores</h3><p>Todas las filas del archivo se leyeron bien.</p></div>
+            }
+          }
+          @case ('aprobaciones') {
+            <ul class="cb-aprob">
+              <li>
+                <span class="cb-aprob__ic"><mat-icon>upload_file</mat-icon></span>
+                <div><strong>{{ d.creado_por || '—' }}</strong><small>Cargó el lote · {{ fechaHora(d.creado_en) }}{{ d.creado_por_ref ? ' · usuario ' + d.creado_por_ref : '' }}</small></div>
+              </li>
+              @for (a of d.aprobaciones; track a.ref; let i = $index) {
+                <li class="ok">
+                  <span class="cb-aprob__ic"><mat-icon>verified</mat-icon></span>
+                  <div><strong>{{ a.nombre || a.ref }}</strong><small>Aprobación {{ i + 1 }} de {{ d.aprobaciones_requeridas }} · {{ fechaHora(a.en) }} · usuario {{ a.ref }}</small></div>
+                </li>
+              }
+              @if (d.estado === 'EN_APROBACION') {
+                @for (x of faltanAprobaciones(); track x) {
+                  <li class="falta">
+                    <span class="cb-aprob__ic"><mat-icon>hourglass_empty</mat-icon></span>
+                    <div><strong>Falta una aprobación</strong><small>Cualquier persona con permiso distinta de quien cargó y de quien ya aprobó</small></div>
+                  </li>
+                }
+              }
+              @if (d.estado === 'RECHAZADO') {
+                <li class="no">
+                  <span class="cb-aprob__ic"><mat-icon>block</mat-icon></span>
+                  <div><strong>Rechazado</strong><small>{{ d.motivo }}</small></div>
+                </li>
+              }
+            </ul>
+          }
+        }
+      }
+    </div>
+  </aside>
+}

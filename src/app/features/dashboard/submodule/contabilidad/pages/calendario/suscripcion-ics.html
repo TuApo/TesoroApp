@@ -1,0 +1,23 @@
+<section class="fin-card" aria-labelledby="si-titulo">
+  <div class="fin-card__cab"><h3 id="si-titulo"><mat-icon>event_repeat</mat-icon> Suscripción al calendario (ICS)</h3></div>
+  <div class="fin-card__cuerpo si">
+    <p class="fin-ayuda">Una URL personal para ver los vencimientos en Google Calendar u Outlook y que se actualicen solos. Solo muestra fecha, obligación y período.</p>
+    @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+    @if (url(); as u) {
+      <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ aviso() }}</span></div>
+      <div class="si-url">
+        <input class="fin-input fin-mono" readonly [value]="u" aria-label="URL de suscripción" (focus)="$any($event.target).select()" />
+        <button type="button" class="fin-btn" (click)="copiar()"><mat-icon>{{ copiada() ? 'check' : 'content_copy' }}</mat-icon> {{ copiada() ? 'Copiada' : 'Copiar' }}</button>
+      </div>
+    } @else if (activa()) {
+      <p class="si-estado"><span class="fin-chip fin-chip--ok">Activa</span> Creada {{ fechaHora(estado()?.creado_en) }}@if (estado()?.ultimo_uso_en) { · último uso {{ fechaHora(estado()?.ultimo_uso_en) }} }.
+        La URL no se puede volver a ver: si la perdió, genérela de nuevo.</p>
+    }
+
+    <div class="si-acciones">
+      <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="ocupado() || !estado()"><mat-icon>link</mat-icon> {{ activa() ? 'Generar de nuevo' : 'Generar URL' }}</button>
+      @if (activa()) { <button type="button" class="fin-btn fin-btn--peligro" (click)="revocar()" [disabled]="ocupado()"><mat-icon>link_off</mat-icon> Revocar</button> }
+    </div>
+  </div>
+</section>

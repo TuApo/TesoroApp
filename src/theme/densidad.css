@@ -1,0 +1,266 @@
+/* =============================================================================
+   DENSIDAD COMPACTA (29-oct-2026)
+
+   Pedido: letra más pequeña y márgenes pegados al texto, en vertical y en
+   horizontal, en toda la plataforma. Se hace aquí, en una sola capa, en vez de
+   en los ~530 CSS de pantalla:
+
+   1. `html { font-size }` baja el rem. Todo lo que las pantallas escribieron
+      en rem (≈3.100 tamaños de letra y la mayoría de los rellenos) se encoge
+      a la vez y en la misma proporción.
+   2. La escala tipográfica de Material se fija en px para que no dependa de
+      ese rem y quede en tamaños de lectura concretos.
+   3. Los tokens de densidad de Material (alto de campos, botones, filas,
+      pestañas, menús, diálogos…) pasan a su variante compacta. Los rellenos
+      que Material no expone como token van como reglas al final.
+
+   Lo que una pantalla fija en px en su propio CSS manda sobre esto; si alguna
+   se ve holgada, se corrige en su archivo.
+   ========================================================================== */
+
+html {
+  font-size: 15px;
+
+  /* ── Escala tipográfica de Material (px) ────────────────────────────── */
+  --mat-sys-headline-large-size: 26px;   --mat-sys-headline-large-line-height: 32px;
+  --mat-sys-headline-medium-size: 22px;  --mat-sys-headline-medium-line-height: 28px;
+  --mat-sys-headline-small-size: 19px;   --mat-sys-headline-small-line-height: 24px;
+  --mat-sys-title-large-size: 17px;      --mat-sys-title-large-line-height: 22px;
+  --mat-sys-title-medium-size: 14px;     --mat-sys-title-medium-line-height: 20px;
+  --mat-sys-title-small-size: 13px;      --mat-sys-title-small-line-height: 18px;
+  --mat-sys-body-large-size: 14px;       --mat-sys-body-large-line-height: 20px;
+  --mat-sys-body-medium-size: 13px;      --mat-sys-body-medium-line-height: 18px;
+  --mat-sys-body-small-size: 11.5px;     --mat-sys-body-small-line-height: 15px;
+  --mat-sys-label-large-size: 13px;      --mat-sys-label-large-line-height: 18px;
+  --mat-sys-label-medium-size: 11.5px;   --mat-sys-label-medium-line-height: 15px;
+  --mat-sys-label-small-size: 10.5px;    --mat-sys-label-small-line-height: 14px;
+
+  /* ── Campos (36 px: 8 + 20 de línea + 8) ────────────────────────────── */
+  --mat-form-field-container-height: 36px;
+  --mat-form-field-container-vertical-padding: 8px;
+  --mat-form-field-container-text-size: 13px;
+  --mat-form-field-container-text-line-height: 20px;
+  --mat-form-field-outlined-label-text-size: 13px;
+  /* Flotando se pinta a 0.75 → ~11 px sobre el borde. */
+  --mat-form-field-outlined-label-text-populated-size: 14.5px;
+  --mat-form-field-filled-label-text-size: 13px;
+  --mat-form-field-subscript-text-size: 11px;
+  --mat-form-field-subscript-text-line-height: 14px;
+  --mat-select-trigger-text-size: 13px;
+  --mat-select-trigger-text-line-height: 20px;
+  --mat-option-label-text-size: 13px;
+  --mat-option-label-text-line-height: 18px;
+
+  /* ── Botones ────────────────────────────────────────────────────────── */
+  --mat-button-filled-container-height: 32px;
+  --mat-button-outlined-container-height: 32px;
+  --mat-button-protected-container-height: 32px;
+  --mat-button-tonal-container-height: 32px;
+  --mat-button-text-container-height: 32px;
+  --mat-button-filled-horizontal-padding: 14px;
+  --mat-button-outlined-horizontal-padding: 14px;
+  --mat-button-protected-horizontal-padding: 14px;
+  --mat-button-tonal-horizontal-padding: 14px;
+  --mat-button-text-horizontal-padding: 10px;
+  --mat-button-text-with-icon-horizontal-padding: 10px;
+  --mat-button-filled-icon-spacing: 6px;
+  --mat-button-outlined-icon-spacing: 6px;
+  --mat-button-protected-icon-spacing: 6px;
+  --mat-button-tonal-icon-spacing: 6px;
+  --mat-button-text-icon-spacing: 6px;
+  --mat-button-filled-label-text-size: 13px;
+  --mat-button-outlined-label-text-size: 13px;
+  --mat-button-protected-label-text-size: 13px;
+  --mat-button-tonal-label-text-size: 13px;
+  --mat-button-text-label-text-size: 13px;
+  --mat-icon-button-state-layer-size: 36px;
+  --mat-button-toggle-height: 32px;
+  --mat-button-toggle-legacy-height: 32px;
+  --mat-button-toggle-label-text-size: 13px;
+  --mat-button-toggle-label-text-line-height: 18px;
+  --mat-button-toggle-legacy-label-text-size: 13px;
+
+  /* ── Tablas y paginador ─────────────────────────────────────────────── */
+  --mat-table-header-container-height: 36px;
+  --mat-table-row-item-container-height: 34px;
+  --mat-table-footer-container-height: 34px;
+  --mat-table-header-headline-size: 12.5px;
+  --mat-table-row-item-label-text-size: 13px;
+  --mat-table-footer-supporting-text-size: 13px;
+  --mat-paginator-container-size: 40px;
+  --mat-paginator-container-text-size: 12px;
+  --mat-paginator-select-trigger-text-size: 12px;
+  --mat-paginator-form-field-container-height: 30px;
+  --mat-paginator-form-field-container-vertical-padding: 5px;
+
+  /* ── Pestañas, menús, listas, chips ─────────────────────────────────── */
+  --mat-tab-container-height: 38px;
+  --mat-tab-label-text-size: 13px;
+  --mat-menu-item-label-text-size: 13px;
+  --mat-menu-item-label-text-line-height: 18px;
+  --mat-menu-item-leading-spacing: 12px;
+  --mat-menu-item-trailing-spacing: 12px;
+  --mat-menu-item-with-icon-leading-spacing: 12px;
+  --mat-menu-item-with-icon-trailing-spacing: 12px;
+  --mat-menu-item-spacing: 10px;
+  --mat-menu-item-icon-size: 20px;
+  --mat-list-list-item-one-line-container-height: 40px;
+  --mat-list-list-item-two-line-container-height: 56px;
+  --mat-chip-container-height: 26px;
+  --mat-chip-label-text-size: 12px;
+  --mat-chip-label-text-line-height: 16px;
+
+  /* ── Diálogos ───────────────────────────────────────────────────────── */
+  --mat-dialog-headline-padding: 4px 18px 6px;
+  --mat-dialog-content-padding: 12px 18px;
+  --mat-dialog-with-actions-content-padding: 12px 18px 0;
+  --mat-dialog-actions-padding: 8px 14px 12px;
+  --mat-dialog-subhead-size: 17px;
+  --mat-dialog-subhead-line-height: 24px;
+  --mat-dialog-supporting-text-size: 13px;
+  --mat-dialog-supporting-text-line-height: 19px;
+
+  /* ── Paneles, pasos, casillas, barras ───────────────────────────────── */
+  --mat-expansion-header-collapsed-state-height: 40px;
+  --mat-expansion-header-expanded-state-height: 44px;
+  --mat-expansion-header-text-size: 13px;
+  --mat-expansion-container-text-size: 13px;
+  --mat-stepper-header-height: 52px;
+  --mat-checkbox-state-layer-size: 32px;
+  --mat-radio-state-layer-size: 32px;
+  --mat-toolbar-standard-height: 48px;
+}
+
+/* Campos rellenos (appearance="fill"): la etiqueta va DENTRO del campo, encima
+   del valor; en 36 px se montaría sobre el texto. 40 = 17 + 20 de línea + 3. */
+.mat-form-field-appearance-fill {
+  --mat-form-field-container-height: 40px;
+  --mat-form-field-filled-with-label-container-padding-top: 17px;
+  --mat-form-field-filled-with-label-container-padding-bottom: 3px;
+}
+
+/* =============================================================================
+   Rellenos que Material no expone como token. Llevan un selector de más para
+   ganarle a los estilos de cada componente, que se inyectan después.
+   ========================================================================== */
+
+/* Campo con borde: 16 px a la izquierda → 14 (el recorte del borde para la
+   etiqueta empieza en 12), 16 a la derecha → 10. */
+.mat-mdc-form-field .mat-mdc-text-field-wrapper.mdc-text-field--outlined {
+  padding-left: 14px;
+  padding-right: 10px;
+}
+.mat-mdc-form-field .mat-mdc-text-field-wrapper.mdc-text-field--filled {
+  padding-left: 12px;
+  padding-right: 10px;
+}
+/* Con icono delante o detrás, el hueco lo pone el propio icono (abajo). */
+.mat-mdc-form-field.mat-mdc-form-field-has-icon-prefix .mat-mdc-text-field-wrapper.mdc-text-field {
+  padding-left: 0;
+}
+.mat-mdc-form-field.mat-mdc-form-field-has-icon-suffix .mat-mdc-text-field-wrapper.mdc-text-field {
+  padding-right: 0;
+}
+/* Iconos dentro del campo: 24 px con 12 por lado → 18 px con 6–8. */
+.mat-mdc-form-field .mat-mdc-form-field-icon-prefix > .mat-icon,
+.mat-mdc-form-field .mat-mdc-form-field-icon-suffix > .mat-icon {
+  padding: 0 6px 0 8px;
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  line-height: 18px;
+}
+.mat-mdc-form-field .mat-mdc-form-field-icon-suffix > .mat-icon {
+  padding: 0 8px 0 6px;
+}
+/* Select: la flecha reservaba 24 px de alto y el disparador quedaba en la línea
+   base con 3 px de sobra debajo; juntos estiraban el campo (y su fila) a 49. */
+.mat-mdc-form-field .mat-mdc-select-arrow-wrapper {
+  height: 20px;
+}
+.mat-mdc-form-field .mat-mdc-select-trigger {
+  vertical-align: top;
+}
+.mat-form-field-appearance-fill {
+  --mat-select-arrow-transform: translateY(-6px);
+}
+.mat-mdc-form-field .mat-mdc-form-field-hint-wrapper,
+.mat-mdc-form-field .mat-mdc-form-field-error-wrapper {
+  padding: 0 10px;
+}
+
+/* Opciones de select/autocomplete y elementos de menú: 48 px → 34. */
+.mat-mdc-select-panel .mat-mdc-option,
+.mat-mdc-autocomplete-panel .mat-mdc-option,
+div.mat-mdc-option.mdc-list-item {
+  min-height: 34px;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.mat-mdc-menu-panel .mat-mdc-menu-item {
+  min-height: 34px;
+}
+.mat-mdc-menu-panel .mat-mdc-menu-content,
+div.mat-mdc-select-panel,
+div.mat-mdc-autocomplete-panel {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* Tablas: 16 px por celda → 10. */
+.mat-mdc-table .mat-mdc-header-cell,
+.mat-mdc-table .mat-mdc-cell,
+.mat-mdc-table .mat-mdc-footer-cell {
+  padding: 0 10px;
+}
+
+/* Pestañas: 24 px por lado → 14. */
+.mat-mdc-tab-group .mat-mdc-tab.mdc-tab,
+.mat-mdc-tab-nav-bar .mat-mdc-tab-link.mdc-tab {
+  padding-left: 14px;
+  padding-right: 14px;
+  min-width: 64px;
+}
+
+/* Paneles desplegables y pasos. */
+.mat-expansion-panel .mat-expansion-panel-header {
+  padding: 0 14px;
+}
+.mat-expansion-panel .mat-expansion-panel-body {
+  padding: 0 14px 12px;
+}
+.mat-stepper-horizontal .mat-horizontal-stepper-header {
+  padding: 0 14px;
+}
+.mat-stepper-horizontal .mat-horizontal-content-container {
+  padding: 0 12px 12px;
+}
+.mat-stepper-vertical .mat-vertical-stepper-header {
+  padding: 12px 14px;
+}
+.mat-stepper-vertical .mat-vertical-content {
+  padding: 0 14px 12px;
+}
+
+/* Tarjetas de Material: 16 px → 12. */
+.mat-mdc-card .mat-mdc-card-header {
+  padding: 12px 12px 0;
+}
+.mat-mdc-card .mat-mdc-card-content {
+  padding: 0 12px;
+}
+.mat-mdc-card .mat-mdc-card-content:first-child {
+  padding-top: 12px;
+}
+.mat-mdc-card .mat-mdc-card-content:last-child {
+  padding-bottom: 12px;
+}
+.mat-mdc-card .mat-mdc-card-actions {
+  padding: 6px 8px;
+  min-height: 0;
+}
+
+/* Diálogo: el título de Material reserva 40 px de línea con un ::before. */
+.mat-mdc-dialog-container .mat-mdc-dialog-title::before {
+  height: 30px;
+}

@@ -73,6 +73,14 @@
       <!-- Acciones por fila -->
       <ng-template #actionsTemplate let-row>
         <div class="actions-flex">
+          <!-- Bloqueado por intentos fallidos: el candado cerrado es el indicador y, al pulsarlo, desbloquea.
+               Solo aparece a quien puede desbloquear (ADMIN / Usuarios:ACTUALIZAR). -->
+          @if (row.bloqueo) {
+          <button mat-icon-button (click)="desbloquear(row.id)" [matTooltip]="row.bloqueo + '. Clic para desbloquear.'"
+            class="action-btn-unlock" [disabled]="desbloqueando() === row.id" aria-label="Usuario bloqueado: desbloquear">
+            <mat-icon>lock</mat-icon>
+          </button>
+          }
           <button mat-icon-button (click)="openEditDialog(row)" matTooltip="Editar usuario" class="action-btn-edit">
             <mat-icon>edit</mat-icon>
           </button>

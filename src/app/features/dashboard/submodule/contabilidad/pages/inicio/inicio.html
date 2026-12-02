@@ -1,0 +1,345 @@
+<div class="fin-pagina">
+  <!-- ── Encabezado ─────────────────────────────────────────────────── -->
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>space_dashboard</mat-icon> Contabilidad · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Inicio</h1>
+      <p>Panorama de {{ ctx.etiquetaPeriodo() }}. Haga clic en cualquier cifra para ver los movimientos que la componen.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" [disabled]="cargando()"
+              matTooltip="Actualizar" aria-label="Actualizar el inicio"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn" (click)="ir('balance')"><mat-icon>balance</mat-icon> Balance</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="ir('comprobantes/nuevo')"><mat-icon>post_add</mat-icon> Nuevo comprobante</button>
+    </div>
+  </div>
+
+  <!-- ── Mis pendientes (bandeja transversal) ─────────────────────────── -->
+  <section id="mis-pendientes" class="fin-card in-pend" aria-labelledby="in-pend-titulo">
+    <div class="fin-card__cab in-pend__cab">
+      <h2 id="in-pend-titulo">
+        <mat-icon>checklist</mat-icon> Mis pendientes
+        @if (bandeja.datos(); as b) {
+          @if (b.para_mi > 0) {
+          <span class="in-pend__n" [class.in-pend__n--alta]="bandeja.altasParaMi() > 0" [matTooltip]="b.para_mi + ' para usted'">{{ b.para_mi }}</span>
+          }
+        }
+      </h2>
+      <div class="in-pend__herr">
+        <div class="in-pend__seg" role="radiogroup" aria-label="Qué pendientes ver">
+          <button type="button" role="radio" [attr.aria-checked]="soloMios()" [class.activo]="soloMios()" (click)="filtrarPend(true)"
+                  matTooltip="Lo que usted puede resolver">Para mí <b>{{ bandeja.datos()?.para_mi ?? '–' }}</b></button>
+          <button type="button" role="radio" [attr.aria-checked]="!soloMios()" [class.activo]="!soloMios()" (click)="filtrarPend(false)"
+                  matTooltip="También lo que deben resolver otras personas">Todos <b>{{ bandeja.datos()?.total ?? '–' }}</b></button>
+        </div>
+        <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono fin-btn--sm" (click)="bandeja.cargar()" [disabled]="bandeja.cargando()"
+                matTooltip="Actualizar los pendientes" aria-label="Actualizar los pendientes"><mat-icon>refresh</mat-icon></button>
+      </div>
+    </div>
+
+    @if (modulosPend().length > 1) {
+      <div class="in-pend__chips" role="group" aria-label="Filtrar por módulo">
+        <button type="button" class="in-pend__chip" [class.activo]="!moduloPend()" (click)="moduloPend.set(null)">Todos los módulos</button>
+        @for (m of modulosPend(); track m.modulo) {
+          <button type="button" class="in-pend__chip" [class.activo]="moduloPend() === m.modulo" (click)="alternarModulo(m.modulo)" [attr.aria-pressed]="moduloPend() === m.modulo">
+            <mat-icon>{{ m.icono }}</mat-icon> {{ m.modulo }} <b>{{ m.n }}</b>
+          </button>
+        }
+      </div>
+    }
+
+    <div class="in-pend__cuerpo" [class.in-atenuado]="bandeja.cargando() && !!bandeja.datos()">
+      @if (bandeja.error() && !bandeja.datos()) {
+        <div class="fin-aviso fin-aviso--error" role="alert">
+          <mat-icon>error</mat-icon><span class="in-aviso-txt">{{ bandeja.error() }}</span>
+          <button type="button" class="fin-btn fin-btn--sm" (click)="bandeja.cargar()">Reintentar</button>
+        </div>
+      } @else if (!bandeja.datos()) {
+        <div class="in-pend__esq">
+          @for (i of [1, 2, 3]; track i) { <div class="fin-esqueleto" [style.width.%]="i === 3 ? 60 : 100"></div> }
+        </div>
+      } @else if (!hayPend()) {
+        <div class="in-pend__vacio">
+          @if (!bandeja.datos()!.items.length) {
+            <span class="in-pend__vacio-ico"><mat-icon>task_alt</mat-icon></span>
+            <div><h3>Todo al día</h3><p>No hay tareas pendientes en {{ ctx.empresa()?.nombre_corto }}. Buen trabajo.</p></div>
+          } @else if (moduloPend()) {
+            <span class="in-pend__vacio-ico"><mat-icon>filter_alt_off</mat-icon></span>
+            <div><h3>Nada en {{ moduloPend() }}</h3><button type="button" class="fin-btn fin-btn--sm" (click)="moduloPend.set(null)">Ver todos los módulos</button></div>
+          } @else {
+            <span class="in-pend__vacio-ico"><mat-icon>task_alt</mat-icon></span>
+            <div>
+              <h3>Nada que le toque resolver</h3>
+              <p>Hay {{ bandeja.datos()!.total }} {{ bandeja.datos()!.total === 1 ? 'pendiente' : 'pendientes' }} que deben resolver otras personas.</p>
+              <button type="button" class="fin-btn fin-btn--sm" (click)="filtrarPend(false)">Ver todos</button>
+            </div>
+          }
+        </div>
+      } @else {
+        @for (g of gruposPend(); track g.valor) {
+          <div class="in-pend__grupo" [attr.data-sev]="g.valor">
+            <h3 class="in-pend__sev"><i aria-hidden="true"></i> Prioridad {{ g.nombre }} <span>{{ g.items.length }}</span></h3>
+            <ul class="in-pend__lista">
+              @for (p of g.items; track p.clave) {
+                <li class="in-pend__item" [class.in-pend__item--ajeno]="!p.puedo_actuar">
+                  <span class="in-pend__ico" [matTooltip]="p.modulo"><mat-icon>{{ p.icono }}</mat-icon></span>
+                  <span class="in-pend__txt">
+                    <span class="in-pend__tit">{{ p.titulo }}</span>
+                    <span class="in-pend__det">{{ p.modulo }}@if (p.detalle) { · {{ p.detalle }} }</span>
+                    @if (!p.puedo_actuar) {
+                      <span class="in-pend__motivo"><mat-icon>lock</mat-icon> Debe resolverlo otra persona (segregación de funciones)</span>
+                    }
+                  </span>
+                  <span class="in-pend__cifra">
+                    @if (p.valor !== null) {
+                      <b class="fin-cifra" [matTooltip]="pesos(p.valor, { decimales: true })">{{ compacto(p.valor) }}</b>
+                      @if (p.cantidad !== null && p.cantidad > 1) { <small>{{ p.cantidad }}</small> }
+                    } @else if (p.cantidad !== null) {
+                      <b class="fin-cifra">{{ p.cantidad }}</b>
+                    }
+                  </span>
+                  <button type="button" class="fin-btn fin-btn--sm in-pend__ir" [class.fin-btn--primario]="p.puedo_actuar" (click)="irPendiente(p)"
+                          [attr.aria-label]="(p.puedo_actuar ? 'Ir a ' : 'Ver ') + p.titulo">
+                    {{ p.puedo_actuar ? 'Ir' : 'Ver' }} <mat-icon>arrow_forward</mat-icon>
+                  </button>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      }
+    </div>
+  </section>
+
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon>
+      <span class="in-aviso-txt">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  @if (cargando() && !datos()) {
+    <!-- Esqueleto de carga -->
+    <div class="in-kpis">
+      @for (i of [1, 2, 3, 4, 5]; track i) {
+        <div class="fin-card in-kpi-esq"><div class="fin-esqueleto" style="width: 55%"></div><div class="fin-esqueleto in-esq-grande"></div><div class="fin-esqueleto" style="width: 70%"></div></div>
+      }
+    </div>
+    <div class="fin-grid fin-grid--principal">
+      <div class="fin-card in-esq-bloque"><div class="fin-esqueleto" style="width: 30%"></div><div class="fin-esqueleto in-esq-grafica"></div></div>
+      <div class="fin-card in-esq-bloque"><div class="fin-esqueleto" style="width: 50%"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div><div class="fin-esqueleto"></div></div>
+    </div>
+  }
+
+  @if (datos(); as d) {
+    @if (sinMovimientos()) {
+      <!-- ── Empresa sin movimientos: estado vacío amable ───────────── -->
+      <section class="fin-card in-bienvenida">
+        <div class="in-bienvenida__icono"><mat-icon>auto_stories</mat-icon></div>
+        <div class="in-bienvenida__txt">
+          <h2>{{ ctx.empresa()?.nombre_corto }} aún no tiene comprobantes</h2>
+          <p>Cuando registre el primero verá aquí el efectivo, la cartera, las obligaciones y el resultado del año, con el detalle a un clic.
+            Antes de empezar puede revisar el plan de cuentas y los parámetros de la empresa.</p>
+          <div class="in-bienvenida__acciones">
+            <button type="button" class="fin-btn fin-btn--primario" (click)="ir('comprobantes/nuevo')"><mat-icon>post_add</mat-icon> Registrar el primer comprobante</button>
+            <button type="button" class="fin-btn" (click)="ir('plan-cuentas')"><mat-icon>account_tree</mat-icon> Revisar el plan de cuentas</button>
+            <button type="button" class="fin-btn fin-btn--fantasma" (click)="ir('parametros')"><mat-icon>tune</mat-icon> Parámetros</button>
+          </div>
+        </div>
+      </section>
+    } @else {
+      <!-- ── KPI ──────────────────────────────────────────────────────── -->
+      <section class="in-kpis" aria-label="Saldos clave" [class.in-atenuado]="cargando()">
+        @for (k of kpis(); track k.id) {
+          <div class="fin-card fin-kpi in-kpi" role="button" tabindex="0" (click)="abrirKpi(k)" (keydown)="tecla($event, k)"
+               [attr.aria-label]="k.nombre + ': ' + pesos(k.valor) + '. Ver movimientos'">
+            <div class="fin-kpi__nombre"><span>{{ k.nombre }}</span><mat-icon class="in-kpi__icono">{{ k.icono }}</mat-icon></div>
+            <div class="fin-kpi__valor" [class.fin-neg]="k.valor < 0" [matTooltip]="pesos(k.valor, { decimales: true })">{{ compacto(k.valor) }}</div>
+            <div class="fin-kpi__pie">
+              @if (k.variacion === null || k.variacion === 0) {
+                <span class="in-var in-var--neutra"><mat-icon>trending_flat</mat-icon>{{ variacionTexto(k.variacion) }}</span>
+              } @else {
+                <span class="in-var" [class.in-var--buena]="k.favorable === true" [class.in-var--mala]="k.favorable === false"
+                      [class.in-var--neutra]="k.favorable === null">
+                  <mat-icon>{{ k.variacion > 0 ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>{{ variacionTexto(k.variacion) }}
+                </span>
+              }
+              <span class="in-var__vs" [matTooltip]="'Saldo a ' + mesAnterior() + ': ' + pesos(k.anterior)">vs {{ mesAnterior() }}</span>
+            </div>
+            <div class="in-kpi__cuentas">
+              @for (c of k.cuentas; track c) {
+                <button type="button" class="in-cta fin-mono" (click)="$event.stopPropagation(); abrirKpi(k, c)"
+                        [matTooltip]="'Movimientos de la cuenta ' + c" [attr.aria-label]="'Movimientos de la cuenta ' + c">{{ c }}</button>
+              }
+            </div>
+          </div>
+        }
+      </section>
+
+      <!-- ── Tendencia + resultado acumulado ──────────────────────────── -->
+      <div class="fin-grid fin-grid--principal">
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>bar_chart</mat-icon> Ingresos vs egresos {{ d.anio }}</h2>
+            <span class="fin-mute in-nota">Clic en una barra: movimientos del mes</span>
+          </div>
+          <div class="fin-card__cuerpo">
+            @if (grafica(); as g) {
+              <div echarts [options]="g" class="in-grafica" (chartClick)="clicGrafica($event)" role="img"
+                   aria-label="Gráfica mensual de ingresos y egresos del año"></div>
+            }
+          </div>
+        </section>
+
+        <section class="fin-card">
+          <div class="fin-card__cab">
+            <h2><mat-icon>query_stats</mat-icon> Resultado acumulado</h2>
+            <span class="fin-chip">Ene – {{ ctx.etiquetaPeriodo() }}</span>
+          </div>
+          <div class="fin-card__cuerpo in-er">
+            <button type="button" class="in-er__fila" (click)="abrirResultado('4', 'Ingresos')">
+              <span class="in-er__nom">Ingresos</span>
+              <span class="fin-cifra in-er__val">{{ pesos(resultado().ingresos) }}</span>
+              <span class="in-er__barra"><i class="in-er__i in-er__i--ing" [style.width.%]="ancho(resultado().ingresos, resultado().max)"></i></span>
+            </button>
+            <button type="button" class="in-er__fila" (click)="abrirResultado('6', 'Costos')">
+              <span class="in-er__nom">Costos</span>
+              <span class="fin-cifra in-er__val">{{ pesos(resultado().costos) }}</span>
+              <span class="in-er__barra"><i class="in-er__i in-er__i--cos" [style.width.%]="ancho(resultado().costos, resultado().max)"></i></span>
+            </button>
+            <button type="button" class="in-er__fila" (click)="abrirResultado('5', 'Gastos')">
+              <span class="in-er__nom">Gastos</span>
+              <span class="fin-cifra in-er__val">{{ pesos(resultado().gastos) }}</span>
+              <span class="in-er__barra"><i class="in-er__i in-er__i--gas" [style.width.%]="ancho(resultado().gastos, resultado().max)"></i></span>
+            </button>
+            <button type="button" class="in-er__utilidad" (click)="ir('estados-financieros', { vista: 'resultados' })"
+                    matTooltip="Ver el estado de resultados">
+              <span>{{ resultado().utilidad >= 0 ? 'Utilidad' : 'Pérdida' }} del ejercicio</span>
+              <strong class="fin-cifra" [class.fin-pos]="resultado().utilidad > 0" [class.fin-neg]="resultado().utilidad < 0">{{ pesos(resultado().utilidad) }}</strong>
+              @if (resultado().margen !== null) {
+                <small class="fin-mute">Margen neto {{ variacionTexto(resultado().margen) }}{{ (resultado().margen ?? 0) < 0 ? ' negativo' : '' }}</small>
+              }
+            </button>
+          </div>
+        </section>
+      </div>
+    }
+
+    <!-- ── Período, actividad y avisos ──────────────────────────────────── -->
+    <div class="fin-grid fin-grid--3">
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>traffic</mat-icon> Período {{ ctx.etiquetaPeriodo() }}</h2>
+          <a class="fin-enlace in-enlace" routerLink="/dashboard/contabilidad/periodos">Períodos <mat-icon>chevron_right</mat-icon></a>
+        </div>
+        <ul class="in-semaforo">
+          @for (s of subledgers(); track s.clave) {
+            <li>
+              <span class="in-luz" [class]="'in-luz in-luz--' + (s.estado ?? 'NINGUNO').toLowerCase()" aria-hidden="true"></span>
+              <span class="in-semaforo__nom">{{ s.nombre }}</span>
+              <span class="in-semaforo__est" [class.fin-mute]="!s.estado">
+                @if (s.estado === 'CERRADO') { <mat-icon>lock</mat-icon> }
+                {{ estadoTexto(s.estado) }}
+              </span>
+            </li>
+          }
+        </ul>
+        <div class="fin-card__pie in-pie-izq">
+          <span class="fin-mute">{{ abiertos() }} de {{ subledgers().length }} submódulos abiertos</span>
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>bolt</mat-icon> Actividad</h2><span class="fin-mute in-nota">{{ actividad().total }} comprobantes en total</span></div>
+        <div class="fin-card__cuerpo">
+          <div class="in-act">
+            <button type="button" class="in-act__item" (click)="ir('comprobantes', { estado: 'BORRADOR' })">
+              <strong [class.in-act--warn]="actividad().borradores > 0">{{ actividad().borradores }}</strong><span>Borradores</span>
+            </button>
+            <button type="button" class="in-act__item" (click)="ir('comprobantes')">
+              <strong>{{ actividad().delMes }}</strong><span>Contabilizados en el mes</span>
+            </button>
+            <button type="button" class="in-act__item" (click)="ir('comprobantes', { estado: 'REVERSADO' })">
+              <strong>{{ actividad().reversados }}</strong><span>Reversados</span>
+            </button>
+          </div>
+          <h3 class="in-sub">Por origen · {{ ctx.etiquetaPeriodo() }}</h3>
+          @for (o of porOrigen(); track o.origen) {
+            <div class="in-origen" [matTooltip]="o.n + ' comprobantes · ' + pesos(o.valor)">
+              <span class="in-origen__nom">{{ o.etiqueta }}</span>
+              <span class="in-origen__barra"><i [style.width.%]="o.pct"></i></span>
+              <span class="in-origen__n fin-cifra">{{ o.n }}</span>
+            </div>
+          } @empty {
+            <p class="fin-mute in-vacio-corto">Sin comprobantes contabilizados en el período.</p>
+          }
+        </div>
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>notifications</mat-icon> Avisos</h2></div>
+        <div class="fin-card__cuerpo in-avisos">
+          @for (a of avisos(); track a.texto) {
+            <div class="fin-aviso" [class]="'fin-aviso fin-aviso--' + a.tono">
+              <mat-icon>{{ a.icono }}</mat-icon>
+              <div class="in-aviso-txt">
+                <span>{{ a.texto }}</span>
+                @if (a.accion; as ac) {
+                  <button type="button" class="fin-enlace in-aviso-accion" (click)="ir(ac.ruta, ac.query)">{{ ac.etiqueta }} →</button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- ── Recientes + accesos rápidos ──────────────────────────────────── -->
+    <div class="fin-grid fin-grid--principal">
+      <section class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>history</mat-icon> Comprobantes recientes</h2>
+          <a class="fin-enlace in-enlace" routerLink="/dashboard/contabilidad/comprobantes">Ver todos <mat-icon>chevron_right</mat-icon></a>
+        </div>
+        @if (d.recientes.length) {
+          <ul class="in-recientes">
+            @for (r of d.recientes; track r.id) {
+              <li>
+                <button type="button" class="in-rec" (click)="abrirComprobante(r.id, r.numero)">
+                  <span class="in-rec__num fin-mono">{{ r.numero ?? 'Borrador' }}</span>
+                  <span class="in-rec__desc">
+                    <span class="in-rec__txt">{{ r.descripcion }}</span>
+                    <small class="fin-mute">{{ fecha(r.fecha) }} · {{ r.tipo }} · {{ r.origen }}</small>
+                  </span>
+                  <span [class]="estadoChip(r.estado)">{{ estadoEtiqueta(r.estado) }}</span>
+                  <span class="in-rec__val fin-cifra">{{ pesos(r.total_debito) }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <div class="fin-vacio">
+            <mat-icon>receipt_long</mat-icon>
+            <h3>Sin comprobantes todavía</h3>
+            <p>Los que registre aparecerán aquí para abrirlos con un clic.</p>
+            <button type="button" class="fin-btn fin-btn--primario" (click)="ir('comprobantes/nuevo')"><mat-icon>post_add</mat-icon> Registrar el primer comprobante</button>
+          </div>
+        }
+      </section>
+
+      <section class="fin-card">
+        <div class="fin-card__cab"><h2><mat-icon>rocket_launch</mat-icon> Accesos rápidos</h2></div>
+        <div class="fin-card__cuerpo in-accesos">
+          @for (a of accesos; track a.ruta) {
+            <a class="in-acceso" [routerLink]="['/dashboard/contabilidad', a.ruta]">
+              <span class="in-acceso__icono"><mat-icon>{{ a.icono }}</mat-icon></span>
+              <span class="in-acceso__txt">{{ a.titulo }}</span>
+              @if (a.atajo) { <kbd>{{ a.atajo }}</kbd> }
+            </a>
+          }
+        </div>
+      </section>
+    </div>
+  }
+</div>

@@ -1,0 +1,110 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon style="font-size:14px;width:14px;height:14px">currency_exchange</mat-icon> Contabilidad · {{ ctx.empresa()?.nombre_corto }}</div>
+      <h1>Diferencia en cambio</h1>
+      <p>Cada TRM se carga con su fuente, la URL del certificado y la huella sha256 del soporte. Al cierre del mes se reexpresan las partidas monetarias en dólares; las no monetarias
+        quedan al costo histórico. Sin el parámetro de reexpresión de la empresa, la función queda apagada.</p>
+    </div>
+  </header>
+
+  <section class="fin-card es-seccion" aria-label="TRM">
+    <h2><mat-icon>price_change</mat-icon> TRM con soporte</h2>
+    <div class="es-formulario">
+      <label>Moneda <input class="fin-input" [value]="moneda" disabled></label>
+      <label>Fecha <input class="fin-input" type="date" [value]="form().fecha" (change)="cambiarForm({ fecha: $any($event.target).value })"></label>
+      <label>TRM <input class="fin-input fin-input--num" [value]="form().tasa" (input)="cambiarForm({ tasa: $any($event.target).value })" placeholder="4.100,25"></label>
+      <label>Fuente <input class="fin-input" [value]="form().fuente" (input)="cambiarForm({ fuente: $any($event.target).value })" placeholder="Superfinanciera"></label>
+      <label style="grid-column:span 2">URL del certificado <input class="fin-input" type="url" [value]="form().url" (input)="cambiarForm({ url: $any($event.target).value })" placeholder="https://…"></label>
+      <label style="grid-column:span 2">Huella sha256 del soporte <input class="fin-input es-mono" maxlength="64" [value]="form().soporte_sha256" (input)="cambiarForm({ soporte_sha256: $any($event.target).value })"></label>
+      <label style="grid-column:1 / -1">Motivo (solo si corrige una fecha ya cargada) <input class="fin-input" [value]="form().motivo" (input)="cambiarForm({ motivo: $any($event.target).value })"></label>
+    </div>
+    @if (errorForm()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px"><mat-icon>error</mat-icon><span>{{ errorForm() }}</span></div> }
+    <div class="es-acciones">
+      <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="registrar()" [disabled]="soloLectura() || !!ocupado()"><mat-icon>save</mat-icon> Registrar TRM</button>
+      </span>
+    </div>
+    <div class="es-formulario">
+      <label>Desde <input class="fin-input" type="date" [value]="desde()" (change)="desde.set($any($event.target).value); cargarTasas()"></label>
+      <label>Hasta <input class="fin-input" type="date" [value]="hasta()" (change)="hasta.set($any($event.target).value); cargarTasas()"></label>
+    </div>
+    @if (errorTasas()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px 10px"><mat-icon>error</mat-icon><span>{{ errorTasas() }}</span></div> }
+    <app-tabla-estandar id="fincore-trm" titulo="TRM cargadas" modulo="Contabilidad" entidad="trm"
+      [datos]="tasas()" [columnas]="columnas" [filaId]="idTasa" [cargando]="cargandoTasas()" [seleccionable]="false" [detalle]="false" vacio="No hay TRM cargadas en este rango.">
+      <ng-template tablaCelda="url" let-t>@if (t['url']) { <a class="fin-enlace" [href]="t['url']" target="_blank" rel="noopener noreferrer">Abrir</a> }</ng-template>
+    </app-tabla-estandar>
+  </section>
+
+  <section class="fin-card es-seccion" aria-label="Reexpresión del período">
+    <h2><mat-icon>currency_exchange</mat-icon> Reexpresión del período</h2>
+    <div class="es-formulario">
+      <label>Año <select class="fin-select" (change)="cambiarPeriodo(+$any($event.target).value, periodo())">@for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }</select></label>
+      <label>Mes <select class="fin-select" (change)="cambiarPeriodo(anio(), +$any($event.target).value)">@for (m of meses; track $index) { <option [value]="$index + 1" [selected]="$index + 1 === periodo()">{{ m }}</option> }</select></label>
+    </div>
+    <div class="es-acciones">
+      <button type="button" class="fin-btn" (click)="calcularPrevia()" [disabled]="!!ocupado()"><mat-icon>preview</mat-icon> Calcular previa</button>
+      @if (previa(); as p) {
+        <span [matTooltip]="soloLectura() ? motivoSoloLectura : hallazgos().length ? 'Resuelva los hallazgos antes de generar' : ''">
+          <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="soloLectura() || !!hallazgos().length || !!ocupado()"><mat-icon>post_add</mat-icon> Generar comprobante</button>
+        </span>
+      }
+    </div>
+    @if (errorPrevia()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px 10px"><mat-icon>error</mat-icon><span>{{ errorPrevia() }}</span></div> }
+    @if (resultado(); as r) {
+      <div class="fin-aviso fin-aviso--ok" style="margin:0 14px 10px"><mat-icon>task_alt</mat-icon>
+        <span>{{ r['ya_existia'] ? 'Ya existía la corrida de este período' : 'Comprobante generado' }}: {{ r['numero'] }} (versión {{ r['version'] }}).
+          <button type="button" class="fin-enlace" (click)="verComprobante(r['entry_id'])">Ver el comprobante</button></span></div>
+    }
+    @if (previa(); as p) {
+      <div class="es-kpis" style="padding:0 14px">
+        <div class="fin-card es-kpi"><span>Corte</span><strong>{{ fecha(p['corte']) }}</strong></div>
+        <div class="fin-card es-kpi"><span>TRM</span><strong>{{ cifra(p['trm']) }}</strong><small class="es-mono">{{ p['trm_soporte_sha256'] }}</small></div>
+        <div class="fin-card es-kpi"><span>Ingreso</span><strong>{{ pesos(p['total_ingreso']) }}</strong></div>
+        <div class="fin-card es-kpi"><span>Gasto</span><strong>{{ pesos(p['total_gasto']) }}</strong></div>
+      </div>
+      @if (hallazgos().length) {
+        <ul class="es-hallazgos">@for (h of hallazgos(); track $index) { <li><mat-icon>block</mat-icon><span><b class="es-mono">{{ h['codigo'] }}</b> · {{ h['mensaje'] }}</span></li> }</ul>
+      }
+      <h3 class="es-subtitulo">Partidas monetarias</h3>
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Cuenta</th><th>Tercero</th><th>Documento</th><th class="fin-cifra">Saldo USD</th><th class="fin-cifra">Saldo COP</th><th class="fin-cifra">Reexpresado</th><th class="fin-cifra">Ajuste</th></tr></thead>
+        <tbody>@for (a of ajustes(); track $index) {
+          <tr><td class="es-mono">{{ a['cuenta'] }}</td><td class="es-mono">{{ a['tercero_id'] }}</td><td>{{ a['documento_ref'] }}</td><td class="fin-cifra">{{ cifra(a['saldo_me']) }}</td><td class="fin-cifra">{{ cifra(a['saldo_cop']) }}</td><td class="fin-cifra">{{ cifra(a['reexpresado']) }}</td><td class="fin-cifra">{{ cifra(a['ajuste']) }}</td></tr>
+        } @empty { <tr><td colspan="7"><div class="fin-vacio">Sin ajustes en este corte.</div></td></tr> }</tbody>
+      </table></div>
+      @if (noMonetarias().length) {
+        <h3 class="es-subtitulo">No monetarias (quedan al costo histórico)</h3>
+        <div class="fin-tabla-envoltura"><table class="fin-tabla">
+          <thead><tr><th>Cuenta</th><th class="fin-cifra">Saldo USD</th><th class="fin-cifra">Saldo COP</th></tr></thead>
+          <tbody>@for (n of noMonetarias(); track $index) { <tr><td class="es-mono">{{ n['cuenta'] }}</td><td class="fin-cifra">{{ cifra(n['saldo_me']) }}</td><td class="fin-cifra">{{ cifra(n['saldo_cop']) }}</td></tr> }</tbody>
+        </table></div>
+      }
+    }
+  </section>
+
+  <section class="fin-card es-seccion" aria-label="Auxiliar fiscal">
+    <h2><mat-icon>menu_book</mat-icon> Auxiliar fiscal de la diferencia en cambio</h2>
+    <div class="es-formulario">
+      <label>Corte <input class="fin-input" type="date" [value]="corteAux()" (change)="corteAux.set($any($event.target).value)"></label>
+    </div>
+    <div class="es-acciones"><button type="button" class="fin-btn" (click)="cargarAuxiliar()" [disabled]="!!ocupado()"><mat-icon>visibility</mat-icon> Ver auxiliar</button></div>
+    @if (errorAux()) { <div class="fin-aviso fin-aviso--error" role="alert" style="margin:0 14px 10px"><mat-icon>error</mat-icon><span>{{ errorAux() }}</span></div> }
+    @if (auxiliar(); as x) {
+      <div class="es-kpis" style="padding:0 14px">
+        <div class="fin-card es-kpi"><span>Diferencia temporaria</span><strong>{{ pesos(x['total_diferencia_temporaria']) }}</strong></div>
+        <div class="fin-card es-kpi"><span>Realizado fiscal</span><strong>{{ pesos(x['total_realizado_fiscal']) }}</strong></div>
+      </div>
+      @if (hallazgosAux().length) {
+        <ul class="es-hallazgos">@for (h of hallazgosAux(); track $index) { <li><mat-icon>warning</mat-icon><span><b class="es-mono">{{ h['codigo'] }}</b> · {{ h['mensaje'] }}</span></li> }</ul>
+      }
+      <div class="fin-tabla-envoltura"><table class="fin-tabla">
+        <thead><tr><th>Cuenta</th><th>Tercero</th><th>Documento</th><th class="fin-cifra">Saldo USD</th><th class="fin-cifra">Saldo contable</th><th class="fin-cifra">Costo fiscal</th><th class="fin-cifra">Dif. temporaria</th><th class="fin-cifra">Realizado fiscal</th><th>Abonos</th></tr></thead>
+        <tbody>@for (f of partidas(); track $index) {
+          <tr><td class="es-mono">{{ f['cuenta'] }}</td><td class="es-mono">{{ f['tercero_id'] }}</td><td>{{ f['documento_ref'] }}</td><td class="fin-cifra">{{ cifra(f['saldo_me']) }}</td><td class="fin-cifra">{{ cifra(f['saldo_contable']) }}</td><td class="fin-cifra">{{ cifra(f['costo_fiscal']) }}</td><td class="fin-cifra">{{ cifra(f['diferencia_temporaria']) }}</td><td class="fin-cifra">{{ cifra(f['realizado_fiscal']) }}</td>
+            <td>@for (a of f['abonos']; track $index) { <div class="fin-mute">{{ fecha(a['fecha']) }} · {{ a['comprobante'] }} · USD {{ cifra(a['abono_me']) }} a {{ cifra(a['tasa_abono']) }} · efecto {{ cifra(a['efecto_fiscal']) }}</div> }</td></tr>
+        } @empty { <tr><td colspan="9"><div class="fin-vacio">Sin partidas en moneda extranjera a este corte.</div></td></tr> }</tbody>
+      </table></div>
+    }
+  </section>
+</div>

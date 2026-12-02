@@ -85,6 +85,14 @@
     </section>
   }
 
+  <!-- Reunion 2026-11-24 (S-8): duracion imposible (Modo prueba). El registro no cambia solo. -->
+  @if (motivoFechas(); as motivo) {
+    <div class="det-aviso det-aviso-error" role="alert" data-prueba="aviso-fechas">
+      <mat-icon>event_busy</mat-icon>
+      <span><b>Fechas por revisar</b> (modo prueba) · {{ motivo }}</span>
+    </div>
+  }
+
   <!-- ════════ Ficha ════════ -->
   @for (grupo of grupos(); track trackGrupo($index, grupo)) {
     <section class="det-bloque">
@@ -101,6 +109,113 @@
           </div>
         }
       </dl>
+
+      <!-- Casos de Salud (20-nov-2026): la vinculacion guardada frente a lo que contratacion tiene HOY -->
+      @if (grupo.titulo === 'Vinculacion') {
+        @if (vinculacionActualizada()) {
+          <div class="det-aviso det-aviso-ok" role="status" data-prueba="vinculacion-actualizada">
+            <mat-icon>check_circle</mat-icon>
+            <span>Vinculación actualizada con la de contratación.</span>
+          </div>
+        }
+        @if (hayAvisoVinculacion()) {
+          <div class="det-aviso det-aviso-vinculacion" role="alert" data-prueba="aviso-vinculacion">
+            <mat-icon>assignment_late</mat-icon>
+            <div class="det-aviso-cuerpo">
+              @if (contratoCambio() && !vinculacionActualizada()) {
+                <strong>
+                  {{
+                    vigenteDeNomina()
+                      ? (contratoMasReciente()
+                          ? 'Nómina tiene un ingreso más reciente que el guardado en esta incapacidad.'
+                          : 'Nómina tiene un ingreso distinto al guardado en esta incapacidad.')
+                      : contratoMasReciente()
+                        ? 'Contratación tiene un contrato más reciente que el guardado en esta incapacidad.'
+                        : 'Contratación tiene un contrato distinto al guardado en esta incapacidad.'
+                  }}
+                </strong>
+                <ul class="det-cambios">
+                  @for (d of diferenciasConContratacion(); track trackDiferencia($index, d)) {
+                    <li>
+                      <span class="det-cambio-campo">{{ d.etiqueta }}:</span>
+                      <span class="det-cambio-antes">{{ valorVinculacion(d, d.guardado) }}</span>
+                      <mat-icon class="det-cambio-flecha" aria-label="cambia a">arrow_forward</mat-icon>
+                      <span class="det-cambio-despues">{{ valorVinculacion(d, d.contratacion) }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+              @if (avisoContratacion(); as aviso) {
+                <p class="det-aviso-texto">{{ aviso.texto }}</p>
+              }
+              @if (!puedeActualizarVinculacion() && contratoCambio() && !vinculacionActualizada()) {
+                <p class="det-aviso-nota">
+                  {{
+                    nominaSinNumeroContrato() && !datos.soloLectura
+                      ? 'Nómina no trae el número de contrato: edita la incapacidad y completa los datos del contrato nuevo.'
+                      : datos.soloLectura
+                      ? 'Tu usuario es de solo consulta: avisa a quien registra la incapacidad.'
+                      : 'La incapacidad ya no está en RECIBIDA: la vinculación no se cambia desde aquí.'
+                  }}
+                </p>
+              }
+
+              @if (puedeActualizarVinculacion()) {
+                @if (!confirmandoVinculacion()) {
+                  <div class="det-aviso-acciones">
+                    <button
+                      type="button"
+                      mat-flat-button
+                      class="det-btn det-btn-vinculacion"
+                      (click)="pedirActualizarVinculacion()"
+                    >
+                      <mat-icon>sync</mat-icon>
+                      <span>Actualizar vinculación</span>
+                    </button>
+                  </div>
+                } @else {
+                  <p class="det-aviso-nota">
+                    Se reemplazan SOLO los datos de la lista con los de contratación. La oficina, la
+                    ARL y el resto de la incapacidad no cambian; el sistema vuelve a calcular días y
+                    responsable de pago como en cualquier edición.
+                  </p>
+                  <div class="det-aviso-acciones">
+                    <button
+                      type="button"
+                      mat-stroked-button
+                      class="det-btn"
+                      [disabled]="actualizandoVinculacion()"
+                      (click)="cancelarActualizarVinculacion()"
+                    >
+                      <span>Cancelar</span>
+                    </button>
+                    <button
+                      type="button"
+                      mat-flat-button
+                      class="det-btn det-btn-vinculacion"
+                      [disabled]="actualizandoVinculacion()"
+                      (click)="confirmarActualizarVinculacion()"
+                    >
+                      @if (actualizandoVinculacion()) {
+                        <mat-spinner diameter="16" />
+                      } @else {
+                        <mat-icon>check</mat-icon>
+                      }
+                      <span>Confirmar cambio</span>
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+        @if (errorVinculacion()) {
+          <div class="det-aviso det-aviso-error" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ errorVinculacion() }}</span>
+          </div>
+        }
+      }
     </section>
   }
 
@@ -271,11 +386,30 @@
         @if (rad.archivos.length === 0) {
           <div class="det-vacio">
             <mat-icon>picture_as_pdf</mat-icon>
-            <span>
-              Aun no se ha generado el paquete de radicacion. Al pasar a "Pendiente de
-              radicacion" se generan los PDF con el nombre exacto que exige
-              {{ rad.epsDestino || 'la entidad' }}.
-            </span>
+            @if (yaRadicada()) {
+              <!-- Ya tiene radicado y no hay paquete: ms-hr no frena el radicado si el paquete falla
+                   (lo normal en una RECIBIDA con soportes incompletos). Decir "al registrar el
+                   radicado se generan" justo despues de registrarlo confundia. -->
+              <span>
+                Esta incapacidad quedó radicada sin el paquete de PDF de radicación (por ejemplo,
+                porque al radicarla aún faltaban soportes).
+              </span>
+            } @else if (!puedePasarAPendiente() && puedeRadicar()) {
+              <!-- RECIBIDA no pasa a pendiente: el paquete sale al registrar el radicado, si ya
+                   estan todos los soportes (sin ellos ms-hr radica igual, sin paquete). -->
+              <span>
+                Aún no se ha generado el paquete de radicación. Al registrar el radicado se generan
+                los PDF con el nombre exacto que exige {{ rad.epsDestino || 'la entidad' }}, si ya
+                están todos los soportes; si falta alguno, el radicado se registra igual, sin el
+                paquete.
+              </span>
+            } @else {
+              <span>
+                Aún no se ha generado el paquete de radicación. Al pasar a "Pendiente de
+                radicación" se generan los PDF con el nombre exacto que exige
+                {{ rad.epsDestino || 'la entidad' }}.
+              </span>
+            }
           </div>
         } @else {
           <ul class="det-soportes">
@@ -393,7 +527,8 @@
           </div>
         }
 
-        <!-- Acciones de radicacion -->
+        <!-- Acciones de radicacion (los niveles 1 y 4 no radican, reunion 2026-10-20) -->
+        @if (!datos.sinRadicacion) {
         <div class="rad-acciones">
           @if (puedePasarAPendiente()) {
             <button
@@ -435,6 +570,7 @@
             <mat-spinner diameter="22"></mat-spinner>
           }
         </div>
+        }
       }
     </section>
   }
@@ -513,6 +649,12 @@
                 <span class="det-salud-meta">{{ metaPago(pago) }}</span>
                 @if (pago.anulado) {
                   <span class="det-salud-chip det-salud-chip-anulado">Anulado</span>
+                }
+                @if (causalPago(pago); as causal) {
+                  <span class="det-salud-causal">
+                    <span class="det-salud-causal-etiqueta">Causal EPS (días no reconocidos):</span>
+                    {{ causal }}
+                  </span>
                 }
               </li>
             }
@@ -619,16 +761,19 @@
 
   <span class="det-espaciador"></span>
 
-  <button
-    type="button"
-    mat-stroked-button
-    class="det-btn det-btn-eliminar"
-    (click)="eliminar()"
-    matTooltip="Borrado logico: se conserva el historico"
-  >
-    <mat-icon>delete_outline</mat-icon>
-    <span>Eliminar</span>
-  </button>
+  @if (!datos.soloLectura) {
+  @if (!datos.sinEliminar) {
+    <button
+      type="button"
+      mat-stroked-button
+      class="det-btn det-btn-eliminar"
+      (click)="eliminar()"
+      matTooltip="Borrado logico: se conserva el historico"
+    >
+      <mat-icon>delete_outline</mat-icon>
+      <span>Eliminar</span>
+    </button>
+  }
 
   @if (puedeValidar()) {
     <button type="button" mat-stroked-button class="det-btn det-btn-validar" (click)="validar()">
@@ -641,4 +786,5 @@
     <mat-icon>edit</mat-icon>
     <span>Editar</span>
   </button>
+  }
 </mat-dialog-actions>

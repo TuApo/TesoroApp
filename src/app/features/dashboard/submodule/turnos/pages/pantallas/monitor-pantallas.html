@@ -1,0 +1,141 @@
+<section class="monitor">
+  <!-- Televisores -->
+  @if (monitorNoDisponible()) {
+    <div class="tn-tarjeta tn-vacio" data-prueba="monitor-no-disponible"><mat-icon>hourglass_empty</mat-icon><strong>Aún no disponible</strong><span>El estado de los televisores todavía no está activo en el servidor. La lista de pantallas sigue funcionando igual.</span></div>
+  } @else {
+    @if (errorMonitor()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorMonitor() }}</div> }
+
+    @if (!cargando() && sinEstado()) {
+      <div class="tn-tarjeta tn-vacio" data-prueba="monitor-vacio">
+        <mat-icon>connected_tv</mat-icon>
+        <strong>Ningún televisor se ha reportado todavía</strong>
+        <span>Abra <code>{{ urlTv() }}</code> en el navegador del televisor y escriba abajo el código de 6 caracteres que muestre.</span>
+        <span>¿Va a comprar equipo? Recomendamos Google TV o una TV Box Android: funcionan sin internet y arrancan solos.</span>
+      </div>
+    }
+
+    <div class="tn-rejilla">
+      @for (e of estados(); track e.pantalla_id) {
+        <article class="tn-tarjeta tv" [attr.data-pantalla]="e.pantalla_id">
+          <div class="tv__cab">
+            <h3><mat-icon>tv</mat-icon> {{ e.nombre }}</h3>
+            <span class="tn-chip" [ngClass]="info(e).clase"><mat-icon>{{ info(e).icono }}</mat-icon> {{ info(e).etiqueta }}</span>
+          </div>
+          <p class="tv__detalle">{{ info(e).detalle }}</p>
+          <dl class="tv__datos">
+            <div><dt>Tipo</dt><dd>{{ e.tipo ? (NOMBRE_REPRODUCTOR[e.tipo] || e.tipo) : 'Sin dato' }}</dd></div>
+            <div><dt>Vista</dt><dd>{{ e.vista_nombre || 'Sin dato' }}</dd></div>
+            <div><dt>Pieza actual</dt><dd>{{ e.pieza_nombre || 'Ninguna' }}</dd></div>
+            <div><dt>Último latido</dt><dd>{{ hace(e.ultimo_latido) }}</dd></div>
+            <div><dt>Conectada a</dt><dd>{{ e.modo === 'NODO' ? 'NODO (servidor de la oficina)' : e.modo === 'NUBE' ? 'NUBE' : 'Sin dato' }}</dd></div>
+          </dl>
+          @if (e.media_faltante) { <div class="tv__alerta"><mat-icon>broken_image</mat-icon> Le faltan {{ e.media_faltante }} archivos de publicidad.</div> }
+          @if (e.ultimo_error) {
+            @if (degradado(e)) { <div class="tv__alerta" data-prueba="aviso-tv-viejo"><mat-icon>info</mat-icon> {{ e.ultimo_error }}</div> }
+            @else { <div class="tv__alerta tv__alerta--error"><mat-icon>error</mat-icon> {{ e.ultimo_error }}</div> }
+          }
+
+          @if (ctx.esAdmin()) {
+            <div class="tv__comandos">
+              @for (c of COMANDOS; track c.valor) {
+                <button type="button" class="tn-boton" [attr.data-comando]="c.valor" [disabled]="enviando() === e.pantalla_id + ':' + c.valor" (click)="enviar(e, c.valor)"><mat-icon>{{ c.icono }}</mat-icon> {{ c.nombre }}</button>
+              }
+            </div>
+          }
+          @if (confirmaciones()[e.pantalla_id]; as c) {
+            <div class="tn-aviso" [class.tn-aviso--ok]="!c.error" [class.tn-aviso--error]="c.error" role="status"><mat-icon>{{ c.error ? 'error' : 'send' }}</mat-icon> {{ c.texto }}</div>
+          }
+        </article>
+      }
+    </div>
+  }
+
+  <!-- Emparejar por código -->
+  @if (ctx.esAdmin()) {
+    <form class="tn-tarjeta" (ngSubmit)="emparejar()">
+      <h3><mat-icon>pin</mat-icon> Emparejar por código</h3>
+      <p class="monitor__ayuda">Abra <code>{{ urlTv() }}</code> en el televisor: mostrará un código de 6 caracteres. Escríbalo aquí y diga a qué espacio pertenece.</p>
+      <div class="tn-form">
+        <label class="tn-campo"><span>Código del televisor</span>
+          <input #campoCodigo name="codigo" class="tn-codigo" maxlength="6" autocomplete="off" placeholder="K7P2QX" data-prueba="codigo" [value]="codigo()" (input)="alEscribirCodigo($event)">
+        </label>
+        <label class="tn-campo"><span>Destino</span>
+          <select name="destino" data-prueba="destino" [ngModel]="destino()" (ngModelChange)="destino.set($event)">
+            <option value="pantalla">Pantalla existente</option>
+            <option value="area">Oficina + área del croquis (crea la pantalla)</option>
+          </select>
+        </label>
+        @if (destino() === 'pantalla') {
+          <label class="tn-campo"><span>Pantalla</span>
+            <select name="pantalla" data-prueba="pantalla" [ngModel]="pantallaId()" (ngModelChange)="pantallaId.set($event)">
+              <option value="">Elija una pantalla</option>
+              @for (p of pantallas(); track p.id) { <option [value]="p.id">{{ p.nombre }}</option> }
+            </select>
+          </label>
+        } @else {
+          <label class="tn-campo"><span>Oficina</span>
+            <select name="oficinaNueva" [ngModel]="oficinaNueva()" (ngModelChange)="elegirOficinaNueva($event)">
+              @for (o of ctx.oficinas(); track o.id) { <option [value]="o.id">{{ o.nombre }}</option> }
+            </select>
+          </label>
+          <label class="tn-campo"><span>Área del croquis</span>
+            <select name="area" [ngModel]="areaId()" (ngModelChange)="areaId.set($event)">
+              <option value="">Elija un área</option>
+              @for (a of areas(); track a.id) { <option [value]="a.id">{{ a.nombre }}</option> }
+            </select>
+            @if (!areas().length) { <span class="ayuda">Esta oficina no tiene áreas publicadas en el croquis.</span> }
+          </label>
+        }
+      </div>
+      <div class="tn-acciones monitor__pie">
+        <button type="submit" class="tn-boton tn-boton--primario" data-prueba="emparejar" [disabled]="!puedeEmparejar()"><mat-icon>link</mat-icon> Emparejar</button>
+      </div>
+      @if (resultadoEmparejar(); as r) {
+        <div class="tn-aviso monitor__pie" data-prueba="resultado-emparejar" [class.tn-aviso--ok]="!r.error" [class.tn-aviso--error]="r.error" role="status"><mat-icon>{{ r.error ? 'error' : 'check_circle' }}</mat-icon> {{ r.texto }}</div>
+      }
+
+      <!-- Equipos detectados: el formulario de arriba es quien asigna, con el código del televisor -->
+      <div class="monitor__equipos" data-prueba="equipos">
+        <div class="monitor__equipos-cab">
+          <h3><mat-icon>router</mat-icon> Equipos detectados en la red</h3>
+          @if (nodoLocal()) {
+            <button type="button" class="tn-boton" data-prueba="escanear" [disabled]="escaneando()" (click)="escanear()"><mat-icon>radar</mat-icon> {{ escaneando() ? 'Escaneando…' : 'Escanear' }}</button>
+          }
+        </div>
+        <p class="monitor__ayuda">Detectado no significa funcionando: el estado real sale solo del latido de arriba.</p>
+        @if (equiposNoDisponible()) {
+          <div class="tn-aviso" data-prueba="equipos-no-disponible"><mat-icon>hourglass_empty</mat-icon> Aún no disponible.</div>
+        } @else {
+          @if (errorEquipos()) { <div class="tn-aviso tn-aviso--error"><mat-icon>error</mat-icon> {{ errorEquipos() }}</div> }
+          @if (!equipos().length && !errorEquipos()) {
+            <p class="monitor__ayuda">No hay equipos detectados. La oficina necesita un servidor activo para buscarlos.</p>
+          }
+          <div class="monitor__lista">
+            @for (q of equipos(); track q.id || q.ip) {
+              <div class="equipo">
+                <div class="equipo__datos">
+                  <strong>{{ q.nombre || 'Sin nombre' }}</strong>
+                  <span>{{ q.ip }} · {{ q.modelo || 'modelo sin dato' }} · {{ infoDe(q).nombre }}</span>
+                  <div class="equipo__marcas">
+                    @if (infoDe(q).marca; as m) { <span class="tn-chip tn-chip--warn">{{ m }}</span> }
+                    @if (q.requiere_internet === null) { <span class="tn-chip tn-chip--warn">Requiere internet: sin confirmar</span> }
+                    @else if (q.requiere_internet === true) { <span class="tn-chip tn-chip--warn">Requiere internet</span> }
+                    @if (q.pantalla_id; as idPantalla) { <span class="tn-chip tn-chip--info">En {{ nombrePantalla(idPantalla) }}</span> }
+                  </div>
+                </div>
+                @if (infoDe(q).asignable) {
+                  <select #sel class="equipo__select" [attr.aria-label]="'Pantalla para ' + (q.nombre || q.ip)">
+                    <option value="">Elija una pantalla</option>
+                    @for (p of pantallas(); track p.id) { <option [value]="p.id">{{ p.nombre }}</option> }
+                  </select>
+                  <button type="button" class="tn-boton" (click)="asignarEquipo(sel.value, campoCodigo)"><mat-icon>add_link</mat-icon> Asignar a pantalla</button>
+                }
+              </div>
+            }
+          </div>
+          @if (equipos().length) { <p class="monitor__ayuda">Para asignar, abra <code>{{ urlTv() }}</code> en ese equipo y escriba arriba el código que muestre.</p> }
+        }
+      </div>
+    </form>
+  }
+</section>

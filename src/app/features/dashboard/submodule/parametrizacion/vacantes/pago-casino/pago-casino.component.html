@@ -1,0 +1,665 @@
+<!-- Extraído de parametrizacion-vacantes.component.html (pestañas «Calendarios de pago» … «Centro + Casino»).
+     Sin índices cableados: se entra por ruta con ?pestana=<slug>&centro=<id> (ver el .ts). -->
+<app-pagina-parametrizacion titulo="Pago y casino"
+  descripcion="Calendarios de pago, grupos de pago, políticas de casino y su asignación a cada centro de costo."
+  icono="payments">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo" aria-label="Recargar todo">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group class="param-tabs" animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="tabActivo()" (selectedIndexChange)="cambiarTab($event)">
+
+      <mat-tab label="Calendarios de pago">
+        <div class="tab-body">
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              <strong>Cuándo se paga.</strong> Un calendario es
+              <strong>recurrente mensual</strong> (los mismos dos días de cada mes, sin fechas) o
+              de <strong>fechas específicas</strong> (una lista de fechas, que caduca).
+              El <strong>texto del documento</strong> y el estado
+              <strong>VIGENTE / VENCIDO</strong> los calcula el backend: aquí solo se muestran.
+            </span>
+          </div>
+
+          <div class="tab-actions">
+            <span class="tab-hint">
+              Guardar un calendario lo <strong>reemplaza entero</strong>: al cambiar de tipo, los
+              días o las fechas del tipo anterior se pierden.
+            </span>
+            @if (calendariosInactivos()) {
+              <mat-slide-toggle [checked]="verCalendariosInactivos()"
+                                (change)="alternarCalendariosInactivos($event.checked)">
+                Ver los {{ calendariosInactivos() }} retirados
+              </mat-slide-toggle>
+            }
+            <span class="grow"></span>
+            <button mat-flat-button class="btn-managerial" (click)="nuevoCalendarioPago()">
+              <mat-icon>add</mat-icon><span>Nuevo calendario</span>
+            </button>
+          </div>
+
+          @if (!calendarios().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>info</mat-icon>
+              <span>No hay calendarios de pago. Créalos aquí y después asígnalos a los grupos
+                    de cada centro en «Centro + Pago».</span>
+            </div>
+          } @else {
+            <app-standard-filter-table
+              [data]="calendarios()" [columnDefinitions]="colCalendariosVisibles()"
+              [pageSizeOptions]="pageSizeOptions" tableTitle="Calendarios de pago"
+              storageKey="param-vacantes-calendarios-pago">
+              <ng-template #actionsTemplate let-row>
+                <div class="row-actions">
+                  <button mat-icon-button (click)="editarCalendarioPago(row)" matTooltip="Editar">
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                    (change)="toggleCalendarioPago(row)"
+                                    [matTooltip]="row.activo ? 'Retirar el calendario' : 'Volver a ofrecerlo'">
+                  </mat-slide-toggle>
+                </div>
+              </ng-template>
+            </app-standard-filter-table>
+          }
+        </div>
+      </mat-tab>
+
+      <!-- ─────────────── GRUPOS DE PAGO ─────────────── -->
+      <mat-tab label="Grupos de pago">
+        <div class="tab-body">
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              El grupo agrupa a la gente de un centro que cobra igual. Su
+              <strong>casino por defecto</strong> es opcional, pero si lo tiene manda: un centro
+              con este grupo <strong>no puede quedar con otra política</strong> — el backend
+              responde <code>CASINO_CONTRADICE_GRUPO</code>.
+            </span>
+          </div>
+
+          <div class="tab-actions">
+            <span class="tab-hint">
+              El <strong>número</strong> es la clave. Los grupos se asignan a cada centro desde
+              «Centro + Pago», que es donde se les pone calendario.
+            </span>
+            @if (gruposPagoInactivos()) {
+              <mat-slide-toggle [checked]="verGruposPagoInactivos()"
+                                (change)="alternarGruposPagoInactivos($event.checked)">
+                Ver los {{ gruposPagoInactivos() }} retirados
+              </mat-slide-toggle>
+            }
+            <span class="grow"></span>
+            <button mat-flat-button class="btn-managerial" (click)="nuevoGrupoPago()">
+              <mat-icon>add</mat-icon><span>Nuevo grupo</span>
+            </button>
+          </div>
+
+          @if (!gruposPago().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>info</mat-icon>
+              <span>No hay grupos de pago. Sin grupos, un centro no puede tener fechas de pago.</span>
+            </div>
+          } @else {
+            <app-standard-filter-table
+              [data]="gruposPago()" [columnDefinitions]="colGruposPagoVisibles()"
+              [pageSizeOptions]="pageSizeOptions" tableTitle="Grupos de pago"
+              storageKey="param-vacantes-grupos-pago">
+              <ng-template #actionsTemplate let-row>
+                <div class="row-actions">
+                  <button mat-icon-button (click)="editarGrupoPago(row)" matTooltip="Editar">
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                    (change)="toggleGrupoPago(row)"
+                                    [matTooltip]="row.activo ? 'Retirar el grupo' : 'Volver a ofrecerlo'">
+                  </mat-slide-toggle>
+                </div>
+              </ng-template>
+            </app-standard-filter-table>
+          }
+        </div>
+      </mat-tab>
+
+      <!-- ─────────────── POLÍTICAS DE CASINO ─────────────── -->
+      <mat-tab label="Políticas de casino">
+        <div class="tab-body">
+          <div class="aviso aviso-info">
+            <mat-icon>info</mat-icon>
+            <span>
+              Qué casino se ofrece y cuánto vale cada comida. El precio es de la
+              <strong>política</strong>, no del centro: si un grupo necesita otro valor, es
+              <strong>otra política</strong>. Una política <strong>sin servicio</strong> no lleva
+              comidas ni forma de descuento — es la de «aquí no hay casino», y también se imprime.
+            </span>
+          </div>
+
+          <div class="tab-actions">
+            <span class="tab-hint">
+              Guardar reemplaza también las <strong>comidas</strong>: las que no queden marcadas
+              se dan de baja. El texto del documento lo arma el backend.
+            </span>
+            @if (politicasInactivas()) {
+              <mat-slide-toggle [checked]="verPoliticasInactivas()"
+                                (change)="alternarPoliticasInactivas($event.checked)">
+                Ver las {{ politicasInactivas() }} retiradas
+              </mat-slide-toggle>
+            }
+            <span class="grow"></span>
+            <button mat-flat-button class="btn-managerial" (click)="nuevaPoliticaCasino()">
+              <mat-icon>add</mat-icon><span>Nueva política</span>
+            </button>
+          </div>
+
+          @if (!politicasCasino().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>info</mat-icon>
+              <span>No hay políticas de casino. Créalas aquí y asígnalas por centro o por grupo
+                    en «Centro + Casino».</span>
+            </div>
+          } @else {
+            <app-standard-filter-table
+              [data]="politicasCasino()" [columnDefinitions]="colPoliticasVisibles()"
+              [pageSizeOptions]="pageSizeOptions" tableTitle="Políticas de casino"
+              storageKey="param-vacantes-politicas-casino">
+              <ng-template #actionsTemplate let-row>
+                <div class="row-actions">
+                  <button mat-icon-button (click)="editarPoliticaCasino(row)" matTooltip="Editar">
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                    (change)="togglePoliticaCasino(row)"
+                                    [matTooltip]="row.activo ? 'Retirar la política' : 'Volver a ofrecerla'">
+                  </mat-slide-toggle>
+                </div>
+              </ng-template>
+            </app-standard-filter-table>
+          }
+        </div>
+      </mat-tab>
+
+      <!-- ─────────────── CENTRO + PAGO ─────────────── -->
+      <mat-tab label="Centro + Pago">
+        <div class="tab-body">
+          <div class="tab-actions">
+            <!-- Temporal y empresa ACOTAN; el centro es la selección de trabajo. Los tres con
+                 buscador por palabras: 177 centros no se recorren a ojo, y el segundo renglón
+                 dice de qué empresa es cada finca, que es lo que distingue a las homónimas. -->
+            <app-smart-select class="filtro-pago"
+              label="Temporal" icono="apartment"
+              [formControl]="filtrosPago.ctrlTemporal"
+              [opciones]="filtrosPago.opcionesTemporal()"
+              [valor]="valorTemporalFiltro" [etiqueta]="etiquetaTemporalFiltro"
+              placeholderBuscar="Buscar temporal…"
+              vacio="No hay temporales."
+              (cambio)="acotarPago('temporal', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-pago"
+              label="Empresa usuaria" icono="business"
+              [formControl]="filtrosPago.ctrlEmpresa"
+              [opciones]="filtrosPago.opcionesEmpresa()"
+              [valor]="valorEmpresaFiltro" [etiqueta]="etiquetaEmpresaFiltro"
+              placeholderBuscar="Buscar empresa…"
+              vacio="Esta temporal no tiene empresas en el alcance."
+              (cambio)="acotarPago('empresa', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-centro-pago"
+              label="Centro de costo" icono="agriculture"
+              [formControl]="filtrosPago.ctrlCentro"
+              [opciones]="filtrosPago.opcionesCentro()"
+              [valor]="valorCentroFiltro" [etiqueta]="etiquetaCentroFiltro" [detalle]="detalleCentroFiltro"
+              placeholderBuscar="Buscar por finca o empresa…"
+              vacio="Ningún centro encaja con ese filtro."
+              [ayuda]="'Quedan ' + filtrosPago.centrosVisibles() + ' centros'"
+              (cambio)="cambiarCentroPago($event)">
+            </app-smart-select>
+            <span class="tab-hint">
+              Qué grupos tiene el centro y con qué calendario cobra cada uno. Guardar deja
+              <strong>exactamente</strong> esta lista: lo que salga se da de baja.
+            </span>
+            @if (cargandoCentroPago()) { <mat-spinner diameter="18"></mat-spinner> }
+          </div>
+
+          @if (centroPagoSel() === null) {
+            <div class="aviso aviso-info">
+              <mat-icon>info</mat-icon>
+              <span>Elige un centro de costo para ver y editar sus grupos de pago.</span>
+            </div>
+          } @else {
+            @if (pagoModo(); as modo) {
+              <div class="aviso" [class.aviso-info]="modo.exige_grupo_pago" [class.aviso-warn]="!modo.exige_grupo_pago">
+                <mat-icon>{{ modo.exige_grupo_pago ? 'check_circle' : 'help' }}</mat-icon>
+                <span>
+                  @if (modo.exige_grupo_pago) {
+                    Crear Vacante <strong>exigirá grupo de pago</strong> en este centro.
+                  } @else {
+                    Crear Vacante <strong>no exige</strong> grupo de pago aquí: lo deciden los datos,
+                    y hoy este centro no tiene grupos asignados.
+                  }
+                </span>
+              </div>
+            }
+
+            @if (gruposSinCalendario().length) {
+              <div class="aviso aviso-warn">
+                <mat-icon>warning</mat-icon>
+                <span>
+                  <strong>{{ gruposSinCalendario().length }}</strong> grupo(s) marcados sin calendario.
+                  Un grupo asignado necesita uno: sin él no hay fechas de pago que imprimir.
+                </span>
+              </div>
+            }
+
+            <div class="tab-actions">
+              <span class="tab-hint">
+                {{ centroPagoNombre() }} · <strong>{{ gruposDelCentro() }}</strong> grupo(s) marcados.
+              </span>
+              @if (pagoSucio()) {
+                <span class="paso-badge badge-vacio">Cambios sin guardar</span>
+              }
+              <span class="grow"></span>
+              <button mat-button (click)="descartarCentroPago()"
+                      [disabled]="!pagoSucio() || guardandoCentroPago()">
+                <mat-icon>undo</mat-icon><span>Descartar</span>
+              </button>
+              <button mat-flat-button class="btn-managerial" (click)="guardarCentroPago()"
+                      [disabled]="!pagoSucio() || gruposSinCalendario().length > 0 || guardandoCentroPago()">
+                <mat-icon>save</mat-icon><span>Guardar cambios</span>
+              </button>
+            </div>
+
+            @if (!filasPago().length) {
+              <div class="aviso aviso-warn">
+                <mat-icon>info</mat-icon>
+                <span>No hay grupos de pago activos en el catálogo. Créalos en la pestaña
+                      «Grupos de pago».</span>
+              </div>
+            } @else {
+              <div class="docs-matriz-scroll">
+                <table class="docs-matriz pago-centro">
+                  <thead>
+                    <tr>
+                      <th class="col-asignado">Asignado</th>
+                      <th class="col-grupo">Grupo</th>
+                      <th class="col-calendario">Calendario de pago</th>
+                      <th>Fechas de pago (texto del documento)</th>
+                      <th class="col-defecto">Casino por defecto del grupo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (f of filasPago(); track f.grupo_pago_id) {
+                      @let cal = calendarioPorId(f.calendario_pago_id);
+                      <tr [class.fila-mal]="f.asignada && f.calendario_pago_id == null"
+                          [class.fila-aviso]="f.asignada && cal?.estado === 'VENCIDO'">
+                        <td class="col-asignado">
+                          <mat-checkbox [checked]="f.asignada"
+                                        (change)="alternarGrupoCentro(f, $event.checked)"
+                                        [aria-label]="'Asignar el grupo ' + f.numero">
+                          </mat-checkbox>
+                        </td>
+                        <td class="col-grupo">
+                          <div class="doc-nombre">{{ f.numero }} · {{ f.nombre }}</div>
+                        </td>
+                        <td class="col-calendario">
+                          @if (f.asignada) {
+                            <select class="docs-forma pago-select" [ngModel]="f.calendario_pago_id ?? null"
+                                    (ngModelChange)="cambiarCalendarioDeGrupo(f, $event)"
+                                    [attr.aria-label]="'Calendario del grupo ' + f.numero">
+                              <option [ngValue]="null">— Sin calendario —</option>
+                              @for (c of calendariosActivos(); track c.id) {
+                                <option [ngValue]="c.id">{{ c.codigo }}</option>
+                              }
+                            </select>
+                            <!-- Desde aquí NO se editan las fechas: cambiarlas alcanzaría a todos
+                                 los centros que usen ese calendario. Aquí se ELIGE cuál se usa; las
+                                 fechas se tocan en la pestaña «Calendarios de pago». La copia sigue
+                                 disponible porque no cambia nada existente: crea otro calendario. -->
+                            @if (f.calendario_pago_id != null) {
+                              <button mat-icon-button class="pago-mini" type="button"
+                                      matTooltip="Duplicar el calendario para cambiar solo este centro"
+                                      (click)="duplicarCalendarioDeFila(f)">
+                                <mat-icon>content_copy</mat-icon>
+                              </button>
+                            }
+                          } @else {
+                            <span class="pago-apagado">—</span>
+                          }
+                        </td>
+                        <td>
+                          @if (f.asignada && cal) {
+                            <span>{{ cal.texto_documento || '—' }}</span>
+                            @if (cal.estado === 'VENCIDO') {
+                              <span class="paso-badge badge-vacio">vencido</span>
+                            }
+                          } @else if (f.asignada) {
+                            <span class="pago-falta">Elige un calendario</span>
+                          } @else {
+                            <span class="pago-apagado">—</span>
+                          }
+                        </td>
+                        <td class="col-defecto">
+                          {{ f.politica_defecto_codigo || '—' }}
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="tab-hint">
+                El texto y el estado del calendario vienen del backend; aquí solo se buscan por
+                su código. Un calendario en uso no se puede retirar
+                (<code>CALENDARIO_EN_USO</code>).
+              </p>
+            }
+          }
+        </div>
+      </mat-tab>
+
+      <!-- ─────────────── CENTRO + CASINO ─────────────── -->
+      <mat-tab label="Centro + Casino">
+        <div class="tab-body">
+          <div class="tab-actions">
+            <!-- Mismos tres filtros encadenados que en Centro + Pago. -->
+            <app-smart-select class="filtro-pago"
+              label="Temporal" icono="apartment"
+              [formControl]="filtrosCasino.ctrlTemporal"
+              [opciones]="filtrosCasino.opcionesTemporal()"
+              [valor]="valorTemporalFiltro" [etiqueta]="etiquetaTemporalFiltro"
+              placeholderBuscar="Buscar temporal…"
+              vacio="No hay temporales."
+              (cambio)="acotarCasino('temporal', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-pago"
+              label="Empresa usuaria" icono="business"
+              [formControl]="filtrosCasino.ctrlEmpresa"
+              [opciones]="filtrosCasino.opcionesEmpresa()"
+              [valor]="valorEmpresaFiltro" [etiqueta]="etiquetaEmpresaFiltro"
+              placeholderBuscar="Buscar empresa…"
+              vacio="Esta temporal no tiene empresas en el alcance."
+              (cambio)="acotarCasino('empresa', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-centro-pago"
+              label="Centro de costo" icono="agriculture"
+              [formControl]="filtrosCasino.ctrlCentro"
+              [opciones]="filtrosCasino.opcionesCentro()"
+              [valor]="valorCentroFiltro" [etiqueta]="etiquetaCentroFiltro" [detalle]="detalleCentroFiltro"
+              placeholderBuscar="Buscar por finca o empresa…"
+              vacio="Ningún centro encaja con ese filtro."
+              [ayuda]="'Quedan ' + filtrosCasino.centrosVisibles() + ' centros'"
+              (cambio)="cambiarCentroCasino($event)">
+            </app-smart-select>
+            <span class="tab-hint">
+              El casino del <strong>centro entero</strong> o el de uno de sus grupos. Precedencia:
+              <strong>centro + grupo</strong> → <strong>defecto del grupo</strong> →
+              <strong>todo el centro</strong>.
+            </span>
+            @if (cargandoCentroCasino()) { <mat-spinner diameter="18"></mat-spinner> }
+          </div>
+
+          @if (centroCasinoSel() === null) {
+            <div class="aviso aviso-info">
+              <mat-icon>info</mat-icon>
+              <span>Elige un centro de costo para ver y editar su casino.</span>
+            </div>
+          } @else {
+            @if (casinoContradice().length) {
+              <div class="aviso aviso-warn">
+                <mat-icon>warning</mat-icon>
+                <span>
+                  Hay <strong>{{ casinoContradice().length }}</strong> grupo(s) con un casino
+                  distinto del que traen por defecto. El backend lo rechaza con
+                  <code>CASINO_CONTRADICE_GRUPO</code>: déjalos en su política por defecto o
+                  cámbiale el defecto al grupo.
+                </span>
+              </div>
+            }
+
+            <div class="tab-actions">
+              <span class="tab-hint">{{ centroCasinoNombre() }}</span>
+              @if (casinoSucio()) {
+                <span class="paso-badge badge-vacio">Cambios sin guardar</span>
+              }
+              <span class="grow"></span>
+              <button mat-button (click)="descartarCentroCasino()"
+                      [disabled]="!casinoSucio() || guardandoCentroCasino()">
+                <mat-icon>undo</mat-icon><span>Descartar</span>
+              </button>
+              <button mat-flat-button class="btn-managerial" (click)="guardarCentroCasino()"
+                      [disabled]="!casinoSucio() || casinoContradice().length > 0 || guardandoCentroCasino()">
+                <mat-icon>save</mat-icon><span>Guardar cambios</span>
+              </button>
+            </div>
+
+            <div class="docs-matriz-scroll">
+              <table class="docs-matriz pago-centro">
+                <thead>
+                  <tr>
+                    <th class="col-grupo">Alcance</th>
+                    <th class="col-calendario">Política propia (excepción)</th>
+                    <th class="col-aplica">Casino que aplica</th>
+                    <th>Texto del documento</th>
+                    <th class="col-defecto">Casino por defecto del grupo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of filasCasino(); track f.etiqueta) {
+                    @let pol = politicaPorId(f.politica_casino_id);
+                    <tr [class.fila-mal]="f.politica_defecto_id != null && f.politica_casino_id != null
+                                          && f.politica_casino_id !== f.politica_defecto_id">
+                      <td class="col-grupo">
+                        <div class="doc-nombre">{{ f.etiqueta }}</div>
+                        @if (f.grupo_pago_id === null) {
+                          <div class="doc-meta">Solo alcanza a los grupos que no tengan el suyo.</div>
+                        }
+                      </td>
+                      <td class="col-calendario">
+                        <select class="docs-forma pago-select" [ngModel]="f.politica_casino_id ?? null"
+                                (ngModelChange)="cambiarPoliticaDeFila(f, $event)"
+                                [attr.aria-label]="'Política de casino de ' + f.etiqueta">
+                          <option [ngValue]="null">— Sin política propia —</option>
+                          @for (p of politicasActivas(); track p.id) {
+                            <option [ngValue]="p.id">{{ p.codigo }}</option>
+                          }
+                        </select>
+                        <!-- Desde aquí NO se edita el valor: cambiarlo alcanzaría a todos los
+                             centros que usen esa política. Aquí se ELIGE cuál se aplica; el valor
+                             se toca en la pestaña «Políticas de casino». La copia sigue disponible
+                             porque no cambia nada existente: crea otra política. -->
+                        @if (f.politica_casino_id != null) {
+                          <button mat-icon-button class="pago-mini" type="button"
+                                  matTooltip="Duplicar la política para cambiar solo este centro"
+                                  (click)="duplicarPoliticaDeFilaCasino(f)">
+                            <mat-icon>content_copy</mat-icon>
+                          </button>
+                        }
+                      </td>
+                      <td class="col-aplica">
+                        @if (f.grupo_pago_id == null) {
+                          <span class="pago-apagado" matTooltip="Esta fila no aplica por sí sola: es el respaldo de los grupos que no tengan política propia.">
+                            respaldo del centro
+                          </span>
+                        } @else if (resueltoDe(f); as r) {
+                          <span class="pago-aplica">{{ r.politica_casino_codigo }}</span>
+                          <span class="pago-origen">{{ origenResueltoDe(f) }}</span>
+                        } @else if (errorResueltoDe(f); as err) {
+                          <span class="pago-leyenda pago-leyenda-mal">{{ err }}</span>
+                        } @else {
+                          <span class="pago-apagado">…</span>
+                        }
+                      </td>
+                      <td>
+                        @if (f.grupo_pago_id != null && resueltoDe(f); as r) {
+                          {{ r.casino_texto || '—' }}
+                        } @else if (pol) {
+                          {{ pol.texto_documento || '—' }}
+                        } @else {
+                          <span class="pago-apagado">—</span>
+                        }
+                      </td>
+                      <td class="col-defecto">{{ f.politica_defecto_codigo || '—' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="tab-hint">
+              <strong>«Sin política propia» no es «sin casino»</strong>: ese grupo hereda el de su
+              grupo o el de todo el centro, y la columna <em>Casino que aplica</em> dice cuál y de
+              dónde sale. Guardar deja <strong>exactamente</strong> estas filas: las que queden
+              «sin política propia» se dan de baja. Una política en uso no se puede retirar
+              (<code>POLITICA_EN_USO</code>).
+            </p>
+          }
+        </div>
+      </mat-tab>
+
+      <!-- ─────────────── PROBAR ───────────────
+           Lo mismo que pedirá Crear Vacante: GET resolver-pago-casino para un centro y uno de
+           sus grupos. Si falta algo, el backend responde {error, codigo} y aquí se enseña tal cual. -->
+      <mat-tab label="Probar">
+        <div class="tab-body">
+          <div class="aviso aviso-info">
+            <mat-icon>science</mat-icon>
+            <span>
+              Elige un centro y uno de sus grupos de pago para ver <strong>qué calendario y qué
+              casino le aplican</strong>, de dónde sale el casino y el texto que irá en el
+              documento. Es la misma respuesta que recibe Crear Vacante.
+            </span>
+          </div>
+
+          <div class="tab-actions">
+            <app-smart-select class="filtro-pago"
+              label="Temporal" icono="apartment"
+              [formControl]="filtrosProbar.ctrlTemporal"
+              [opciones]="filtrosProbar.opcionesTemporal()"
+              [valor]="valorTemporalFiltro" [etiqueta]="etiquetaTemporalFiltro"
+              placeholderBuscar="Buscar temporal…"
+              vacio="No hay temporales."
+              (cambio)="acotarProbar('temporal', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-pago"
+              label="Empresa usuaria" icono="business"
+              [formControl]="filtrosProbar.ctrlEmpresa"
+              [opciones]="filtrosProbar.opcionesEmpresa()"
+              [valor]="valorEmpresaFiltro" [etiqueta]="etiquetaEmpresaFiltro"
+              placeholderBuscar="Buscar empresa…"
+              vacio="Esta temporal no tiene empresas en el alcance."
+              (cambio)="acotarProbar('empresa', $event)">
+            </app-smart-select>
+
+            <app-smart-select class="filtro-centro-pago"
+              label="Centro de costo" icono="agriculture"
+              [formControl]="filtrosProbar.ctrlCentro"
+              [opciones]="filtrosProbar.opcionesCentro()"
+              [valor]="valorCentroFiltro" [etiqueta]="etiquetaCentroFiltro" [detalle]="detalleCentroFiltro"
+              placeholderBuscar="Buscar por finca o empresa…"
+              vacio="Ningún centro encaja con ese filtro."
+              [ayuda]="'Quedan ' + filtrosProbar.centrosVisibles() + ' centros'"
+              (cambio)="cambiarCentroProbar($event)">
+            </app-smart-select>
+            @if (cargandoGruposProbar()) { <mat-spinner diameter="18"></mat-spinner> }
+          </div>
+
+          @if (centroProbarSel() === null) {
+            <div class="aviso aviso-info">
+              <mat-icon>info</mat-icon>
+              <span>Elige un centro de costo para probar su pago y casino.</span>
+            </div>
+          } @else if (!cargandoGruposProbar() && !gruposProbar().length) {
+            <div class="aviso aviso-warn">
+              <mat-icon>warning</mat-icon>
+              <span>
+                {{ centroProbarNombre() }} no tiene grupos de pago asignados. Asígnaselos en
+                «Centro + Pago»: sin grupo no hay fechas de pago que resolver.
+              </span>
+            </div>
+          } @else {
+            <div class="tab-actions">
+              <label class="probar-grupo">
+                <span class="probar-lbl">Grupo de pago</span>
+                <select class="docs-forma pago-select" [ngModel]="grupoProbarSel()"
+                        (ngModelChange)="elegirGrupoProbar($event)" aria-label="Grupo de pago a probar">
+                  <option [ngValue]="null">— Elige un grupo —</option>
+                  @for (g of gruposProbar(); track g.grupo_pago_id) {
+                    <option [ngValue]="g.grupo_pago_id">{{ g.numero }} · {{ g.nombre }}</option>
+                  }
+                </select>
+              </label>
+              <button mat-flat-button class="btn-managerial" (click)="probarPagoCasino()"
+                      [disabled]="grupoProbarSel() === null || probando()">
+                <mat-icon>play_arrow</mat-icon><span>Probar</span>
+              </button>
+              @if (probando()) { <mat-spinner diameter="18"></mat-spinner> }
+            </div>
+
+            @if (errorProbar(); as err) {
+              <div class="aviso aviso-warn">
+                <mat-icon>error</mat-icon>
+                <span>
+                  {{ err.mensaje }}
+                  @if (err.codigo) { <code>{{ err.codigo }}</code> }
+                </span>
+              </div>
+            }
+
+            @if (resultadoProbar(); as r) {
+              <div class="docs-matriz-scroll">
+                <table class="docs-matriz pago-centro probar-resultado">
+                  <tbody>
+                    <tr>
+                      <th>Grupo de pago</th>
+                      <td>{{ r.grupo_pago_numero }} · {{ r.grupo_pago_nombre }}</td>
+                    </tr>
+                    <tr [class.fila-aviso]="r.calendario_estado === 'VENCIDO'">
+                      <th>Calendario</th>
+                      <td>
+                        {{ r.calendario_codigo }}
+                        @if (r.calendario_estado === 'VENCIDO') {
+                          <span class="paso-badge badge-vacio">vencido</span>
+                        }
+                      </td>
+                    </tr>
+                    <tr>
+                      <th>Fechas de pago (texto del documento)</th>
+                      <td>{{ r.fechas_pago_texto || '—' }}</td>
+                    </tr>
+                    <tr>
+                      <th>Casino que aplica</th>
+                      <td>
+                        <span class="pago-aplica">{{ r.politica_casino_codigo }}</span>
+                        <span class="pago-origen">{{ origenCasinoTxt[r.casino_origen] || r.casino_origen }}</span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th>Servicio</th>
+                      <td>{{ r.ofrece_servicio ? 'Ofrece casino' : 'No ofrece' }}</td>
+                    </tr>
+                    <tr>
+                      <th>Texto del casino</th>
+                      <td>{{ r.casino_texto || '—' }}</td>
+                    </tr>
+                    @if (r.advertencias && r.advertencias.length) {
+                      <tr class="fila-aviso">
+                        <th>Advertencias</th>
+                        <td>
+                          @for (a of r.advertencias; track a) { <code>{{ a }}</code> }
+                          <span class="pago-origen">Avisan, no impiden publicar.</span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          }
+        </div>
+      </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

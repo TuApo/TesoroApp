@@ -1,0 +1,357 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.asp {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── Encabezado ─────────────────────────────────────────────────────────── */
+.asp__cab {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.asp__cab-texto {
+  min-width: 0;
+}
+
+.asp__titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--navy-ink, var(--text));
+}
+
+.asp__titulo mat-icon {
+  color: var(--primary);
+}
+
+.asp__sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.asp__quien {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--text-2);
+}
+
+.asp__quien strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.asp__doc {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.asp__cab-acciones {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Solo para lectores de pantalla (el h1 en modo aspirante, ver la plantilla). */
+.asp__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── Avisos ─────────────────────────────────────────────────────────────── */
+.asp__avisos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.asp__avisos:empty {
+  display: none;
+}
+
+.asp__aviso {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  /* Como la .bandera del v2: verde suave (información), ámbar (pendiente) o rojo (error). */
+  padding: 12px 14px;
+  border: 1px solid var(--info-border);
+  border-radius: 12px;
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.asp__aviso > span {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.asp__aviso mat-icon {
+  flex: none;
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.asp__aviso[data-tono='error'] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.asp__aviso[data-tono='pendiente'] {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+/* ── Cuerpo: pasos como el riel del v2 + la tarjeta de la vista ──────────
+   24-nov-2026: mismo look que el formulario público (form-vacancies-v2.css): cada paso es una
+   píldora con su bolita (número, o ✓ si está completo); el activo, verde oscuro con halo; debajo,
+   la barra de avance; y la vista en una tarjeta blanca de esquinas de 14 px. */
+.asp__cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.asp__tabs {
+  padding: 2px 0 0;
+}
+
+.asp__tabs-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.asp__tabs-lista > li {
+  flex: none;
+  min-width: 0;
+}
+
+.asp__tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px 7px 9px;
+  border: 1px solid var(--v2-linea);
+  border-radius: 999px;
+  background: var(--v2-blanco);
+  color: var(--v2-gris);
+  text-decoration: none;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+
+.asp__tab:hover {
+  border-color: var(--v2-verde);
+  color: var(--v2-tinta);
+}
+
+.asp__tab:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-foco);
+}
+
+.asp__tab[data-estado='completa'] {
+  border-color: var(--v2-verde);
+  background: var(--v2-verde-suave);
+  color: var(--v2-marca);
+}
+
+.asp__tab[data-estado='completa'] .asp__bolita {
+  background: var(--v2-verde);
+  border-color: var(--v2-verde);
+  color: var(--v2-sobre-verde);
+}
+
+.asp__tab--activa,
+.asp__tab--activa:hover {
+  border-color: var(--v2-marca);
+  color: var(--v2-tinta);
+  font-weight: 700;
+  box-shadow: 0 0 0 3px rgba(141, 214, 3, .25);
+}
+
+.asp__tab--activa .asp__bolita,
+.asp__tab--activa[data-estado='completa'] .asp__bolita {
+  background: var(--v2-fuerte);
+  border-color: var(--v2-fuerte);
+  color: var(--v2-sobre-fuerte);
+}
+
+/* Después de la primera sección incompleta (modo aspirante): apagada, como .paso-chip:disabled del v2. */
+.asp__tab--bloqueada,
+.asp__tab--bloqueada:hover {
+  opacity: .45;
+  cursor: not-allowed;
+  border-color: var(--v2-linea);
+  color: var(--v2-gris);
+  background: var(--v2-blanco);
+}
+
+.asp__tab-texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* «Faltan N»: lo que hay que corregir, en el rojo del v2. */
+.asp__tab-avance {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--v2-error-fondo);
+  color: var(--v2-error);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.asp__tab-avance[data-estado='sin-dato'] {
+  background: var(--v2-papel);
+  color: var(--v2-gris);
+}
+
+.asp__progreso {
+  margin-top: 10px;
+}
+
+/* La vista va en la tarjeta del v2 (.tarjeta). */
+.asp__contenido {
+  position: relative;
+  min-width: 0;
+  padding: 30px 34px;
+  border: 1px solid var(--v2-linea);
+  border-radius: var(--v2-radio);
+  background: var(--v2-blanco);
+  box-shadow: var(--v2-sombra);
+}
+
+/* ── Celular y tableta (≤ 900 px): selector de paso y cabecera en una línea ── */
+@media (max-width: 900px) {
+  .asp {
+    gap: 8px;
+  }
+
+  /* Nombre · documento · acciones en UNA línea: el nombre se corta con «…» antes que partir la cabecera. */
+  .asp__cab {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .asp__cab-texto {
+    flex: 1 1 auto;
+  }
+
+  .asp__titulo {
+    font-size: 17px;
+  }
+
+  .asp__quien {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  /* Hasta DOS renglones: con nombres largos el apellido no se pierde (revisión visual 18-nov). */
+  .asp__nombre {
+    min-width: 0;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .asp__doc {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* El botón de ícono mide 36 px (densidad compacta) pero su zona táctil invisible es de 48 px y
+     sobresale 6 px por lado: pegado al borde derecho abría scroll horizontal en el teléfono (el
+     contenedor que desplaza no tiene relleno lateral en ≤ 900 px). */
+  .asp__cab-acciones {
+    flex: none;
+    padding-right: 6px;
+  }
+
+  /* Sin pestañas encima, el panel ya no es la «carpeta» con la esquina de la pestaña. */
+  .asp__cuerpo--movil {
+    gap: 8px;
+  }
+
+  .asp__contenido {
+    padding: 22px 18px;
+  }
+
+  /* Modo aspirante: sin título visible, la línea de la persona es toda la cabecera del módulo. */
+  .asp--aspirante .asp__sub {
+    margin: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .asp__titulo {
+    font-size: 16px;
+  }
+
+  /* Como la .tarjeta del v2 en el celular: 18 px a los lados (16 px en pantallas muy angostas). */
+  .asp__contenido {
+    padding: 20px 14px;
+  }
+
+  /* «Cambiar aspirante» queda en el ícono; el texto sigue siendo su nombre accesible. */
+  .asp__cambiar {
+    min-width: 0;
+    padding: 0 10px;
+  }
+
+  .asp__cambiar mat-icon {
+    margin: 0;
+  }
+
+  .asp__cambiar-texto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

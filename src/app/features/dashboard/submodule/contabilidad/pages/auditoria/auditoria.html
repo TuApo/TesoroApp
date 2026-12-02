@@ -1,0 +1,169 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>verified_user</mat-icon> Configuración · bitácora inmutable</div>
+      <h1>Auditoría</h1>
+      <p>Cada cambio de {{ ctx.empresa()?.nombre_corto ?? 'la empresa' }} queda encadenado por hash con el anterior: si alguien altera o borra un registro, la verificación dice exactamente dónde. Cada día se sella el último hash.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn" (click)="cargar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Actualizar</button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="verificar()" [disabled]="verificando()">
+        <mat-icon>{{ verificando() ? 'hourglass_top' : 'verified' }}</mat-icon> {{ verificando() ? 'Verificando…' : 'Verificar cadena' }}
+      </button>
+    </div>
+  </header>
+
+  <!-- Resultado de la verificación -->
+  @if (errorVerificar()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorVerificar() }}</span></div> }
+  @if (verificacion(); as v) {
+    @if (v.integra) {
+      <section class="aud-veredicto aud-veredicto--ok" role="status">
+        <mat-icon class="aud-veredicto__icono">verified</mat-icon>
+        <div class="aud-veredicto__txt">
+          <strong>Cadena íntegra</strong>
+          <span>Se recalcularon <b>{{ v.registros_revisados.toLocaleString('es-CO') }}</b> registros desde el primero: ninguno fue alterado, borrado ni reordenado, y los sellos diarios coinciden.</span>
+          @if (v.hash_final) {
+            <span class="aud-hash">Hash final <code>{{ v.hash_final }}</code>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(v.hash_final)" [matTooltip]="copiado() === v.hash_final ? 'Copiado' : 'Copiar'" aria-label="Copiar hash final">
+                <mat-icon>{{ copiado() === v.hash_final ? 'check' : 'content_copy' }}</mat-icon></button>
+            </span>
+          }
+        </div>
+      </section>
+    } @else {
+      <section class="aud-veredicto aud-veredicto--rota" role="alert">
+        <mat-icon class="aud-veredicto__icono">gpp_bad</mat-icon>
+        <div class="aud-veredicto__txt">
+          <strong>Cadena ROTA en el registro #{{ v.seq_rota }}</strong>
+          <span>{{ v.motivo }}</span>
+          <span class="fin-ayuda">Se revisaron {{ v.registros_revisados.toLocaleString('es-CO') }} registros válidos antes del punto de ruptura. Escale a seguridad: la bitácora no se modifica desde la aplicación.</span>
+          @if (v.seq_rota !== null) {
+            <button type="button" class="fin-btn fin-btn--sm aud-veredicto__ir" (click)="irARota(v.seq_rota)"><mat-icon>search</mat-icon> Ver el registro #{{ v.seq_rota }}</button>
+          }
+          @if (avisoRota()) { <span class="fin-ayuda">{{ avisoRota() }}</span> }
+        </div>
+      </section>
+    }
+  }
+
+  <!-- Filtros -->
+  <section class="fin-card aud-filtros">
+    <label class="aud-buscar">
+      <mat-icon>search</mat-icon>
+      <input type="search" class="fin-input" placeholder="Buscar en resumen, actor o acción…" autocomplete="off" [value]="q()" (input)="buscar($any($event.target).value)" aria-label="Buscar en la bitácora" />
+    </label>
+    <label class="fin-campo"><span>Entidad</span>
+      <select class="fin-select" [value]="entidad()" (change)="filtrarEntidad($any($event.target).value)">
+        <option value="">Todas</option>
+        @for (e of entidades; track e.codigo) { <option [value]="e.codigo" [selected]="e.codigo === entidad()">{{ e.nombre }}</option> }
+      </select>
+    </label>
+    <label class="fin-campo"><span>Últimos</span>
+      <select class="fin-select" (change)="cambiarLimite($any($event.target).value)">
+        @for (l of limites; track l) { <option [value]="l" [selected]="l === limite()">{{ l.toLocaleString('es-CO') }} registros</option> }
+      </select>
+    </label>
+  </section>
+  @if (error()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+
+  <app-tabla-estandar
+    id="fincore-auditoria"
+    titulo="Bitácora de auditoría"
+    modulo="Contabilidad"
+    entidad="auditoria"
+    [datos]="filas()"
+    [columnas]="columnas"
+    [filaId]="idFila"
+    [filaClase]="claseFila"
+    [cargando]="cargando()"
+    [busqueda]="false"
+    [seleccionable]="false"
+    [filasPorPagina]="100"
+    textoDetalle="Abrir"
+    [vacio]="q() || entidad() ? 'Ningún registro coincide con los filtros.' : 'La bitácora de esta empresa aún no tiene registros.'"
+    (filaClick)="abrir($event)">
+    <ng-template tablaCelda="seq" let-r>
+      <button type="button" class="fin-enlace fin-mono aud-seq" (click)="verDetalle(r)" matTooltip="Ver el registro con sus hashes">#{{ r.seq }}</button>
+    </ng-template>
+    <ng-template tablaCelda="hash" let-r>
+      <span class="aud-hash-celda">
+        <code [matTooltip]="r.hash">{{ corto(r.hash) }}</code>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(r.hash)" [attr.aria-label]="'Copiar el hash del registro ' + r.seq">
+          <mat-icon>{{ copiado() === r.hash ? 'check' : 'content_copy' }}</mat-icon></button>
+      </span>
+    </ng-template>
+  </app-tabla-estandar>
+
+  <div class="aud-inferior">
+    <!-- Registro elegido -->
+    @if (seleccionado(); as r) {
+      <article id="aud-detalle" class="fin-card">
+        <div class="fin-card__cab">
+          <h2><mat-icon>fingerprint</mat-icon> Registro #{{ r.seq }}</h2>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="seleccionado.set(null)" aria-label="Cerrar el registro"><mat-icon>close</mat-icon></button>
+        </div>
+        <div class="fin-card__cuerpo aud-detalle">
+          <dl>
+            <div><dt>Fecha</dt><dd>{{ fechaHora(iso(r.occurred_at)) }}</dd></div>
+            <div><dt>Actor</dt><dd>{{ r.actor ?? '—' }}</dd></div>
+            <div><dt>Acción</dt><dd>{{ nombreAccion(r.accion) }} <span class="fin-mono fin-mute">{{ r.accion }}</span></dd></div>
+            <div><dt>Entidad</dt><dd>{{ nombreEntidad(r.entidad) }} <span class="fin-mono fin-mute">{{ r.entidad_id }}</span></dd></div>
+            <div class="aud-ancho"><dt>Resumen</dt><dd>{{ r.resumen ?? '—' }}</dd></div>
+          </dl>
+          <div class="aud-cadena" aria-label="Encadenamiento">
+            <div class="aud-eslabon">
+              <span class="aud-eslabon__t">Hash del registro anterior</span>
+              <code>{{ r.prev_hash ?? '—' }}</code>
+            </div>
+            <mat-icon class="aud-cadena__flecha">south</mat-icon>
+            <div class="aud-eslabon aud-eslabon--este">
+              <span class="aud-eslabon__t">sha256(anterior ‖ contenido) = hash de este registro</span>
+              <code>{{ r.hash }}</code>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="copiar(r.hash)"><mat-icon>{{ copiado() === r.hash ? 'check' : 'content_copy' }}</mat-icon> Copiar</button>
+            </div>
+          </div>
+          @if (vistaDe(r)) {
+            <button type="button" class="fin-btn fin-btn--sm aud-detalle__ir" (click)="abrirEntidad(r)"><mat-icon>right_panel_open</mat-icon> Ver {{ nombreEntidad(r.entidad).toLowerCase() }} en el panel</button>
+          }
+        </div>
+      </article>
+    }
+
+    <!-- Sellos diarios -->
+    <section class="fin-card aud-sellos">
+      <div class="fin-card__cab">
+        <h2><mat-icon>approval</mat-icon> Sellos diarios</h2>
+        <span class="fin-ayuda">{{ sellos().length }} días sellados</span>
+      </div>
+      <div class="fin-card__cuerpo aud-sellos__ayuda">
+        <p class="fin-ayuda">Cada madrugada se guarda el hash del último registro del día anterior. Si más tarde alguien reescribe la historia, el sello ya no coincide y la verificación lo detecta.</p>
+      </div>
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla">
+          <thead><tr><th>Día</th><th class="fin-cifra">Registros</th><th class="fin-cifra">Último #</th><th>Hash sellado</th><th>Sellado</th></tr></thead>
+          <tbody>
+            @for (s of sellosVisibles(); track s.fecha) {
+              <tr>
+                <td>{{ fechaCorta(iso(s.fecha)) }}</td>
+                <td class="fin-cifra">{{ s.registros }}</td>
+                <td class="fin-cifra fin-mono">{{ s.last_seq }}</td>
+                <td><span class="aud-hash-celda"><code [matTooltip]="s.hash">{{ corto(s.hash) }}</code>
+                  <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma fin-btn--icono" (click)="copiar(s.hash)" [attr.aria-label]="'Copiar el sello del ' + fechaCorta(iso(s.fecha))">
+                    <mat-icon>{{ copiado() === s.hash ? 'check' : 'content_copy' }}</mat-icon></button></span></td>
+                <td class="fin-mute">{{ fechaHora(iso(s.sellado_en)) }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5"><div class="fin-vacio"><mat-icon>approval</mat-icon><span>Aún no hay sellos: el primero se genera a las 00:05 del día siguiente al primer registro.</span></div></td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (sellos().length > 10) {
+        <div class="fin-card__pie">
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verTodosSellos.set(!verTodosSellos())">
+            {{ verTodosSellos() ? 'Ver solo los 10 más recientes' : 'Ver los ' + sellos().length }}</button>
+        </div>
+      }
+    </section>
+  </div>
+</div>

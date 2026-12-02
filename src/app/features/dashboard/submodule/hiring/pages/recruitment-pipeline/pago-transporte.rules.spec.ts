@@ -22,6 +22,10 @@ function contratoCompleto(over: Record<string, any> = {}) {
 }
 
 describe('faltantesDePagoTransporte', () => {
+  it('no exige la Fecha Firma de Contrato: se llena sola al firmar (2026-11-25)', () => {
+    expect(faltantesDePagoTransporte(contratoCompleto({ fecha_contrato: null }))).toEqual([]);
+  });
+
   it('solo exige campos que el serializer realmente devuelve', () => {
     // Copiado de ContratoCandidatoSerializer.Meta.fields
     // (back-tu-apo-django/gestion_contratacion/serializers.py:158-192).
@@ -96,7 +100,7 @@ describe('faltantesDePagoTransporte', () => {
   it('no exige tarjeta si aún no se eligió forma de pago (ya se reporta esa)', () => {
     const contrato = contratoCompleto({ forma_de_pago: '', identification_number_tarjeta: '' });
 
-    expect(faltantesDePagoTransporte(contrato)).toEqual(['Forma de pago']);
+    expect(faltantesDePagoTransporte(contrato)).toEqual(['Forma de pago (Selección → Remisión)']);
   });
 
   it('los booleanos en false no bloquean', () => {

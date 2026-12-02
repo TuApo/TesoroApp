@@ -1,0 +1,132 @@
+<div class="fin" [class.fin--plegado]="plegado()" [class.fin--menu-movil]="menuMovil()" [class.fin--panel]="panel.abierto()">
+  <!-- ── Riel de navegación del módulo ───────────────────────────────── -->
+  <aside class="fin-rail" aria-label="Navegación de Contabilidad">
+    <div class="fin-rail__cab">
+      <button type="button" class="fin-rail__plegar" (click)="alternarRail()" [matTooltip]="plegado() ? 'Expandir menú' : 'Plegar menú'"
+              [attr.aria-label]="plegado() ? 'Expandir menú' : 'Plegar menú'">
+        <mat-icon>{{ plegado() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
+      </button>
+    </div>
+    <nav class="fin-nav">
+      @for (g of grupos; track g.titulo) {
+        @if (g.titulo) { <div class="fin-nav__grupo">{{ g.titulo }}</div> }
+        @for (i of g.items; track i.ruta) {
+          <a class="fin-nav__item" [routerLink]="['/dashboard/contabilidad', i.ruta]" routerLinkActive="activo"
+             [routerLinkActiveOptions]="{ exact: i.ruta === 'comprobantes' }"
+             [matTooltip]="plegado() ? i.titulo : ''" matTooltipPosition="right">
+            <mat-icon>{{ i.icono }}</mat-icon>
+            <span class="fin-nav__txt">{{ i.titulo }}</span>
+            @if (i.pronto) { <span class="fin-nav__pronto">pronto</span> }
+            @if (i.ruta === 'parametros' && pendientes() > 0) { <span class="fin-nav__badge">{{ pendientes() }}</span> }
+          </a>
+        }
+      }
+    </nav>
+  </aside>
+
+  <!-- ── Cuerpo ──────────────────────────────────────────────────────── -->
+  <section class="fin-cuerpo">
+    @if (ctx.empresa()?.sandbox) {
+      <div class="fin-sandbox" role="status">
+        <mat-icon aria-hidden="true">science</mat-icon>
+        <strong>SANDBOX</strong>
+        <span>Empresa de pruebas</span>
+      </div>
+    }
+    <header class="fin-barra">
+      <button type="button" class="fin-barra__menu" (click)="menuMovil.set(!menuMovil())" aria-label="Menú de Contabilidad">
+        <mat-icon>menu</mat-icon>
+      </button>
+
+      <!-- Empresa -->
+      <button type="button" class="fin-empresa" [matMenuTriggerFor]="menuEmpresas" [disabled]="ctx.empresas().length === 0">
+        @if (ctx.empresa(); as e) {
+          <span class="fin-empresa__punto" [style.background]="e.color || 'var(--primary)'"></span>
+          <span class="fin-empresa__txt">
+            <strong>{{ e.nombre_corto }}</strong>
+            <small>NIT {{ nit(e.nit, e.dv) }}</small>
+          </span>
+          @if (e.sandbox) { <span class="fin-chip fin-chip--violeta">Pruebas</span> }
+        } @else {
+          <span class="fin-empresa__txt"><strong>Sin empresa</strong><small>Elija con cuál trabajar</small></span>
+        }
+        <mat-icon class="fin-empresa__flecha">unfold_more</mat-icon>
+      </button>
+      <mat-menu #menuEmpresas="matMenu" class="fin-menu-empresas">
+        @for (e of ctx.empresas(); track e.id) {
+          <button mat-menu-item (click)="elegirEmpresa(e.id)">
+            <span class="fin-empresa__punto" [style.background]="e.color || 'var(--primary)'"></span>
+            <span>{{ e.nombre_corto }} · <small>{{ nit(e.nit, e.dv) }}</small></span>
+            @if (e.sandbox) { <span class="fin-chip fin-chip--violeta">Pruebas</span> }
+            @if (e.id === ctx.empresaId()) { <mat-icon class="fin-check">check</mat-icon> }
+          </button>
+        }
+        <button mat-menu-item (click)="nuevo('empresas', { nueva: '1' })"><mat-icon>add_business</mat-icon> Nueva empresa…</button>
+      </mat-menu>
+
+      <!-- Período -->
+      <div class="fin-periodo" role="group" aria-label="Período de consulta">
+        <button type="button" class="fin-periodo__flecha" (click)="ctx.moverPeriodo(-1)" aria-label="Período anterior"><mat-icon>chevron_left</mat-icon></button>
+        <button type="button" class="fin-periodo__valor" [matMenuTriggerFor]="menuPeriodo">
+          {{ ctx.etiquetaPeriodo() }}
+          @if (estadoPeriodo(); as est) {
+            <span class="fin-estado" [class]="'fin-estado fin-estado--' + est.toLowerCase()">{{ est === 'ABIERTO' ? 'Abierto' : est === 'CERRADO' ? 'Cerrado' : 'En cierre' }}</span>
+          }
+        </button>
+        <button type="button" class="fin-periodo__flecha" (click)="ctx.moverPeriodo(1)" aria-label="Período siguiente"><mat-icon>chevron_right</mat-icon></button>
+      </div>
+      <mat-menu #menuPeriodo="matMenu" class="fin-menu-periodo">
+        <div class="fin-menu-periodo__grid" (click)="$event.stopPropagation()">
+          <div class="fin-menu-periodo__anios">
+            @for (a of anios(); track a) {
+              <button type="button" [class.activo]="a === ctx.anio()" (click)="ctx.irAPeriodo(a, ctx.periodo())">{{ a }}</button>
+            }
+          </div>
+          <div class="fin-menu-periodo__meses">
+            @for (m of meses; track m; let i = $index) {
+              <button type="button" mat-menu-item [class.activo]="i + 1 === ctx.periodo()" (click)="ctx.irAPeriodo(ctx.anio(), i + 1)">
+                {{ m.substring(0, 3) }}
+              </button>
+            }
+          </div>
+        </div>
+      </mat-menu>
+
+      <span class="fin-barra__hueco"></span>
+
+      <button type="button" class="fin-nuevo" [matMenuTriggerFor]="menuNuevo">
+        <mat-icon>add</mat-icon><span>Nuevo</span>
+      </button>
+      <mat-menu #menuNuevo="matMenu">
+        <button mat-menu-item (click)="nuevo('comprobantes/nuevo')"><mat-icon>post_add</mat-icon> Comprobante <kbd class="fin-kbd">Alt N</kbd></button>
+        <button mat-menu-item (click)="nuevo('terceros', { nuevo: '1' })"><mat-icon>person_add</mat-icon> Tercero</button>
+        <button mat-menu-item (click)="nuevo('plan-cuentas')"><mat-icon>account_tree</mat-icon> Cuenta</button>
+        <button mat-menu-item (click)="nuevo('impuestos')"><mat-icon>calculate</mat-icon> Simulación tributaria</button>
+      </mat-menu>
+    </header>
+
+    <main class="fin-contenido">
+      @if (!ctx.cargado()) {
+        <div class="fin-estado-vacio"><div class="fin-cargando"></div><p>Cargando contabilidad…</p></div>
+      } @else if (ctx.error()) {
+        <div class="fin-estado-vacio">
+          <mat-icon>cloud_off</mat-icon>
+          <h3>{{ ctx.error() }}</h3>
+          <p>El servicio de contabilidad no respondió. Intente de nuevo en un momento.</p>
+          <button type="button" class="fin-btn fin-btn--primario" (click)="ctx.recargar()">Reintentar</button>
+        </div>
+      } @else if (!ctx.empresa()) {
+        <div class="fin-estado-vacio">
+          <mat-icon>domain_disabled</mat-icon>
+          <h3>No tiene empresas asignadas</h3>
+          <p>Pida a un administrador que le dé acceso a una empresa del grupo.</p>
+        </div>
+      } @else {
+        <router-outlet />
+      }
+    </main>
+  </section>
+
+  <app-fin-panel-lateral />
+  <div class="fin-velo" (click)="menuMovil.set(false)"></div>
+</div>

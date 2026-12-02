@@ -1,0 +1,96 @@
+@if (hayContenido()) {
+  <section class="mini" [class.refrescando]="cargando() || ocupado()" [style.--mini-n]="columnas()"
+           [class.mini--sin-serie]="!barras().length" [attr.aria-label]="'Resumen de tesorería: ' + alcance()">
+
+    <div class="mini-titulo">
+      <span class="rotulo">{{ filtrando() ? 'Filtrado' : 'Resumen' }}</span>
+      <span class="alcance">{{ alcance() }}</span>
+      @if (filtrando()) { <span class="mini-filtro-resumen">{{ resumenFiltro() }}</span> }
+      <span class="mini-botones">
+        @if (conFiltros()) {
+          <button type="button" class="mini-refrescar" (click)="alternarFiltros()" [class.activo]="abiertos() || filtrando()"
+                  [attr.aria-expanded]="abiertos()" title="Filtrar por fechas, persona o usuario" aria-label="Filtrar el resumen">
+            <mat-icon>filter_alt</mat-icon>
+          </button>
+        }
+        @if (!propio()) {
+          <button type="button" class="mini-refrescar" (click)="recargar()" [disabled]="cargando()"
+                  title="Actualizar el resumen" aria-label="Actualizar el resumen">
+            <mat-icon>refresh</mat-icon>
+          </button>
+        }
+      </span>
+    </div>
+
+    @for (c of cifras(); track c.etiqueta) {
+      <div class="mini-cifra" [attr.data-tono]="c.tono || 'normal'">
+        <span class="etiqueta">{{ c.etiqueta }}</span>
+        <span class="valor">{{ c.valor }}</span>
+        @if (c.nota) { <span class="nota">{{ c.nota }}</span> }
+      </div>
+    }
+
+    @if (barras().length) {
+      <div class="mini-semana" role="img" [attr.aria-label]="resumenSemana()">
+        <span class="etiqueta">{{ etiquetaSerie() }}</span>
+        <div class="barras" aria-hidden="true">
+          @for (b of barras(); track b.fecha) {
+            <span class="dia" [title]="b.titulo">
+              <span class="barra" [class.hoy]="b.esHoy" [style.height.%]="b.alto"></span>
+              @if (barras().length <= 7) { <span class="letra">{{ b.letra }}</span> }
+            </span>
+          }
+        </div>
+      </div>
+    }
+
+    @if (abiertos() && conFiltros()) {
+      <div class="mini-filtros" role="group" aria-label="Filtros del resumen">
+        @if (ofreceFechas()) {
+          <div class="mini-atajos" role="group" aria-label="Fechas">
+            @for (a of atajos; track a.id) {
+              <button type="button" class="mini-chip" [attr.aria-pressed]="atajo() === a.id" (click)="usarAtajo(a.id)">{{ a.etiqueta }}</button>
+            }
+          </div>
+          @if (atajo() === 'fechas') {
+            <label class="mini-campo"><span>Desde</span>
+              <app-tes-campo-fecha [valor]="desde()" (cambio)="ponerDesde($event)" /></label>
+            <label class="mini-campo"><span>Hasta</span>
+              <app-tes-campo-fecha [valor]="hasta()" (cambio)="ponerHasta($event)" /></label>
+          }
+        }
+        @if (ofrecePersona()) {
+          <label class="mini-campo"><span>Persona (cédula)</span>
+            <input #p type="search" inputmode="numeric" placeholder="Ej.: 1099999001" [value]="documento()"
+                   (keydown.enter)="ponerDocumento(p.value)" (change)="ponerDocumento(p.value)" /></label>
+        }
+        @if (ofreceUsuario()) {
+          <label class="mini-campo"><span>Usuario que autoriza</span>
+            <input #u type="search" [attr.list]="usuarios().length ? idLista : null" placeholder="Nombre del usuario"
+                   [value]="usuario()" (keydown.enter)="ponerUsuario(u.value)" (change)="ponerUsuario(u.value)" /></label>
+          @if (usuarios().length) {
+            <datalist [id]="idLista">
+              @for (x of usuarios(); track x) { <option [value]="x"></option> }
+            </datalist>
+          }
+        }
+        @if (filtrando()) {
+          <button type="button" class="mini-quitar" (click)="quitarFiltros()">Quitar filtros</button>
+        }
+        @if (errorFiltro(); as ef) { <span class="mini-error" role="alert">{{ ef }}</span> }
+      </div>
+    }
+  </section>
+} @else if (cargando() || ocupado()) {
+  <div class="mini mini-esqueleto" aria-hidden="true">
+    <span class="hueso corto"></span><span class="hueso"></span><span class="hueso"></span><span class="hueso"></span>
+  </div>
+} @else if (fallo() === 'visible') {
+  <!-- Aviso de una línea: el resumen es un extra y no debe competir con la pantalla que lo contiene. -->
+  <p class="mini-aviso" role="status">
+    <mat-icon>cloud_off</mat-icon>
+    <span>{{ filtrando() ? 'El resumen con ese filtro no está disponible.' : 'El resumen del día no está disponible.' }}</span>
+    <button type="button" class="mini-reintentar" (click)="recargar()">Reintentar</button>
+    @if (filtrando()) { <button type="button" class="mini-reintentar" (click)="quitarFiltros()">Quitar filtros</button> }
+  </p>
+}

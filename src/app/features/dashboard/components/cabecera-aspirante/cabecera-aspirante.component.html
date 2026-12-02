@@ -1,0 +1,65 @@
+<header class="cab" [class.cab--sin-red]="!enLinea()">
+  <!-- Marca + nombre de la sección. Es un enlace al formulario: es la única vuelta desde
+       «Cambiar contraseña», porque en este modo no hay menú ni botón Inicio. No es <h1>: cada
+       pantalla trae su propio encabezado y así no quedan dos. -->
+  <a class="cab__marca" [routerLink]="rutaFormulario" aria-label="Mi formulario de contratación">
+    <img class="cab__logo" src="logos/logo_alianza.svg" alt="" width="32" height="32" />
+    <span class="cab__titulo">Mi formulario</span>
+  </a>
+
+  <!-- Sin conexión: SOLO aparece cuando no hay red (con red no se pinta nada, a diferencia de la
+       barra del personal). La región viva existe siempre para que el lector de pantalla anuncie
+       el cambio en el momento en que pasa. -->
+  <span class="cab__red" role="status" aria-live="polite">
+    @if (!enLinea()) {
+      <span class="cab__red-chip">
+        <mat-icon aria-hidden="true">cloud_off</mat-icon>
+        <span>Sin conexión</span>
+      </span>
+    }
+  </span>
+
+  <!-- En vez de «Reportar bug»: el aspirante no reporta fallos, pide ayuda a su oficina. -->
+  <button mat-button type="button" class="cab__ayuda" aria-haspopup="dialog"
+    aria-label="¿Necesitas ayuda?" (click)="abrirAyuda()">
+    <mat-icon aria-hidden="true">help_outline</mat-icon>
+    <span class="cab__ayuda-largo">¿Necesitas ayuda?</span>
+    <span class="cab__ayuda-corto">Ayuda</span>
+  </button>
+
+  <!-- Botón propio y no mat-icon-button: este fija 40 px y el avatar necesita 44 de toque. -->
+  <button type="button" class="cab__cuenta" [matMenuTriggerFor]="menuCuenta"
+    [attr.aria-label]="etiquetaCuenta">
+    <span class="cab__iniciales" aria-hidden="true">{{ iniciales }}</span>
+  </button>
+
+  <!-- SOLO estas tres acciones (sin carné, configuración ni descarga de la app): todo lo demás
+       son pantallas de empleado. -->
+  <mat-menu #menuCuenta="matMenu" xPosition="before" class="cabecera-aspirante-menu" [ariaLabel]="etiquetaCuenta">
+    @if (nombre) {
+      <!-- Solo para ver de quién es la sesión; el lector ya lo oye en el botón y en el menú. -->
+      <div class="cab-menu__nombre" aria-hidden="true" (click)="$event.stopPropagation()">{{ nombre }}</div>
+    }
+
+    <button mat-menu-item class="cab-menu__accion" (click)="irACambiarContrasena()">
+      <mat-icon aria-hidden="true">vpn_key</mat-icon>
+      <span>Cambiar contraseña</span>
+    </button>
+
+    <!-- El menú no se cierra al cambiar el tema: así se ve el cambio al instante. -->
+    <button mat-menu-item class="cab-menu__accion cab-menu__tema" role="menuitemcheckbox"
+      [attr.aria-checked]="theme.esOscuro()"
+      (click)="$event.stopPropagation(); theme.alternar()">
+      <mat-icon aria-hidden="true">{{ theme.esOscuro() ? 'dark_mode' : 'light_mode' }}</mat-icon>
+      <span class="cab-menu__tema-texto">Modo oscuro</span>
+      <span class="cab-menu__switch" [class.cab-menu__switch--on]="theme.esOscuro()" aria-hidden="true"></span>
+    </button>
+
+    <div class="cab-menu__sep" role="separator"></div>
+
+    <button mat-menu-item class="cab-menu__accion cab-menu__salir" (click)="cerrarSesion()">
+      <mat-icon aria-hidden="true">logout</mat-icon>
+      <span>Cerrar sesión</span>
+    </button>
+  </mat-menu>
+</header>

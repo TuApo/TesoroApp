@@ -56,7 +56,7 @@ Write-Host '  ====================================' -ForegroundColor DarkGray
 # ya esta puesto Y funcionando; si lo esta, se informa y se sale.
 #
 # La marca lleva la version: un paquete mas nuevo SI actualiza, sin preguntar.
-$VERSION_PAQUETE = '25'
+$VERSION_PAQUETE = '26'
 $marca = Join-Path $destino 'instalado.json'
 
 function Agente-Responde {
@@ -86,9 +86,9 @@ if (-not $Forzar -and (Test-Path $marca)) {
     # Instalado pero apagado: se arranca y ya. Ni driver ni copias ni nada.
     Write-Host ''
     Info "Este equipo ya tenia la version $VERSION_PAQUETE, pero el agente estaba parado."
-    Info 'Se arranca sin reinstalar nada.'
-    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$destino\huellero-agente.ps1"
-    for ($i = 0; $i -lt 12; $i++) { Start-Sleep -Milliseconds 700; if (Agente-Responde) { break } }
+    Info 'Se arranca (con su vigilante) sin reinstalar nada.'
+    Start-Process 'wscript.exe' -ArgumentList "`"$destino\iniciar-oculto.vbs`""
+    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 700; if (Agente-Responde) { break } }
     $ping = Agente-Responde
     if ($ping) { Ok "agente activo (motor $($ping.motor))"; Write-Host '' ; exit 0 }
     Aviso 'no arranco; se reinstala completo.'
@@ -175,7 +175,7 @@ if ($est.hay -and $est.ok) {
 # ── 1 · Cerrar lo que este corriendo ────────────────────────────────────────
 Titulo '1. Cerrando agentes anteriores'
 $vivos = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-           Where-Object { $_.CommandLine -like '*huellero-agente*' -or $_.CommandLine -like '*capturador-nativo*' })
+           Where-Object { $_.CommandLine -like '*huellero-agente*' -or $_.CommandLine -like '*capturador-nativo*' -or $_.CommandLine -like '*vigilante-huella*' })
 foreach ($p in $vivos) {
   Info "cerrando PID $($p.ProcessId)"
   try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch { }
@@ -267,33 +267,65 @@ foreach ($r in ($restos | Select-Object -Unique)) {
 }
 if ($movidos -eq 0) { Ok 'nada que limpiar' } else { Ok "$movidos archivo(s) movidos a _viejo (no se borra nada)" }
 
-# ── 7 · Arranque automatico ─────────────────────────────────────────────────
-Titulo '7. Arranque con la sesion'
+# ── 7 · Arranque automatico PARA TODOS LOS USUARIOS ────────────────────────
+#
+# Antes el lanzador iba en la carpeta Inicio DEL USUARIO que instalaba: si el
+# equipo lo usaba otra persona (otro usuario de Windows), no habia agente y la
+# oficina llamaba a soporte cada dia. Ahora:
+#
+#   - una tarea programada (\TuApo\Agente de huella) que al iniciar sesion
+#     CUALQUIER usuario lanza, en SU sesion y sin ventana, el VIGILANTE;
+#   - el vigilante (vigilante-huella.ps1) relanza el agente si muere o se
+#     cuelga, cada 20 s;
+#   - respaldo en la carpeta Inicio comun por si una directiva bloquea tareas.
+#
+# Registrar eso exige administrador. Igual que el driver, se hace en un proceso
+# APARTE elevado (registrar-arranque.ps1): este script sigue siendo del
+# usuario. Si nadie puede dar permiso de administrador, se cae al lanzador de
+# Inicio de ESTE usuario (como antes) y se avisa.
+Titulo '7. Arranque con la sesion (todos los usuarios)'
 Get-ChildItem $inicio -Filter '*uella*' -ErrorAction SilentlyContinue | ForEach-Object {
-  Info "quitando lanzador anterior: $($_.Name)"; Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+  Info "quitando lanzador anterior de este usuario: $($_.Name)"; Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
 }
-$lanzador = Join-Path $inicio 'TuApo - Agente de huella.vbs'
 
-# .VBS Y NO .CMD, A PROPOSITO.
-#
-# El agente vivia DENTRO de una ventana de PowerShell: cerrarla —o cerrar la
-# terminal desde la que se lanzo— lo mataba, y la web se quedaba sin lector sin
-# que nadie entendiera por que. Un .cmd con `start /min` sigue dejando una
-# ventana minimizada, que alguien acaba cerrando.
-#
-# WScript.Shell.Run con modo 0 arranca el proceso SIN NINGUNA ventana: no hay
-# nada que cerrar. Los mensajes van a `agente.log` y `VER-LOG.cmd` los muestra.
-#
-# No hace falta comprobar el puerto aqui: el agente toma un mutex y una segunda
-# copia se cierra sola.
-@"
-' Arranca el agente de huella de TuApo sin ventana.
+function Arranque-Comun-Listo {
+  $comun = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\TuApo - Agente de huella.vbs'
+  $t = $null
+  try { $t = Get-ScheduledTask -TaskPath '\TuApo\' -TaskName 'Agente de huella' -ErrorAction Stop } catch { }
+  $tareaOk = $t -and (@($t.Actions | Where-Object { "$($_.Arguments)" -like "*$destino\iniciar-oculto.vbs*" }).Count -gt 0)
+  return @{ tarea = [bool]$tareaOk; comun = (Test-Path $comun) }
+}
+
+$arr = Arranque-Comun-Listo
+if ($arr.tarea -and $arr.comun -and -not $Forzar) {
+  Ok 'tarea programada y arranque comun ya estaban puestos'
+} else {
+  Info 'registrando el arranque para todos los usuarios (Windows pedira permiso de administrador)...'
+  try {
+    $pr = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+            -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$destino\registrar-arranque.ps1`"",'-Carpeta',"`"$destino`""
+    $arr = Arranque-Comun-Listo
+    $detalle = $null
+    try { $detalle = Get-Content (Join-Path $destino 'arranque.json') -Raw | ConvertFrom-Json } catch { }
+    if ($arr.tarea) { Ok 'tarea programada \TuApo\Agente de huella (cualquier usuario, al iniciar sesion)' }
+    else { Aviso 'no se pudo crear la tarea programada' }
+    if ($arr.comun) { Ok 'respaldo en la carpeta Inicio comun' }
+    if ($detalle -and $detalle.errores) { foreach ($e in $detalle.errores) { Aviso "  $e" } }
+  } catch {
+    Aviso ('no se obtuvo permiso de administrador: ' + $_.Exception.Message)
+  }
+  if (-not $arr.tarea -and -not $arr.comun) {
+    # Ultimo recurso: solo para ESTE usuario, como en versiones anteriores.
+    $lanzador = Join-Path $inicio 'TuApo - Agente de huella.vbs'
+    @"
+' Lanza el vigilante del agente de huella de TuApo (solo este usuario).
 ' Generado por el instalador; no editar a mano.
-Set sh = CreateObject("WScript.Shell")
-sh.Run "powershell -NoProfile -ExecutionPolicy Bypass -File ""$destino\huellero-agente.ps1""", 0, False
+CreateObject("WScript.Shell").Run "wscript.exe ""$destino\iniciar-oculto.vbs""", 0, False
 "@ | Set-Content -Path $lanzador -Encoding ASCII
-
-Ok "lanzador escrito -> $destino"
+    Aviso 'Arranque puesto SOLO para este usuario de Windows.'
+    Aviso 'Para que funcione con cualquier usuario, que TI ejecute INSTALAR.cmd /forzar y acepte el permiso de administrador.'
+  }
+}
 
 # ── 8 · Verificar el lector de verdad ───────────────────────────────────────
 Titulo '8. Precompilando el puente al SDK'
@@ -342,10 +374,11 @@ try {
 }
 
 # ── 9 · Arrancar y comprobar el servicio ────────────────────────────────────
-Titulo '10. Arrancando el agente'
-Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$destino\huellero-agente.ps1"
+Titulo '10. Arrancando el vigilante y el agente'
+# El vigilante arranca el agente en su primera vuelta y lo mantiene vivo.
+Start-Process 'wscript.exe' -ArgumentList "`"$destino\iniciar-oculto.vbs`""
 $ping = $null
-for ($i = 0; $i -lt 12; $i++) {
+for ($i = 0; $i -lt 25; $i++) {
   Start-Sleep -Milliseconds 700
   try { $ping = Invoke-RestMethod 'http://127.0.0.1:52181/ping' -TimeoutSec 2; break } catch { }
 }
@@ -366,7 +399,8 @@ if (-not $ping) {
   Write-Host '  Ya puedes capturar desde https://tesoro.tuapo.co' -ForegroundColor Green
   Write-Host '  Contratacion > candidato > Cedula & Huella > Capturar Huella' -ForegroundColor Green
   Write-Host '  El agente corre en segundo plano: no hay ventana que dejar abierta,' -ForegroundColor DarkGray
-  Write-Host '  y arranca solo al iniciar sesion. Para ver que hace: VER-LOG.cmd' -ForegroundColor DarkGray
+  Write-Host '  arranca solo al iniciar sesion CUALQUIER usuario, y un vigilante lo' -ForegroundColor DarkGray
+  Write-Host '  relanza si se cierra. Para ver que hace: VER-LOG.cmd / ESTADO.cmd' -ForegroundColor DarkGray
 } else {
   Malo "agente activo pero con motor '$($ping.motor)' en vez de 'dpfpdd'"
   Malo 'faltan las librerias del lector en la carpeta (ver paso 5).'

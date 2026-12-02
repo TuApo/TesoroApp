@@ -1,0 +1,407 @@
+<app-pagina-parametrizacion titulo="Documentos por empresa"
+  descripcion="Qué documentos lleva cada empresa usuaria, a qué destinos, en qué forma, cuántas copias y en qué orden."
+  icono="domain">
+  <button acciones mat-icon-button (click)="recargar()" matTooltip="Recargar">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="pestana()" (selectedIndexChange)="pestana.set($event)">
+    <!-- ─────────────── MATRIZ ─────────────── -->
+    <mat-tab label="Documentos por empresa (matriz)">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-temporal-docs">
+            <mat-label>Temporal</mat-label>
+            <mat-select #selTemporalDocs [value]="temporalDocs()"
+                        (selectionChange)="cambiarTemporalDocs($event.value, selTemporalDocs)">
+              @for (t of temporales(); track t.temporal_key) {
+                @if (t.id != null) {
+                  <mat-option [value]="t.id">{{ t.nombre_display }}</mat-option>
+                }
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <!-- El interruptor se cambia en «Activación por temporal»; aquí solo se informa. -->
+          <div class="modo-docs">
+            <span class="modo-docs-label">Modo de documentos parametrizados</span>
+            @if (modoDocs(); as m) {
+              <span class="paso-badge" [class.badge-ok]="m === 'ON'" [class.badge-vacio]="m !== 'ON'"
+                    [matTooltip]="m + ': ' + modoDocsTxt[m]">{{ m }}</span>
+            } @else {
+              <span class="paso-badge">—</span>
+            }
+            <a mat-button [routerLink]="['/dashboard/parametrizacion/documentos/activacion']"
+               [queryParams]="{ temporal: temporalDocs() }">
+              <mat-icon>toggle_on</mat-icon><span>Cambiar modo</span>
+            </a>
+            @if (modoDocs(); as m) {
+              <span class="modo-docs-ayuda">Hoy en {{ m }}: {{ modoDocsTxt[m] }}</span>
+            }
+          </div>
+        </div>
+
+        @if (empresasDocsSinParametrizar().length) {
+          <div class="aviso aviso-warn">
+            <mat-icon>warning</mat-icon>
+            <div class="aviso-lista">
+              @for (e of empresasDocsSinParametrizar(); track e.empresa_vacante_id) {
+                <div>
+                  La empresa <strong>{{ e.empresaTxt }}</strong> no tiene documentos parametrizados:
+                  aplica un perfil o copia desde otra empresa.
+                </div>
+              }
+              @if (modoDocs() === 'ON') {
+                <div><strong>Con el modo ON, su contratación da error hasta que se parametricen.</strong></div>
+              }
+            </div>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="empresasDocs()" [columnDefinitions]="colEmpresasDocs"
+          [pageSizeOptions]="pageSizeOptions" [isLoading]="cargandoEmpresasDocs()"
+          [enableRowClick]="true" (rowClicked)="seleccionarEmpresaDocs($event)"
+          tableTitle="Documentos por empresa usuaria" storageKey="param-vacantes-docs-empresas">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="seleccionarEmpresaDocs(row)"
+                      [matTooltip]="row.empresa_vacante_id === empresaDocsSel() ? 'Abierta abajo' : 'Ver y editar sus documentos'">
+                <mat-icon>{{ row.empresa_vacante_id === empresaDocsSel() ? 'task' : 'description' }}</mat-icon>
+              </button>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+
+        @if (empresaDocsSel() !== null) {
+          <section #detalleDocsRef class="docs-detalle">
+            @if (detalleDocs(); as det) {
+              <header class="docs-cab">
+                <mat-icon class="docs-cab-icono">folder_shared</mat-icon>
+                <div class="docs-cab-texto">
+                  <div class="docs-cab-titulo">
+                    <span>{{ nombreEmpresaDocs() }}</span>
+                    @if (docsSucio()) {
+                      <span class="paso-badge badge-vacio">Cambios sin guardar</span>
+                    }
+                    @if (cargandoDetalleDocs() || guardandoDocs()) {
+                      <mat-spinner diameter="16"></mat-spinner>
+                    }
+                  </div>
+                  <div class="docs-cab-sub">
+                    Código de compañía: <strong>{{ det.codigo_compania || '—' }}</strong> ·
+                    Documento del representante legal: <strong>{{ det.representante_legal_documento || '—' }}</strong> ·
+                    Datos personales: <strong>{{ det.correo_datos_personales || '—' }}</strong>
+                    / <strong>{{ det.telefono_datos_personales || '—' }}</strong>
+                  </div>
+                </div>
+                <span class="grow"></span>
+                <button mat-icon-button (click)="cerrarDetalleDocs()" matTooltip="Cerrar el detalle">
+                  <mat-icon>close</mat-icon>
+                </button>
+              </header>
+
+              <div class="tab-actions docs-acciones">
+                <button mat-stroked-button (click)="aplicarPerfilDocs()" [disabled]="guardandoDocs()">
+                  <mat-icon>library_add_check</mat-icon><span>Aplicar perfil</span>
+                </button>
+                <button mat-stroked-button (click)="copiarDocsDesde()" [disabled]="guardandoDocs()">
+                  <mat-icon>content_copy</mat-icon><span>Copiar desde otra empresa</span>
+                </button>
+                <button mat-stroked-button (click)="datosPlantillasDocs()" [disabled]="guardandoDocs()">
+                  <mat-icon>badge</mat-icon><span>Datos para plantillas</span>
+                </button>
+                <button mat-stroked-button (click)="agregarDocumento()" [disabled]="guardandoDocs()">
+                  <mat-icon>note_add</mat-icon><span>Agregar documento</span>
+                </button>
+                <span class="grow"></span>
+                <button mat-button (click)="descartarDocs()" [disabled]="!docsSucio() || guardandoDocs()">
+                  <mat-icon>undo</mat-icon><span>Descartar</span>
+                </button>
+                <button mat-flat-button class="btn-managerial" (click)="guardarDocs()"
+                        [disabled]="!docsSucio() || erroresDocs().length > 0 || guardandoDocs()">
+                  <mat-icon>save</mat-icon><span>Guardar cambios</span>
+                </button>
+              </div>
+
+              <div class="docs-totales">
+                <div class="docs-total">
+                  <span class="docs-total-num">{{ totalesDocs().documentos }}</span>
+                  <span class="docs-total-lbl">Documentos</span>
+                </div>
+                <div class="docs-total">
+                  <span class="docs-total-num">{{ totalesDocs().fisicas }}</span>
+                  <span class="docs-total-lbl">Copias físicas</span>
+                </div>
+                <div class="docs-total">
+                  <span class="docs-total-num">{{ totalesDocs().digitales }}</span>
+                  <span class="docs-total-lbl">Copias digitales</span>
+                </div>
+                @for (d of destinosFisicos; track d.codigo) {
+                  <div class="docs-total docs-total-sec">
+                    <span class="docs-total-num">{{ totalesDocs().porDestino[d.codigo] }}</span>
+                    <span class="docs-total-lbl">Físicas · {{ d.etiqueta }}</span>
+                  </div>
+                }
+              </div>
+
+              @if (erroresDocs().length) {
+                <div class="aviso aviso-warn">
+                  <mat-icon>error_outline</mat-icon>
+                  <div class="aviso-lista">
+                    <div><strong>Corrige esto antes de guardar:</strong></div>
+                    @for (err of erroresDocs(); track $index) {
+                      <div>{{ err.mensaje }}</div>
+                    }
+                  </div>
+                </div>
+              }
+
+              @if (!filasDocs().length) {
+                <div class="aviso aviso-info">
+                  <mat-icon>info</mat-icon>
+                  <span>
+                    @if (docsSucio()) {
+                      Quitaste todos los documentos. Al guardar, la empresa queda
+                      <strong>sin documentos parametrizados</strong>.
+                    } @else {
+                      Esta empresa no tiene documentos. Aplica un perfil, copia desde otra
+                      empresa de la misma temporal o agrega documentos uno a uno.
+                    }
+                  </span>
+                </div>
+              } @else {
+                <div class="docs-orden-barra">
+                  <span class="docs-orden-lbl"><mat-icon>drag_indicator</mat-icon>Arrastra las filas para ordenar:</span>
+                  <mat-button-toggle-group [value]="ordenDocsVista()" (change)="ordenDocsVista.set($event.value)"
+                                           hideSingleSelectionIndicator aria-label="Orden que se arrastra">
+                    <mat-button-toggle value="GENERAL" matTooltip="Orden de archivo de la empresa">General</mat-button-toggle>
+                    @for (d of destinosDoc; track d.codigo) {
+                      <mat-button-toggle [value]="d.codigo" [matTooltip]="'Orden del paquete ' + d.etiqueta">
+                        {{ d.etiqueta }}
+                      </mat-button-toggle>
+                    }
+                  </mat-button-toggle-group>
+                  <span class="tab-hint">
+                    @if (ordenDocsVista() === 'GENERAL') {
+                      Cambia el <strong>orden de archivo</strong>.
+                    } @else {
+                      Cambia el orden de los documentos dentro del paquete de este destino (el que se
+                      empalma); los que no van a él quedan al final y no se mueven.
+                    }
+                  </span>
+                </div>
+                <div class="docs-matriz-scroll" cdkScrollable>
+                  <table class="docs-matriz">
+                    <thead>
+                      <tr>
+                        <th class="col-orden">Orden</th>
+                        <th class="col-bloque">Bloque</th>
+                        <th class="col-doc">Documento</th>
+                        <th class="col-obl">Obligatorio</th>
+                        <th class="col-firma">Requiere firma del empleado</th>
+                        @for (d of destinosDoc; track d.codigo) {
+                          <th class="col-destino">{{ d.etiqueta }}</th>
+                        }
+                        <th class="col-quitar" aria-label="Quitar"></th>
+                      </tr>
+                    </thead>
+                    <tbody cdkDropList [cdkDropListData]="filasDocsOrdenadas()" cdkDropListLockAxis="y"
+                           [cdkDropListSortPredicate]="puedeSoltarDoc" (cdkDropListDropped)="soltarDoc($event)">
+                      @for (fila of filasDocsOrdenadas(); track fila.tipo.id; let i = $index) {
+                        @let arrastrable = i < arrastrablesDocs();
+                        <tr cdkDrag [cdkDragData]="fila" [cdkDragDisabled]="!arrastrable || guardandoDocs()"
+                            [class.fila-error]="filasDocsConError().has(fila.tipo.id)"
+                            [class.fila-fuera]="!arrastrable">
+                          <td class="col-orden">
+                            <div class="docs-orden-celda">
+                              <span class="docs-asa" cdkDragHandle [class.docs-asa-off]="!arrastrable"
+                                    [matTooltip]="arrastrable ? 'Arrastra para mover' : 'No va a este destino'">
+                                <mat-icon>drag_indicator</mat-icon>
+                                @if (ordenDocsVista() !== 'GENERAL' && arrastrable) {
+                                  <span class="docs-pos">{{ i + 1 }}</span>
+                                }
+                              </span>
+                            <input type="number" class="docs-num" min="1" step="1"
+                                   [value]="fila.orden_archivo ?? ''"
+                                   (change)="cambiarNumeroDoc(fila, 'orden_archivo', $any($event.target).value)"
+                                   [attr.aria-label]="'Orden de archivo de ' + fila.tipo.nombre">
+                            </div>
+                          </td>
+                          <td class="col-bloque">
+                            <input type="number" class="docs-num" min="1" max="5" step="1"
+                                   [value]="fila.bloque_archivo ?? ''"
+                                   (change)="cambiarNumeroDoc(fila, 'bloque_archivo', $any($event.target).value)"
+                                   [attr.aria-label]="'Bloque de archivo de ' + fila.tipo.nombre">
+                          </td>
+                          <td class="col-doc">
+                            <div class="doc-nombre" [matTooltip]="fila.tipo.observacion ?? ''"
+                                 [matTooltipDisabled]="!fila.tipo.observacion">
+                              {{ fila.tipo.nombre }}
+                              @if (fila.tipo.observacion) {
+                                <mat-icon class="doc-obs-icono">info</mat-icon>
+                              }
+                            </div>
+                            <div class="doc-meta">
+                              <span class="doc-codigo">{{ fila.tipo.codigo }}</span>
+                              <span class="doc-chip">{{ naturalezaTxt[fila.tipo.naturaleza] || fila.tipo.naturaleza }}</span>
+                              <span class="doc-chip">{{ etapaTxt[fila.tipo.etapa] || fila.tipo.etapa }}</span>
+                              @if (fila.tipo.condicion && fila.tipo.condicion !== 'NINGUNA') {
+                                <span class="doc-chip doc-chip-warn">{{ condicionTxt[fila.tipo.condicion] || fila.tipo.condicion }}</span>
+                              }
+                            </div>
+                          </td>
+                          <td class="col-obl">
+                            <mat-checkbox [checked]="fila.obligatorio"
+                                          (change)="cambiarObligatorioDoc(fila, $event.checked)"
+                                          [aria-label]="'Obligatorio: ' + fila.tipo.nombre">
+                            </mat-checkbox>
+                          </td>
+                          <td class="col-firma">
+                            <mat-checkbox [checked]="fila.requiere_firma_empleado"
+                                          (change)="cambiarFirmaEmpleadoDoc(fila, $event.checked)"
+                                          [aria-label]="'Requiere firma del empleado: ' + fila.tipo.nombre">
+                            </mat-checkbox>
+                          </td>
+                          @for (d of destinosDoc; track d.codigo) {
+                            @let celda = fila.destinos[d.codigo];
+                            <td class="col-destino" [class.destino-on]="celda.incluido"
+                                [class.destino-vista]="ordenDocsVista() === d.codigo">
+                              <mat-checkbox [checked]="celda.incluido"
+                                            (change)="alternarDestinoDoc(fila, d.codigo, $event.checked)">
+                                Incluido
+                              </mat-checkbox>
+                              @if (celda.incluido) {
+                                <div class="destino-campos">
+                                  <select class="docs-forma" [ngModel]="celda.forma"
+                                          (ngModelChange)="cambiarFormaDoc(fila, d.codigo, $event)"
+                                          [attr.aria-label]="'Forma en ' + d.etiqueta">
+                                    <option value="ORIGINAL">Original</option>
+                                    <option value="COPIA">Copia</option>
+                                    <!-- DIGITAL solo en el escáner. Se deja visible si ya venía así para
+                                         que el select no quede en blanco y la validación lo señale. -->
+                                    @if (d.admiteDigital || celda.forma === 'DIGITAL') {
+                                      <option value="DIGITAL">Digital</option>
+                                    }
+                                  </select>
+                                  <label class="docs-mini">
+                                    <span>Copias</span>
+                                    <input type="number" class="docs-num" min="0" step="1" placeholder="1"
+                                           [value]="celda.copias ?? ''"
+                                           (change)="cambiarNumeroDestinoDoc(fila, d.codigo, 'copias', $any($event.target).value)">
+                                  </label>
+                                  <label class="docs-mini">
+                                    <span>Orden</span>
+                                    <input type="number" class="docs-num" min="1" step="1" placeholder="—"
+                                           [value]="celda.orden ?? ''"
+                                           (change)="cambiarNumeroDestinoDoc(fila, d.codigo, 'orden', $any($event.target).value)">
+                                  </label>
+                                </div>
+                              }
+                            </td>
+                          }
+                          <td class="col-quitar">
+                            <button mat-icon-button (click)="quitarDocumento(fila)" matTooltip="Quitar este documento">
+                              <mat-icon>delete_outline</mat-icon>
+                            </button>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                <p class="tab-hint docs-pie">
+                  Los cambios son locales hasta «Guardar cambios», que reemplaza exactamente los
+                  documentos de la empresa. Unas copias vacías cuentan como 1, que es lo que se guarda.
+                </p>
+              }
+            } @else if (cargandoDetalleDocs()) {
+              <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+            } @else {
+              <div class="aviso aviso-warn">
+                <mat-icon>error_outline</mat-icon>
+                <span class="grow">No se pudieron cargar los documentos de {{ nombreEmpresaDocs() }}.</span>
+                <button mat-button (click)="cargarDetalleDocs()">Reintentar</button>
+              </div>
+            }
+          </section>
+        }
+
+        <p class="tab-hint docs-enlace-tipos">
+          Los tipos que se pueden agregar salen del
+          <a [routerLink]="['/dashboard/parametrizacion/documentos/tipos']">catálogo de tipos documentales</a>
+          ({{ tiposDocs().length }} tipos).
+        </p>
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── COPIAR DE OTRA EMPRESA ─────────────── -->
+    <mat-tab label="Copiar de otra empresa">
+      <div class="tab-body">
+        <p class="tab-hint copia-intro">
+          Sustituye <strong>POR COMPLETO</strong> los documentos de la empresa destino por los de otra empresa
+          de la misma temporal. Solo se ofrecen como origen las que ya tienen documentos.
+        </p>
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-temporal-docs">
+            <mat-label>Temporal</mat-label>
+            <mat-select #selTemporalCopia [value]="temporalDocs()"
+                        (selectionChange)="cambiarTemporalDocs($event.value, selTemporalCopia)">
+              @for (t of temporales(); track t.temporal_key) {
+                @if (t.id != null) {
+                  <mat-option [value]="t.id">{{ t.nombre_display }}</mat-option>
+                }
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="copia-campo">
+            <mat-label>Empresa destino</mat-label>
+            <mat-select [value]="copiaDestino()" (selectionChange)="elegirCopiaDestino($event.value)">
+              @for (e of empresasDocs(); track e.empresa_vacante_id) {
+                <mat-option [value]="e.empresa_vacante_id">{{ e.empresaTxt }} · {{ e.documentos }} documentos</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="copia-campo">
+            <mat-label>Copiar desde</mat-label>
+            <mat-select [value]="copiaOrigen()" (selectionChange)="copiaOrigen.set($event.value)"
+                        [disabled]="!copiaCandidatas().length">
+              @for (e of copiaCandidatas(); track e.empresa_vacante_id) {
+                <mat-option [value]="e.empresa_vacante_id">{{ e.empresaTxt }} · {{ e.documentos }} documentos</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Empresas de la misma temporal con documentos.</mat-hint>
+          </mat-form-field>
+          <button mat-flat-button class="btn-managerial" (click)="copiarEntreEmpresas()"
+                  [disabled]="copiaDestino() === null || copiaOrigen() === null || copiando()">
+            <mat-icon>content_copy</mat-icon><span>Copiar documentos</span>
+          </button>
+          @if (copiando()) {
+            <mat-spinner diameter="18"></mat-spinner>
+          }
+        </div>
+
+        @if (copiaDestinoFila(); as d) {
+          @if (d.temporal_config_ref == null) {
+            <div class="aviso aviso-warn">
+              <mat-icon>warning</mat-icon>
+              <span>La empresa no tiene temporal asignada: asígnasela en «Empresas usuarias» antes de copiar.</span>
+            </div>
+          } @else if (!copiaCandidatas().length) {
+            <div class="aviso aviso-info">
+              <mat-icon>info</mat-icon>
+              <span>No hay otra empresa de la misma temporal con documentos parametrizados.</span>
+            </div>
+          }
+          @if (d.empresa_vacante_id === empresaDocsSel() && docsSucio()) {
+            <div class="aviso aviso-warn">
+              <mat-icon>edit_note</mat-icon>
+              <span>Esta empresa tiene <strong>cambios sin guardar</strong> en la matriz: al copiar se pierden.</span>
+            </div>
+          }
+        }
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

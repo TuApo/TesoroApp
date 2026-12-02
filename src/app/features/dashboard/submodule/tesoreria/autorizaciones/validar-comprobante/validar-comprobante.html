@@ -1,0 +1,114 @@
+<div class="tsr-pagina vc-pagina">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Validar comprobante</h1>
+      <p>
+        Escanea el código QR de la libranza o escribe su número de autorización y compara lo que dice el sistema con
+        el papel. Solo consulta: aquí no se cambia nada.
+      </p>
+    </div>
+  </header>
+
+  <section class="tsr-tarjeta vc-buscar" aria-label="Número del comprobante">
+    <form class="vc-formulario" (submit)="$event.preventDefault(); validarEscrito()">
+      <div class="tsr-campo vc-campo">
+        <label for="vc-codigo">Número de autorización</label>
+        <input #campoCodigo id="vc-codigo" type="text" class="autz-mono" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" enterkeyhint="search" maxlength="300" [placeholder]="'Ej. ' + ejemplo"
+               [value]="escrito()" (input)="escrito.set($any($event.target).value)" />
+      </div>
+      <div class="vc-botones">
+        <button type="submit" class="tsr-boton principal" [disabled]="consultando()">
+          <mat-icon>{{ consultando() ? 'hourglass_top' : 'fact_check' }}</mat-icon>
+          {{ consultando() ? 'Consultando…' : 'Validar' }}
+        </button>
+        <app-escaner-codigo titulo="Leer el QR del comprobante" etiqueta="Escanear QR" formatoMira="qr"
+                            (leido)="alLeer($event)" />
+      </div>
+    </form>
+    <p class="autz-ayuda">
+      El número está impreso debajo del código QR (por ejemplo {{ ejemplo }}). Las libranzas viejas, que solo traen el
+      número en el QR, también se leen.
+    </p>
+  </section>
+
+  @if (consultando()) {
+    <div class="tsr-tarjeta tsr-cargando" role="status">Consultando el comprobante {{ consultado() }}…</div>
+  }
+
+  @if (aviso(); as a) {
+    <div class="vc-aviso" [attr.data-tono]="a.tono" role="alert">
+      <mat-icon>{{ a.icono }}</mat-icon>
+      <div>
+        <span class="titulo">{{ a.titulo }}</span>
+        <span class="detalle">{{ a.detalle }}</span>
+      </div>
+    </div>
+  }
+
+  @if (resultado(); as r) {
+    <section class="tsr-tarjeta vc-resultado" aria-live="polite">
+      @if (veredicto(); as v) {
+        <div class="vc-veredicto" [attr.data-tono]="v.tono" role="status">
+          <mat-icon>{{ v.icono }}</mat-icon>
+          <div>
+            <p class="vc-estado">{{ v.titulo }}</p>
+            <p class="vc-detalle">{{ v.detalle }}</p>
+          </div>
+        </div>
+      }
+
+      <h2><mat-icon>receipt_long</mat-icon> Compara con el papel</h2>
+      <dl class="vc-datos">
+        @for (f of datos(); track f.etiqueta) {
+          <div class="vc-dato">
+            <dt>{{ f.etiqueta }}</dt>
+            <dd [class.autz-mono]="f.mono">{{ f.valor }}</dd>
+          </div>
+        }
+      </dl>
+
+      @if (datosEjecucion().length) {
+        <h2><mat-icon>point_of_sale</mat-icon> Ejecución</h2>
+        <dl class="vc-datos">
+          @for (f of datosEjecucion(); track f.etiqueta) {
+            <div class="vc-dato">
+              <dt>{{ f.etiqueta }}</dt>
+              <dd [class.autz-mono]="f.mono">{{ f.valor }}</dd>
+            </div>
+          }
+        </dl>
+      }
+
+      @if (datosAnulacion().length) {
+        <h2><mat-icon>block</mat-icon> Anulación</h2>
+        <dl class="vc-datos">
+          @for (f of datosAnulacion(); track f.etiqueta) {
+            <div class="vc-dato">
+              <dt>{{ f.etiqueta }}</dt>
+              <dd>{{ f.valor }}</dd>
+            </div>
+          }
+        </dl>
+      }
+
+      @if (creadaEnEscritorio()) {
+        <p class="vc-nota">
+          <mat-icon>info</mat-icon>
+          La creó el programa de escritorio: lo que se haga allá puede tardar en verse aquí.
+        </p>
+      }
+
+      <div class="vc-pie">
+        <span class="vc-consultado">
+          Si algún dato no coincide con el papel, avisa a tesorería.
+          @if (r.consultado_en) { Consultado el {{ fechaHora(r.consultado_en) }} }
+        </span>
+        <button type="button" class="tsr-boton" (click)="otro()">
+          <mat-icon>qr_code_scanner</mat-icon> Validar otro
+        </button>
+      </div>
+    </section>
+  }
+</div>

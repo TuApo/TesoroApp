@@ -80,6 +80,176 @@
     color: #8CD50A;
 }
 
+/* ── Navidad: hero de noche con los tokens de la temporada ── */
+:host-context(html[data-temporada='navidad']) .hero-content {
+    background: radial-gradient(90% 160% at 88% 10%, var(--navy) 0%, var(--navy-deep) 70%);
+}
+
+:host-context(html[data-temporada='navidad']) .hero-content::before {
+    background: radial-gradient(circle, rgba(232, 188, 99, 0.18) 0%, transparent 70%);
+}
+
+:host-context(html[data-temporada='navidad']) .hero-date {
+    color: rgba(255, 255, 255, 0.72);
+}
+
+:host-context(html[data-temporada='navidad']) .hero-icon {
+    background: rgba(232, 188, 99, 0.14);
+}
+
+:host-context(html[data-temporada='navidad']) .hero-icon mat-icon {
+    color: var(--lime);
+}
+
+/* ── Navidad: pesebre o velitas, novena y versículo ── */
+.navidad-banda {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 14px;
+    margin-bottom: 28px;
+    align-items: stretch;
+}
+
+.navidad-banda--sin-escena {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.navidad-escena {
+    min-width: 0;
+}
+
+.navidad-espera {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 18px;
+    background: linear-gradient(180deg, var(--navy-deep) 0%, var(--navy) 100%);
+}
+
+.navidad-lateral {
+    display: grid;
+    grid-auto-rows: 1fr;
+    gap: 14px;
+    min-width: 0;
+}
+
+.navidad-banda--sin-escena .navidad-lateral {
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+
+.novena {
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+}
+
+.novena-titulo {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--lime-ink);
+}
+
+.novena-texto {
+    margin: 6px 0 2px;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    line-height: 1.15;
+    color: var(--text);
+}
+
+.novena-nota {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+/* Las nueve noches como un tramo de alumbrado: el cable une los días. */
+.novena-dias {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.novena-dias::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 5%;
+    right: 5%;
+    height: 1px;
+    background: var(--border-strong);
+}
+
+.novena-dias li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.novena-dias i {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+}
+
+.novena-dias li.prendido i {
+    background: var(--lime);
+    border-color: var(--lime-dark);
+    box-shadow: 0 0 8px 1px var(--lime);
+}
+
+.novena-dias li.hoy span {
+    font-weight: 800;
+    color: var(--text);
+}
+
+/* Estampita: el marco fino y la letra serifa de las tarjetas de novenario. */
+.estampita {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    padding: 18px 20px;
+    border: 1px solid var(--lime-dark);
+    outline: 1px solid var(--lime-dark);
+    outline-offset: -6px;
+    border-radius: 14px;
+    background: var(--surface);
+}
+
+.estampita blockquote {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 16px;
+    line-height: 1.45;
+    color: var(--text);
+}
+
+.estampita figcaption {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--lime-ink);
+}
+
+@media print {
+    .navidad-banda {
+        display: none;
+    }
+}
+
 /* ── Category Grid ── */
 .category-grid {
     display: grid;
@@ -294,6 +464,10 @@
 @media (max-width: 900px) {
     :host {
         padding: 16px 4px 32px;
+    }
+
+    .navidad-banda {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .hero-text {

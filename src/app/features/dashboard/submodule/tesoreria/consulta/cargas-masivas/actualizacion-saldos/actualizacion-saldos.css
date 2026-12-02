@@ -1,0 +1,118 @@
+/* Actualización de saldos: tres pasos, uno debajo del otro. */
+
+:host { display: block; }
+
+.as-modo { margin-top: 0; margin-bottom: 14px; }
+
+/* ── Excel ── */
+
+.as-archivo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.as-nombre-archivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--tsr-borde);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.as-nombre-archivo mat-icon { flex: none; font-size: 17px; width: 17px; height: 17px; }
+
+.as-nombre-archivo button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.as-nombre-archivo button:hover { background: var(--surface-3); color: var(--tsr-texto); }
+
+.as-nombre-archivo button:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 1px; }
+
+/* ── Tabla de la página (componente común de plantillas) y fecha de corte ── */
+
+.as-modo .as-plantilla { margin-left: auto; }
+app-tes-captura-plantilla { margin-bottom: 14px; }
+
+.as-corte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.as-corte .tsr-campo { flex: 0 1 420px; margin-bottom: 0; }
+.as-corte .tsr-campo app-tes-campo-fecha { max-width: 220px; }
+.as-nota-previa { margin: 12px 0 0; }
+.as-nota-previa + .tsr-alerta { margin-top: 12px; margin-bottom: 0; }
+
+/* ── Resultado ── */
+
+.as-resumen { --tes-base-cifra: 130px; margin-bottom: 10px; }
+.as-resumen .tsr-cifra .valor { font-size: 19px; }
+.as-dinero { --tes-base-cifra: 220px; }
+
+.as-cuenta {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  opacity: .85;
+}
+
+.as-espacio { flex: 1 1 auto; }
+.as-tabla { margin-top: 14px; }
+
+/* ── Confirmar ── */
+
+.as-confirmar { margin-bottom: 14px; align-items: start; }
+
+@media (max-width: 700px) {
+  .as-corte .tsr-boton { width: 100%; justify-content: center; }
+}
+
+/* Confirmación antes de aplicar: velo y diálogo propios (sin MatDialog), centrados y con scroll en pantallas bajas. */
+.as-velo {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgb(15 23 42 / 0.45);
+  display: grid; place-items: center;
+  padding: 16px; overflow-y: auto;
+}
+.as-dialogo {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 32px); overflow-y: auto;
+  box-shadow: 0 18px 48px rgb(15 23 42 / 0.28);
+}
+.as-dialogo h2 { display: flex; align-items: center; gap: 8px; margin-top: 0; }
+.as-dialogo .tsr-cifras { margin: 12px 0; }
+.as-dialogo-botones { justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .as-dialogo-botones .tsr-boton { width: 100%; justify-content: center; }
+}
+
+/* T11: lectura de desprendibles */
+.as-desprendibles { display: grid; gap: 10px; margin: 8px 0 4px; }
+.as-avance { height: 8px; border-radius: 999px; background: var(--tsr-borde); overflow: hidden; }
+.as-avance-barra { display: block; height: 100%; background: var(--tsr-verde); transition: width .4s ease; }
+@media (prefers-reduced-motion: reduce) { .as-avance-barra { transition: none; } }

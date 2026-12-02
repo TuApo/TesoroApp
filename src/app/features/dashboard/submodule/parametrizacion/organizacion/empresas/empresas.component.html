@@ -1,0 +1,109 @@
+<app-pagina-parametrizacion titulo="Empresas usuarias" descripcion="Empresas usuarias y sus datos documentales." icono="business">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <mat-tab-group animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="tabActivo()" (selectedIndexChange)="tabActivo.set($event)">
+
+    <!-- ─────────────── EMPRESAS USUARIAS HABILITADAS ─────────────── -->
+    <mat-tab label="Empresas usuarias">
+      <div class="tab-body">
+        <p class="tab-hint cadena-intro">
+          Las empresas habilitadas para <strong>crear vacantes</strong>. No son todas las
+          del maestro: el maestro global tiene más y las conserva para nómina,
+          contratación e históricos. Excluir una de aquí <strong>no la desactiva</strong>
+          en el resto de la plataforma.
+        </p>
+
+        <div class="tab-actions">
+          <button mat-flat-button class="btn-managerial" (click)="nuevaEmpresa()">
+            <mat-icon>add</mat-icon><span>Habilitar empresa</span>
+          </button>
+        </div>
+
+        <app-standard-filter-table
+          [data]="empresas()" [columnDefinitions]="colEmpresas"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Empresas usuarias"
+          storageKey="param-vacantes-empresas">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarEmpresa(row)" matTooltip="Editar empresa">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo_vacantes"
+                                (change)="toggleEmpresa(row)" [matTooltip]="row.activo_vacantes ? 'Excluir de vacantes' : 'Habilitar para vacantes'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── DATOS DOCUMENTALES (Datos para plantillas) ─────────────── -->
+    <mat-tab label="Datos documentales">
+      <div class="tab-body">
+        <p class="tab-hint cadena-intro">
+          Datos de la empresa usuaria que imprimen las <strong>plantillas de contratación</strong>
+          y no están en el maestro de nómina: código de compañía, documento del representante
+          legal y canal de protección de datos personales. Los documentos que lleva cada
+          empresa se configuran en <em>Documentos de contratación › Documentos por empresa</em>.
+        </p>
+
+        <app-standard-filter-table
+          [data]="empresas()" [columnDefinitions]="colDatosDocumentales"
+          [pageSizeOptions]="pageSizeOptions"
+          [enableRowClick]="true" (rowClicked)="seleccionarEmpresaDatos($event)"
+          tableTitle="Datos documentales por empresa usuaria" storageKey="param-org-empresas-datos-doc">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="seleccionarEmpresaDatos(row)"
+                      [matTooltip]="row.id === empresaDatosSel() ? 'Abierta abajo' : 'Ver y editar sus datos para plantillas'">
+                <mat-icon>{{ row.id === empresaDatosSel() ? 'task' : 'badge' }}</mat-icon>
+              </button>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+
+        @if (empresaDatosSel() !== null) {
+          <section class="docs-detalle">
+            @if (detalleDatos(); as det) {
+              <header class="docs-cab">
+                <mat-icon class="docs-cab-icono">folder_shared</mat-icon>
+                <div class="docs-cab-texto">
+                  <div class="docs-cab-titulo">
+                    <span>{{ nombreEmpresaDatos() }}</span>
+                    @if (cargandoDatos()) { <mat-spinner diameter="16"></mat-spinner> }
+                  </div>
+                  <div class="docs-cab-sub">
+                    Código de compañía: <strong>{{ det.codigo_compania || '—' }}</strong> ·
+                    Documento del representante legal: <strong>{{ det.representante_legal_documento || '—' }}</strong> ·
+                    Datos personales: <strong>{{ det.correo_datos_personales || '—' }}</strong>
+                    / <strong>{{ det.telefono_datos_personales || '—' }}</strong>
+                  </div>
+                </div>
+                <span class="grow"></span>
+                <button mat-icon-button (click)="cerrarDetalleDatos()" matTooltip="Cerrar el detalle">
+                  <mat-icon>close</mat-icon>
+                </button>
+              </header>
+              <div class="tab-actions">
+                <button mat-stroked-button (click)="datosPlantillasDocs()" [disabled]="cargandoDatos()">
+                  <mat-icon>badge</mat-icon><span>Datos para plantillas</span>
+                </button>
+              </div>
+            } @else if (cargandoDatos()) {
+              <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+            } @else {
+              <div class="aviso aviso-warn">
+                <mat-icon>error_outline</mat-icon>
+                <span class="grow">No se pudieron cargar los datos de {{ nombreEmpresaDatos() }}.</span>
+                <button mat-button (click)="cargarDatosDocumentales()">Reintentar</button>
+              </div>
+            }
+          </section>
+        }
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

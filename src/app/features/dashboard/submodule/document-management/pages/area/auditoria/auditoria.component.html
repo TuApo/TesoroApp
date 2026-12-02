@@ -1,0 +1,163 @@
+<section class="au">
+  <header>
+    <h1>Auditoría de cumplimiento</h1>
+    <p>Por contrato: qué documentos exigidos tiene cada persona y cuáles le faltan.</p>
+  </header>
+
+  <form class="au__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Origen</mat-label>
+      <mat-select name="origen" [ngModel]="origen()" (ngModelChange)="cambiarOrigen($event)">
+        <mat-option value="TUAPO">TuApo</mat-option>
+        <mat-option value="SEVENET">Sevenet</mat-option>
+        <mat-option value="AMBOS">Ambos</mat-option>
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Empresa usuaria</mat-label>
+      <input matInput name="empresa" [(ngModel)]="filtros.empresa" (ngModelChange)="filtroEmpresa.set($event ?? '')" [matAutocomplete]="empresas" />
+      <mat-autocomplete #empresas="matAutocomplete">
+        @for (e of empresasFiltradas(); track e) { <mat-option [value]="e">{{ e }}</mat-option> }
+      </mat-autocomplete></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Oficina</mat-label>
+      <mat-select name="oficina" [(ngModel)]="filtros.oficina">
+        <mat-option [value]="undefined">Todas</mat-option>
+        @for (o of opciones()?.oficinas ?? []; track o) { <mat-option [value]="o">{{ o }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Temporal</mat-label>
+      <mat-select name="temporal" [(ngModel)]="filtros.temporal">
+        <mat-option [value]="undefined">Todas</mat-option>
+        @for (o of opciones()?.temporales ?? []; track o) { <mat-option [value]="o">{{ o }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Contrato</mat-label>
+      <mat-select name="situacion" [(ngModel)]="filtros.situacion">
+        <mat-option value="ACTIVOS">Activos</mat-option>
+        <mat-option value="RETIRADOS">Retirados</mat-option>
+        <mat-option value="TODOS">Todos</mat-option>
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cumplimiento</mat-label>
+      <mat-select name="estado" [(ngModel)]="filtros.estado">
+        <mat-option [value]="undefined">Todos</mat-option>
+        <mat-option value="INCOMPLETOS">Incompletos</mat-option>
+        <mat-option value="CON_FALTANTES">Con faltantes</mat-option>
+        <mat-option value="SIN_ASIGNAR">Con documentos sin asignar</mat-option>
+        <mat-option value="COMPLETOS">Completos</mat-option>
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipos a revisar</mat-label>
+      <mat-select name="tipos" multiple [(ngModel)]="filtros.tipos" placeholder="Los exigidos">
+        @for (t of opciones()?.catalogo ?? []; track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+      <input matInput name="cedula" [(ngModel)]="filtros.cedula" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Ingreso desde</mat-label>
+      <input matInput type="date" name="ingresoDesde" [(ngModel)]="filtros.ingresoDesde" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Ingreso hasta</mat-label>
+      <input matInput type="date" name="ingresoHasta" [(ngModel)]="filtros.ingresoHasta" /></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+  </form>
+
+  <mat-tab-group (selectedIndexChange)="alCambiarPestana($event)">
+    <mat-tab label="Matriz">
+      <div class="au__pestana">
+        <div class="au__barra">
+          <span>
+            @if (total() !== null) { {{ total()!.toLocaleString('es-CO') }} contratos · }
+            {{ filas().length.toLocaleString('es-CO') }} cargados
+          </span>
+          <button mat-stroked-button type="button" [disabled]="exportando()" (click)="exportar()">
+            <mat-icon>download</mat-icon>{{ exportando() ? 'Exportando…' : 'Exportar' }}</button>
+        </div>
+        @if (error(); as e) { <p class="au__error" role="alert">{{ e }}</p> }
+        @if (origen() !== 'TUAPO') {
+          <p class="au__origen" role="note">
+            <span class="au__chip au__chip--tuapo">Sí · TuApo</span> lo tiene TuApo ·
+            <span class="au__chip au__chip--sevenet">Solo Sevenet</span> solo está en Sevenet (consulta en vivo, no se copió) ·
+            <span class="au__chip au__chip--falta">{{ origen() === 'AMBOS' ? 'Falta en ambos' : 'No está en Sevenet' }}</span>.
+            @if (mapeoSv() === 'propuesto') {
+              <span class="au__chip au__chip--sevenet au__chip--provisional" title="Mapeo sin aprobar: el tipo de Sevenet todavía no está confirmado como este tipo de TuApo.">
+                <mat-icon fontSet="material-symbols-outlined" aria-hidden="true">pending</mat-icon>provisional</span>
+              el cruce de tipos Sevenet → TuApo aún no está aprobado ·
+            }
+            Los contratos y el filtro «Cumplimiento» salen de TuApo.
+            @if (cargandoSv()) { <span class="au__ayuda">Consultando Sevenet…</span> }
+          </p>
+          @if (errorSv(); as e) {
+            <p class="au__error" role="alert">{{ e }} <button mat-button type="button" (click)="reintentarSevenet()">Reintentar</button></p>
+          }
+        }
+        @if (parcial()) { <p class="au__ayuda">Se revisaron los contratos más recientes sin completar la página. Usa «Ver más» para seguir revisando.</p> }
+        <app-tabla-estandar id="area-auditoria-matriz" titulo="Cumplimiento documental" modulo="Gestión Documental"
+          [datos]="filas()" [columnas]="columnas()" [filaId]="idFila" [cargando]="cargando()"
+          vacio="No hay contratos con estos filtros." (filaClick)="abrir($event)" />
+        @if (siguiente() !== null) {
+          <button mat-stroked-button class="au__mas" [disabled]="cargando()" (click)="verMas()">Ver más</button>
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Tablero">
+      <div class="au__pestana">
+        @if (errorTablero(); as e) {
+          <p class="au__error" role="alert">{{ e }}</p>
+          <button mat-stroked-button type="button" class="au__mas" (click)="cargarTablero()">Reintentar</button>
+        }
+        @if (cargandoTablero()) { <p class="au__ayuda">Calculando el tablero con estos filtros…</p> }
+        @if (tablero(); as t) {
+          <dl class="au__resumen">
+            <div><dt>Contratos</dt><dd>{{ t.contratos.toLocaleString('es-CO') }}</dd></div>
+            <div><dt>Cumplimiento</dt><dd>{{ t.pct }} %</dd></div>
+            <div><dt>Completos</dt><dd>{{ t.completos.toLocaleString('es-CO') }}</dd></div>
+            <div><dt>Incompletos</dt><dd>{{ t.incompletos.toLocaleString('es-CO') }}</dd></div>
+          </dl>
+          @if (t.truncado) { <p class="au__ayuda">Calculado sobre los {{ t.contratos.toLocaleString('es-CO') }} contratos más recientes. Filtra por empresa u oficina para ver el dato completo.</p> }
+          <app-tabla-estandar id="area-auditoria-tipos" titulo="Por tipo exigido" modulo="Gestión Documental" [datos]="t.porTipo" [columnas]="columnasTipo" />
+          <app-tabla-estandar id="area-auditoria-empresas" titulo="Empresas con más contratos" modulo="Gestión Documental" [datos]="t.porEmpresa" [columnas]="columnasGrupo" />
+          <app-tabla-estandar id="area-auditoria-oficinas" titulo="Oficinas con más contratos" modulo="Gestión Documental" [datos]="t.porOficina" [columnas]="columnasGrupo" />
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Huérfanos">
+      <div class="au__pestana">
+        <p class="au__ayuda">Documentos activos cuyo dueño no aparece en contratación. Solo se muestran para revisarlos: esta pantalla no borra ni cambia nada. Pueden ser de personal administrativo o de cargas antiguas.</p>
+        @if (errorHuerfanos(); as e) { <p class="au__error" role="alert">{{ e }}</p> }
+        <app-tabla-estandar id="area-auditoria-huerfanos" titulo="Huérfanos" modulo="Gestión Documental"
+          [datos]="huerfanos()" [columnas]="columnasHuerfano" [filaId]="idHuerfano" [cargando]="cargandoHuerfanos()"
+          vacio="No se encontraron documentos sin persona en lo revisado." />
+        <p class="au__ayuda">Dueños revisados: {{ revisadosHuerfanos().toLocaleString('es-CO') }}.</p>
+        @if (siguienteHuerfano() !== null) {
+          <button mat-stroked-button class="au__mas" [disabled]="cargandoHuerfanos()" (click)="cargarHuerfanos()">Seguir revisando</button>
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Bitácora">
+      <div class="au__pestana">
+        <form class="au__filtros" (ngSubmit)="consultarBitacora()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Acción</mat-label>
+            <mat-select name="accion" [(ngModel)]="filtrosBitacora.accion">
+              <mat-option [value]="undefined">Todas</mat-option>
+              @for (a of acciones; track a[0]) { <mat-option [value]="a[0]">{{ a[1] }}</mat-option> }
+            </mat-select></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+            <input matInput name="bCedula" [(ngModel)]="filtrosBitacora.cedula" /></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Desde</mat-label>
+            <input matInput type="date" name="bDesde" [(ngModel)]="filtrosBitacora.desde" /></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Hasta</mat-label>
+            <input matInput type="date" name="bHasta" [(ngModel)]="filtrosBitacora.hasta" /></mat-form-field>
+          <button mat-stroked-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+        </form>
+        @if (errorBitacora(); as e) { <p class="au__error" role="alert">{{ e }}</p> }
+        <app-tabla-estandar id="area-auditoria-bitacora" titulo="Bitácora" modulo="Gestión Documental"
+          [datos]="eventos()" [columnas]="columnasEvento" [filaId]="idEvento" [cargando]="cargandoBitacora()"
+          vacio="Sin movimientos con estos filtros." />
+        @if (siguienteEvento() !== null) {
+          <button mat-stroked-button class="au__mas" [disabled]="cargandoBitacora()" (click)="cargarBitacora(siguienteEvento())">Ver más antiguos</button>
+        }
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Sevenet">
+      <ng-template matTabContent>
+        <div class="au__pestana"><app-auditoria-sevenet /></div>
+      </ng-template>
+    </mat-tab>
+  </mat-tab-group>
+</section>

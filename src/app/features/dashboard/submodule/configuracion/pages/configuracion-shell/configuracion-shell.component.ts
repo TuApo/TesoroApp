@@ -54,6 +54,12 @@ export class ConfiguracionShellComponent {
       icono: 'location_city',
     },
     {
+      ruta: 'correo-whatsapp',
+      titulo: 'Correo y WhatsApp',
+      descripcion: 'Vincula y comparte tus cuentas en el CRM',
+      icono: 'forum',
+    },
+    {
       ruta: 'preferencias',
       titulo: 'Preferencias',
       descripcion: 'Interfaz y datos locales',
@@ -64,6 +70,13 @@ export class ConfiguracionShellComponent {
       titulo: 'Conectores',
       descripcion: 'Herramientas externas conectadas',
       icono: 'hub',
+      soloAdmin: true,
+    },
+    {
+      ruta: 'interoperabilidad',
+      titulo: 'Interoperabilidad',
+      descripcion: 'IA, voz, video, YouTube y aulas en vivo',
+      icono: 'device_hub',
       soloAdmin: true,
     },
     {

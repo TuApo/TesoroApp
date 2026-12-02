@@ -1,0 +1,34 @@
+<section class="nv">
+  <header class="nv__cabeza">
+    <div>
+      <h1>Novedades</h1>
+      <p>Lo que se reporta sobre los documentos, hasta que se atiende.</p>
+    </div>
+    <button mat-flat-button type="button" (click)="reportar()"><mat-icon>report</mat-icon>Reportar novedad</button>
+  </header>
+
+  <form class="nv__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Estado</mat-label>
+      <mat-select name="estado" [(ngModel)]="filtros.estado">
+        <mat-option value="ABIERTAS">Sin cerrar</mat-option>
+        <mat-option [value]="undefined">Todas</mat-option>
+        @for (e of estados; track e[0]) { <mat-option [value]="e[0]">{{ e[1] }}</mat-option> }
+      </mat-select></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Cédula</mat-label>
+      <input matInput name="persona" [(ngModel)]="filtros.persona" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Buscar</mat-label>
+      <input matInput name="q" [(ngModel)]="filtros.q" /></mat-form-field>
+    <mat-checkbox name="mias" [(ngModel)]="filtros.mias">Solo las mías</mat-checkbox>
+    <button mat-stroked-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+  </form>
+
+  @if (error(); as e) { <p class="nv__error" role="alert">{{ e }}</p> }
+
+  <app-tabla-estandar id="area-novedades" titulo="Novedades" modulo="Gestión Documental"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()"
+    vacio="No hay novedades con estos filtros." (filaClick)="abrir($event)" />
+
+  @if (siguiente() !== null) {
+    <button mat-stroked-button class="nv__mas" [disabled]="cargando()" (click)="verMas()">Ver más antiguas</button>
+  }
+</section>

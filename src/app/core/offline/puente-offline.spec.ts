@@ -1,4 +1,5 @@
-import { puenteOffline } from './puente-offline';
+import { puenteOffline, sellarCacheParaPruebas } from './puente-offline';
+import { CifradorSimulado } from '../sync/testing/simulados';
 
 /**
  * La cola offline en navegador. Se prueba contra la IndexedDB REAL del
@@ -8,14 +9,22 @@ import { puenteOffline } from './puente-offline';
 describe('puenteOffline (IndexedDB)', () => {
   const puente = puenteOffline();
 
-  beforeEach(async () => {
-    await puente.db.clearQueue();
+  // clearQueue ya no borra: las pruebas limpian fila por fila.
+  const vaciar = async () => {
+    for (const f of [...await puente.db.getPendingRequests(), ...await puente.db.getFailedRequests()]) {
+      await puente.db.deleteRequest(f.id);
+    }
     await puente.db.clearCache();
-  });
+  };
 
-  afterAll(async () => {
+  beforeEach(vaciar);
+  afterAll(vaciar);
+
+  it('clearQueue y clearUserData no borran lo pendiente de subir', async () => {
+    await puente.db.saveRequestQueue({ url: '/x', method: 'POST', body: {}, userId: 'u1' } as any);
     await puente.db.clearQueue();
-    await puente.db.clearCache();
+    await puente.db.clearUserData();
+    expect((await puente.db.getPendingRequests()).length).toBe(1);
   });
 
   it('no devuelve el puente nativo cuando no hay Electron', () => {
@@ -162,5 +171,45 @@ describe('puenteOffline (IndexedDB)', () => {
     expect(await puente.db.cacheGetAllUrls()).toEqual([]);
     expect((await puente.db.getPendingRequests({ userId: 'u1' })).length)
       .withContext('la cola sobrevive al logout normal').toBe(1);
+  });
+
+  describe('caché sellada (APK)', () => {
+    afterEach(() => sellarCacheParaPruebas(null));
+
+    async function filaCruda(url: string): Promise<any> {
+      const bd: IDBDatabase = await new Promise((ok, mal) => { const r = indexedDB.open('tuapo-offline'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+      return new Promise((ok, mal) => { const r = bd.transaction('api_cache').objectStore('api_cache').get(url); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+    }
+
+    it('I7: lo guardado no queda en claro y se lee igual', async () => {
+      sellarCacheParaPruebas(new CifradorSimulado());
+      await puente.db.cacheSave({ url: '/gestion_contratacion/candidatos/by-document/1099999001/', data: JSON.stringify({ nombre: 'Persona Prueba' }) });
+      const cruda = await filaCruda('/gestion_contratacion/candidatos/by-document/1099999001/');
+      expect(cruda.sellado).toBeTrue();
+      expect(cruda.data).not.toContain('Persona Prueba');
+      expect(await puente.db.cacheGet('/gestion_contratacion/candidatos/by-document/1099999001/')).toEqual({ nombre: 'Persona Prueba' });
+    });
+
+    it('una fila en claro de antes del sello no se sirve y se quita', async () => {
+      await puente.db.cacheSave({ url: '/vieja', data: JSON.stringify({ a: 1 }) });
+      sellarCacheParaPruebas(new CifradorSimulado());
+      expect(await puente.db.cacheGet('/vieja')).toBeNull();
+      expect(await filaCruda('/vieja')).toBeUndefined();
+    });
+
+    it('la credencial para entrar sin red no se sella', async () => {
+      sellarCacheParaPruebas(new CifradorSimulado());
+      await puente.db.cacheSave({ url: 'auth_offline_x', data: JSON.stringify({ v: 1 }) });
+      expect((await filaCruda('auth_offline_x')).sellado).toBeFalse();
+      expect(await puente.db.cacheGet('auth_offline_x')).toEqual({ v: 1 });
+    });
+
+    it('sellada con otra llave: no hay caché, no revienta', async () => {
+      const c = new CifradorSimulado();
+      sellarCacheParaPruebas(c);
+      await puente.db.cacheSave({ url: '/x', data: '{}' });
+      c.fallar = true;
+      expect(await puente.db.cacheGet('/x')).toBeNull();
+    });
   });
 });

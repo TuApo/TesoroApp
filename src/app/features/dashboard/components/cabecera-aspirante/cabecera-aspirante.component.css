@@ -1,0 +1,238 @@
+/* Cabecera del modo aspirante. Mobile-first: lo base es el celular y el escritorio solo gana
+   un poco de aire. El alto sale de `--cabecera-aspirante-h` (styles.css, bajo
+   html[data-modo-aspirante]) para que el módulo Aspirante calcule sus elementos fijos con el
+   mismo número; el valor de respaldo es el mismo, por si el atributo aún no está puesto. */
+
+:host {
+  display: block;
+  /* No se encoge en la columna del contenido: quien cede alto es la página, que desplaza. */
+  flex: none;
+  /* Misma capa que la barra del personal: por encima de las cabeceras sticky de las páginas
+     (z-index 100 del CDK) y por debajo de diálogos y menús (overlay del CDK, 1000). */
+  position: relative;
+  z-index: 110;
+}
+
+.cab {
+  box-sizing: border-box;
+  height: var(--cabecera-aspirante-h, calc(52px + env(safe-area-inset-top, 0px)));
+  /* Muesca / barra de estado del teléfono: el contenido baja, el fondo sí la cubre. */
+  padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 2px 6px -2px rgb(0 0 0 / .08);
+}
+
+/* ── Marca: logo + «Mi formulario» (enlace al formulario) ── */
+.cab__marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* Cede ancho antes que los botones: en 320 px el título se recorta con «…», nunca empuja
+     la ayuda ni la cuenta fuera de la pantalla. */
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px 0 2px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.cab__logo {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.cab__titulo {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -.2px;
+}
+
+/* ── Sin conexión ── */
+.cab__red {
+  display: inline-flex;
+  min-width: 0;
+}
+.cab__red-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  border: 1px solid #fca5a5; border-color: light-dark(#fca5a5, #69131e);
+  background: #fee2e2; background: light-dark(#fee2e2, #371725);
+  color: #991b1b; color: light-dark(#991b1b, #eea0a0);
+  font-size: .78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cab__red-chip .mat-icon {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+}
+
+/* ── Ayuda y cuenta, a la derecha ── */
+.cab__ayuda {
+  margin-left: auto;
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  /* --link y no --brand-blue: este último no cambia en oscuro y sobre el fondo oscuro no se lee. */
+  --mat-button-text-label-text-color: var(--link);
+  color: var(--link);
+}
+.cab__ayuda .mat-icon {
+  margin-right: 4px;
+}
+/* En celular el texto largo no cabe junto al título: queda «Ayuda» (el nombre accesible
+   sigue siendo «¿Necesitas ayuda?»). */
+.cab__ayuda-largo { display: none; }
+.cab__ayuda-corto { display: inline; }
+
+.cab__cuenta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cab__cuenta:hover .cab__iniciales,
+.cab__cuenta[aria-expanded="true"] .cab__iniciales {
+  box-shadow: 0 0 0 3px rgb(37 99 235 / .25);
+}
+.cab__iniciales {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #1e40af);
+  color: #fff;
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.cab__marca:focus-visible,
+.cab__ayuda:focus-visible,
+.cab__cuenta:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+/* Sin red en un celular angosto, el aviso ocupa el lugar del título (el logo sigue): saber que
+   no hay conexión importa más que leer «Mi formulario», y así nada se sale de la pantalla. */
+@media (max-width: 600px) {
+  .cab--sin-red .cab__titulo {
+    display: none;
+  }
+}
+
+/* Celulares de 320-360 px: «Mi formulario» se cortaba en «Mi formu…». El icono de la ayuda es
+   lo que menos dice (la palabra «Ayuda» basta): se va él y el título cabe entero. */
+@media (max-width: 360px) {
+  .cab__ayuda .mat-icon {
+    display: none;
+  }
+}
+
+@media (min-width: 601px) {
+  .cab {
+    gap: 10px;
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+  }
+  .cab__ayuda-largo { display: inline; }
+  .cab__ayuda-corto { display: none; }
+}
+
+@media (min-width: 901px) {
+  .cab {
+    height: var(--cabecera-aspirante-h, calc(60px + env(safe-area-inset-top, 0px)));
+    padding-left: max(24px, env(safe-area-inset-left, 0px));
+    padding-right: max(24px, env(safe-area-inset-right, 0px));
+  }
+  .cab__logo {
+    width: 34px;
+    height: 34px;
+  }
+  .cab__titulo {
+    font-size: 1.125rem;
+  }
+}
+
+/* ── Menú de la cuenta (vive en el overlay; el contenido sí lleva el atributo de este
+   componente, el panel no) ── */
+::ng-deep .cabecera-aspirante-menu .mat-mdc-menu-content { padding-top: 0; }
+::ng-deep .cabecera-aspirante-menu { min-width: min(260px, 92vw) !important; max-width: 92vw !important; }
+
+.cab-menu__nombre {
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+  font-weight: 700;
+  font-size: .95rem;
+  color: var(--text);
+  /* Nombres largos (cuatro palabras): en dos líneas antes que estirar el menú. */
+  overflow-wrap: anywhere;
+}
+.cab-menu__accion { min-height: 48px; }
+
+::ng-deep .cabecera-aspirante-menu .cab-menu__tema .mat-mdc-menu-item-text {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+.cab-menu__tema-texto { flex: 1; }
+.cab-menu__switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--surface-4);
+  transition: background-color .2s ease;
+}
+.cab-menu__switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(var(--ink-rgb) / .3);
+  transition: transform .2s ease;
+}
+.cab-menu__switch--on { background: var(--brand-blue); }
+.cab-menu__switch--on::after { transform: translateX(14px); }
+
+.cab-menu__sep { height: 1px; margin: 4px 0; background: var(--border); }
+
+.cab-menu__salir,
+.cab-menu__salir .mat-icon { color: var(--danger-fg) !important; }
+.cab-menu__salir { font-weight: 700; }

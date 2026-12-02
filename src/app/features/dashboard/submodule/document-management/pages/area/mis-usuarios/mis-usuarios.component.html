@@ -1,0 +1,66 @@
+<section class="mu">
+  <header>
+    <h1>Mis usuarios</h1>
+    <p>
+      @if (alcance() === 'TODOS') { Todas las personas con usuario, sin operarios ni aspirantes. }
+      @else if (alcance()) { Las personas de tus oficinas y de tus empresas usuarias. }
+    </p>
+  </header>
+
+  <form class="mu__filtros" (ngSubmit)="consultar()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre, cédula o correo</mat-label>
+      <input matInput name="texto" [(ngModel)]="texto" /></mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Empresa usuaria</mat-label>
+      <mat-select name="cliente" [(ngModel)]="cliente">
+        <mat-option [value]="null">Todas</mat-option>
+        @for (c of clientes(); track c.clave) { <mat-option [value]="c.clave">{{ c.nombre }} ({{ c.usuarios }})</mat-option> }
+      </mat-select></mat-form-field>
+    <button mat-flat-button type="submit"><mat-icon>search</mat-icon>Consultar</button>
+    <button mat-stroked-button type="button" (click)="nueva()"><mat-icon>add</mat-icon>Nueva solicitud</button>
+  </form>
+
+  @if (error(); as e) { <p class="mu__error" role="alert">{{ e }}</p> }
+  @if (aviso(); as a) { <p class="mu__aviso" role="status">{{ a }}</p> }
+
+  @if (pidiendo()) {
+    <app-area-solicitud-formulario [contexto]="contexto()" (creada)="creada($event)" (cancelado)="pidiendo.set(false)" />
+  }
+
+  <app-tabla-estandar id="area-mis-usuarios" titulo="Mis usuarios" modulo="Gestión Documental"
+    [datos]="personas()" [columnas]="columnas" [filaId]="idPersona" [cargando]="cargando()" anchoAcciones="132px"
+    vacio="No hay personas con estos filtros.">
+    <ng-template tablaAcciones let-p>
+      <button type="button" mat-icon-button matTooltip="Ver actividad" aria-label="Ver actividad" (click)="verActividad(p)"><mat-icon>timeline</mat-icon></button>
+      <button type="button" mat-icon-button matTooltip="Pedir cambio de acceso" aria-label="Pedir cambio de acceso" (click)="pedir('CAMBIAR_ACCESO', p)"><mat-icon>key</mat-icon></button>
+      <button type="button" mat-icon-button matTooltip="Pedir desactivar" aria-label="Pedir desactivar" (click)="pedir('DESACTIVAR_USUARIO', p)"><mat-icon>person_off</mat-icon></button>
+    </ng-template>
+  </app-tabla-estandar>
+
+  @if (persona(); as p) {
+    <article class="mu__actividad">
+      <div class="mu__cabeza">
+        <h2>Actividad de {{ p.nombre || p.cedula }}</h2>
+        <button mat-icon-button aria-label="Cerrar" (click)="persona.set(null); actividad.set(null)"><mat-icon>close</mat-icon></button>
+      </div>
+      <form class="mu__filtros" (ngSubmit)="cargarActividad()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Desde</mat-label>
+          <input matInput type="date" name="desde" [(ngModel)]="desde" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Hasta</mat-label>
+          <input matInput type="date" name="hasta" [(ngModel)]="hasta" /></mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="cargandoActividad()">Consultar</button>
+      </form>
+      @if (cargandoActividad()) { <p role="status">Consultando…</p> }
+      @if (actividad(); as a) {
+        @for (x of a.avisos; track x) { <p class="mu__nota" role="note"><mat-icon aria-hidden="true">info</mat-icon><span>{{ x }}</span></p> }
+        <p>Del {{ a.desde }} al {{ a.hasta }}.</p>
+        <dl class="mu__resumen">
+          @for (e of entradas(a); track e.texto) { <div><dt>{{ e.texto }}</dt><dd>{{ e.total.toLocaleString('es-CO') }}</dd></div> }
+        </dl>
+        @if (a.recortado) { <p>Se muestran los 300 eventos más recientes. Acorta el rango para ver el resto.</p> }
+        <app-tabla-estandar id="area-mis-usuarios-actividad" titulo="Actividad" modulo="Gestión Documental"
+          [datos]="a.items" [columnas]="columnasEventos" [filaId]="idEvento"
+          vacio="Sin actividad registrada en estas fechas." />
+      }
+    </article>
+  }
+</section>

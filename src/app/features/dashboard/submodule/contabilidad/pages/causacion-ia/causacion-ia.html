@@ -1,0 +1,195 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>auto_awesome</mat-icon> Inteligencia · Compras</div>
+      <h1>Causación asistida desde XML</h1>
+      <p>Para cada factura de compra recibida en XML de la DIAN se propone cuenta, centro de costo y tipo de operación según el historial de causaciones hechas
+        por personas. La retención la calcula el motor tributario. <b>Nada se contabiliza hasta que una persona lo aprueba.</b></p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="generar()" [disabled]="trabajando()"><mat-icon>auto_awesome</mat-icon> Generar propuestas</button>
+    </div>
+  </div>
+
+  @if (politica(); as p) {
+    @if (!p.legible) {
+      <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>gpp_maybe</mat-icon><span>La política de causación (ia.causacion) no se puede leer: {{ p.motivo }}.
+        Mientras tanto <b>todas</b> las propuestas van a dos personas.</span></div>
+    } @else if (p.auto_medida === false) {
+      <div class="fin-aviso fin-aviso--info" role="status"><mat-icon>info</mat-icon><span>{{ p.auto_nota }}.</span></div>
+    } @else if (p.monto_doble == null) {
+      <div class="fin-aviso fin-aviso--info" role="status"><mat-icon>info</mat-icon><span>La empresa no ha fijado el monto de doble aprobación (ia.causacion.monto_doble):
+        no hay aprobación en lote. Umbrales: lote ≥ {{ pct(p.auto) }}, una persona ≥ {{ pct(p.bandeja) }}.</span></div>
+    }
+  }
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span>
+    <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="aviso.set(null)" aria-label="Cerrar aviso"><mat-icon>close</mat-icon></button></div> }
+
+  <details class="fin-card ci-backtest">
+    <summary>Medir con mi historial</summary>
+    <p class="fin-mute">Qué habría propuesto la causación asistida sobre facturas ya causadas por personas, solo con lo que se sabía al recibirlas. No enciende la aprobación en lote.</p>
+    <div class="ci-backtest__campos">
+      <label class="fin-campo"><span>Desde</span><input class="fin-input" type="date" [value]="backtestDesde()" (change)="backtestDesde.set($any($event.target).value)" /></label>
+      <label class="fin-campo"><span>Hasta</span><input class="fin-input" type="date" [value]="backtestHasta()" (change)="backtestHasta.set($any($event.target).value)" /></label>
+      <button type="button" class="fin-btn" (click)="medir()" [disabled]="midiendo() || !backtestDesde() || !backtestHasta()"><mat-icon>play_arrow</mat-icon> Medir</button>
+    </div>
+    @if (backtest(); as b) {
+      <p>{{ b.independientes }} factura(s) independientes de {{ b.evaluadas }} evaluadas @if (b.truncado) { (se evaluó hasta el tope) }.
+        Franja automática: {{ b.criterio.aciertos_auto }} de {{ b.criterio.casos_auto }} aciertos en cuenta, centro de costo y tipo.
+        @if (b.criterio.sin_casos_independientes) { <b>Sin casos independientes para juzgar el criterio</b> ({{ b.con_precarga }} entraron con la cuenta precargada) } @else if (b.criterio.cumple) { <b>Coherente con el historial según el criterio</b> } @else { <b>No cumple el criterio</b> } ({{ b.criterio.proveedores_auto }} proveedor(es); mínimo {{ b.criterio.minimo_casos }} casos y límite inferior {{ pct(b.criterio.umbral_limite_inferior) }}).</p>
+      <p class="fin-mute">{{ b.nota }}</p>
+    }
+  </details>
+
+  <div class="ci-filtros">
+    <div class="ci-seg" role="group" aria-label="Estado">
+      @for (e of estados; track e) { <button type="button" [class.activo]="estado() === e" (click)="estado.set(e)">{{ etiqueta(e) }}</button> }
+    </div>
+    <div class="ci-seg" role="group" aria-label="Franja">
+      <button type="button" [class.activo]="!franjaEfectiva()" (click)="franja.set(null)">Todas ({{ filas().length }})</button>
+      @for (k of franjasVisibles(); track k) {
+        <button type="button" [class.activo]="franjaEfectiva() === k" (click)="franja.set(k)" [matTooltip]="franjas[k].ayuda">{{ franjas[k].texto }} ({{ conteo()[k] }})</button>
+      }
+    </div>
+    <span class="ci-flex"></span>
+    @if (seleccionables().length) {
+      <button type="button" class="fin-btn fin-btn--exito" (click)="aprobarLote()" [disabled]="!seleccion().size || trabajando()">
+        <mat-icon>done_all</mat-icon> Aprobar en lote ({{ seleccion().size }})</button>
+    }
+  </div>
+
+  <div class="fin-card fin-tabla-envoltura ci-tabla" tabindex="-1" aria-label="Propuestas de causación">
+    <table class="fin-tabla">
+      <thead><tr>
+        <th>@if (seleccionables().length) { <input type="checkbox" aria-label="Seleccionar las de la franja lote" (change)="todas($any($event.target).checked)" /> }</th>
+        <th>Factura</th><th>Proveedor</th><th>Fecha</th><th class="fin-cifra">Total</th><th class="fin-cifra">Retención</th><th class="fin-cifra">Neto</th><th>Cuenta propuesta</th><th>CC</th><th>Tipo</th>
+        <th class="fin-cifra">Confianza</th><th>Franja</th><th>Hallazgos</th>
+      </tr></thead>
+      <tbody>
+        @if (cargando() && !filas().length) { <tr><td colspan="13"><div class="fin-esqueleto" style="height:40px"></div></td></tr> }
+        @for (f of visibles(); track f.id) {
+          <tr class="ci-fila" (click)="abrir(f)" tabindex="0" (keydown.enter)="abrir(f)">
+            <td (click)="$event.stopPropagation()">@if (f.franja === 'AUTO' && f.estado === 'PROPUESTA' && politica()?.auto_medida !== false) {
+              <input type="checkbox" [checked]="seleccion().has(f.id)" (change)="alternar(f.id)" [attr.aria-label]="'Seleccionar ' + f.numero" /> }</td>
+            <td class="fin-mono">{{ f.numero }}</td>
+            <td>{{ f.proveedor_nombre }}<div class="fin-mute">{{ f.proveedor_nit }}</div></td>
+            <td>{{ fecha(f.fecha) }}</td>
+            <td class="fin-cifra">{{ pesos(f.total) }}</td>
+            <td class="fin-cifra">{{ f.retencion === null ? 'sin calcular' : pesos(f.retencion) }}</td>
+            <td class="fin-cifra">{{ f.neto_a_pagar === null ? 'sin calcular' : pesos(f.neto_a_pagar) }}</td>
+            <td>@if (f.cuenta_final && f.cuenta_final !== f.cuenta) { <span class="fin-mono">{{ f.cuenta_final }}</span> <span class="fin-mute">corregida (IA: {{ f.cuenta ?? 'sin cuenta' }})</span> } @else if (f.cuenta) { <span class="fin-mono">{{ f.cuenta }}</span> <span class="fin-mute">{{ f.cuenta_nombre }}</span> } @else { <span class="fin-chip fin-chip--danger">sin cuenta</span> }</td>
+            <td>{{ f.cc_final ?? f.cc ?? '—' }}</td>
+            <td>{{ f.tipo_operacion_final ?? f.tipo_operacion ?? '—' }}</td>
+            <td class="fin-cifra">{{ pct(f.confianza) }}</td>
+            <td><span class="fin-chip" [class]="'fin-chip ' + franjas[f.franja].clase" [matTooltip]="franjas[f.franja].ayuda">{{ franjas[f.franja].texto }}</span>
+              @if (f.estado === 'APROBADA_1') { <span class="fin-chip fin-chip--violeta" [matTooltip]="'Aprobó ' + f.aprobado1_por">1 de 2</span> }</td>
+            <td>@if (f.hallazgos) { <span class="fin-chip fin-chip--warn">{{ f.hallazgos }}</span> }</td>
+          </tr>
+        } @empty {
+          @if (!cargando()) { <tr><td colspan="13" class="fin-vacio">No hay propuestas en este estado. Use «Generar propuestas» para las facturas recibidas en XML.</td></tr> }
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (metricas()?.causadas_por_fuera?.length) {
+    <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>report</mat-icon>
+      <span><b>{{ metricas()!.causadas_por_fuera!.length }} factura(s) de esta bandeja se causaron en Compras sin el control pedido</b>
+        (con una sola persona cuando se pedían dos, o con otra cuenta, otro centro de costo u otro tipo de operación que los aprobados aquí):
+        @for (x of metricas()!.causadas_por_fuera!.slice(0, 5); track x.id) { {{ x.numero }} de {{ x.proveedor_nombre }}{{ $last ? '' : ' · ' }} }.
+        Revíselas.</span></div>
+  }
+  @if (metricas()?.aceptacion_por_franja?.length) {
+    <section class="fin-card"><div class="fin-card__cab"><h3><mat-icon>fact_check</mat-icon> Aceptación real</h3>
+      <span class="fin-mute">Entre las propuestas ya causadas, cuántas se aprobaron con la cuenta propuesta (con pocas, no es concluyente).</span></div>
+      <div class="fin-card__cuerpo ci-metricas">
+        @for (m of metricas()!.aceptacion_por_franja; track m.franja) {
+          <div><span class="fin-mute">{{ franjas[m.franja]?.texto ?? m.franja }}</span><b class="fin-cifra">{{ pct(m.precision_cuenta) }}</b><span class="fin-mute">{{ m.causadas }} causadas</span></div>
+        }
+      </div>
+    </section>
+  }
+</div>
+
+@if (detalle(); as d) {
+  <div class="ci-velo" (click)="cerrar()"></div>
+  <aside class="ci-panel" role="dialog" aria-modal="true" aria-label="Detalle de la propuesta" tabindex="-1" (keydown)="atrapar($event)">
+    <header class="ci-panel__cab">
+      <div><div class="fin-miga">Factura {{ d.numero }} · {{ fecha(d.fecha) }}</div><h2>{{ d.proveedor_nombre }}</h2></div>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="ci-panel__cuerpo">
+      @if (errorPanel()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorPanel() }}</span></div> }
+      <div class="fin-aviso fin-aviso--info"><mat-icon>verified_user</mat-icon><span>{{ d.naturaleza }}</span></div>
+      <div class="ci-kv">
+        <span>Subtotal</span><b class="fin-cifra">{{ pesos(d.subtotal) }}</b><span>IVA</span><b class="fin-cifra">{{ pesos(d.iva) }}</b>
+        <span>Total</span><b class="fin-cifra">{{ pesos(d.total) }}</b><span>Retención (motor)</span><b class="fin-cifra">{{ d.retencion === null ? 'sin calcular' : pesos(d.retencion) }}</b>
+        <span>Neto a pagar</span><b class="fin-cifra">{{ d.neto_a_pagar === null ? 'sin calcular' : pesos(d.neto_a_pagar) }}</b><span>Franja</span><b><span [class]="'fin-chip ' + franjas[d.franja].clase">{{ franjas[d.franja].texto }}</span></b>
+      </div>
+      <h3>Por qué</h3>
+      <p class="ci-exp">{{ d.explicacion }}</p>
+      <ul class="ci-lista">@for (m of d.motivos; track $index) { <li>{{ m }}</li> }</ul>
+      <div class="ci-conf">
+        @for (k of ['cuenta', 'cc', 'tipo_operacion']; track k) { <span class="fin-chip">{{ etiqueta(k) }}: {{ pct(d.confianza_por_campo[k]) }}</span> }
+      </div>
+      @if (d.hallazgos_lista?.length) {
+        <h3>Hallazgos</h3>
+        <ul class="ci-hallazgos">
+          @for (h of d.hallazgos_lista; track h.codigo) {
+            <li><span class="fin-chip" [class.fin-chip--danger]="h.severidad === 'ALTA'" [class.fin-chip--warn]="h.severidad === 'MEDIA'">{{ h.codigo }}</span> {{ h.mensaje }}</li>
+          }
+        </ul>
+      }
+      @if (d.previa) {
+        <h3>Asiento propuesto</h3>
+        <table class="fin-tabla ci-mini"><thead><tr><th>Cuenta</th><th>Descripción</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+          <tbody>@for (l of d.previa.lineas; track $index) { <tr><td class="fin-mono">{{ l.cuenta }}</td><td>{{ l.descripcion }}</td><td class="fin-cifra">{{ pesos(l.debito) }}</td><td class="fin-cifra">{{ pesos(l.credito) }}</td></tr> }</tbody>
+        </table>
+      }
+      @if (d.archivo_id) { <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="verOriginal(d.archivo_id, d.archivo_nombre)"><mat-icon>download</mat-icon> Descargar el XML original</button> }
+      @if (d.lineas?.length) {
+        <h3>Líneas del XML</h3>
+        <ul class="ci-lista">@for (l of d.lineas; track l.linea) { <li>{{ l.descripcion }} · {{ pesos(l.subtotal) }} → <span class="fin-mono">{{ l.cuenta ?? '—' }}</span> ({{ pct(l.confianza) }})</li> }</ul>
+      }
+      @if (d.sugerencia_llm; as s) {
+        <div class="fin-aviso" [class.fin-aviso--info]="s.valida" [class.fin-aviso--warn]="!s.valida"><mat-icon>smart_toy</mat-icon>
+          <span>{{ s.valida ? 'El modelo sugiere ' + s.cuenta + ' ' + s.nombre + '.' : '' }} {{ s.nota }}</span></div>
+      }
+      @if (d.estado === 'PROPUESTA' || d.estado === 'APROBADA_1') {
+        <h3>{{ d.estado === 'APROBADA_1' ? 'Segunda aprobación (sin cambios)' : 'Aprobar o corregir' }}</h3>
+        @if (d.estado === 'APROBADA_1') { <p class="fin-mute">Aprobó {{ d.aprobado1_por }}. La segunda persona no cambia lo aprobado: si hay que corregir, rechace la propuesta.</p>
+          @if (d.nota_primera) { <div class="fin-aviso fin-aviso--info"><mat-icon>sticky_note_2</mat-icon><span><b>Nota de la primera aprobación:</b> {{ d.nota_primera }}</span></div> } }
+        <div class="ci-form">
+          <label class="fin-campo"><span>Cuenta</span><input class="fin-input fin-mono" [value]="correccion().cuenta" (input)="campo('cuenta', $any($event.target).value)" [disabled]="d.estado === 'APROBADA_1'" /></label>
+          <label class="fin-campo"><span>Centro de costo</span><input class="fin-input" [value]="correccion().cc" (input)="campo('cc', $any($event.target).value)" [disabled]="d.estado === 'APROBADA_1'" /></label>
+          <label class="fin-campo"><span>Tipo de operación</span>
+            <select class="fin-select" [value]="correccion().tipoOperacion" (change)="campo('tipoOperacion', $any($event.target).value)" [disabled]="d.estado === 'APROBADA_1'">
+              <option value="">—</option><option>SERVICIO</option><option>HONORARIO</option><option>COMPRA</option></select></label>
+          <label class="fin-campo ci-ancho"><span>Nota (opcional)</span><input class="fin-input" [value]="correccion().nota" (input)="campo('nota', $any($event.target).value)" /></label>
+        </div>
+        @if (previaDesactualizada()) {
+          <div class="fin-aviso fin-aviso--warn" role="status"><mat-icon>calculate</mat-icon><span>Cambió la propuesta: la retención, el neto y el asiento de arriba ya no aplican. Recalcule antes de aprobar.</span>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="recalcular()">Recalcular</button></div>
+        }
+        @if (previaCorregida(); as p) {
+          <h3>Con su corrección</h3>
+          <div class="ci-kv"><span>Retención (motor)</span><b class="fin-cifra">{{ p.retencion === null ? 'sin calcular' : pesos(p.retencion) }}</b><span>Neto a pagar</span><b class="fin-cifra">{{ p.neto === null ? 'sin calcular' : pesos(p.neto) }}</b></div>
+          <table class="fin-tabla ci-mini"><thead><tr><th>Cuenta</th><th>Descripción</th><th class="fin-cifra">Débito</th><th class="fin-cifra">Crédito</th></tr></thead>
+            <tbody>@for (l of p.lineas; track $index) { <tr><td class="fin-mono">{{ l.cuenta }}</td><td>{{ l.descripcion }}</td><td class="fin-cifra">{{ pesos(l.debito) }}</td><td class="fin-cifra">{{ pesos(l.credito) }}</td></tr> }</tbody></table>
+        }
+      } @else {
+        <p class="fin-mute">Estado: {{ d.estado }} @if (d.entry_id) { · <a class="fin-enlace" [routerLink]="['/dashboard/contabilidad/comprobantes', d.entry_id]">ver comprobante</a> } @if (d.motivo) { · {{ d.motivo }} }</p>
+      }
+    </div>
+    @if (d.estado === 'PROPUESTA' || d.estado === 'APROBADA_1') {
+      <footer class="ci-panel__pie">
+        @if (d.estado === 'PROPUESTA') { <button type="button" class="fin-btn fin-btn--fantasma" (click)="sugerenciaModelo()" [disabled]="trabajando()"><mat-icon>smart_toy</mat-icon> Sugerencia del modelo</button> }
+        <span class="ci-flex"></span>
+        <button type="button" class="fin-btn fin-btn--peligro" (click)="rechazar()" [disabled]="trabajando()">Rechazar</button>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="aprobar()" [disabled]="trabajando() || previaDesactualizada()"><mat-icon>check</mat-icon> {{ textoAprobar(d) }}</button>
+      </footer>
+    }
+  </aside>
+}

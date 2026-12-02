@@ -1,0 +1,346 @@
+<app-pagina-parametrizacion titulo="Labor"
+  descripcion="Áreas operativas, esquemas y reglas de labor. Sustituye a las reglas que estaban cableadas en el código del frontend."
+  icono="engineering">
+  <button acciones mat-icon-button (click)="cargarTodo()" matTooltip="Recargar todo" class="btn-refresh">
+    <mat-icon>refresh</mat-icon>
+  </button>
+
+  <!-- Avisos de estado: son las dos cosas que dejan la resolución de labor a medias. -->
+  @if (sinConciliar() > 0) {
+    <div class="aviso aviso-warn">
+      <mat-icon>link_off</mat-icon>
+      <span>
+        <strong>{{ sinConciliar() }}</strong> mapeos cargo → área no están enlazados con el
+        maestro de cargos. Se conservó el nombre original; concílialos desde la pestaña
+        <em>Cargo → Área</em> cuando el cargo exista en Cargos.
+      </span>
+    </div>
+  }
+  @if (esquemasVacios().length) {
+    <div class="aviso aviso-info">
+      <mat-icon>pending_actions</mat-icon>
+      <span>
+        Esquemas declarados sin reglas cargadas:
+        <strong>{{ codigosEsquemasVacios() }}</strong>.
+        Mientras no tengan reglas, el resolutor devuelve <code>REGLA_LABOR_NO_ENCONTRADA</code>
+        en vez de inventar una labor.
+      </span>
+    </div>
+  }
+
+  <mat-tab-group class="param-tabs" animationDuration="150ms" mat-stretch-tabs="false"
+                 [selectedIndex]="pestanas.indice()" (selectedIndexChange)="pestanas.cambiar($event)">
+
+    <!-- ─────────────── ÁREAS OPERATIVAS ─────────────── -->
+    <mat-tab label="Áreas operativas">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Las áreas del Excel de negocio, con las que se resuelve la labor. No confundir
+            con la «área» de flor del formulario de vacante: son vocabularios distintos.
+          </span>
+          @if (areasRetiradas()) {
+            <mat-slide-toggle [checked]="verAreasRetiradas()"
+                              (change)="alternarAreasRetiradas($event.checked)">
+              Ver las {{ areasRetiradas() }} retiradas
+            </mat-slide-toggle>
+          }
+          <span class="grow"></span>
+          <button mat-flat-button class="btn-managerial" (click)="nuevaArea()">
+            <mat-icon>add</mat-icon><span>Nueva área</span>
+          </button>
+        </div>
+
+        @if (verAreasRetiradas()) {
+          <div class="aviso aviso-info">
+            <mat-icon>history</mat-icon>
+            <span>
+              Las áreas <strong>inactivas</strong> no están en el Excel y no se pueden usar
+              en configuración nueva. Siguen en la tabla porque las referencian
+              <strong>228 reglas de labor</strong> y <strong>60 mapeos cargo → área</strong>
+              del catálogo legacy (APOYO y BLU): borrarlas rompería esa trazabilidad.
+            </span>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="areas()" [columnDefinitions]="colAreasVisibles()"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Áreas operativas"
+          storageKey="param-vacantes-areas">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarArea(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleArea(row)" [matTooltip]="row.activo ? 'Desactivar' : 'Activar'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── ESQUEMAS DE LABOR ─────────────── -->
+    <mat-tab label="Esquemas">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <span class="tab-hint">
+            Los esquemas del <strong>Excel actual</strong>. Qué juego de reglas aplica y
+            cómo se resuelve. Reemplaza al <code>JuegoLabores</code> cableado en el frontend.
+          </span>
+          <mat-slide-toggle [checked]="verEsquemasLegacy()"
+                            (change)="alternarEsquemasLegacy($event.checked)">
+            Mostrar legacy
+          </mat-slide-toggle>
+          <span class="grow"></span>
+          <button mat-flat-button class="btn-managerial" (click)="nuevoEsquema()">
+            <mat-icon>add</mat-icon><span>Nuevo esquema</span>
+          </button>
+        </div>
+
+        @if (verEsquemasLegacy()) {
+          <div class="aviso aviso-info">
+            <mat-icon>history</mat-icon>
+            <span>
+              <strong>APOYO</strong> y <strong>BLU</strong> están <strong>fuera del alcance
+              de vacantes</strong>. Siguen activos y conservan sus reglas porque son la
+              línea base para comparar paridad cuando se retire
+              <code>labores-por-mes.data.ts</code>, pero <strong>no se pueden asignar a una
+              configuración nueva</strong>: el backend lo rechaza.
+            </span>
+          </div>
+        }
+
+        @if (esquemasSinConectar().length) {
+          <div class="aviso aviso-warn">
+            <mat-icon>link_off</mat-icon>
+            <span>
+              @for (e of esquemasSinConectar(); track e.id) {
+                <strong>{{ e.codigo }}</strong>
+              }
+              tiene reglas pero <strong>ninguna configuración</strong> que llegue a ellas.
+              Hasta que existan las filas de
+              <a [routerLink]="rutaCentrosCargos" [queryParams]="{ pestana: 'cargos' }"><em>Centro + Cargo</em></a>,
+              el resolutor responde <code>CONFIGURACION_NO_ENCONTRADA</code> para todos sus centros.
+            </span>
+          </div>
+        }
+
+        <app-standard-filter-table
+          [data]="esquemas()" [columnDefinitions]="colEsquemas"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Esquemas de labor"
+          storageKey="param-vacantes-esquemas">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarEsquema(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleEsquema(row)" [matTooltip]="row.activo ? 'Desactivar' : 'Activar'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── REGLAS DE LABOR ─────────────── -->
+    <mat-tab label="Reglas">
+      <div class="tab-body">
+        <div class="tab-actions">
+          <mat-form-field appearance="outline" class="filtro-esquema">
+            <mat-label>Filtrar por esquema</mat-label>
+            <mat-select [value]="esquemaFiltro()"
+                        (selectionChange)="filtrarPorEsquema($event.value)">
+              <mat-option [value]="null">Todos</mat-option>
+              @for (e of esquemasTodos(); track e.id) {
+                <mat-option [value]="e.id">{{ e.codigo }} ({{ e.reglas_activas }})</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <span class="grow"></span>
+          <button mat-flat-button class="btn-managerial" (click)="nuevaRegla()">
+            <mat-icon>add</mat-icon><span>Nueva regla</span>
+          </button>
+        </div>
+
+        @if (cargando()) {
+          <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+        }
+
+        <app-standard-filter-table
+          [data]="reglas()" [columnDefinitions]="colReglas"
+          [pageSizeOptions]="pageSizeOptions" [isLoading]="cargando()"
+          tableTitle="Reglas de labor" storageKey="param-vacantes-reglas">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarRegla(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleRegla(row)" [matTooltip]="row.activo ? 'Desactivar' : 'Activar'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── PROBAR LABOR (resolver-labor) ─────────────── -->
+    <mat-tab label="Probar labor">
+      <div class="tab-body">
+        <p class="tab-hint probar-intro">
+          Pregunta al backend qué labor saldría en una vacante, con el mismo endpoint que usa
+          Crear Vacante (<code>resolver-labor</code>). La resolución la hace el backend: si falta
+          parametrización responde con su código (<code>CONFIGURACION_NO_ENCONTRADA</code>,
+          <code>REGLA_LABOR_NO_ENCONTRADA</code>…) en vez de inventar una labor.
+        </p>
+
+        <div class="tab-actions probar-campos">
+          <app-smart-select class="probar-centro"
+            label="Centro de costo" icono="agriculture"
+            [formControl]="ctrlProbarCentro"
+            [opciones]="opcionesCentro()"
+            [valor]="valorCentro" [etiqueta]="etiquetaCentro"
+            placeholderBuscar="Buscar por finca o empresa…"
+            vacio="No hay centros habilitados para vacantes."
+            (cambio)="elegirProbarCentro($event)">
+          </app-smart-select>
+
+          <app-smart-select class="probar-cargo"
+            label="Cargo" icono="badge"
+            [formControl]="ctrlProbarCargo"
+            [opciones]="cargosProbar()"
+            [valor]="valorCargo" [etiqueta]="etiquetaCargo"
+            placeholderBuscar="Buscar cargo…"
+            vacio="No hay cargos habilitados para vacantes."
+            (cambio)="elegirProbarCargo($event)">
+          </app-smart-select>
+
+          <mat-form-field appearance="outline" class="probar-fecha">
+            <mat-label>Fecha de ingreso</mat-label>
+            <input matInput type="date" [value]="probarFecha()"
+                   (change)="cambiarProbarFecha($any($event.target).value)">
+            <mat-hint>De ella salen el mes y el día.</mat-hint>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="probar-fallback">
+            <mat-label>Esquema de respaldo (opcional)</mat-label>
+            <mat-select [value]="probarEsquemaFallback()" (selectionChange)="cambiarProbarFallback($event.value)">
+              <mat-option [value]="null">— Ninguno —</mat-option>
+              @for (e of esquemasTodos(); track e.id) {
+                <mat-option [value]="e.id">{{ e.codigo }} ({{ e.tipo_resolucion }})</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Solo se usa si el backend tiene encendido el respaldo heredado Cargo → Área.</mat-hint>
+          </mat-form-field>
+
+          <button mat-flat-button class="btn-managerial" (click)="probarLabor()"
+                  [disabled]="!puedeProbar() || probando()">
+            <mat-icon>science</mat-icon><span>Probar</span>
+          </button>
+        </div>
+
+        @if (probando()) {
+          <div class="cargando"><mat-spinner diameter="28"></mat-spinner></div>
+        }
+
+        @if (errorResolucion(); as err) {
+          <div class="aviso aviso-warn">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ err }}</span>
+          </div>
+        }
+
+        @if (resolucion(); as r) {
+          <section class="resolucion">
+            <div class="resolucion-labor">
+              <mat-icon>task_alt</mat-icon>
+              <div>
+                <div class="resolucion-texto">{{ r.labor }}</div>
+                @if (r.codigo_labor) { <div class="resolucion-codigo">Código {{ r.codigo_labor }}</div> }
+              </div>
+            </div>
+            <dl class="resolucion-datos">
+              <dt>Origen</dt>
+              <dd>
+                <span class="doc-chip">{{ r.origen_resolucion }}</span>
+                {{ origenResolucionTxt[r.origen_resolucion] || '' }}
+              </dd>
+              <dt>Cargo</dt><dd>{{ r.cargo_nombre }} @if (r.cargo_id) { <span class="resolucion-id">#{{ r.cargo_id }}</span> }</dd>
+              <dt>Área</dt><dd>{{ r.area ? (r.area.codigo + ' · ' + (r.area.nombre ?? 'sin nombre')) : '—' }}</dd>
+              <dt>Esquema</dt><dd>{{ r.esquema ? (r.esquema.codigo + (r.esquema.nombre ? ' · ' + r.esquema.nombre : '')) : '—' }}</dd>
+              <dt>Tipo de resolución</dt><dd>{{ r.tipo_resolucion ?? '—' }}</dd>
+              <dt>Mes / día</dt><dd>{{ r.mes }} / {{ r.dia }}</dd>
+              <dt>Configuración</dt><dd>{{ r.configuracion_id ?? '—' }}</dd>
+              <dt>Regla</dt><dd>{{ r.regla_labor_id ?? '—' }}</dd>
+            </dl>
+            @if (r.origen_resolucion === 'FALLBACK_CARGO_AREA') {
+              <div class="aviso aviso-warn">
+                <mat-icon>history</mat-icon>
+                <span>
+                  Se resolvió con el respaldo <strong>heredado</strong> Cargo → Área porque no hay
+                  configuración <a [routerLink]="rutaCentrosCargos" [queryParams]="{ pestana: 'cargos' }">Centro + Cargo</a>
+                  para este centro y cargo.
+                </span>
+              </div>
+            }
+          </section>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- ─────────────── CARGO → ÁREA (heredado) ─────────────── -->
+    <mat-tab label="Cargo → Área (heredado)">
+      <div class="tab-body">
+        <div class="aviso aviso-info">
+          <mat-icon>history</mat-icon>
+          <span>
+            <strong>Heredado.</strong> Son los mapeos del catálogo legacy (línea base de paridad con
+            <code>labores-por-mes.data.ts</code>). La autorización de un cargo en un centro es la
+            configuración <a [routerLink]="rutaCentrosCargos" [queryParams]="{ pestana: 'cargos' }">Centro + Cargo</a>;
+            este mapeo solo se usa como respaldo (<code>FALLBACK_CARGO_AREA</code>) cuando el backend
+            lo tiene encendido.
+          </span>
+        </div>
+        <div class="tab-actions">
+          <span class="tab-hint">
+            El mismo cargo puede tener área distinta según el esquema (por eso no es una
+            columna de Cargos).
+          </span>
+          <mat-slide-toggle [checked]="verCargoAreasInactivos()"
+                            (change)="alternarCargoAreasInactivos($event.checked)">
+            Ver dados de baja
+          </mat-slide-toggle>
+          <button mat-flat-button class="btn-managerial" (click)="nuevoCargoArea()">
+            <mat-icon>add</mat-icon><span>Nuevo mapeo</span>
+          </button>
+        </div>
+
+        <app-standard-filter-table
+          [data]="cargoAreas()" [columnDefinitions]="colCargoAreas"
+          [pageSizeOptions]="pageSizeOptions" tableTitle="Cargo → Área"
+          storageKey="param-vacantes-cargoarea">
+          <ng-template #actionsTemplate let-row>
+            <div class="row-actions">
+              <button mat-icon-button (click)="editarCargoArea(row)" matTooltip="Editar">
+                <mat-icon>edit</mat-icon>
+              </button>
+              @if (!row.conciliado) {
+                <button mat-icon-button (click)="conciliar(row)"
+                        matTooltip="Enlazar con el maestro de cargos">
+                  <mat-icon>link</mat-icon>
+                </button>
+              }
+              <mat-slide-toggle class="row-toggle" color="primary" [checked]="row.activo"
+                                (change)="toggleCargoArea(row)"
+                                [matTooltip]="row.activo ? 'Dar de baja el mapeo' : 'Reactivar el mapeo'">
+              </mat-slide-toggle>
+            </div>
+          </ng-template>
+        </app-standard-filter-table>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</app-pagina-parametrizacion>

@@ -1,0 +1,36 @@
+/* Cada campo es una celda de la rejilla de grupo-campos. `data-ancho` decide cuántas columnas ocupa.
+   El aspecto del campo (etiqueta, caja, lista con búsqueda, casillas, error) es el del formulario
+   público v2 y está en components/estilo-v2/estilo-v2.css (clases v2-*). */
+:host {
+  display: block;
+  min-width: 0;
+}
+
+:host(.cf-host--oculto) {
+  display: none;
+}
+
+:host([data-ancho='doble']) {
+  grid-column: span 2;
+}
+
+:host([data-ancho='completo']) {
+  grid-column: 1 / -1;
+}
+
+/* En una sola columna (teléfono) nadie ocupa dos. */
+@media (max-width: 600px) {
+  :host([data-ancho='doble']) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* La lista abierta va por encima de los campos de abajo (cada campo es su propio contexto). */
+.v2-combo:focus-within {
+  position: relative;
+  z-index: 31;
+}
+
+.cf__pendiente {
+  margin: 6px 0 0;
+}

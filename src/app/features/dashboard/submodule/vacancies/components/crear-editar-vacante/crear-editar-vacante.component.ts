@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { COMMA, ENTER } from '@angular/cdk/keycodes';
-import { Component, ElementRef, Inject, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy, DestroyRef, inject } from '@angular/core';
+import { Component, ElementRef, Inject, Injector, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy, ChangeDetectorRef, DestroyRef, afterNextRender, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -27,8 +27,9 @@ import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MomentDateAdapter } from '@angular/material-moment-adapter';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 
-import { Observable, Subject, of } from 'rxjs';
+import { MonoTypeOperatorFunction, Observable, Subject, of } from 'rxjs';
 import { catchError, map, startWith, takeUntil } from 'rxjs/operators';
 
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
@@ -42,10 +43,15 @@ import {
   ResultadoLabor,
 } from '../../service/vacancy-cascade/vacancy-cascade.service';
 import { CalendarioPago, CentroGrupoPago } from '../../../users/services/parametrizacion-vacantes/parametrizacion-vacantes.service';
+import { sedeOfrecidaEnSeleccion } from '@/app/shared/utils/sedes-seleccion';
+import { PRODUCTO_NO_APLICA, conNoAplica } from '../../models/producto-finca';
 import {
   CargoAutorizado,
   ParametrizacionVacantesService,
 } from '../../../users/services/parametrizacion-vacantes/parametrizacion-vacantes.service';
+import { SalarioMinimoService } from '../../../hiring/service/salario-minimo/salario-minimo.service';
+import { formatoPesosCO, salarioMinimoDelAnio } from '../../../hiring/components/generate-contracting-documents/salario.util';
+import { obtenerUsuarioActual } from '@/app/core/utils/usuario-actual';
 
 /**
  * Los once perfiles de vacante que vivían cableados aquí. Se conservan como respaldo del
@@ -73,11 +79,10 @@ const TIPOS_CONTRATACION = [
   'Indefinido',
 ];
 
-/** Lo único que puede fijar el rol restringido. */
+/** Lo único que puede fijar un rol que no elige el tipo. */
 const TIPO_UNICO_CONTRATACION = 'Obra Labor';
-const ROL_RESTRINGIDO = 'CONTRATACION';
-/** Roles que levantan la limitación. Espejo de `PublicacionController`. */
-const ROLES_SIN_LIMITE = ['ADMIN', 'GERENCIA', 'JEFE-DE-AREA'];
+/** Únicos roles que eligen el tipo de contrato. Espejo de `PublicacionController.ROLES_ELIGEN_TIPO`. */
+const ROLES_ELIGEN_TIPO = ['ADMIN', 'GERENCIA'];
 
 /**
  * "Rosa, Clavel" → ['Rosa', 'Clavel'].
@@ -90,12 +95,27 @@ function partirPerfiles(v: unknown): string[] {
   return String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 }
 
+/**
+ * Clases de riesgo ARL con su tarifa INICIAL de cotización (Decreto 1772 de 1994
+ * art. 13, compilado en el Decreto 1072 de 2015 art. 2.2.4.3.5). Es solo para
+ * pintar: el porcentaje que se guarda lo fija ms-automation desde la clase.
+ */
+export const CLASES_RIESGO_ARL: ReadonlyArray<{ clase: number; romano: string; porcentaje: number; riesgo: string }> = [
+  { clase: 1, romano: 'I', porcentaje: 0.522, riesgo: 'Mínimo' },
+  { clase: 2, romano: 'II', porcentaje: 1.044, riesgo: 'Bajo' },
+  { clase: 3, romano: 'III', porcentaje: 2.436, riesgo: 'Medio' },
+  { clase: 4, romano: 'IV', porcentaje: 4.35, riesgo: 'Alto' },
+  { clase: 5, romano: 'V', porcentaje: 6.96, riesgo: 'Máximo' },
+];
+
 /** Nombre visible de cada control, para los avisos de la cabecera de sección. */
 const ETIQUETAS_CAMPO: Record<string, string> = {
   codigo_elite: 'Código Bot',
   area_operativa_codigo: 'Área operativa',
   ubicacionPruebaTecnica: 'Ubicación de la prueba',
   empresa_ref: 'Empresa usuaria',
+  salario: 'Salario',
+  clase_riesgo_arl: 'Clase de riesgo ARL',
   // El control se sigue llamando `descripcion` (es la clave del backend), pero en
   // pantalla el campo es «Características del cargo»: el aviso tiene que nombrarlo
   // como lo ve quien lo está llenando.
@@ -133,6 +153,23 @@ type DetalleCargoGroup = FormGroup<DetalleCargoControls>;
 
 type DepCiudades = { ciudades: string[] };
 
+/** Un obligatorio sin resolver, tal como se lista en el aviso de arriba al guardar. */
+interface CampoFaltante {
+  etiqueta: string;
+  /** Número de la sección donde está (1-5), para decir dónde buscarlo. */
+  seccion: number | null;
+  /** Elemento al que se salta al pulsar el aviso. */
+  el: HTMLElement | null;
+}
+
+/** Reglas del formulario completo que no son un campo: se nombran con su texto. */
+const ERRORES_DE_GRUPO: ReadonlyArray<{ clave: string; etiqueta: string; seccion: number }> = [
+  { clave: 'excesoDetallesCargo', etiqueta: 'Detalle del cargo: la suma supera las personas solicitadas', seccion: 2 },
+  { clave: 'faltanDetallesCargo', etiqueta: 'Detalle del cargo: la suma no llega a las personas solicitadas', seccion: 2 },
+  { clave: 'excesoMunicipios', etiqueta: 'Reparto por municipio: la suma supera el total', seccion: 4 },
+  { clave: 'sumaNoIgualTotal', etiqueta: 'Reparto por municipio: la suma no cuadra con el total', seccion: 4 },
+];
+
 @Component({
   selector: 'app-crear-editar-vacante',
   imports: [
@@ -151,6 +188,7 @@ type DepCiudades = { ciudades: string[] };
     MatChipsModule,
     MatTooltipModule,
     SmartSelectComponent,
+    MatCheckboxModule,
   ],
   templateUrl: './crear-editar-vacante.component.html',
   styleUrls: ['./crear-editar-vacante.component.css'],
@@ -165,6 +203,34 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
   private readonly PRUEBA = 'Prueba';
   private readonly CONTRATACION = 'Contratación';
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly cdr = inject(ChangeDetectorRef);
+
+  /**
+   * Repinta el diálogo DESPUÉS de que el `subscribe` haya hecho su trabajo.
+   *
+   * La app es ZONELESS: lo que cambia al llegar una respuesta del servidor no se
+   * pinta hasta que algo avisa a Angular. Al reabrir una vacante los cargos del
+   * centro llegaban detrás del último repintado y el selector se quedaba en
+   * blanco con el cargo guardado en el formulario. Va en cada petición del
+   * diálogo, no solo en la de cargos: el resto de la cascada tenía el mismo hueco.
+   */
+  private repintar<T>(): MonoTypeOperatorFunction<T> {
+    return (fuente) => new Observable<T>((sub) => fuente.subscribe({
+      next: (v) => { sub.next(v); this.cdr.markForCheck(); },
+      error: (e) => { sub.error(e); this.cdr.markForCheck(); },
+      complete: () => sub.complete(),
+    }));
+  }
+
+  /**
+   * Se pulsó Guardar con algo pendiente. Desde ese momento los campos sin resolver
+   * se pintan con fondo rojo y arriba sale la lista de lo que falta, que se va
+   * vaciando a medida que se llena. Antes el botón simplemente no respondía.
+   */
+  readonly intentoGuardar = signal(false);
+  readonly faltantes = signal<CampoFaltante[]>([]);
 
   vacanteForm!: FormGroup;
 
@@ -289,7 +355,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
    * petición falla. Sin ese plan B, un parametrizador caído dejaría el campo vacío y,
    * como es obligatorio, no se podría publicar ninguna vacante.
    */
-  areas: string[] = AREAS_DE_RESPALDO;
+  areas: string[] = conNoAplica(AREAS_DE_RESPALDO);
 
   today: Date = new Date();
 
@@ -341,8 +407,47 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
    */
   private readonly CAMPOS_SIEMPRE_EDITABLES: readonly string[] = ['salario', 'auxilio_transporte'];
 
-  /** Salario mínimo legal mensual vigente: el valor por defecto de toda vacante. */
+  /**
+   * Salario mínimo legal mensual vigente: respaldo del valor por defecto de toda vacante
+   * cuando Parametrización de vacantes › Salario mínimo no tiene el año o no carga.
+   */
   static readonly SALARIO_MINIMO = 1750905;
+
+  private readonly salarioMinimoService = inject(SalarioMinimoService);
+
+  /**
+   * El mínimo que se SUGIERE (no se impone): el del año en curso según
+   * `salario_minimo_vigencia` y, mientras carga o si no hay fila, el de respaldo.
+   * El campo es obligatorio y editable: el salario se negocia por vacante.
+   */
+  minimoSugerido = CrearEditarVacanteComponent.SALARIO_MINIMO;
+  readonly anioMinimo = new Date().getFullYear();
+
+  /** La vacante abierta ya traía un salario propio: el mínimo que llegue tarde no lo pisa. */
+  private salarioGuardado = false;
+
+  get minimoSugeridoTexto(): string {
+    return formatoPesosCO(this.minimoSugerido);
+  }
+
+  /**
+   * Trae el mínimo del año y lo pone en el campo SOLO si el campo aún tiene el respaldo
+   * puesto por defecto y nadie lo tocó (crear, o editar una vacante sin salario).
+   */
+  private cargarMinimoDelAnio(): void {
+    this.salarioMinimoService.vigencias()
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
+      .subscribe((vigencias) => {
+        const minimo = salarioMinimoDelAnio(vigencias, this.anioMinimo);
+        if (minimo == null || Math.round(minimo) === this.minimoSugerido) return;
+        const anterior = this.minimoSugerido;
+        this.minimoSugerido = Math.round(minimo);
+        const ctrl = this.vacanteForm?.get('salario');
+        if (ctrl && !ctrl.dirty && !this.salarioGuardado && Number(ctrl.value) === anterior) {
+          ctrl.setValue(this.minimoSugerido, { emitEvent: false });
+        }
+      });
+  }
 
   /** Campos heredados que quedaron abiertos porque la ficha no los trae. */
   private abiertos = new Set<string>();
@@ -402,8 +507,9 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
   /**
    * Tipos de contratación que este usuario puede fijar.
    *
-   * CONTRATACION es el rol más bajo del proceso: publica, pero solo por Obra Labor.
-   * Los demás tipos comprometen a la empresa más allá de lo que ese rol decide.
+   * Solo GERENCIA y ADMIN eligen el tipo (pedido 29-oct-2026); los demás roles
+   * publican solo por Obra Labor. Los demás tipos comprometen a la empresa más allá
+   * de lo que esos roles deciden.
    *
    * Ocultar las opciones es la mitad del trabajo; la otra la hace ms-automation, que
    * rechaza el guardado con un 400 aunque alguien mande el POST a mano. Si se cambia
@@ -418,7 +524,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
    * Recorta los tipos de contratación al alcance del rol.
    *
    * El valor YA guardado se conserva en la lista aunque el rol no pudiera elegirlo: si
-   * alguien de CONTRATACION abre una vacante antigua marcada "Indefinido", quitarle la
+   * un coordinador abre una vacante antigua marcada "Indefinido", quitarle la
    * opción dejaría el campo en blanco y el guardado bloqueado por obligatorio. El
    * backend tampoco se queja mientras el valor no cambie.
    */
@@ -434,18 +540,16 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     this.OPC_TIPO_CONTRATACION = permitidos;
   }
 
-  /** Roles del usuario, normalizados. Tolera `rol` suelto o la lista `roles`. */
+  /**
+   * Todos los roles vigentes del usuario (principal + multi-rol V40), normalizados.
+   * No basta con `user.rol`: es solo el principal, y quien tiene GERENCIA como rol
+   * adicional también elige el tipo (ms-automation mira todos los del token).
+   */
   private soloObraLabor(): boolean {
-    const crudo = this.user?.rol ?? this.user?.roles ?? [];
-    const lista: any[] = Array.isArray(crudo) ? crudo : [crudo];
-    const roles = lista
-      .map((r) => (typeof r === 'string' ? r : r?.nombre))
-      .filter(Boolean)
-      .map((r: string) => r.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim());
+    const roles = obtenerUsuarioActual().roles
+      .map((r) => r.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim());
 
-    if (!roles.length) return false;
-    if (roles.some((r) => ROLES_SIN_LIMITE.includes(r))) return false;
-    return roles.includes(ROL_RESTRINGIDO);
+    return !roles.some((r) => ROLES_ELIGEN_TIPO.includes(r));
   }
   readonly OPC_VINCULACION = [
     { valor: 'Prueba', label: 'Prueba técnica' },
@@ -659,13 +763,14 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
 
   /** Qué controles mira cada sección. `extra` son reglas que no son un control. */
   private readonly SECCIONES: ReadonlyArray<{ id: number; controles: string[] }> = [
-    // Empresa, salario y auxilio ya no se pintan (se retiró la fila de datos
-    // heredados): siguen viajando en el payload, pero contarlos aquí dejaba la
-    // barra en rojo por campos que nadie puede ver ni tocar.
+    // Empresa y auxilio ya no se pintan (se retiró la fila de datos heredados):
+    // siguen viajando en el payload, pero contarlos aquí dejaba la barra en rojo
+    // por campos que nadie puede ver ni tocar. El salario volvió a la vista
+    // (2026-10-14, obligatorio y editable) y cuenta en la sección 2.
     { id: 1, controles: ['temporal', 'centro_clave', 'direccion'] },
     // `grupo_pago_ref` cuenta en la 2: el desplegable se pregunta tras el codigo bot,
     // y la barra tiene que medir la seccion donde el campo esta a la vista.
-    { id: 2, controles: ['cargo', 'area_operativa_codigo', 'area', 'personas_solicitadas', 'tipo_contratacion', 'experiencia', 'codigo_elite', 'grupo_pago_ref', 'descripcion'] },
+    { id: 2, controles: ['cargo', 'area_operativa_codigo', 'area', 'personas_solicitadas', 'tipo_contratacion', 'salario', 'experiencia', 'codigo_elite', 'grupo_pago_ref', 'descripcion', 'clase_riesgo_arl'] },
     { id: 3, controles: ['prueba_ocontratacion', 'fechadeIngreso', 'fechadePruebatecnica', 'horade_pruebatecnica', 'ubicacionPruebaTecnica'] },
     { id: 4, controles: ['municipio'] },
     { id: 5, controles: ['oficinasSeleccionadas'] },
@@ -883,7 +988,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
           `${this.user?.datos_basicos?.nombres ?? ''} ${this.user?.datos_basicos?.apellidos ?? ''}`.trim(),
         ],
         estadovacante: ['Activa'],
-        salario: [CrearEditarVacanteComponent.SALARIO_MINIMO, [Validators.required, Validators.min(0)]],
+        salario: [this.minimoSugerido, [Validators.required, Validators.min(1)]],
         codigo_elite: [''],
 
         // Condicional 1: Fecha de ingreso
@@ -897,9 +1002,9 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         ubicacionPruebaTecnica: [{ value: '', disabled: true }],
 
         // Arranca en «Obra Labor» (2026-09-03, a petición del usuario): es el tipo
-        // con el que se publica casi siempre y el ÚNICO que puede fijar el rol
-        // CONTRATACION, así que empezar en blanco era un paso de más para todos.
-        // Los roles sin límite lo siguen pudiendo cambiar.
+        // con el que se publica casi siempre y el ÚNICO que pueden fijar los roles
+        // que no son GERENCIA ni ADMIN, así que empezar en blanco era un paso de más.
+        // GERENCIA y ADMIN lo siguen pudiendo cambiar.
         tipo_contratacion: [TIPO_UNICO_CONTRATACION, Validators.required],
 
         municipio: [[], Validators.required],
@@ -923,7 +1028,8 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         // "Perfil vacante": ahora admite VARIAS. Se guarda como texto separado por
         // coma en la misma columna `area`, que es como ya lo leen todos sus
         // consumidores (el cruce de ms-hr, los formatos Excel y la Remisión).
-        area: [[] as string[], Validators.required],
+        // «Producto finca» (antes «Perfil vacante»): opcional, arranca en «No aplica».
+        area: [[PRODUCTO_NO_APLICA] as string[]],
         // Area OPERATIVA del parametrizador ('CU', 'PO', 'AD'...), el
         // vocabulario con el que se resuelve la labor. Solo aplica a los centros
         // que trabajan por area; en el resto queda en null.
@@ -958,6 +1064,12 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         casino_origen_resolucion: [null as string | null],
         casino_texto_snapshot: [null as string | null],
 
+        // Contratación excepcional (ms-automation V19_2): la vacante contrata sin los
+        // pasos de exámenes y ARL de Selección. Con la marca, la clase de riesgo ARL es
+        // obligatoria (el validador lo pone/quita `aplicarContratacionExcepcional`).
+        contratacion_excepcional: [false],
+        clase_riesgo_arl: [null as number | null],
+
         // Oficinas
         oficinasSeleccionadas: [[], Validators.required],
         oficinas_que_contratan: this.fb.array([]),
@@ -971,10 +1083,20 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       }
     );
 
+    // Tras un intento de guardar, la lista de faltantes se va vaciando sola.
+    this.vacanteForm.statusChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => { if (this.intentoGuardar()) this.marcarFaltantes(false); });
+
     this.aplicarAlcanceDeTipos(this.data?.tipo_contratacion);
+
+    this.vacanteForm.get('contratacion_excepcional')!.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((v) => this.aplicarContratacionExcepcional(v === true));
 
     // Si viene data, cargar primero para no pelear con subscribes
     if (this.data) this.cargarParaEdicion(this.data);
+    this.cargarMinimoDelAnio();
 
     // --------- AUTOCOMPLETE CARGOS ----------
     const cargoCtrl = this.vacanteForm.get('cargo') as FormControl<string>;
@@ -988,7 +1110,8 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       .pipe(
         map((rows: any[]) => (rows ?? []).map((c: any) => String(c?.nombre ?? '').trim()).filter(Boolean)),
         catchError(() => of([] as string[])),
-        takeUntilDestroyed(this.destroyRef)
+        takeUntilDestroyed(this.destroyRef),
+        this.repintar(),
       )
       .subscribe((nombres: string[]) => {
         this.cargos = nombres;
@@ -1001,18 +1124,18 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     // --------- PERFILES DE FLOR: catálogo del desplegable «Área» ----------
     this.param
       .listarPerfilesVacante(true)
-      .pipe(catchError(() => of([])), takeUntilDestroyed(this.destroyRef))
+      .pipe(catchError(() => of([])), takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((lista) => {
         const nombres = (lista ?? []).map((p) => String(p?.nombre ?? '').trim()).filter(Boolean);
         // Un catálogo vacío también cae al respaldo: dejar el desplegable sin
         // opciones bloquearía la publicación, porque el campo es obligatorio.
-        if (nombres.length) this.areas = nombres;
+        if (nombres.length) this.areas = conNoAplica(nombres);
       });
 
     // --------- TEMPORALES: primer eslabon de la cascada ----------
     this.cascada
       .listarTemporales()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((lista: OpcionTemporal[]) => {
         this.temporales = lista ?? [];
         // Al editar, la vacante ya trae su temporal: se reengancha la opcion del
@@ -1023,7 +1146,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       });
 
     // --------- SEDES ----------
-    type SedeDto = { nombre: string; activa?: boolean | null };
+    type SedeDto = { nombre: string; activa?: boolean | null; opera_seleccion?: boolean | number | null };
 
     this.adminService
       .traerSucursales()
@@ -1032,7 +1155,8 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         catchError(() => {
           this.sedes = [];
           return of([] as SedeDto[]);
-        })
+        }),
+        this.repintar(),
       )
       .subscribe((sucursales: SedeDto[]) => {
         if (!Array.isArray(sucursales)) {
@@ -1041,7 +1165,10 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         }
 
         this.sedes = sucursales
-          .filter((s: SedeDto) => s?.activa !== false)
+          // Sedes que ya no contratan (V129 `opera_seleccion = 0`: ANDES, MONTE_VERDE):
+          // siguen activas para el resto de módulos, pero no se ofrecen como oficina
+          // de la vacante. Antes era una lista fija aquí; ahora la decide el catálogo.
+          .filter((s: SedeDto) => sedeOfrecidaEnSeleccion(s))
           .map((s: SedeDto) => ({
             nombre: String(s?.nombre ?? '').trim(),
             activa: s?.activa ?? true,
@@ -1059,7 +1186,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     // --------- MUNICIPIOS (CATÁLOGO + FILTRO) ----------
     this.http
       .get<DepCiudades[]>('./util/colombia.json')
-      .pipe(catchError(() => of([] as DepCiudades[])), takeUntilDestroyed(this.destroyRef))
+      .pipe(catchError(() => of([] as DepCiudades[])), takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((data: DepCiudades[]) => {
         const ciudades = (data ?? []).flatMap((dep) => (Array.isArray(dep?.ciudades) ? dep.ciudades : []));
         this.municipiosColombia = ciudades
@@ -1563,12 +1690,39 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
   }
 
 
+  // ---------- Contratación excepcional ----------
+  readonly CLASES_RIESGO_ARL = CLASES_RIESGO_ARL;
+
+  get esContratacionExcepcional(): boolean {
+    return this.vacanteForm?.get('contratacion_excepcional')?.value === true;
+  }
+
+  /** Tarifa inicial de la clase elegida (solo para mostrar), o null. */
+  get porcentajeArlExcepcional(): number | null {
+    const c = Number(this.vacanteForm?.get('clase_riesgo_arl')?.value);
+    return CLASES_RIESGO_ARL.find((x) => x.clase === c)?.porcentaje ?? null;
+  }
+
+  /** Con la marca, la clase es obligatoria; sin ella se limpia y deja de contar. */
+  private aplicarContratacionExcepcional(activa: boolean): void {
+    const ctrl = this.vacanteForm.get('clase_riesgo_arl')!;
+    if (activa) {
+      ctrl.setValidators([Validators.required]);
+    } else {
+      ctrl.clearValidators();
+      ctrl.setValue(null, { emitEvent: false });
+    }
+    ctrl.updateValueAndValidity({ emitEvent: false });
+    this.cdr.markForCheck();
+  }
+
   // ---------- Edición ----------
   private cargarParaEdicion(v: any): void {
+    this.salarioGuardado = Number(v?.salario) > 0;
     this.vacanteForm.patchValue({
       cargo: v?.cargo ?? '',
       // Viene como texto separado por coma; se parte para el selector múltiple.
-      area: partirPerfiles(v?.area),
+      area: partirPerfiles(v?.area).length ? partirPerfiles(v?.area) : [PRODUCTO_NO_APLICA],
       finca: v?.finca ?? '',
       empresa_usuaria_solicita: v?.empresa_usuaria_solicita ?? '',
       direccion: v?.direccion ?? '',
@@ -1583,8 +1737,8 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
 
       quienpublicolavacante: v?.quienpublicolavacante ?? '',
       estadovacante: v?.estadovacante ?? 'Activa',
-      // Una vacante guardada sin salario (o en 0) se abre con el mínimo legal.
-      salario: Number(v?.salario) > 0 ? Number(v?.salario) : CrearEditarVacanteComponent.SALARIO_MINIMO,
+      // Una vacante guardada sin salario (o en 0) se abre con el mínimo legal (sugerido).
+      salario: Number(v?.salario) > 0 ? Number(v?.salario) : this.minimoSugerido,
       codigo_elite: v?.codigo_elite ?? '',
 
       oficinasSeleccionadas: Array.isArray(v?.oficinas_que_contratan)
@@ -1628,7 +1782,11 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       politica_casino_ref: v?.politica_casino_ref ?? null,
       casino_origen_resolucion: v?.casino_origen_resolucion ?? null,
       casino_texto_snapshot: v?.casino_texto_snapshot ?? null,
-    });
+
+      contratacion_excepcional: v?.contratacion_excepcional === true,
+      clase_riesgo_arl: v?.clase_riesgo_arl != null ? Number(v.clase_riesgo_arl) : null,
+    }, { emitEvent: false });
+    this.aplicarContratacionExcepcional(v?.contratacion_excepcional === true);
 
     // Oficinas
     const fa = this.oficinas_que_contratan;
@@ -1778,14 +1936,14 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       this.cargandoCascada = true;
       this.cascada
         .empresasDe(this.temporalSel.configRef)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
         .subscribe((lista) => {
           this.empresas = [this.EMPRESA_TODAS, ...lista];
           if (opts.conservarSeleccion) this.reengancharEmpresaGuardada();
 
           this.cascada
             .centrosDeVarias(lista.map((e) => e.ref))
-            .pipe(takeUntilDestroyed(this.destroyRef))
+            .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
             .subscribe((centros) => {
               this.centrosTemporal = this.conCentroGuardado(centros);
               this.cargandoCascada = false;
@@ -1798,7 +1956,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       this.cargandoCascada = true;
       this.cascada
         .centrosDelMaestro(this.temporalSel.valor)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
         .subscribe((lista) => {
           this.centrosTemporal = this.conCentroGuardado(lista);
           this.cargandoCascada = false;
@@ -1890,7 +2048,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         temporal: String(this.vacanteForm.get('temporal')?.value ?? '') || null,
         // Sin centro, el salario vuelve al mínimo legal: `null` dejaba el campo
         // vacío y obligatorio, y la vacante no se podía guardar sin teclearlo.
-        salario: CrearEditarVacanteComponent.SALARIO_MINIMO,
+        salario: this.minimoSugerido,
         auxilio_transporte: null,
       },
       ...lista,
@@ -1950,7 +2108,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       const delCentro = Number(centro.salario);
       patch['salario'] = Number.isFinite(delCentro) && delCentro > 0
         ? delCentro
-        : CrearEditarVacanteComponent.SALARIO_MINIMO;
+        : this.minimoSugerido;
     }
     if (opts.pisarAjustes) {
       // Se resuelve SIEMPRE, no solo cuando la ficha lo dice. El campo dejó de
@@ -1992,13 +2150,13 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     this.cargandoCascada = true;
     this.cascada
       .modoDe(centro.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((modo) => {
         this.modoPorArea = !!modo?.trabaja_por_area;
         if (this.modoPorArea) {
           this.cascada
             .areasDe(centro.id!)
-            .pipe(takeUntilDestroyed(this.destroyRef))
+            .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
             .subscribe((areas) => {
               this.areasOperativas = areas;
               this.cargandoCascada = false;
@@ -2030,7 +2188,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     this.cargandoCascada = true;
     this.cascada
       .cargosDe(centroId, areaId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((lista) => {
         this.cargosAutorizados = this.conCargoGuardado(lista);
         this.cargandoCascada = false;
@@ -2083,7 +2241,8 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
    * Carga los grupos de pago del centro y decide qué hacer con ellos.
    *
    * Con UNO se elige solo —preguntar por algo que no tiene alternativa es ruido—;
-   * con VARIOS el grupo pasa a ser obligatorio; con NINGUNO se avisa y el
+   * con VARIOS el grupo pasa a ser obligatorio y se propone GRUPO 1 (ver
+   * `grupoPagoPorDefecto`); con NINGUNO se avisa y el
    * guardado queda bloqueado, porque la vacante saldría sin fechas de pago ni
    * casino que imprimir.
    *
@@ -2099,35 +2258,58 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       if (pisar) this.limpiarTrazaPago();
       return;
     }
+    // TODA requisición lleva grupo de pago, también las de Tu Alianza (pedido 2026-10-29):
+    // Contratación toma el grupo de la requisición elegida en la Remisión y no lo pregunta.
+    // Antes se exigía solo si la temporal ya tenía centros con grupos (`pago-modo`), así que
+    // Tu Alianza publicaba sin grupo y sus candidatos no se podían contratar.
+    this.exigeGrupoPago = true;
     this.cascada
-      .modoPagoDe(centroId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((modo) => {
-        this.exigeGrupoPago = !!modo?.exige_grupo_pago;
-        this.cascada
-          .gruposPagoDe(centroId)
-          .pipe(takeUntilDestroyed(this.destroyRef))
-          .subscribe((grupos) => {
-            this.gruposPago = grupos;
-            const guardado = this.vacanteForm.get('grupo_pago_ref')?.value ?? null;
-            const sigueValido = !pisar && grupos.some((g) => g.grupo_pago_id === guardado);
-            // `grupos` es el catalogo entero; el que se pone SOLO es el del CENTRO, y solo
-            // cuando tiene exactamente uno configurado. Con el catalogo se elegiria siempre
-            // el primero y la vacante saldria en un grupo que nadie escogio.
-            const delCentro = grupos.filter((g) => g.asignada);
-            const elegido = sigueValido
-              ? guardado
-              : (delCentro.length === 1 ? delCentro[0].grupo_pago_id : null);
-            this.vacanteForm.get('grupo_pago_ref')!.setValue(elegido, { emitEvent: false });
-            this.aplicarObligatoriedadGrupoPago();
-            if (elegido == null) {
-              if (pisar) this.limpiarTrazaPago();
-              this.errorPagoCasino = null;
-              return;
-            }
-            this.resolverPagoCasinoDelGrupo();
-          });
+      .gruposPagoDe(centroId)
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
+      .subscribe((grupos) => {
+        this.gruposPago = grupos;
+        const guardado = this.vacanteForm.get('grupo_pago_ref')?.value ?? null;
+        const sigueValido = !pisar && grupos.some((g) => g.grupo_pago_id === guardado);
+        // `grupos` es el catalogo entero; el que se pone SOLO es el del CENTRO, y solo
+        // cuando tiene exactamente uno configurado. Con el catalogo se elegiria siempre
+        // el primero y la vacante saldria en un grupo que nadie escogio.
+        const delCentro = grupos.filter((g) => g.asignada);
+        // Al reabrir una requisición SIN grupo (las de Tu Alianza, las de antes del 17-sep) se
+        // propone igual que al crear: completarla es confirmar GRUPO 1.
+        const proponer = pisar || guardado == null;
+        const elegido = sigueValido
+          ? guardado
+          : (proponer ? this.grupoPagoPorDefecto(grupos) : null)
+            ?? (delCentro.length === 1 ? delCentro[0].grupo_pago_id : null);
+        this.vacanteForm.get('grupo_pago_ref')!.setValue(elegido, { emitEvent: false });
+        this.aplicarObligatoriedadGrupoPago();
+        if (elegido == null) {
+          if (pisar) this.limpiarTrazaPago();
+          this.errorPagoCasino = null;
+          return;
+        }
+        // GRUPO 1 propuesto en un centro que aun no tiene grupos: se pide su
+        // calendario igual que si lo hubieran elegido a mano.
+        if (proponer && this.grupoPorAsignar) {
+          this.onGrupoPagoChange(elegido);
+          return;
+        }
+        this.resolverPagoCasinoDelGrupo();
       });
+  }
+
+  /**
+   * Grupo que se propone al elegir el centro: GRUPO 1 (pedido del 29-oct-2026), que
+   * se puede cambiar en el desplegable. Solo si el centro lo tiene configurado o
+   * todavia no tiene ninguno; si tiene otros y no el 1, proponerlo le asignaria un
+   * grupo que nadie pidio, y manda la regla de siempre.
+   */
+  private grupoPagoPorDefecto(grupos: CentroGrupoPago[]): number | null {
+    if (!this.exigeGrupoPago) return null;
+    const grupo1 = grupos.find((g) => g.numero === 1);
+    if (!grupo1) return null;
+    const sinGrupos = !grupos.some((g) => g.asignada);
+    return grupo1.asignada || sinGrupos ? grupo1.grupo_pago_id : null;
   }
 
   /**
@@ -2192,7 +2374,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     if (this.calendariosPago.length) { proponer(); return; }
     this.cascada
       .calendariosPago()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((lista) => {
         this.calendariosPago = lista;
         proponer();
@@ -2223,7 +2405,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
 
     this.cascada
       .resolverPagoCasino({ centroId, grupoPagoId })
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((res) => {
         if (res.ok) {
           const r = res.resolucion;
@@ -2336,7 +2518,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
           cargoNombre: cargo,
           fechaIngreso: this.aYmd(fecha),
         })
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
         .subscribe((res) => {
           if (res.ok && res.resolucion?.labor) {
             const r = res.resolucion;
@@ -2385,8 +2567,12 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     const input = event.target as HTMLInputElement;
     const digits = (input?.value || '').replace(/\D/g, '');
 
-    // Mantén el formControl NUMÉRICO
-    this.vacanteForm.get('salario')?.setValue(Number(digits || 0), { emitEvent: false });
+    // Mantén el formControl NUMÉRICO (entero limpio, sin puntos). Vacío = null, no 0:
+    // con 0 el `required` pasaba y la vacante se guardaba sin salario.
+    const ctrl = this.vacanteForm.get('salario');
+    ctrl?.setValue(digits ? Number(digits) : null, { emitEvent: false });
+    ctrl?.markAsDirty();
+    ctrl?.updateValueAndValidity({ emitEvent: false });
 
     // Formatea sólo el input
     input.value = this.formatNumber(digits);
@@ -2395,7 +2581,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
   onBlur(event: FocusEvent): void {
     const input = event.target as HTMLInputElement;
     const valueNum = Number(this.vacanteForm.get('salario')?.value) || 0;
-    if (input) input.value = this.formatNumber(valueNum);
+    if (input) input.value = valueNum > 0 ? this.formatNumber(valueNum) : '';
   }
 
   formatNumber(value: string | number): string {
@@ -2417,6 +2603,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
       // pero un campo obligatorio vacío escondido dentro de una sección cerrada
       // deja el botón sin responder y sin decir por qué.
       this.abrirSeccionesIncompletas();
+      this.marcarFaltantes(true);
       return;
     }
 
@@ -2473,7 +2660,7 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     this.errorPagoCasino = null;
     this.cascada
       .asignarGruposAlCentro(centroId, items)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), this.repintar())
       .subscribe((res) => {
         if (!res.ok) {
           this.asignandoGrupo = false;
@@ -2488,10 +2675,14 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
         this.aplicarObligatoriedadGrupoPago();
         this.resolverPagoCasinoDelGrupo((ok) => {
           this.asignandoGrupo = false;
-          if (!ok) {
-            // El grupo YA quedo asignado; lo que falta es otra cosa (casino sin
-            // parametrizar, sin conexion). Se dice y no se guarda la vacante: al
-            // reintentar, el grupo ya es del centro y el camino es el normal.
+          // Casino sin parametrizar (todos los centros de Tu Alianza): el grupo ya quedó
+          // asignado y su nombre va en la vacante, que es lo que hereda Contratación. Se
+          // guarda igual que en el camino normal, donde ese aviso tampoco frena; antes
+          // obligaba a pulsar "Guardar" dos veces tras un mensaje que parecía un bloqueo.
+          if (!ok && this.errorPagoCasino !== 'CASINO_NO_PARAMETRIZADO') {
+            // El grupo YA quedo asignado; lo que falta es otra cosa (sin conexion). Se
+            // dice y no se guarda la vacante: al reintentar, el grupo ya es del centro y
+            // el camino es el normal.
             this.plegadas.delete(2);
             return;
           }
@@ -2505,6 +2696,82 @@ export class CrearEditarVacanteComponent implements OnInit, OnDestroy {
     for (const s of this.SECCIONES) {
       if (this.avanceSeccion(s.id) < 100) this.plegadas.delete(s.id);
     }
+  }
+
+  // ── Aviso de obligatorios al guardar ─────────────────────────────────────
+
+  /**
+   * Arma la lista de lo que falta y, si `saltar`, lleva al primero.
+   *
+   * Se lee del DOM ya pintado (`.ng-invalid` con `formcontrolname`) y no solo del
+   * modelo: así cada faltante sale con el MISMO nombre que se ve en pantalla y se
+   * puede saltar a él. Lo que el modelo da por inválido sin estar a la vista
+   * (sección plegada, campo condicional) se añade con su etiqueta de respaldo.
+   */
+  private marcarFaltantes(saltar: boolean, preferido?: string): void {
+    this.intentoGuardar.set(true);
+    afterNextRender(() => {
+      const lista = this.recolectarFaltantes();
+      this.faltantes.set(lista);
+      if (saltar) this.irAFaltante(lista.find((f) => f.etiqueta === preferido) ?? lista[0]);
+    }, { injector: this.injector });
+  }
+
+  private recolectarFaltantes(): CampoFaltante[] {
+    const raiz = this.host.nativeElement;
+    const secciones = Array.from(raiz.querySelectorAll<HTMLElement>('section.vac-sec'));
+    const seccionDe = (el: Element): number | null => {
+      const sec = el.closest('section.vac-sec');
+      const i = sec ? secciones.indexOf(sec as HTMLElement) : -1;
+      return i >= 0 ? i + 1 : null;
+    };
+
+    const out: CampoFaltante[] = [];
+    const vistos = new Set<string>();
+    raiz.querySelectorAll<HTMLElement>('.vac-form [formcontrolname].ng-invalid').forEach((el) => {
+      const campo = (el.closest('mat-form-field') ?? el) as HTMLElement;
+      const nombre = el.getAttribute('formcontrolname') ?? '';
+      const rotulo = (campo.querySelector('mat-label')?.textContent ?? '').replace(/\*/g, '').trim();
+      const etiqueta = rotulo || ETIQUETAS_CAMPO[nombre] || nombre;
+      // Las filas de los FormArray repiten nombre ("cantidad"): se distinguen por
+      // elemento, no por nombre.
+      if (out.some((f) => f.el === campo)) return;
+      vistos.add(nombre);
+      out.push({ etiqueta, seccion: seccionDe(campo), el: campo });
+    });
+
+    // Inválidos del modelo que no están pintados.
+    for (const [nombre, ctrl] of Object.entries(this.vacanteForm.controls)) {
+      if (ctrl.disabled || ctrl.valid || vistos.has(nombre)) continue;
+      if (ctrl instanceof FormArray) continue; // sus filas ya salieron arriba
+      const seccion = this.SECCIONES.find((s) => s.controles.includes(nombre))?.id ?? null;
+      out.push({
+        etiqueta: ETIQUETAS_CAMPO[nombre] ?? nombre,
+        seccion,
+        el: seccion ? secciones[seccion - 1] ?? null : null,
+      });
+    }
+
+    // Reglas del formulario entero (sumas que no cuadran).
+    for (const r of ERRORES_DE_GRUPO) {
+      if (!this.vacanteForm.hasError(r.clave)) continue;
+      out.push({ etiqueta: r.etiqueta, seccion: r.seccion, el: secciones[r.seccion - 1] ?? null });
+    }
+    return out;
+  }
+
+  /** Lleva la vista al campo y le da el foco. */
+  irAFaltante(f: CampoFaltante | undefined): void {
+    if (!f?.el) return;
+    if (f.seccion && this.estaPlegada(f.seccion)) {
+      this.plegadas.delete(f.seccion);
+      // La sección se acaba de abrir: el elemento guardado ya no es el que se pinta.
+      this.marcarFaltantes(true, f.etiqueta);
+      return;
+    }
+    f.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const foco = f.el.querySelector<HTMLElement>('input:not([readonly]), textarea, mat-select, [tabindex="0"]');
+    foco?.focus({ preventScroll: true });
   }
 
   cancelar(): void {

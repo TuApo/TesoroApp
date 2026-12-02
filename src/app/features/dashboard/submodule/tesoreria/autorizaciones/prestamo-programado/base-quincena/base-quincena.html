@@ -1,0 +1,232 @@
+<section class="tsr-tarjeta">
+  <h2><mat-icon>event_available</mat-icon> Quincena de pago</h2>
+
+  @if (cargandoQuincenas() && quincenas().length === 0) {
+    <p class="tsr-cargando" role="status">Cargando las quincenas…</p>
+  } @else if (errorQuincenas()) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <div>
+        <span class="detalle">{{ errorQuincenas() }}</span>
+        <div class="reintento">
+          <button type="button" class="tsr-boton pequeno" (click)="cargarQuincenas(true)">
+            <mat-icon>refresh</mat-icon> Reintentar
+          </button>
+        </div>
+      </div>
+    </div>
+  } @else if (quincenas().length === 0) {
+    <p class="autz-ayuda">El servidor no devolvió quincenas. Vuelve a intentarlo en un momento.</p>
+  } @else {
+    <div class="pp-quincenas" role="group" aria-label="Quincenas">
+      @for (q of quincenas(); track q.quincena) {
+        <button type="button" class="pp-quincena" [class.activa]="quincena() === q.quincena" [disabled]="fijada()"
+                [attr.aria-pressed]="quincena() === q.quincena" (click)="elegirQuincena(q.quincena)">
+          <span class="fecha">{{ fechaCorta(q.quincena) }}</span>
+          <span class="detalle">
+            {{ q.aprobados }} {{ q.aprobados === 1 ? 'aprobado' : 'aprobados' }} · {{ pesos(q.monto_aprobado ?? 0) }}
+          </span>
+          <span class="detalle">{{ q.en_estudio }} en estudio</span>
+        </button>
+      }
+    </div>
+  }
+</section>
+
+@if (sinPermiso()) {
+  <div class="tsr-alerta aviso" role="alert">
+    <mat-icon>lock</mat-icon>
+    <div>
+      <span class="titulo">Esto lo hace quien administra tesorería</span>
+      <span class="detalle">{{ mensajeSinPermiso }}</span>
+    </div>
+  </div>
+}
+
+<!-- ── Pago sin respuesta clara: lo que se comprobó en el servidor ── -->
+@if (incierto()) {
+  @let inc = incierto()!;
+  @let c = comprobado();
+  <div class="tsr-alerta incierto" role="alert"
+       [class.critica]="!c || c.resultado === 'SIN_DATO'"
+       [class.aviso]="c?.resultado === 'NO_QUEDO' || c?.resultado === 'OTRO_ESTADO'"
+       [class.ok]="c?.resultado === 'SI_QUEDO'">
+    <mat-icon>{{ c?.resultado === 'SI_QUEDO' ? 'check_circle' : 'help_outline' }}</mat-icon>
+    <div>
+      <span class="titulo">
+        No sabemos si quedó registrado: marcar {{ inc.envio.cantidad }}
+        {{ inc.envio.cantidad === 1 ? 'préstamo' : 'préstamos' }} ({{ pesos(inc.envio.monto) }}) como
+        {{ inc.envio.cantidad === 1 ? 'pagado' : 'pagados' }} en la quincena del {{ fechaCorta(inc.envio.quincena) }}
+      </span>
+      <span class="detalle">{{ inc.error.mensaje }}</span>
+      @if (comprobando()) {
+        <span class="detalle" role="status">Comprobando con el servidor cómo quedaron esos préstamos…</span>
+      } @else if (c) {
+        <span class="detalle"><strong>{{ c.mensaje }}</strong></span>
+        @if (c.resultado === 'SIN_DATO') {
+          <span class="detalle">
+            Hasta saber cómo quedó no se puede cambiar de quincena, marcar otros préstamos ni salir de aquí. El reintento
+            manda exactamente lo mismo: {{ inc.envio.cantidad }} {{ inc.envio.cantidad === 1 ? 'préstamo' : 'préstamos' }}
+            con fecha de pago {{ fechaCorta(inc.envio.fecha) }}.
+          </span>
+          <div class="autz-atajos">
+            <button type="button" class="autz-atajo" [disabled]="bloqueada()" (click)="comprobarTrasIncierto()">Volver a comprobar</button>
+            <button type="button" class="autz-atajo" [disabled]="!puedeReintentarPago()" (click)="reintentarPago()">
+              Reintentar el mismo pago
+            </button>
+          </div>
+        }
+      }
+    </div>
+  </div>
+}
+
+@if (pagando() && !pagoAbierto()) {
+  <p class="tsr-cargando" role="status">Reintentando el pago…</p>
+}
+
+@if (hecho()) {
+  <div class="tsr-alerta ok" role="status">
+    <mat-icon>check_circle</mat-icon>
+    <div><span class="detalle">{{ hecho() }}</span></div>
+  </div>
+}
+
+@if (quincena()) {
+  <section class="tsr-tarjeta">
+    <h2><mat-icon>list_alt</mat-icon> Aprobados para la quincena del {{ fechaCorta(quincena()) }}</h2>
+
+    @if (error()) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div>
+          <span class="detalle">{{ error() }}</span>
+          <div class="reintento">
+            <button type="button" class="tsr-boton pequeno" (click)="cargarBase()">
+              <mat-icon>refresh</mat-icon> Reintentar
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (totales().cifras.length) {
+      <div class="tsr-cifras pp-totales">
+        @for (t of totales().cifras; track t.clave) {
+          <div class="tsr-cifra">
+            <span class="valor">{{ t.texto }}</span>
+            <span class="etiqueta">{{ t.rotulo }}</span>
+          </div>
+        }
+      </div>
+    }
+
+    <div class="pp-barra">
+      <button type="button" class="tsr-boton" [disabled]="descargando() || sinPermiso() || filas().length === 0"
+              (click)="descargarExcel()">
+        <mat-icon>download</mat-icon> {{ descargando() ? 'Descargando…' : 'Descargar Excel para nómina' }}
+      </button>
+      <button type="button" class="tsr-boton principal"
+              [disabled]="sinPermiso() || cargando() || fijada() || pagables().length === 0 || pagoAbierto()"
+              (click)="abrirPago()">
+        <mat-icon>paid</mat-icon> Marcar pagados ({{ pagables().length }})
+      </button>
+      <button type="button" class="tsr-boton" [disabled]="cargando() || bloqueada()" (click)="cargarBase()">
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+      <span class="nota">
+        @if (cargando()) {
+          Cargando la quincena…
+        } @else if (marcados().length === 0) {
+          Marca en la tabla los préstamos que nómina ya pagó.
+        } @else if (noPagables() > 0) {
+          {{ noPagables() }} de los marcados ya no {{ noPagables() === 1 ? 'está aprobado' : 'están aprobados' }} y no se {{ noPagables() === 1 ? 'incluye' : 'incluyen' }}.
+        }
+      </span>
+    </div>
+
+    @if (errorExcel()) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <div><span class="detalle">{{ errorExcel() }}</span></div>
+      </div>
+    }
+
+    <!-- Rechazo del último pago (también del reintento de un pago en duda, que no abre el formulario). -->
+    @if (rechazoPago()) {
+      @let r = rechazoPago()!;
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ r.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">{{ tituloRechazoPago() }}</span>
+          <span class="detalle">{{ r.mensaje }}</span>
+          @if (rechazadosAlPagar().length) {
+            <ul>
+              @for (n of rechazadosAlPagar(); track n.id) {
+                <li><strong>{{ n.codigo || 'Solicitud ' + n.id }}:</strong> {{ n.motivo }}</li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- ── Confirmación del pago: siempre sobre lo marcado, nunca «todos» ── -->
+    @if (pagoAbierto()) {
+      <section class="pp-accion" aria-label="Marcar préstamos como pagados">
+        <h3><mat-icon>paid</mat-icon> Marcar como pagados</h3>
+        <p class="de-quien">
+          <strong>{{ pagables().length }}</strong> {{ pagables().length === 1 ? 'préstamo' : 'préstamos' }} por
+          <strong>{{ pesos(montoAPagar()) }}</strong>, de la quincena del {{ fechaCorta(quincena()) }}.
+          Quedan como pagados y dejan de estar pendientes.
+        </p>
+
+        <form (submit)="pagar($event)" novalidate autocomplete="off">
+          <fieldset class="autz-campos" [disabled]="bloqueada()">
+          <div class="tsr-fila">
+            <div class="tsr-campo" [class.con-error]="!!errorFechaPago()">
+              <label for="pp-fecha-pago">Fecha de pago <span class="obligatorio">*</span></label>
+              <app-tes-campo-fecha idCampo="pp-fecha-pago" [max]="hoy()" [valor]="fechaPago()"
+                                   (cambio)="fechaPago.set($event)" />
+              <div id="pp-fecha-pago-ayuda" aria-live="polite">
+                @if (errorFechaPago()) { <span class="error-campo">{{ errorFechaPago() }}</span> }
+              </div>
+            </div>
+            <div class="tsr-campo">
+              <label for="pp-obs-pago">Observación</label>
+              <input #campoObsPago id="pp-obs-pago" type="text" maxlength="250" placeholder="Opcional"
+                     [value]="observacionPago()" (input)="observacionPago.set(campoObsPago.value)" />
+            </div>
+          </div>
+          <div class="autz-pie-formulario">
+            <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="cerrarPago()">Volver sin marcar</button>
+            <button type="submit" class="tsr-boton principal grande" [disabled]="bloqueada() || cargando() || !!errorDePago()"
+                    [attr.aria-busy]="pagando()">
+              <mat-icon>paid</mat-icon>
+              {{ pagando() ? 'Guardando…' : 'Confirmar ' + pagables().length + (pagables().length === 1 ? ' pagado' : ' pagados') }}
+            </button>
+          </div>
+          </fieldset>
+        </form>
+      </section>
+    }
+
+    <app-tabla-estandar
+      id="tesoreria-programados-base-quincena"
+      titulo="Préstamos programados de la quincena"
+      modulo="Tesorería"
+      vacio="No hay préstamos aprobados para esta quincena."
+      claveMasiva="documento"
+      [datos]="filas()"
+      [columnas]="columnas"
+      [filaId]="idFila"
+      [seleccion]="seleccion"
+      [cargando]="cargando()"
+      [attr.inert]="cargando() || fijada() ? '' : null">
+
+      <ng-template tablaCelda="codigo" let-f>
+        <span class="autz-mono">{{ f.codigo }}</span>
+      </ng-template>
+    </app-tabla-estandar>
+  </section>
+}

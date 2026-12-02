@@ -151,6 +151,17 @@ export class ReportesService {
   }
 
   /**
+   * GET de un archivo PROTEGIDO de la API (`/api/v1/documents/{id}/download`…)
+   * como Blob. Va por HttpClient para que el interceptor ponga el JWT: un
+   * `fetch` o un `<iframe>` no lo llevan y el gateway responde 401.
+   */
+  descargarArchivo(url: string): Observable<Blob> {
+    return this.http
+      .get(url, { responseType: 'blob' })
+      .pipe(catchError((error) => this.handleError(error, 'descargarArchivo')));
+  }
+
+  /**
    * GET /contratacion/listarErroresValidacion/
    * Sin filtros → devuelve solo los errores del día de hoy.
    */
@@ -160,7 +171,10 @@ export class ReportesService {
     tipo?: string;
     responsable?: string;
   }): Observable<{
+    /** Total REAL de errores del rango (aunque la lista venga recortada). */
     total: number;
+    /** `true` si el backend recortó `errores` y no trae todos los del rango. */
+    truncado: boolean;
     por_tipo: Record<string, number>;
     por_responsable: Record<string, number>;
     rango: { fecha_desde: string | null; fecha_hasta: string | null };
@@ -200,12 +214,16 @@ export class ReportesService {
         if (resp?.status !== 'success') {
           throw { status: 400, error: resp };
         }
+        const errores = Array.isArray(resp.errores) ? resp.errores : [];
+        const total = Number(resp.total);
         return {
-          total: resp.total ?? 0,
+          // Nunca menos que lo que llegó: un backend viejo sin `total` sigue cuadrando.
+          total: Number.isFinite(total) ? Math.max(total, errores.length) : errores.length,
+          truncado: resp.truncado === true,
           por_tipo: resp.por_tipo ?? {},
           por_responsable: resp.por_responsable ?? {},
           rango: resp.rango ?? { fecha_desde: null, fecha_hasta: null },
-          errores: resp.errores ?? [],
+          errores,
         };
       }),
       catchError((error) => this.handleError(error, 'getErroresValidacion')),

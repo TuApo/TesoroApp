@@ -1,0 +1,512 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>description</mat-icon> Configuración · registro de plantillas</div>
+      <h1>Plantillas</h1>
+      <p>Archivos planos, XML, correos, PDF, asientos, declaraciones y demás formatos en un solo lugar, con versiones, vigencia y aprobación.
+        Una plantilla <strong>pendiente de validación</strong> solo da vistas previas marcadas: nunca un archivo para un banco, la DIAN o un tercero.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" [disabled]="cargando()" matTooltip="Actualizar" aria-label="Actualizar">
+        <mat-icon>refresh</mat-icon>
+      </button>
+      <label class="fin-btn" matTooltip="Revisar un paquete .fcpkg antes de importarlo">
+        <mat-icon>upload</mat-icon> Importar .fcpkg
+        <input type="file" accept=".fcpkg,.zip" class="pla-oculto" (change)="elegirPaquete($event)">
+      </label>
+      <button type="button" class="fin-btn" (click)="exportar()" [disabled]="!exportables().length || !!ocupado()"
+              [matTooltip]="exportables().length ? 'Exportar ' + exportables().length + ' plantilla(s) nativa(s)' : 'Marque plantillas nativas para exportarlas'">
+        <mat-icon>download</mat-icon> Exportar @if (exportables().length) { ({{ exportables().length }}) }
+      </button>
+      <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="nuevaPlantilla()" [disabled]="soloLectura()"><mat-icon>add</mat-icon> Nueva plantilla</button>
+      </span>
+    </div>
+  </header>
+
+  <!-- Flotan: las acciones suelen quedar muy abajo y el resultado debe verse sin subir -->
+  <div class="pla-avisos">
+    @if (error()) {
+      <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span class="pla-flex">{{ error() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="error.set(null)" aria-label="Cerrar el error"><mat-icon>close</mat-icon></button></div>
+    }
+    @if (aviso()) {
+      <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span class="pla-flex">{{ aviso() }}</span>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="aviso.set(null)" aria-label="Cerrar el aviso"><mat-icon>close</mat-icon></button></div>
+    }
+  </div>
+
+  <!-- Importación: siempre se revisa antes de aplicar -->
+  @if (importacion(); as imp) {
+    <section #panelImportar class="fin-card pla-panel" aria-label="Importar paquete">
+      <div class="fin-card__cab">
+        <h2><mat-icon>inventory_2</mat-icon> Importar {{ imp.archivo.name }}</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cerrarImportacion()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo pla-col">
+        <div class="pla-fila">
+          <label class="fin-campo pla-campo-corto"><span>Destino</span>
+            <select class="fin-select" [value]="imp.alcance" (change)="alcanceImportacion($any($event.target).value)">
+              <option value="EMPRESA">Esta empresa</option>
+              @if (esAdmin()) {
+                <option value="GRUPO">Todo el grupo</option>
+                <option value="GLOBAL">Global</option>
+              }
+            </select>
+          </label>
+          <p class="fin-ayuda pla-flex">Todo lo importado entra <strong>pendiente de validación</strong>, aunque el paquete diga que estaba vigente. El sha256 del
+            manifiesto detecta un paquete dañado o alterado, pero no es una firma: revise el origen del archivo.</p>
+        </div>
+        @if (revisandoPaquete()) { <div class="fin-esqueleto" aria-label="Revisando el paquete"></div> }
+        @if (imp.error) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ imp.error }}</span></div> }
+        @if (imp.resultado; as r) {
+          <div class="pla-fila">
+            <span class="fin-chip">{{ r.paquete }}&#64;{{ r.version }}</span>
+            <span class="fin-chip fin-chip--info">{{ accionesNuevas(r) }} versión(es) nueva(s)</span>
+            @if (r.ya_aplicado) { <span class="fin-chip fin-chip--danger"><mat-icon>block</mat-icon> Ya se aplicó en este destino</span> }
+            @if (r.errores.length) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> {{ r.errores.length }} error(es)</span> }
+          </div>
+          @if (r.errores.length) {
+            <ul class="pla-hallazgos">
+              @for (h of r.errores; track $index) { <li class="pla-hallazgo pla-hallazgo--error"><strong>{{ h.codigo }}</strong> {{ h.mensaje }} @if (h.ruta) { <span class="fin-mono">{{ h.ruta }}</span> }</li> }
+            </ul>
+          }
+          @if (r.acciones.length) {
+            <div class="fin-tabla-envoltura pla-tabla-corta">
+              <table class="fin-tabla">
+                <thead><tr><th>Plantilla</th><th>Familia</th><th>Qué hace</th><th>sha256</th></tr></thead>
+                <tbody>
+                  @for (a of r.acciones; track $index) {
+                    <tr><td class="fin-mono">{{ a.plantilla }}</td><td>{{ a.familia }}</td><td>{{ etiquetaAccion[a.accion] ?? a.accion }}</td><td class="fin-mono">{{ corto(a.sha256) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      </div>
+      <div class="fin-card__pie">
+        <button type="button" class="fin-btn" (click)="cerrarImportacion()">Cancelar</button>
+        <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="aplicarPaquete()"
+                [disabled]="soloLectura() || !imp.resultado || !!imp.resultado.errores.length || !!imp.resultado.ya_aplicado || !accionesNuevas(imp.resultado) || !!ocupado()">
+          <mat-icon>done</mat-icon> Importar como pendientes
+        </button>
+        </span>
+      </div>
+    </section>
+  }
+
+  <!-- Editor -->
+  @if (editor(); as e) {
+    <section #panelEditor class="fin-card pla-panel" aria-label="Editor de plantilla">
+      <div class="fin-card__cab">
+        <h2><mat-icon>edit_document</mat-icon>
+          @switch (e.modo) {
+            @case ('crear') { Nueva plantilla }
+            @case ('version') { Nueva versión de {{ e.codigo }} }
+            @default { Editar borrador de {{ e.codigo }} }
+          }
+        </h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cancelarEditor()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo pla-col">
+        @if (e.modo === 'crear') {
+          <div class="pla-form">
+            <label class="fin-campo"><span>Familia</span>
+              <select class="fin-select" (change)="campo('familia', $any($event.target).value)">
+                @for (f of familias(); track f.familia) { <option [value]="f.familia" [selected]="f.familia === e.familia">{{ f.titulo }}</option> }
+              </select>
+            </label>
+            <label class="fin-campo"><span>Código</span>
+              <input class="fin-input fin-mono" [value]="e.codigo" (input)="campo('codigo', $any($event.target).value)" placeholder="BANCO_X.PAGOS" maxlength="80"
+                     autocomplete="off" spellcheck="false">
+            </label>
+            <label class="fin-campo pla-ancho"><span>Nombre</span>
+              <input class="fin-input" [value]="e.nombre" (input)="campo('nombre', $any($event.target).value)" maxlength="200">
+            </label>
+            <label class="fin-campo"><span>Alcance</span>
+              <select class="fin-select" [value]="e.alcance" (change)="campo('alcance', $any($event.target).value)">
+                <option value="EMPRESA">Esta empresa</option>
+                @if (esAdmin()) {
+                  <option value="GRUPO">Grupo</option>
+                  <option value="GLOBAL">Global</option>
+                }
+              </select>
+            </label>
+            <label class="fin-campo pla-ancho"><span>Descripción</span>
+              <input class="fin-input" [value]="e.descripcion" (input)="campo('descripcion', $any($event.target).value)" maxlength="1000">
+            </label>
+          </div>
+          @if (familiaEditor(); as fe) {
+            <p class="fin-ayuda">{{ fe.cubre }} · motor {{ fe.motor }}
+              @if (fe.critica) { · <strong>crítica</strong>: la aprueban dos personas distintas }
+              @if (fe.normativa) { · <strong>normativa</strong>: exige fuente primaria con URL https y fecha de consulta }</p>
+          }
+        }
+        <div class="pla-form">
+          <label class="fin-campo"><span>Vigente desde</span>
+            <input type="date" class="fin-input" [value]="e.validFrom" (change)="campo('validFrom', $any($event.target).value)">
+          </label>
+          <label class="fin-campo"><span>Hasta (inclusive)</span>
+            <input type="date" class="fin-input" [value]="e.validTo" (change)="campo('validTo', $any($event.target).value)">
+          </label>
+          <label class="fin-campo pla-ancho"><span>Fuente (instructivo, norma o decisión)</span>
+            <input class="fin-input" [value]="e.fuente" (input)="campo('fuente', $any($event.target).value)" maxlength="500">
+          </label>
+          <label class="fin-campo pla-ancho"><span>URL de la fuente primaria</span>
+            <input class="fin-input" type="url" [value]="e.fuenteUrl" (input)="campo('fuenteUrl', $any($event.target).value)" placeholder="https://…" maxlength="500">
+          </label>
+          <label class="fin-campo"><span>Consultada el</span>
+            <input type="date" class="fin-input" [value]="e.fuenteConsultadaEn" (change)="campo('fuenteConsultadaEn', $any($event.target).value)">
+          </label>
+          <label class="fin-campo pla-ancho"><span>Motivo del cambio</span>
+            <input class="fin-input" [value]="e.motivo" (input)="campo('motivo', $any($event.target).value)" maxlength="1000">
+          </label>
+        </div>
+        <div class="pla-editores">
+          <div class="pla-editor">
+            <div class="pla-editor__cab">
+              <strong>Definición (JSON)</strong>
+              @if (errorContenido(); as er) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> {{ er }}</span> }
+              @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> JSON válido</span> }
+              <label class="fin-btn fin-btn--sm pla-derecha"><mat-icon>file_open</mat-icon> Desde archivo
+                <input type="file" class="pla-oculto" accept=".json,application/json,text/plain" (change)="cargarArchivo('contenido', $event)"></label>
+            </div>
+            <textarea class="pla-codigo" [class.pla-codigo--error]="!!errorContenido()" spellcheck="false" autocomplete="off" aria-label="Definición"
+                      [value]="e.contenido" (input)="campo('contenido', $any($event.target).value)"></textarea>
+          </div>
+          <div class="pla-editor">
+            <div class="pla-editor__cab">
+              <strong>Muestra sintética</strong>
+              @if (errorMuestra(); as em) { <span class="fin-chip fin-chip--danger"><mat-icon>error</mat-icon> {{ em }}</span> }
+              <label class="fin-btn fin-btn--sm pla-derecha"><mat-icon>file_open</mat-icon> Desde archivo
+                <input type="file" class="pla-oculto" accept=".json,application/json" (change)="cargarArchivo('muestra', $event)"></label>
+            </div>
+            <textarea class="pla-codigo pla-codigo--bajo" [class.pla-codigo--error]="!!errorMuestra()" spellcheck="false" autocomplete="off" aria-label="Muestra sintética"
+                      placeholder='{"contexto": {…}, "colecciones": {"detalle": […]}}' [value]="e.muestra" (input)="campo('muestra', $any($event.target).value)"></textarea>
+            <p class="fin-ayuda">Solo datos inventados: nunca cédulas, cuentas ni nombres reales. Sin muestra, la vista previa usa la de la familia.</p>
+          </div>
+          <div class="pla-editor pla-editor--ancho">
+            <div class="pla-editor__cab">
+              <strong>Salida esperada (prueba de oro)</strong>
+              <span class="fin-ayuda">Debe coincidir exactamente. Si usa CRLF u otra codificación, cárguela desde archivo con la definición ya puesta.</span>
+              @if (oroConCrlf()) {
+                <span class="fin-chip fin-chip--info">CRLF · solo lectura</span>
+                <button type="button" class="fin-btn fin-btn--sm" (click)="campo('oroSalida', '')">Quitar</button>
+              }
+              <label class="fin-btn fin-btn--sm pla-derecha"><mat-icon>file_open</mat-icon> Desde archivo
+                <input type="file" class="pla-oculto" (change)="cargarArchivo('oroSalida', $event)"></label>
+            </div>
+            <textarea class="pla-codigo pla-codigo--bajo" spellcheck="false" autocomplete="off" aria-label="Salida esperada" [readOnly]="oroConCrlf()"
+                      [value]="e.oroSalida" (input)="campo('oroSalida', $any($event.target).value)"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="fin-card__pie">
+        <button type="button" class="fin-btn pla-izquierda" (click)="formatearEditor()"><mat-icon>format_align_left</mat-icon> Formatear JSON</button>
+        <button type="button" class="fin-btn" (click)="cancelarEditor()">Cancelar</button>
+        <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+        <button type="button" class="fin-btn fin-btn--primario" (click)="guardar()" [disabled]="soloLectura() || !!errorContenido() || !!errorMuestra() || !!ocupado()">
+          <mat-icon>save</mat-icon> Guardar borrador
+        </button>
+        </span>
+      </div>
+    </section>
+  }
+
+  <div class="pla-cuerpo">
+    <!-- Familias -->
+    <nav class="fin-card pla-familias" aria-label="Familias de plantillas">
+      <button type="button" class="pla-familia" [class.activa]="familia() === null" (click)="elegirFamilia(null)">
+        <span class="pla-familia__t">Todas</span>
+        <span class="pla-familia__n">{{ totales().todas }}</span>
+        @if (totales().pendientes) { <span class="fin-chip fin-chip--warn" matTooltip="Versiones pendientes de validación">{{ totales().pendientes }}</span> }
+      </button>
+      @for (f of familias(); track f.familia) {
+        <button type="button" class="pla-familia" [class.activa]="familia() === f.familia" (click)="elegirFamilia(f.familia)" [matTooltip]="f.cubre">
+          <span class="pla-familia__t">{{ f.titulo }}
+            @if (f.critica) { <mat-icon class="pla-mini">verified</mat-icon><span class="pla-sr">crítica</span> }
+            @if (f.normativa) { <mat-icon class="pla-mini">gavel</mat-icon><span class="pla-sr">normativa</span> }
+          </span>
+          <span class="pla-familia__n">{{ f.nativas + f.adaptadas }}</span>
+          @if (f.pendientes) { <span class="fin-chip fin-chip--warn">{{ f.pendientes }}</span> }
+        </button>
+      } @empty {
+        @for (i of [1, 2, 3, 4, 5, 6]; track i) { <div class="fin-esqueleto pla-esq-familia"></div> }
+      }
+      <p class="fin-ayuda pla-leyenda"><mat-icon class="pla-mini">verified</mat-icon> crítica: dos aprobadores · <mat-icon class="pla-mini">gavel</mat-icon> normativa: fuente primaria</p>
+    </nav>
+
+    <!-- Lista -->
+    <section class="fin-card pla-lista">
+      <div class="fin-card__cab">
+        <h2><mat-icon>list_alt</mat-icon> {{ familiaActual()?.titulo ?? 'Todas las plantillas' }}</h2>
+        <input class="fin-input pla-buscar" type="search" placeholder="Buscar código, nombre, estado…" [value]="filtro()" (input)="filtro.set($any($event.target).value)"
+               aria-label="Buscar plantillas">
+      </div>
+      @if (familiaActual(); as fa) { <p class="fin-ayuda pla-cubre">{{ fa.cubre }} · motor {{ fa.motor }}</p> }
+      <div class="fin-tabla-envoltura">
+        <table class="fin-tabla">
+          <thead>
+            <tr><th class="pla-col-check"><span class="pla-sr">Exportar</span></th><th>Plantilla</th><th>Alcance</th><th>Estado</th>
+              <th>Versión</th><th>Vigencia</th><th>Origen</th></tr>
+          </thead>
+          <tbody>
+            @for (r of visibles(); track r.ref) {
+              <tr class="pla-fila-click" [class.fin-fila--sel]="sel()?.ref === r.ref" (click)="abrir(r)" tabindex="0" (keydown.enter)="abrir(r)">
+                <td class="pla-col-check">
+                  @if (r.editable) {
+                    <input type="checkbox" [checked]="seleccion().has(r.ref)" (click)="alternarSeleccion(r, $event)" (keydown.enter)="$event.stopPropagation()"
+                           [attr.aria-label]="'Exportar ' + r.codigo">
+                  }
+                </td>
+                <td class="pla-nombre">
+                  <span class="fin-mono">{{ r.codigo }}</span>
+                  <span class="pla-nombre__sub">{{ r.nombre }}@if (familia() === null) { <span class="fin-mute"> · {{ r.familia }}</span> }</span>
+                </td>
+                <td>{{ r.alcance }}</td>
+                <td><span class="fin-chip" [class]="claseEstado(r.estado)">{{ etiquetaEstado[r.estado] ?? r.estado }}</span>
+                  @if (r.pendientes && r.estado !== 'PENDIENTE_VALIDACION') { <span class="fin-chip fin-chip--warn" matTooltip="Versiones pendientes">+{{ r.pendientes }}</span> }</td>
+                <td class="fin-mono">{{ r.version_txt ?? '—' }}</td>
+                <td class="fin-mute pla-vigencia">{{ r.valid_from ?? '—' }}@if (r.valid_from) { → {{ r.valid_to ?? 'abierta' }} }</td>
+                <td>@if (r.editable) { <span class="fin-chip fin-chip--violeta">Registro</span> } @else { <span class="fin-chip" matTooltip="Se edita en su pantalla">{{ r.origen }}</span> }</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7">
+                @if (cargando()) { <div class="fin-esqueleto"></div> }
+                @else {
+                  <div class="fin-vacio"><mat-icon>description</mat-icon><h3>Sin plantillas</h3>
+                    <span>{{ filtro() ? 'Nada coincide con la búsqueda.' : 'Esta familia aún no tiene plantillas en esta empresa.' }}</span></div>
+                }
+              </td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Detalle -->
+  @if (sel(); as r) {
+    <section #panelDetalle class="fin-card pla-panel" aria-label="Detalle de la plantilla">
+      <div class="fin-card__cab">
+        <h2><mat-icon>{{ r.editable ? 'description' : 'link' }}</mat-icon> <span class="fin-mono">{{ r.codigo }}</span> · {{ r.nombre }}</h2>
+        <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cerrarDetalle()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+      </div>
+      <div class="fin-card__cuerpo pla-col">
+        @if (errorDetalle()) { <div class="fin-aviso fin-aviso--error"><mat-icon>error</mat-icon><span>{{ errorDetalle() }}</span></div> }
+
+        <!-- Nativa -->
+        @if (nativa(); as d) {
+          <div class="pla-fila">
+            <span class="fin-chip">{{ d.plantilla.familia }}</span>
+            <span class="fin-chip">{{ d.plantilla.alcance }}</span>
+            <span class="fin-chip">motor {{ d.plantilla.motor }}</span>
+            @if (d.plantilla.critica) { <span class="fin-chip fin-chip--violeta"><mat-icon>verified</mat-icon> crítica</span> }
+            @if (d.plantilla.normativa) { <span class="fin-chip fin-chip--violeta"><mat-icon>gavel</mat-icon> normativa</span> }
+            @if (d.operativo_hoy.usable) {
+              <span class="fin-chip fin-chip--ok"><mat-icon>check_circle</mat-icon> {{ d.operativo_hoy.motivo }}</span>
+            } @else {
+              <span class="fin-chip fin-chip--warn" [matTooltip]="d.operativo_hoy.motivo"><mat-icon>block</mat-icon> Hoy no produce archivos ({{ d.operativo_hoy.codigo }})</span>
+            }
+          </div>
+          @if (d.plantilla.descripcion) { <p class="fin-ayuda">{{ d.plantilla.descripcion }}</p> }
+
+          <div class="pla-fila">
+            <strong class="pla-flex">Versiones</strong>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="comparar()" [disabled]="paraComparar().length !== 2 || !!ocupado()"
+                    matTooltip="Marque dos versiones para compararlas"><mat-icon>difference</mat-icon> Comparar</button>
+          </div>
+          <div class="fin-tabla-envoltura">
+            <table class="fin-tabla">
+              <thead><tr><th class="pla-col-check"><span class="pla-sr">Comparar</span></th><th>Versión</th><th>Estado</th><th>Vigencia</th><th>sha256</th>
+                <th>Autor</th><th>Aprobación</th><th class="pla-acciones-cab">Acciones</th></tr></thead>
+              <tbody>
+                @for (v of versionesOrdenadas(); track v.id) {
+                  <tr [class.pla-reemplazada]="!!v.superseded_at">
+                    <td class="pla-col-check"><input type="checkbox" [checked]="paraComparar().includes(v.id)" (change)="alternarComparar(v.id)"
+                                                     [attr.aria-label]="'Comparar v' + v.version_num"></td>
+                    <td class="fin-mono"><button type="button" class="fin-enlace" (click)="alternarVersion(v.id)">v{{ v.version_num }}</button>
+                      @if (v.recorte_de) { <span class="fin-chip" matTooltip="Tramo que sobrevive de una versión recortada al publicar otra">recorte</span> }</td>
+                    <td><span class="fin-chip" [class]="claseEstado(v.superseded_at && v.estado === 'VIGENTE' ? 'RETIRADA' : v.estado)">{{ etiquetaEstado[v.estado] ?? v.estado }}</span>
+                      @if (v.origen_paquete) { <span class="fin-chip" [matTooltip]="v.origen_paquete">{{ v.origen_paquete.startsWith('semilla:') ? 'semilla' : 'paquete' }}</span> }</td>
+                    <td class="fin-mute">{{ v.valid_from }} → {{ v.valid_to ?? 'abierta' }}</td>
+                    <td class="fin-mono" [matTooltip]="v.sha256">{{ corto(v.sha256) }}</td>
+                    <td>{{ v.autor ?? '—' }}@if (v.editor && v.editor !== v.autor) { <span class="fin-mute"> · editó {{ v.editor }}</span> }</td>
+                    <td>@if (v.aprobador) { {{ v.aprobador }} } @if (v.aprobador2) { · {{ v.aprobador2 }} }
+                      @if (v.publicada_en) { <span class="fin-mute"> · publicada {{ fecha(v.publicada_en) }}</span> } @if (!v.aprobador && !v.publicada_en) { — }</td>
+                    <td><div class="pla-acciones">
+                      <button type="button" class="fin-btn fin-btn--sm" (click)="verPreviaVersion(v)" [disabled]="!!ocupado()"><mat-icon>visibility</mat-icon> Vista previa</button>
+                      @if (v.estado === 'BORRADOR' && d.editable) {
+                        <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+                          <button type="button" class="fin-btn fin-btn--sm" (click)="editarBorrador(v)" [disabled]="soloLectura()"><mat-icon>edit</mat-icon> Editar</button>
+                        </span>
+                        <span [matTooltip]="soloLectura() ? motivoSoloLectura : ''">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--primario" (click)="enviar(v)" [disabled]="soloLectura() || !!ocupado()"><mat-icon>send</mat-icon> Enviar a validación</button>
+                        </span>
+                        <span [matTooltip]="puedeRechazar(v) ? '' : (soloLectura() ? motivoSoloLectura : motivoNoAdmin)">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirMotivo('rechazar', v)" [disabled]="!puedeRechazar(v)"><mat-icon>delete</mat-icon> Descartar</button>
+                        </span>
+                      }
+                      @if (v.estado === 'PENDIENTE_VALIDACION' && !v.superseded_at) {
+                        <button type="button" class="fin-btn fin-btn--sm" (click)="verRequisitos(v)" [disabled]="!!ocupado()"><mat-icon>checklist</mat-icon> Requisitos</button>
+                        @let noAprueba = motivoAprobar(v, d.plantilla.critica);
+                        <span [matTooltip]="noAprueba ?? (d.plantilla.critica ? 'Crítica: la aprueban dos personas distintas de quien la escribió' : 'La aprueba alguien distinto de quien la escribió')">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--exito" (click)="aprobar(v)" [disabled]="!!ocupado() || !!noAprueba">
+                            <mat-icon>verified</mat-icon> Aprobar @if (d.plantilla.critica && v.aprobador) { (2.ª) }</button>
+                        </span>
+                        <span [matTooltip]="motivoAdmin()">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirMotivo('rechazar', v)" [disabled]="!!motivoAdmin()"><mat-icon>block</mat-icon> Rechazar</button>
+                        </span>
+                      }
+                      @if (esViva(v)) {
+                        <span [matTooltip]="motivoAdmin()">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="pedirMotivo('retirar', v)" [disabled]="!!motivoAdmin()"><mat-icon>archive</mat-icon> Retirar</button>
+                        </span>
+                      }
+                      @if (d.editable) {
+                        <span [matTooltip]="soloLectura() ? motivoSoloLectura : 'Nueva versión a partir de esta'">
+                          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="nuevaVersionDesde(v)" [disabled]="soloLectura()"
+                                  aria-label="Nueva versión a partir de esta"><mat-icon>content_copy</mat-icon></button>
+                        </span>
+                      }
+                    </div></td>
+                  </tr>
+                  @if (versionAbierta() === v.id) {
+                    <tr class="pla-detalle-version"><td colspan="8">
+                      <div class="pla-version">
+                        <div><span class="pla-etq">Fuente</span> {{ v.fuente ?? '—' }}
+                          @if (v.fuente_url) { · <a [href]="v.fuente_url" target="_blank" rel="noopener noreferrer">{{ v.fuente_url }}</a> }
+                          @if (v.fuente_consultada_en) { · consultada {{ v.fuente_consultada_en }} }</div>
+                        @if (v.motivo) { <div><span class="pla-etq">Motivo</span> {{ v.motivo }}</div> }
+                        <div><span class="pla-etq">Prueba de oro</span> {{ v.oro_salida === null ? 'sin salida esperada' : 'sha256 ' + corto(v.oro_sha256) }}</div>
+                        <pre class="pla-pre">{{ bonito(v.contenido) }}</pre>
+                        @if (v.muestra) {
+                          <div><span class="pla-etq">Muestra sintética</span> Quien aprueba debe confirmar que no trae datos reales.</div>
+                          <pre class="pla-pre">{{ bonito(v.muestra) }}</pre>
+                        }
+                      </div>
+                    </td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+
+          @if (motivo(); as m) {
+            <div class="pla-motivo" role="group" aria-label="Motivo">
+              <mat-icon>{{ m.accion === 'retirar' ? 'archive' : 'block' }}</mat-icon>
+              <span>{{ m.accion === 'retirar' ? 'Retirar' : 'Rechazar' }} la v{{ m.version.version_num }}:</span>
+              <input #campoMotivo class="fin-input pla-flex" [value]="m.texto" (input)="escribirMotivo($any($event.target).value)" placeholder="Motivo (obligatorio)"
+                     (keydown.enter)="confirmarMotivo()" maxlength="500">
+              <button type="button" class="fin-btn fin-btn--sm" (click)="motivo.set(null)">Cancelar</button>
+              <button type="button" class="fin-btn fin-btn--sm fin-btn--peligro" (click)="confirmarMotivo()" [disabled]="!m.texto.trim() || !!ocupado()">Confirmar</button>
+            </div>
+          }
+
+          @if (requisitos(); as rq) {
+            <div class="pla-subpanel">
+              <div class="pla-fila"><strong class="pla-flex">Requisitos para aprobar
+                @for (v of versionesOrdenadas(); track v.id) { @if (v.id === rq.versionId) { la v{{ v.version_num }} } }</strong>
+                @if (errores(rq.lista)) { <span class="fin-chip fin-chip--danger">{{ errores(rq.lista) }} pendiente(s)</span> }
+                @else { <span class="fin-chip fin-chip--ok"><mat-icon>check</mat-icon> Cumple</span> }
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="requisitos.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+              </div>
+              <ul class="pla-hallazgos">
+                @for (h of rq.lista; track $index) {
+                  <li class="pla-hallazgo" [class.pla-hallazgo--error]="h.nivel === 'ERROR'"><strong>{{ h.codigo }}</strong> {{ h.mensaje }}
+                    @if (h.ruta) { <span class="fin-mono">{{ h.ruta }}</span> }</li>
+                } @empty { <li class="pla-hallazgo">Sin observaciones: definición válida, fuente citada y prueba de oro exacta.</li> }
+              </ul>
+            </div>
+          }
+
+          @if (diff(); as df) {
+            <div class="pla-subpanel">
+              <div class="pla-fila"><strong class="pla-flex">Cambios de la v{{ df.a.version }} a la v{{ df.b.version }}</strong>
+                <span class="fin-chip">{{ df.cambios.length }} cambio(s)</span>
+                <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="diff.set(null)" aria-label="Cerrar"><mat-icon>close</mat-icon></button></div>
+              @if (df.cambios.length) {
+                <div class="fin-tabla-envoltura pla-tabla-corta">
+                  <table class="fin-tabla">
+                    <thead><tr><th>Campo</th><th>v{{ df.a.version }}</th><th>v{{ df.b.version }}</th></tr></thead>
+                    <tbody>
+                      @for (c of df.cambios; track $index) {
+                        <tr><td class="fin-mono">{{ c.campo }}</td><td class="pla-antes fin-mono">{{ c.antes ?? '∅' }}</td><td class="pla-despues fin-mono">{{ c.despues ?? '∅' }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else { <p class="fin-ayuda">Las dos versiones son idénticas en contenido, muestra, salida esperada, vigencia y fuente.</p> }
+            </div>
+          }
+        }
+
+        <!-- Adaptada -->
+        @if (adaptada(); as a) {
+          <div class="fin-aviso fin-aviso--info"><mat-icon>link</mat-icon>
+            <span class="pla-flex">Vive en su propia tabla y se edita en su pantalla; aquí se ve en solo lectura. {{ a.nota }}</span>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="irAPantalla(a.resumen.pantalla)"><mat-icon>open_in_new</mat-icon> Ir a su pantalla</button>
+          </div>
+          <div class="pla-fila">
+            <span class="fin-chip">{{ a.resumen.familia }}</span>
+            <span class="fin-chip">{{ a.resumen.alcance }}</span>
+            <span class="fin-chip" [class]="claseEstado(a.resumen.estado)">{{ etiquetaEstado[a.resumen.estado] ?? a.resumen.estado }}</span>
+            @if (a.resumen.fuente) { <span class="fin-chip">{{ a.resumen.fuente }}</span> }
+            <button type="button" class="fin-btn fin-btn--sm pla-derecha" (click)="verPreviaAdaptada()" [disabled]="!!ocupado()"><mat-icon>visibility</mat-icon> Vista previa</button>
+          </div>
+          @if (a.versiones.length) {
+            <div class="fin-tabla-envoltura pla-tabla-corta">
+              <table class="fin-tabla">
+                <thead><tr>@for (k of $any(a.versiones[0]) | keyvalue: sinOrden; track k.key) { <th>{{ k.key }}</th> }</tr></thead>
+                <tbody>
+                  @for (fila of a.versiones; track $index) {
+                    <tr>@for (k of $any(fila) | keyvalue: sinOrden; track k.key) { <td class="fin-mono">{{ k.value }}</td> }</tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @if (a.definicion) { <pre class="pla-pre">{{ json(a.definicion) }}</pre> }
+          @else { <p class="fin-ayuda">Sin definición cargada: espera la especificación oficial.</p> }
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Vista previa marcada -->
+  @if (previa(); as vp) {
+    <section #panelPrevia class="fin-card pla-panel pla-previa" aria-label="Vista previa">
+      <div class="fin-card__cab">
+        <h2><mat-icon>visibility</mat-icon> Vista previa · {{ previaTitulo() }}</h2>
+        <div class="pla-fila">
+          <button type="button" class="fin-btn fin-btn--sm" (click)="descargarPrevia()" [disabled]="!vp.texto && !vp.base64"><mat-icon>download</mat-icon> Descargar marcada</button>
+          <button type="button" class="fin-btn fin-btn--sm fin-btn--fantasma" (click)="cerrarPrevia()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+        </div>
+      </div>
+      <div class="fin-card__cuerpo pla-col">
+        <div class="pla-banda" role="note"><mat-icon>do_not_disturb_on</mat-icon> {{ vp.leyenda }}</div>
+        @if (vp.hallazgos.length) {
+          <ul class="pla-hallazgos">
+            @for (h of vp.hallazgos; track $index) {
+              <li class="pla-hallazgo" [class.pla-hallazgo--error]="h.nivel === 'ERROR'"><strong>{{ h.codigo }}</strong> {{ h.mensaje }} @if (h.ruta) { <span class="fin-mono">{{ h.ruta }}</span> }</li>
+            }
+          </ul>
+        }
+        @if (previaPdf(); as url) {
+          <iframe class="pla-pdf" [src]="url" title="Vista previa marcada del PDF"></iframe>
+        } @else if (vp.texto !== null) {
+          <pre class="pla-pre pla-pre--alto">{{ vp.texto }}</pre>
+        } @else {
+          <p class="fin-ayuda">No se pudo producir la vista previa: corrija lo que dicen los hallazgos.</p>
+        }
+        @if (partes(vp).length > 1) {
+          <div class="pla-partes">
+            @for (p of partes(vp); track p.nombre) { <div><span class="pla-etq">{{ p.nombre }}</span><pre class="pla-pre">{{ p.valor }}</pre></div> }
+          </div>
+        }
+      </div>
+    </section>
+  }
+</div>

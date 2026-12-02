@@ -1,0 +1,357 @@
+<div class="tsr-pagina cond">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Condiciones de topes</h1>
+      <p>
+        Cuánto puede sacar cada trabajador según sus días trabajados, y qué cuenta como deuda. Lo que se guarde aquí manda:
+        el programa de escritorio ya no lo sobrescribe.
+      </p>
+    </div>
+    <div class="tsr-acciones">
+      <button type="button" class="tsr-boton" (click)="cargar()" [disabled]="cargando() || guardando()">
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+    </div>
+  </header>
+
+  @if (error(); as e) {
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : 'No se pudieron cargar las condiciones' }}</span>
+        <span class="detalle">{{ textoDeError(e) }}</span>
+        <div class="tes-reintento"><button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button></div>
+      </div>
+    </div>
+  }
+
+  @if (!original() && cargando()) {
+    <div class="cond-esqueleto" aria-hidden="true"><span></span><span></span><span></span></div>
+  }
+
+  @if (original(); as o) {
+
+    @if (!o.puede_editar) {
+      <div class="cond-solo-lectura" role="note">
+        <mat-icon>visibility</mat-icon>
+        <span><strong>Modo solo lectura.</strong>
+          {{ o.motivo_solo_lectura || 'Puedes ver las condiciones y probar cambios en el simulador, pero no guardarlos. Para guardar, pídele a gerencia el permiso de edición.' }}</span>
+      </div>
+    }
+
+    @if (o.escritorio?.aviso; as av) {
+      <div class="tsr-alerta aviso cond-escritorio" role="status">
+        <mat-icon>desktop_windows</mat-icon>
+        <div>
+          <span class="titulo">El escritorio publicó la versión {{ av.version }} de las condiciones, y no se aplicó</span>
+          <span class="detalle">
+            La web manda: nada cambia hasta que alguien con permiso la revise y la guarde aquí con un motivo.
+            @if (av.motivo) { Motivo en el escritorio: «{{ av.motivo }}». }
+          </span>
+          @if (av.diferencias.length) {
+            <ul class="cond-diferencias">
+              @for (d of av.diferencias; track $index) {
+                <li><strong>{{ d.etiqueta }}</strong>: aquí {{ textoValor(d.web) }} · escritorio {{ textoValor(d.escritorio) }}</li>
+              }
+            </ul>
+          }
+          @if (av.notas?.length) {
+            <ul class="cond-diferencias cond-notas">
+              @for (n of av.notas!; track $index) { <li>{{ n }}</li> }
+            </ul>
+          }
+          @if (o.puede_editar) {
+            <div class="tes-reintento cond-escritorio-acciones">
+              @if (av.propuesta) {
+                <button type="button" class="tsr-boton pequeno" (click)="usarEscritorio()" [disabled]="descartando()">
+                  <mat-icon>download</mat-icon> Cargar lo del escritorio para revisarlo
+                </button>
+              }
+              @if (!descartando()) {
+                <button type="button" class="tsr-boton pequeno" id="cond-descartar" (click)="abrirDescarte()">
+                  <mat-icon>do_not_disturb_on</mat-icon> Descartar esta versión
+                </button>
+              }
+            </div>
+            @if (descartando()) {
+              <div class="cond-descarte">
+                <label for="cond-motivo-descarte">¿Por qué se descarta? <small>(mínimo {{ motivoMinimo }} caracteres; queda registrado)</small></label>
+                <textarea #md id="cond-motivo-descarte" rows="2" [maxLength]="motivoMaximo" [value]="motivoDescarte()"
+                          (input)="motivoDescarte.set(md.value)" [disabled]="enviandoDescarte()"></textarea>
+                @if (errorDescarte(); as ed) { <p class="cond-chequeo cond-chequeo--error" role="alert"><mat-icon>error</mat-icon> {{ textoDeError(ed) }}</p> }
+                <div class="cond-botones">
+                  <button type="button" class="tsr-boton pequeno" (click)="cancelarDescarte()" [disabled]="enviandoDescarte()">Cancelar</button>
+                  <button type="button" class="tsr-boton pequeno principal" id="cond-confirmar-descarte" (click)="descartarEscritorio()"
+                          [disabled]="!descarteValido() || enviandoDescarte()">
+                    {{ enviandoDescarte() ? 'Descartando…' : 'Descartar la versión ' + av.version }}
+                  </button>
+                </div>
+              </div>
+            }
+          }
+        </div>
+      </div>
+    }
+
+    <!-- ── Pasos ── -->
+    <ol class="cond-pasos" aria-label="Pasos para cambiar las condiciones">
+      <li [class.activo]="paso() === 1" [class.hecho]="paso() > 1">
+        <button type="button" (click)="irAPaso(1)">
+          <span class="cond-paso-n">1</span>
+          <span class="cond-paso-t"><strong>Ajusta las reglas</strong>
+            <small>{{ nCambios() ? (nCambios() === 1 ? '1 cambio' : nCambios() + ' cambios') : 'Sin cambios todavía' }}</small></span>
+        </button>
+      </li>
+      <li [class.activo]="paso() === 2" [class.hecho]="paso() > 2">
+        <button type="button" (click)="irAPaso(2)">
+          <span class="cond-paso-n">2</span>
+          <span class="cond-paso-t"><strong>Mira qué pasaría</strong><small>Simulador y casos de ejemplo</small></span>
+        </button>
+      </li>
+      <li [class.activo]="paso() === 3">
+        <button type="button" (click)="irAPaso(3)">
+          <span class="cond-paso-n">3</span>
+          <span class="cond-paso-t"><strong>Guarda con un motivo</strong><small>Queda en el historial</small></span>
+        </button>
+      </li>
+    </ol>
+
+    <!-- Decisiones y Productos especiales no usan el simulador de topes: van a todo el ancho (T-A8, 24-nov). -->
+    <div class="cond-cuerpo" [class.cond-cuerpo--ancho]="pestana() === 'DECISIONES' || pestana() === 'ESPECIALES'">
+
+      <!-- ── Editor ── -->
+      <div class="cond-editor">
+        <div class="tes-pestanas cond-pestanas" role="tablist" aria-label="Condiciones">
+          @for (p of pestanas(); track p.clave) {
+            <button type="button" class="tes-pestana" role="tab" [attr.aria-selected]="pestana() === p.clave"
+                    [attr.data-pestana]="p.clave" (click)="elegirPestana(p.clave)">
+              {{ p.titulo }}
+              @for (r of porPestana(); track r.clave) {
+                @if (r.clave === p.clave && (r.errores.length || r.avisos.length)) {
+                  <span class="cond-marca" [class.cond-marca--error]="r.errores.length"
+                        [attr.aria-label]="(r.errores.length || r.avisos.length) + (r.errores.length ? ' errores' : ' avisos')">
+                    {{ r.errores.length || r.avisos.length }}
+                  </span>
+                }
+              }
+            </button>
+          }
+        </div>
+
+        @if (pestana() === 'HISTORIAL') {
+          <section class="tsr-tarjeta cond-historial" aria-label="Historial de cambios">
+            @if (errorHistorial(); as eh) {
+              <p class="tes-nota"><mat-icon>error_outline</mat-icon><span>{{ textoDeError(eh) }}
+                <button type="button" class="tes-enlace" (click)="cargarHistorial(0)">Reintentar</button></span></p>
+            }
+            <ul class="cond-hist-lista">
+              @for (h of historial(); track h.id) {
+                <li class="cond-hist" [class.abierto]="abiertos().includes(h.id)">
+                  <button type="button" class="cond-hist-cabeza" (click)="alternarAbierto(h.id)" [attr.aria-expanded]="abiertos().includes(h.id)">
+                    <span class="cond-hist-fecha">{{ fechaHora(h.guardado_en) }}</span>
+                    <span class="cond-hist-quien">{{ h.guardado_por || '—' }}</span>
+                    <span class="cond-hist-origen">{{ origenTexto(h.origen) }}</span>
+                    <span class="cond-hist-motivo">{{ h.motivo || 'Sin motivo registrado' }}</span>
+                    <span class="cond-hist-n">{{ h.cambios.length === 1 ? '1 cambio' : h.cambios.length + ' cambios' }}</span>
+                    <mat-icon>{{ abiertos().includes(h.id) ? 'expand_less' : 'expand_more' }}</mat-icon>
+                  </button>
+                  @if (abiertos().includes(h.id)) {
+                    <ul class="cond-hist-cambios">
+                      @for (c of h.cambios; track $index) {
+                        <li><span class="cond-hist-etiqueta">{{ c.etiqueta }}</span>
+                          <span class="cond-de">{{ textoValor(c.antes) }}</span> <mat-icon>arrow_forward</mat-icon>
+                          <span class="cond-a">{{ textoValor(c.despues) }}</span></li>
+                      }
+                    </ul>
+                  }
+                </li>
+              } @empty {
+                @if (!cargandoHistorial() && !errorHistorial()) { <li class="cond-vacio">Todavía no hay cambios registrados.</li> }
+              }
+            </ul>
+            @if (cargandoHistorial()) { <p class="cond-vacio">Cargando…</p> }
+            @if (historial().length < historialTotal() && !cargandoHistorial()) {
+              <button type="button" class="tsr-boton" (click)="cargarHistorial(historialPagina() + 1)">
+                <mat-icon>expand_more</mat-icon> Ver más ({{ conMiles(historialTotal() - historial().length) }} más)
+              </button>
+            }
+          </section>
+        } @else if (pestana() === 'DECISIONES') {
+          <app-tes-decisiones-reunion (irAEspeciales)="elegirPestana('ESPECIALES')" />
+        } @else if (pestana() === 'ESPECIALES') {
+          <app-tes-productos-especiales [puedeEditar]="puedeEditar()" />
+        } @else if (pestanaActual(); as p) {
+          @if (p.escalera; as esc) {
+            <app-tes-escalera
+              [tramos]="esc.tramos" [tramosAntes]="pestanaOriginal()?.escalera?.tramos ?? null"
+              [bonos]="esc.bonos" [bonosAntes]="pestanaOriginal()?.escalera?.bonos ?? null"
+              [rol]="rolSimulador()" [limites]="o.limites" [puedeEditar]="puedeEditar()" [angosto]="angosto()"
+              [avisos]="avisosEscalera()"
+              (cambioTramos)="cambiarTramos($event)" (cambioBonos)="cambiarBonos($event)" />
+          }
+          @if (p.campos.length) {
+            <section class="cond-campos" [attr.aria-label]="'Reglas de ' + p.titulo">
+              @for (c of p.campos; track c.codigo) {
+                <app-tes-campo-condicion [campo]="c" [original]="campoOriginal(c.codigo)" [puedeEditar]="puedeEditar()"
+                  [aviso]="avisoDeCampo(c.codigo)" (cambio)="cambiarCampo(c.codigo, $event)" />
+              }
+            </section>
+          }
+        }
+      </div>
+
+      <!-- ── Lateral: simulador, antes de guardar y guardar (no en «Decisiones de la reunión», que va a lo ancho) ── -->
+      @if (pestana() !== 'DECISIONES' && pestana() !== 'ESPECIALES') {
+      <aside class="cond-lateral">
+        <app-tes-simulador-condiciones [propuesta]="propuesta()" [tipoOperacion]="tipoSimulador()" [roles]="o.roles_atencion"
+          [version]="o.version" (rolCambio)="rolSimulador.set($event)" />
+
+        @if (revision()?.casos?.length) {
+          <section class="tsr-tarjeta cond-casos" aria-labelledby="cond-titulo-casos">
+            <h2 id="cond-titulo-casos">Casos de ejemplo</h2>
+            <table class="cond-tabla-casos">
+              <thead><tr><th scope="col">Caso</th><th scope="col">Hoy</th><th scope="col">Con tu cambio</th></tr></thead>
+              <tbody>
+                @for (c of revision()!.casos; track $index) {
+                  <tr>
+                    <th scope="row">{{ c.nombre }}</th>
+                    <td [class.no]="!c.hoy.puede">{{ c.hoy.puede ? pesos(c.hoy.le_quedan) : 'No puede' }}</td>
+                    <td [class.no]="!c.con_cambio.puede" [class.distinto]="c.hoy.puede !== c.con_cambio.puede || c.hoy.le_quedan !== c.con_cambio.le_quedan">
+                      {{ c.con_cambio.puede ? pesos(c.con_cambio.le_quedan) : 'No puede' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <p class="cond-pie">Cuánto le queda disponible a cada caso.</p>
+          </section>
+        }
+
+        <section class="tsr-tarjeta cond-antes" aria-labelledby="cond-titulo-antes" [attr.aria-busy]="revisando()">
+          <h2 id="cond-titulo-antes">Antes de guardar
+            @if (revisando()) { <span class="cond-revisando">revisando…</span> }
+          </h2>
+
+          @if (errorRevision(); as er) {
+            <p class="cond-chequeo cond-chequeo--error"><mat-icon>cloud_off</mat-icon>
+              <span>{{ textoDeError(er) }} <button type="button" class="tes-enlace" (click)="revisarYa()">Reintentar</button></span></p>
+          } @else if (revision()) {
+            @if (nErrores() === 0) {
+              <p class="cond-chequeo cond-chequeo--ok"><mat-icon>check_circle</mat-icon> Las reglas tienen sentido: no hay errores</p>
+            }
+            @for (r of porPestana(); track r.clave) {
+              @if (r.errores.length) {
+                <p class="cond-chequeo cond-chequeo--error"><mat-icon>error</mat-icon>
+                  <span>{{ r.errores.length === 1 ? '1 error' : r.errores.length + ' errores' }} en {{ r.titulo }}: {{ r.errores[0].mensaje }}</span>
+                  <button type="button" class="tes-enlace" (click)="verPrimero(r)">Ver</button></p>
+              }
+              @if (r.avisos.length) {
+                <p class="cond-chequeo cond-chequeo--aviso"><mat-icon>warning</mat-icon>
+                  <span>{{ r.avisos.length === 1 ? '1 aviso' : r.avisos.length + ' avisos' }} en {{ r.titulo }}</span>
+                  <button type="button" class="tes-enlace" (click)="verPrimero(r)" [title]="r.avisos[0].mensaje">Ver</button></p>
+              }
+            }
+          }
+
+          <h3>Lo que cambia</h3>
+          @if (revision()?.cambios?.length && propuesta()) {
+            <ul class="cond-cambios">
+              @for (c of revision()!.cambios; track $index) {
+                <li><span class="cond-cambio-etq">{{ c.etiqueta }}</span>
+                  <span class="cond-de">{{ textoValor(c.antes) }}</span><mat-icon>arrow_forward</mat-icon><span class="cond-a">{{ textoValor(c.despues) }}</span></li>
+              }
+            </ul>
+          } @else if (propuesta()) {
+            <p class="cond-pie">{{ nCambios() === 1 ? '1 cambio' : nCambios() + ' cambios' }} en pantalla; el detalle llega al terminar la revisión.</p>
+          } @else {
+            <p class="cond-pie">Todavía no has cambiado nada.</p>
+          }
+
+          <h3>A quiénes afecta hoy</h3>
+          @if (revision()?.afectados; as a) {
+            @if (propuesta()) {
+              <dl class="cond-afectados">
+                <div><dt>Activos evaluados</dt><dd>{{ conMiles(a.activos) || '0' }}</dd></div>
+                <div class="sube"><dt>Les sube el cupo</dt><dd>{{ conMiles(a.suben) || '0' }}</dd></div>
+                <div class="baja"><dt>Les baja el cupo</dt><dd>{{ conMiles(a.bajan) || '0' }}</dd></div>
+                <div class="cero"><dt>Quedan en cero</dt><dd>{{ conMiles(a.quedan_en_cero) || '0' }}</dd></div>
+              </dl>
+              <p class="cond-pie">Cupo total de mercado: {{ pesos(a.cupo_total_antes) }} → <strong>{{ pesos(a.cupo_total_despues) }}</strong>.
+                Sin bono de rol (depende de quién atiende).</p>
+              @if (a.ejemplos?.length) {
+                <details class="cond-ejemplos">
+                  <summary>Ver {{ a.ejemplos!.length }} ejemplos con el mayor cambio</summary>
+                  <ul>
+                    @for (x of a.ejemplos!; track x.numero_documento) {
+                      <li><span>{{ x.nombre || x.numero_documento }}</span>
+                        <span class="cond-de">{{ pesos(x.antes) }}</span><mat-icon>arrow_forward</mat-icon><span class="cond-a">{{ pesos(x.despues) }}</span></li>
+                    }
+                  </ul>
+                </details>
+              }
+            } @else {
+              <p class="cond-pie">Con las condiciones de hoy: {{ conMiles(a.activos) || '0' }} activos, {{ conMiles(a.quedan_en_cero) || '0' }} sin cupo de mercado.</p>
+            }
+          } @else {
+            <p class="cond-pie">{{ revisando() ? 'Calculando…' : 'Sin datos todavía.' }}</p>
+          }
+        </section>
+
+        <section class="tsr-tarjeta cond-guardar" aria-labelledby="cond-titulo-guardar">
+          <h2 id="cond-titulo-guardar">Guardar con un motivo</h2>
+          @if (puedeEditar()) {
+            <label class="cond-motivo-etq" for="cond-motivo">¿Por qué se cambia? <small>(queda en el historial)</small></label>
+            <textarea #motivoEl id="cond-motivo" rows="3" [maxLength]="motivoMaximo" [value]="motivo()"
+                      placeholder="Ej.: Ajuste anual por el salario mínimo 2027, aprobado por gerencia el 13-nov."
+                      (input)="ponerMotivo(motivoEl.value)" [disabled]="guardando()"></textarea>
+            <span class="cond-contador">{{ motivo().trim().length }}/{{ motivoMaximo }}</span>
+          }
+
+          @if (errorGuardado(); as eg) {
+            <div class="tsr-alerta critica" role="alert">
+              <mat-icon>error_outline</mat-icon>
+              <div>
+                <span class="titulo">
+                  @switch (eg.codigo) {
+                    @case ('VERSION_DESACTUALIZADA') { Alguien guardó otras condiciones antes que tú }
+                    @case ('SIN_PERMISO_EDICION') { No tienes permiso para guardar condiciones }
+                    @case ('CONDICIONES_INVALIDAS') { El servidor encontró errores }
+                    @default { No se guardaron las condiciones }
+                  }
+                </span>
+                <span class="detalle">{{ textoDeError(eg) }}</span>
+                @if (eg.codigo === 'VERSION_DESACTUALIZADA') {
+                  <div class="tes-reintento"><button type="button" class="tsr-boton pequeno" (click)="cargarLoNuevo()">
+                    <mat-icon>refresh</mat-icon> Ver lo que guardaron (se descartan tus cambios)</button></div>
+                }
+              </div>
+            </div>
+          }
+
+          @if (guardadoOk(); as ok) {
+            <p class="cond-chequeo cond-chequeo--ok" role="status"><mat-icon>task_alt</mat-icon> {{ ok }}</p>
+          }
+
+          @if (bloqueoGuardar(); as b) { <p class="cond-pie">{{ b }}</p> }
+
+          <div class="cond-botones">
+            @if (puedeEditar() && propuesta()) {
+              <button type="button" class="tsr-boton" (click)="deshacerTodo()" [disabled]="guardando()">
+                <mat-icon>undo</mat-icon> Deshacer cambios
+              </button>
+            }
+            <button type="button" class="tsr-boton principal" id="cond-guardar" (click)="guardar()"
+                    [disabled]="!puedeGuardar()" [attr.aria-busy]="guardando()">
+              <mat-icon>{{ puedeEditar() ? 'save' : 'lock' }}</mat-icon>
+              {{ guardando() ? 'Guardando…' : 'Guardar cambios' }}
+            </button>
+          </div>
+          @if (o.actualizado_en) {
+            <p class="cond-pie">Última versión guardada: {{ fechaHora(o.actualizado_en) }}{{ o.actualizado_por ? ' · ' + o.actualizado_por : '' }}.</p>
+          }
+        </section>
+      </aside>
+      }
+    </div>
+  }
+</div>

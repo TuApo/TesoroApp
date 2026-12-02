@@ -1,0 +1,146 @@
+<div class="fin-pagina pr">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>lock_clock</mat-icon> Contabilidad general</div>
+      <h1>Períodos y cierre</h1>
+      <p>Estado de cada período por módulo. Un período en cierre o cerrado no admite movimientos; cerrar contabilidad general cierra todos los módulos del período.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <div class="pr-anio" role="group" aria-label="Año">
+        <button type="button" class="pr-anio__flecha" (click)="moverAnio(-1)" aria-label="Año anterior"><mat-icon>chevron_left</mat-icon></button>
+        <select class="pr-anio__sel" aria-label="Año" (change)="elegirAnio($any($event.target).value)">
+          @for (a of anios(); track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
+        </select>
+        <button type="button" class="pr-anio__flecha" (click)="moverAnio(1)" aria-label="Año siguiente"><mat-icon>chevron_right</mat-icon></button>
+      </div>
+      <button type="button" class="fin-btn fin-btn--icono" (click)="cargar()" matTooltip="Actualizar" aria-label="Actualizar"><mat-icon>refresh</mat-icon></button>
+      <a class="fin-btn" routerLink="../cierre" [queryParams]="{ anio: ctx.anio(), periodo: ctx.periodo() > 12 ? 12 : ctx.periodo() }" style="text-decoration: none"
+         [matTooltip]="'Tablero de cierre de ' + meses[(ctx.periodo() > 12 ? 12 : ctx.periodo()) - 1] + ' ' + ctx.anio()"><mat-icon>task_alt</mat-icon> Ver el cierre de este mes</a>
+    </div>
+  </header>
+
+  <!-- ── Resumen del año ────────────────────────────────────────────────── -->
+  <div class="pr-kpis">
+    <div class="fin-card pr-kpi">
+      <span class="fin-kpi__nombre">Contabilidad general cerrada</span>
+      <span class="fin-kpi__valor">{{ resumen().glCerrados }}<small> / {{ periodos().length || 13 }}</small></span>
+      <div class="pr-progreso" aria-hidden="true"><i [style.width.%]="periodos().length ? resumen().glCerrados / periodos().length * 100 : 0"></i></div>
+    </div>
+    @let ultimo = resumen().ultimo;
+    <div class="fin-card pr-kpi">
+      <span class="fin-kpi__nombre">Último período cerrado</span>
+      <span class="fin-kpi__valor">{{ ultimo ? meses[ultimo.periodo - 1] : 'Ninguno' }}</span>
+      <span class="fin-kpi__pie">
+        @if (ultimo?.cerrado_en) { {{ ultimo?.cerrado_por }} · {{ fechaHora(ultimo?.cerrado_en) }} } @else { Año {{ anio() }} }
+      </span>
+    </div>
+    <div class="fin-card pr-kpi">
+      <span class="fin-kpi__nombre">Módulos en cierre</span>
+      <span class="fin-kpi__valor">{{ resumen().celdasEnCierre }}</span>
+      <span class="fin-kpi__pie">{{ resumen().celdasCerradas }} de {{ resumen().total }} celdas cerradas</span>
+    </div>
+    <div class="fin-card pr-kpi">
+      <span class="fin-kpi__nombre">Período de trabajo</span>
+      <span class="fin-kpi__valor pr-kpi__per">{{ ctx.etiquetaPeriodo() }}</span>
+      <span class="fin-kpi__pie">
+        @if (ctx.periodoActual(); as pa) {
+          <span [class]="'pr-est pr-est--mini pr-est--' + pa.estado_gl.toLowerCase()"><mat-icon>{{ icono(pa.estado_gl) }}</mat-icon>{{ texto(pa.estado_gl) }}</span>
+        }
+        cámbielo en la barra superior
+      </span>
+    </div>
+  </div>
+
+  @if (resumen().huecos.length) {
+    <div class="fin-aviso fin-aviso--warn" role="status">
+      <mat-icon>report</mat-icon>
+      <span>Hay períodos anteriores al último cerrado que siguen sin cerrar en contabilidad general: <b>{{ resumen().huecos.join(', ') }}</b>.</span>
+    </div>
+  }
+  @if (error()) {
+    <div class="fin-aviso fin-aviso--error" role="alert">
+      <mat-icon>error</mat-icon><span class="pr-hueco">{{ error() }}</span>
+      <button type="button" class="fin-btn fin-btn--sm" (click)="cargar()">Reintentar</button>
+    </div>
+  }
+
+  <!-- ── Rejilla períodos × módulos ─────────────────────────────────────── -->
+  <section class="fin-card">
+    <div class="fin-card__cab pr-cab">
+      <h2><mat-icon>calendar_view_month</mat-icon> {{ anio() }}</h2>
+      <div class="pr-leyenda" aria-label="Leyenda">
+        <span class="pr-est pr-est--mini pr-est--abierto"><mat-icon>lock_open</mat-icon>Abierto</span><span class="pr-leyenda__txt">admite movimientos</span>
+        <span class="pr-est pr-est--mini pr-est--en_cierre"><mat-icon>hourglass_top</mat-icon>En cierre</span><span class="pr-leyenda__txt">en revisión, sin movimientos</span>
+        <span class="pr-est pr-est--mini pr-est--cerrado"><mat-icon>lock</mat-icon>Cerrado</span><span class="pr-leyenda__txt">reabrir exige administrador y motivo</span>
+      </div>
+    </div>
+    <div class="fin-tabla-envoltura">
+      <table class="fin-tabla pr-tabla">
+        <thead>
+          <tr>
+            <th scope="col">Período</th>
+            @for (s of subledgers; track s.codigo) {
+              <th scope="col" class="pr-col" [class.pr-col--gl]="s.codigo === 'GL'" [matTooltip]="s.nombre">{{ s.corto }}</th>
+            }
+            <th scope="col" class="pr-col-res">Resumen</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (cargando() && !periodos().length) {
+            @for (n of [1, 2, 3, 4, 5, 6]; track n) {
+              <tr><td colspan="9"><div class="fin-esqueleto"></div></td></tr>
+            }
+          }
+          @for (p of periodos(); track p.id) {
+            @let cerrados = cerradosDe(p);
+            <tr [class.pr-fila--actual]="esActual(p)" [class.pr-fila--cierre]="p.periodo === 13">
+              <th scope="row" class="pr-per">
+                <button type="button" class="pr-per__btn" (click)="trabajarEn(p)" matTooltip="Trabajar en este período">
+                  {{ meses[p.periodo - 1] }}
+                  @if (esActual(p)) { <mat-icon class="pr-per__actual" aria-label="Período de trabajo">my_location</mat-icon> }
+                </button>
+                <small>{{ p.periodo === 13 ? 'Ajustes de cierre anual' : fecha(p.fecha_inicio) + ' – ' + fecha(p.fecha_fin) }}</small>
+              </th>
+              @for (s of subledgers; track s.codigo) {
+                @let e = p[s.campo];
+                <td class="pr-celda" [class.pr-celda--gl]="s.codigo === 'GL'">
+                  <button type="button" [class]="'pr-est pr-est--' + e.toLowerCase()" [matMenuTriggerFor]="menuCelda" [matMenuTriggerData]="{ p: p, s: s }"
+                          [disabled]="cambiando() === p.periodo + '-' + s.codigo"
+                          [attr.aria-label]="s.nombre + ', ' + meses[p.periodo - 1] + ': ' + texto(e) + '. Cambiar estado'">
+                    <mat-icon>{{ cambiando() === p.periodo + '-' + s.codigo ? 'sync' : icono(e) }}</mat-icon>
+                    <span class="pr-est__txt">{{ texto(e) }}</span>
+                  </button>
+                </td>
+              }
+              <td class="pr-res">
+                <div class="pr-res__fila">
+                  <div class="pr-progreso pr-progreso--sm" aria-hidden="true"><i [style.width.%]="cerrados / 7 * 100"></i></div>
+                  <span class="pr-res__n">{{ cerrados }}/7</span>
+                </div>
+                @if (p.cerrado_en) { <small class="pr-res__quien">{{ p.cerrado_por }} · {{ fechaHora(p.cerrado_en) }}</small> }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <mat-menu #menuCelda="matMenu" class="pr-menu">
+    <ng-template matMenuContent let-p="p" let-s="s">
+      <div class="pr-menu__cab">{{ s.nombre }} · {{ meses[p.periodo - 1] }} {{ p.anio }}</div>
+      <button mat-menu-item (click)="cambiar(p, s, 'ABIERTO')" [disabled]="estadoDe(p, s) === 'ABIERTO'">
+        <mat-icon>lock_open</mat-icon> {{ estadoDe(p, s) === 'CERRADO' ? 'Reabrir…' : 'Abrir' }}
+      </button>
+      <button mat-menu-item (click)="cambiar(p, s, 'EN_CIERRE')" [disabled]="estadoDe(p, s) === 'EN_CIERRE'">
+        <mat-icon>hourglass_top</mat-icon> En cierre{{ estadoDe(p, s) === 'CERRADO' ? '…' : '' }}
+      </button>
+      <button mat-menu-item (click)="cambiar(p, s, 'CERRADO')" [disabled]="estadoDe(p, s) === 'CERRADO'">
+        <mat-icon>lock</mat-icon> Cerrar…
+      </button>
+      @if (p.periodo <= 12) {
+        <a mat-menu-item routerLink="../cierre" [queryParams]="{ anio: p.anio, periodo: p.periodo }"><mat-icon>task_alt</mat-icon> Ver el cierre de este mes</a>
+      }
+    </ng-template>
+  </mat-menu>
+</div>

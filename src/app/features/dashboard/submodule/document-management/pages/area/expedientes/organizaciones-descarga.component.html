@@ -1,0 +1,98 @@
+<div class="ex__panel">
+  @if (error(); as e) { <p class="ex__error" role="alert">{{ e }}</p> }
+  @if (listado()?.puedeCrear) {
+    <div class="ex__fila"><button mat-flat-button type="button" (click)="nueva()"><mat-icon>add</mat-icon>Nueva organización</button></div>
+  }
+
+  @if (abierto() && config(); as c) {
+    <div class="ex__caja">
+      <h2>{{ editandoId() ? 'Editar organización' : 'Nueva organización' }}</h2>
+      <div class="ex__fila">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre</mat-label>
+          <input matInput maxlength="120" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" name="orgNombre" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Para</mat-label>
+          <mat-select [ngModel]="alcance()" (ngModelChange)="alcance.set($event)" name="orgAlcance">
+            @for (a of alcances; track a.valor) { <mat-option [value]="a.valor">{{ a.texto }}</mat-option> }
+          </mat-select></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ex__ancho"><mat-label>Descripción</mat-label>
+          <input matInput maxlength="2000" [ngModel]="descripcion()" (ngModelChange)="descripcion.set($event)" name="orgDesc" /></mat-form-field>
+      </div>
+
+      <b>Carpetas, de afuera hacia adentro</b>
+      <div class="ex__fila">
+        @for (n of c.niveles; track n; let i = $index) {
+          <span class="ex__nivel">{{ nombreNivel(n) }}
+            <button mat-icon-button type="button" (click)="moverNivel(i, -1)" [disabled]="$first" [attr.aria-label]="'Subir ' + nombreNivel(n)"><mat-icon>arrow_back</mat-icon></button>
+            <button mat-icon-button type="button" (click)="moverNivel(i, 1)" [disabled]="$last" [attr.aria-label]="'Bajar ' + nombreNivel(n)"><mat-icon>arrow_forward</mat-icon></button>
+            <button mat-icon-button type="button" (click)="quitarNivel(i)" [attr.aria-label]="'Quitar ' + nombreNivel(n)"><mat-icon>close</mat-icon></button>
+          </span>
+        } @empty { <span class="ex__nota">Sin carpetas: todo en la raíz del ZIP</span> }
+        @for (n of nivelesLibres(); track n.code) { <button mat-stroked-button type="button" (click)="agregarNivel(n.code)"><mat-icon>add</mat-icon>{{ nombreNivel(n.code) }}</button> }
+      </div>
+
+      <b>Secciones (los grupos que pide el cliente)</b>
+      @for (s of c.secciones; track $index; let i = $index) {
+        <div class="ex__seccion">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre</mat-label>
+            <input matInput maxlength="80" [ngModel]="s.nombre" (ngModelChange)="cambiarSeccion(i, { nombre: $event })" [name]="'secNombre' + i" /></mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Tipos</mat-label>
+            <mat-select multiple [ngModel]="s.tipos" (ngModelChange)="cambiarSeccion(i, { tipos: $event })" [name]="'secTipos' + i">
+              @for (t of tipos(); track t.id) { <mat-option [value]="t.id">{{ t.nombre }}</mat-option> }
+            </mat-select></mat-form-field>
+          <button mat-icon-button type="button" (click)="quitarSeccion(i)" aria-label="Quitar la sección"><mat-icon>delete_outline</mat-icon></button>
+        </div>
+      }
+      <div class="ex__fila">
+        <button mat-stroked-button type="button" (click)="agregarSeccion()"><mat-icon>add</mat-icon>Sección</button>
+        @if (c.secciones.length) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Lo que no está en una sección</mat-label>
+            <mat-select [ngModel]="c.otros" (ngModelChange)="cambiar('otros', $event)" name="orgOtros">
+              <mat-option value="CARPETA">Va a una carpeta aparte</mat-option><mat-option value="OMITIR">No se incluye</mat-option>
+            </mat-select></mat-form-field>
+          <mat-checkbox [checked]="c.numerarSecciones" (change)="cambiar('numerarSecciones', $event.checked)">Numerar secciones</mat-checkbox>
+        }
+      </div>
+
+      <div class="ex__fila">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Carpeta de cada persona</mat-label>
+          <input matInput maxlength="160" [ngModel]="c.carpetaPersona" (ngModelChange)="cambiar('carpetaPersona', $event)" name="orgCarpeta" /></mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Nombre de cada archivo</mat-label>
+          <input matInput maxlength="160" [ngModel]="c.nombreArchivo" (ngModelChange)="cambiar('nombreArchivo', $event)" name="orgArchivo" /></mat-form-field>
+      </div>
+      <p class="ex__nota">Marcadores: @for (m of listado()?.marcadores ?? []; track m.code) { <code>{{ '{' + m.code + '}' }}</code> {{ m.nombre }}{{ $last ? '' : ' · ' }} }</p>
+
+      <div class="ex__fila">
+        <mat-checkbox [checked]="c.soloVigentes" (change)="cambiar('soloVigentes', $event.checked)">Solo el más reciente de cada tipo</mat-checkbox>
+        <mat-checkbox [checked]="c.unPdfPorPersona" (change)="cambiar('unPdfPorPersona', $event.checked)">Un PDF por persona</mat-checkbox>
+        @if (listado()?.puedePredeterminar) { <mat-checkbox [checked]="predeterminada()" (change)="predeterminada.set($event.checked)">Predeterminada</mat-checkbox> }
+      </div>
+
+      @if (previa(); as v) {
+        <div>
+          <b>Así quedaría</b>
+          <ul class="ex__rutas">
+            @for (a of v.archivos; track $index) {
+              @for (r of a.rutas; track r) { <li>{{ r }}</li> } @empty { <li>({{ a.tipo }}: no se incluye)</li> }
+            }
+          </ul>
+        </div>
+      }
+      <div class="ex__fila">
+        <button mat-flat-button type="button" (click)="guardar()" [disabled]="nombre().trim().length < 2">Guardar</button>
+        <button mat-stroked-button type="button" (click)="verEjemplo()"><mat-icon>preview</mat-icon>Ver ejemplo</button>
+        <button mat-button type="button" (click)="abierto.set(false)">Cancelar</button>
+      </div>
+    </div>
+  }
+
+  <app-tabla-estandar id="area-expedientes-organizaciones" titulo="Organizaciones de descarga" modulo="Gestión Documental" [seleccionable]="false"
+    [datos]="filas()" [columnas]="columnas" [filaId]="idFila" [cargando]="cargando()" [detalle]="false">
+    <ng-template tablaAcciones let-o>
+      @if (listado()?.puedeCrear) { <button mat-icon-button type="button" (click)="nueva(o)" aria-label="Duplicar"><mat-icon>content_copy</mat-icon></button> }
+      @if (o.puedeEditar) {
+        <button mat-icon-button type="button" (click)="editar(o)" aria-label="Editar"><mat-icon>edit</mat-icon></button>
+        <button mat-icon-button type="button" (click)="quitar(o)" aria-label="Quitar"><mat-icon>delete_outline</mat-icon></button>
+      }
+    </ng-template>
+  </app-tabla-estandar>
+</div>

@@ -1,0 +1,359 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.sp {
+  min-width: 0;
+}
+
+/* ── Botón: «Paso X de 17 · Nombre» + avance ─────────────────────────────── */
+.sp__boton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md, 14px);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sp__boton:hover {
+  border-color: var(--primary);
+}
+
+.sp__boton:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+  border-color: var(--primary);
+}
+
+.sp__fila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* El nombre se corta con «…» antes que empujar el estado fuera de la pantalla. */
+.sp__etiqueta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy-ink, var(--text));
+}
+
+.sp__chip {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sp__chip[data-estado='completa'] {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+
+.sp__abrir {
+  flex: none;
+  color: var(--muted);
+}
+
+.sp__avance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sp__pista {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-4);
+  overflow: hidden;
+}
+
+/* Mismos colores que la barra de General: rojo mientras falte algo, verde en 100. */
+.sp__relleno {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--danger);
+  transition: width 0.25s ease;
+}
+
+.sp__relleno[data-completa='true'] {
+  background: var(--success);
+}
+
+.sp__pct {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── Hoja inferior con la lista ─────────────────────────────────────────── */
+/* <dialog> modal pegado abajo: el pulgar llega a todos los pasos sin estirarse. No sube más allá de la
+   cabecera del modo aspirante (F2 publica su alto en --cabecera-aspirante-h; 0 fuera de ese modo). */
+.sp__hoja {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: 85vh;
+  max-height: min(85dvh, calc(100dvh - var(--cabecera-aspirante-h, 0px) - 12px));
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-bottom: none;
+  border-radius: var(--r-lg, 18px) var(--r-lg, 18px) 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.sp__hoja[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sp-sube 0.18s ease-out;
+}
+
+.sp__hoja::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+@keyframes sp-sube {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp__hoja[open] { animation: none; }
+  .sp__relleno { transition: none; }
+}
+
+.sp__caja {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+
+.sp__hoja-cab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Asa de la hoja (solo dibujo: se cierra con la X, Escape o tocando fuera). */
+.sp__asa {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.sp__hoja-titulo {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--navy-ink, var(--text));
+}
+
+.sp__cerrar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.sp__cerrar:hover {
+  background: var(--surface-3);
+}
+
+.sp__cerrar:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.sp__lista {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+
+/* Renglones de 48 px como mínimo: blanco táctil cómodo. */
+.sp__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm, 10px);
+  border-left: 3px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sp__item:hover {
+  background: var(--surface-3);
+}
+
+.sp__item:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.sp__item--actual,
+.sp__item--actual:hover {
+  border-left-color: var(--primary);
+  background: var(--info-bg);
+  font-weight: 700;
+}
+
+.sp__num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp__num mat-icon {
+  font-size: 17px;
+  width: 17px;
+  height: 17px;
+}
+
+.sp__item[data-estado='completa'] .sp__num {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+
+.sp__item[data-estado='falta'] .sp__num {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.sp__nombre {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.sp__estados {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sp__marca {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sp__estado {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sp__estado[data-estado='completa'] {
+  color: var(--ok-fg);
+}
+
+.sp__estado[data-estado='falta'] {
+  color: var(--danger-fg);
+}
+
+@media (max-width: 600px) {
+  /* En el teléfono la hoja va de borde a borde. */
+  .sp__hoja {
+    width: 100%;
+    border-left: none;
+    border-right: none;
+  }
+}
+
+/* Modo aspirante: pasos después de la primera sección incompleta (no se salta hacia adelante). */
+.sp__item--bloqueada {
+  opacity: .45;
+  cursor: not-allowed;
+}

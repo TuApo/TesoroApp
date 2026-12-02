@@ -15,10 +15,14 @@ export interface Avance {
 
 export const AVANCE_VACIO: Avance = { hechos: 0, total: 0 };
 
-/** Porcentaje entero 0..100. Sin casillas medibles devuelve 0. */
+/**
+ * Porcentaje entero 0..100. Sin casillas medibles devuelve 0. Nunca 100 si falta algo (la misma
+ * regla de InscripcionCampos.pct en ms-hr: 109 de 110 es 99 %, no 100 %).
+ */
 export function pctDe(a: Avance | null | undefined): number {
   if (!a || a.total <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((a.hechos / a.total) * 100)));
+  const p = Math.max(0, Math.min(100, Math.round((a.hechos / a.total) * 100)));
+  return a.hechos < a.total ? Math.min(p, 99) : p;
 }
 
 /** Suma de avances: así el rail grande se arma con los de sus sub-pasos. */

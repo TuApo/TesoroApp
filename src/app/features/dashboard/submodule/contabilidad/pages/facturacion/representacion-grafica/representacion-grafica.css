@@ -1,0 +1,124 @@
+/*
+ * Representación gráfica: una "hoja" con tokens del tema (claro/oscuro). Se adapta a SU ancho
+ * con container queries: la misma pieza vive en la vista lateral angosta y en la página ancha.
+ * Al imprimir, el contenedor de la página la deja sola y en negro sobre blanco.
+ */
+:host { display: block; container-type: inline-size; container-name: rg; min-width: 0; }
+
+.rg { position: relative; overflow: hidden; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; line-height: 1.4;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .05); }
+.rg--estimado { border-style: dashed; }
+.rg-mute { color: var(--muted); }
+.rg-mono { font-family: var(--font-mono); font-size: 11.5px; }
+.rg-falta { color: var(--warn-fg); font-style: normal; font-weight: 600; }
+
+.rg-marca { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font: 900 72px/1 var(--font-sans);
+  letter-spacing: .12em; color: var(--text); opacity: .05; transform: rotate(-24deg); z-index: 0; user-select: none; }
+.rg > *:not(.rg-marca) { position: relative; z-index: 1; }
+
+.rg-banda { display: flex; gap: 8px; align-items: center; margin: -18px -20px 0; padding: 7px 20px; background: var(--warn-bg);
+  color: var(--warn-fg); border-bottom: 1px solid var(--warn-border); font-weight: 700; font-size: 12px; }
+.rg-banda mat-icon { font-size: 17px; width: 17px; height: 17px; }
+
+/* ── Cabecera ───────────────────────────────────────────────────────────── */
+.rg-cab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 16px; align-items: start; padding-bottom: 12px;
+  border-bottom: 2px solid var(--text); }
+.rg-emisor { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rg-emisor__nombre { font: 800 16px/1.2 var(--font-sans); letter-spacing: -.01em; margin-bottom: 2px; }
+.rg-doc { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 2px; min-width: 0; }
+.rg-doc__titulo { font: 800 11px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.rg-doc__num { font: 800 20px/1.15 var(--font-mono); letter-spacing: -.01em; }
+.rg-doc__num .rg-mute { font: 600 13px var(--font-sans); }
+.rg-doc__datos { margin: 4px 0 0; display: grid; grid-template-columns: auto auto; gap: 1px 10px; }
+.rg-doc__datos > div { display: contents; }
+.rg-doc__datos dt { color: var(--muted); font-weight: 600; text-align: right; }
+.rg-doc__datos dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+.rg-resolucion { margin: 0; font-size: 11.5px; color: var(--text-2); display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.rg-resolucion mat-icon { font-size: 15px; width: 15px; height: 15px; color: var(--muted); }
+.rg-resolucion--falta { color: var(--danger-fg); font-weight: 700; }
+.rg-resolucion--falta mat-icon { color: var(--danger-fg); }
+
+/* ── Partes ─────────────────────────────────────────────────────────────── */
+.rg-partes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.rg-bloque { display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0;
+  background: var(--surface-2); overflow-wrap: anywhere; }
+.rg-bloque h4 { margin: 0 0 3px; font: 800 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.rg-bloque strong { font-size: 13.5px; }
+.rg-cufe-corto { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
+
+/* ── Líneas ─────────────────────────────────────────────────────────────── */
+.rg-lineas-env { overflow-x: auto; }
+.rg-lineas { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rg-lineas th { text-align: left; font: 800 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+  padding: 6px 6px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.rg-lineas td { padding: 6px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.rg-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rg-c-n { width: 22px; color: var(--muted); }
+.rg-desc { min-width: 140px; overflow-wrap: anywhere; }
+.rg-fuerte { font-weight: 700; }
+.rg-vacio { text-align: center; color: var(--muted); padding: 18px 6px !important; }
+
+/* ── Totales ────────────────────────────────────────────────────────────── */
+.rg-pie { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, auto); gap: 16px; align-items: start; }
+.rg-notas { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.rg-notas p { margin: 0; }
+.rg-letras { font-size: 11.5px; text-transform: uppercase; }
+.rg-estimado { display: flex; gap: 4px; align-items: center; font-size: 11.5px; }
+.rg-estimado mat-icon { font-size: 15px; width: 15px; height: 15px; }
+.rg-totales { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 14px; }
+.rg-totales > div { display: contents; }
+.rg-totales dt { color: var(--text-2); font-weight: 600; }
+.rg-totales dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.rg-total dt, .rg-total dd { font: 800 15px var(--font-sans); color: var(--text); padding-top: 4px; border-top: 1px solid var(--border-strong); margin-top: 2px; }
+.rg-total dd { font-variant-numeric: tabular-nums; }
+
+/* ── CUFE y QR ──────────────────────────────────────────────────────────── */
+.rg-final { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; padding-top: 12px; border-top: 1px dashed var(--border-strong); }
+.rg-qr img { display: block; width: 116px; height: 116px; border-radius: 6px; background: #fff; padding: 4px; box-sizing: border-box; }
+.rg-qr__texto { margin: 0; width: 180px; max-height: 130px; overflow: auto; font: 500 9.5px/1.35 var(--font-mono); white-space: pre-wrap; word-break: break-all;
+  border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px; background: var(--surface-2); color: var(--text-2); }
+.rg-qr__vacio { width: 116px; height: 116px; border: 1px dashed var(--border-strong); border-radius: 8px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px; color: var(--muted); font-size: 10.5px; text-align: center; padding: 6px; box-sizing: border-box; }
+.rg-qr__vacio mat-icon { font-size: 34px; width: 34px; height: 34px; opacity: .6; }
+.rg-cufe { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rg-etq { font: 800 10.5px var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.rg-cufe__valor { font: 500 11px/1.4 var(--font-mono); word-break: break-all; color: var(--text); }
+.rg-aviso-qr { display: flex; gap: 4px; align-items: flex-start; font-size: 11px; color: var(--warn-fg); }
+.rg-aviso-qr mat-icon { font-size: 14px; width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.rg-leyenda { font-size: 11px; color: var(--muted); }
+
+/* ── Contenedor angosto (vista lateral, móvil) ──────────────────────────── */
+@container rg (max-width: 560px) {
+  .rg { padding: 14px 14px 12px; }
+  .rg-banda { margin: -14px -14px 0; padding: 7px 14px; }
+  .rg-cab { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .rg-doc { align-items: flex-start; text-align: left; }
+  .rg-doc__datos dt, .rg-doc__datos dd { text-align: left; }
+  .rg-c-cod, .rg-c-und, .rg-c-desc { display: none; }
+  .rg-pie { grid-template-columns: minmax(0, 1fr); }
+  .rg-marca { font-size: 48px; }
+}
+@container rg (max-width: 400px) {
+  .rg-final { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .rg-lineas th:nth-child(6), .rg-lineas td:nth-child(6) { display: none; }
+  .rg-lineas th, .rg-lineas td { padding: 5px 3px; }
+  .rg-desc { min-width: 90px; }
+  .rg-totales { gap: 2px 8px; }
+}
+
+/* ── Impresión: negro sobre blanco ──────────────────────────────────────── */
+@media print {
+  .rg { border: 0; box-shadow: none; padding: 0; color: #000; background: #fff; font-size: 11px; }
+  .rg-banda { margin: 0 0 4px; border: 1px solid #999; background: #f3f3f3; color: #000; }
+  .rg-cab { border-bottom-color: #000; }
+  .rg-mute, .rg-doc__titulo, .rg-doc__datos dt, .rg-bloque h4, .rg-lineas th, .rg-etq, .rg-leyenda, .rg-totales dt { color: #333; }
+  .rg-bloque { background: transparent; border-color: #999; }
+  .rg-lineas th { border-bottom-color: #000; }
+  .rg-lineas td { border-bottom-color: #bbb; }
+  .rg-lineas tr { page-break-inside: avoid; }
+  .rg-cufe__valor, .rg-total dt, .rg-total dd { color: #000; }
+  .rg-marca { opacity: .08; color: #000; }
+  .rg-qr__texto { background: transparent; color: #000; }
+}

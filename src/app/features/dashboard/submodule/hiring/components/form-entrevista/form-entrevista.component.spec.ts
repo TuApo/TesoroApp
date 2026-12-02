@@ -13,13 +13,25 @@
 import { ComponentFixture, TestBed, fakeAsync, flush, flushMicrotasks, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
+import { of, take } from 'rxjs';
 
 import { FormEntrevistaComponent } from './form-entrevista.component';
+import { SOLO_PRIMERA_PARTE } from './primera-parte.util';
+
+/**
+ * Pruebas de la vista COMPLETA de la entrevista. Con la vista «solo primera parte» (20-nov-2026,
+ * primera-parte.util.ts) esos campos no se pintan ni se exigen: estas pruebas quedan pendientes y
+ * vuelven a correr si se apaga el interruptor. La vista nueva tiene sus propias pruebas abajo.
+ */
+const itVistaCompleta = SOLO_PRIMERA_PARTE ? xit : it;
 import { RegistroProcesoContratacion } from '../../service/registro-proceso-contratacion/registro-proceso-contratacion';
 import { GestionParametrizacionService } from '../../../users/services/gestion-parametrizacion/gestion-parametrizacion.service';
 import { UtilityServiceService } from '@/app/shared/services/utilityService/utility-service.service';
 import { PipelineNavService } from '../../service/pipeline-nav/pipeline-nav.service';
+import { SedesSeleccionService } from '@/app/shared/services/sedes-seleccion/sedes-seleccion.service';
+import { RobotsService } from '../../service/robots/robots.service';
+import { SolicitudesAprobacionService } from '../../service/solicitudes/solicitudes-aprobacion.service';
+import { signal } from '@angular/core';
 
 /** Opciones que devuelven los catálogos del backend. */
 const CATALOGO = [
@@ -58,8 +70,10 @@ describe('FormEntrevistaComponent', () => {
 
   beforeEach(async () => {
     candidatos = jasmine.createSpyObj('RegistroProcesoContratacion',
-      ['upsertCandidatoByDocumentoFromForm', 'getCandidatoPorDocumento']);
+      ['upsertCandidatoByDocumentoFromForm', 'getCandidatoPorDocumento', 'leerCedula']);
     candidatos.upsertCandidatoByDocumentoFromForm.and.returnValue(of({ ok: true }));
+    // Lectura IA de la cédula (10-25): sin ella el efecto que la pide reventaba 16 pruebas.
+    (candidatos as any).leerCedula.and.returnValue(of(null as any));
     candidatos.getCandidatoPorDocumento.and.returnValue(of(null as any));
 
     catalogos = jasmine.createSpyObj('GestionParametrizacionService',
@@ -77,6 +91,26 @@ describe('FormEntrevistaComponent', () => {
         { provide: GestionParametrizacionService, useValue: catalogos },
         // `SeleccionEstadoService` es solo signals, sin HTTP: se usa el REAL.
         { provide: UtilityServiceService, useValue: { getUser: () => Promise.resolve({}) } },
+        // Oficinas de Selección (`/gestion_admin/sedes/?seleccion=1`): sin ANDES ni MONTE_VERDE.
+        { provide: SedesSeleccionService, useValue: { nombres: () => of(['BOSA', 'SUBA']) } },
+        // Chip de salud según ADRES: sin régimen de excepción ni "sin registro".
+        {
+          provide: RobotsService,
+          useValue: { getResultadosAntecedentes: () => of({ cedula: '', encontrado: false, campos: {} }) },
+        },
+        // Bloqueo por NO APLICA (REQ-001): la persona de prueba no está bloqueada.
+        {
+          provide: SolicitudesAprobacionService,
+          useValue: {
+            version: signal(0),
+            respondidas: signal(0),
+            avisarCambio: () => {},
+            estadoNoAplica: (documento: string) => of({
+              documento, bloqueado: false, no_aplica: [], levantamiento_vigente: null, pendiente: null,
+              puede_levantar: false, historial: [], levantamientos: [], minimo_motivo: 15, minimo_justificacion: 15,
+            }),
+          },
+        },
         {
           // El componente lee `queryParamMap` para preasignar la oficina.
           provide: ActivatedRoute,
@@ -131,6 +165,20 @@ describe('FormEntrevistaComponent', () => {
       expect(comp.formVacante.get('primer_apellido')!.value).toBe('BAZA');
     });
 
+    it('«¿Ha trabajado en flores?» sin respuesta queda vacío aunque tenga experiencia general', () => {
+      abrir(candidato({ experiencia_resumen: { tiene_experiencia: true } }));
+      expect(comp.formVacante.get('experienciaFlores')!.value).toBe('');
+      expect(comp.formVacante.get('experienciaLaboral')!.value).toBe('SI');
+    });
+
+    it('«¿Ha trabajado en flores?» respeta lo guardado en la entrevista', () => {
+      abrir(candidato({
+        experiencia_resumen: { tiene_experiencia: true },
+        entrevistas: [{ proceso: { id: 1 }, cuenta_experiencia_flores: 'NO' }],
+      }));
+      expect(comp.formVacante.get('experienciaFlores')!.value).toBe('No');
+    });
+
     it('trae el barrio de la residencia', () => {
       abrir(candidato());
       expect(comp.formVacante.get('barrio')!.value).toBe('ALAMOS');
@@ -141,9 +189,31 @@ describe('FormEntrevistaComponent', () => {
       expect(comp.formVacante.get('direccion_de_residencia')!.value).toBe('CALLE 1 # 2-3');
     });
 
+    it('«hace cuánto vive» llega tal cual (antes «Más de 1 año» se volvía «Un mes»)', () => {
+      abrir(candidato({ residencia: { barrio: 'ALAMOS', direccion: 'CALLE 1 # 2-3', hace_cuanto_vive: 'MAS DE 1 ANIO' } }));
+      expect(comp.formVacante.get('hace_cuanto_vive')!.value).toBe('MAS DE 1 ANIO');
+    });
+
     it('un candidato sin residencia no revienta y deja el barrio vacío', () => {
       abrir(candidato({ residencia: null }));
       expect(comp.formVacante.get('barrio')!.value).toBe('');
+    });
+
+    it('el correo corregido en Cédula & Huella llega al formulario (si no, el autoguardado lo desconfirmaba)', () => {
+      abrir(candidato({ contacto: { email: 'viejo@x.com' } }));
+      expect(comp.formVacante.get('correo_electronico')!.value).toBe('viejo@x.com');
+
+      // Misma persona, recarga del pipeline tras corregir y comprobar el correo.
+      abrir(candidato({ contacto: { email: 'nuevo@x.com', correo_confirmado: true } }));
+      expect(comp.formVacante.get('correo_electronico')!.value).toBe('nuevo@x.com');
+    });
+
+    it('un correo escrito a mano en la Entrevista no se pisa con la recarga', () => {
+      abrir(candidato({ contacto: { email: 'viejo@x.com' } }));
+      comp.formVacante.get('correo_electronico')!.setValue('mano@x.com');
+
+      abrir(candidato({ contacto: { email: 'nuevo@x.com' } }));
+      expect(comp.formVacante.get('correo_electronico')!.value).toBe('mano@x.com');
     });
 
     it('cambiar de candidato reemplaza los datos del anterior', () => {
@@ -185,6 +255,21 @@ describe('FormEntrevistaComponent', () => {
       expect(comp.formVacante.get('anioFinalizacion')!.value).toBe(2021);
     });
 
+    it('título por grado al abrir: lo escrito antes se lleva a Transición', () => {
+      abrir(candidato({ formaciones: [{ nivel: '4', titulo_obtenido: 'BACHILLER ACADEMICO' }], vivienda: { estudia_actualmente: false } }));
+      expect(comp.formVacante.get('tituloObtenido')!.value).toBe('TRANSICION');
+      expect(comp.formVacante.dirty).withContext('abrir no cuenta como cambio').toBeFalse();
+    });
+
+    it('título por grado con «Otros»: casa la opción de la lista y la Primaria de un grado anterior se vacía', () => {
+      abrir(candidato({ formaciones: [{ nivel: 'OTROS', titulo_obtenido: 'TECNÓLOGO' }], vivienda: { estudia_actualmente: false } }));
+      expect(comp.formVacante.get('tituloObtenido')!.value).toBe('TECNOLOGO');
+      comp.formVacante.get('nivel')!.setValue('7');
+      expect(comp.formVacante.get('tituloObtenido')!.value).toBe('PRIMARIA');
+      comp.formVacante.get('nivel')!.setValue('OTROS');
+      expect(comp.formVacante.get('tituloObtenido')!.value).withContext('Primaria del grado anterior no es de la lista').toBe('');
+    });
+
     it('el nivel superior ya guardado por la entrevista (sin tilde) también casa', () => {
       abrir(candidato({ formaciones: [{ nivel: 'OTROS', estudios_extra: 'TECNOLOGO' }] }));
       expect(comp.formVacante.get('estudiosExtra')!.value).toBe('TECNOLOGO');
@@ -200,6 +285,152 @@ describe('FormEntrevistaComponent', () => {
       expect(comp.formVacante.get('estudiosExtra')!.value).toBe('');
       expect(comp.formVacante.get('anioFinalizacion')!.value).toBeNull();
     });
+
+    // Novedad 2026-11-10: con "Otros" la ficha técnica imprimía «OTROS» en el grado.
+    itVistaCompleta('con «Otros» el nivel de educación superior es obligatorio; con un grado, no', () => {
+      abrir(candidato({ formaciones: [{ nivel: 'OTROS', estudios_extra: '' }] }));
+      const ns = comp.formVacante.get('estudiosExtra')!;
+      expect(ns.hasError('required')).withContext('cargado con OTROS y sin nivel').toBeTrue();
+      ns.setValue('TECNICO');
+      expect(ns.valid).toBeTrue();
+      ns.setValue('');
+      comp.formVacante.get('nivel')!.setValue('11');
+      expect(ns.valid).withContext('con grado 11 ya no se pide').toBeTrue();
+      comp.formVacante.get('nivel')!.setValue('OTROS');
+      expect(ns.hasError('required')).toBeTrue();
+    });
+
+    // Caso 1269724 (2026-11-11): grado 5 y no estudia. La barra «Formulario %» pedía
+    // colegio y año y aquí solo salían con «Otros»: no había dónde llenarlos.
+    // 2026-11-28: con un grado de colegio el título ya no se escribe: sale fijo (Transición / Primaria)
+    // en una caja de solo lectura, sin control editable.
+    itVistaCompleta('con un grado de colegio se pintan colegio y año; el título sale fijo del grado', () => {
+      const campos = () => {
+        const el: HTMLElement = fixture.nativeElement;
+        return ['estudiosExtra', 'tituloObtenido', 'institucionEstudio', 'anioFinalizacion']
+          .filter((c) => el.querySelector(`[formcontrolname="${c}"]`));
+      };
+      const fijoVisible = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[readonly]'))
+        .map((i) => i.value);
+      abrir(candidato({ formaciones: [{ nivel: '5' }], vivienda: { estudia_actualmente: false } }));
+      expect(campos()).toEqual(['institucionEstudio', 'anioFinalizacion']);
+      expect(fijoVisible()).toContain('Transición');
+      expect(comp.formVacante.get('tituloObtenido')!.value).toBe('TRANSICION');
+
+      comp.formVacante.get('nivel')!.setValue('11');
+      fixture.detectChanges();
+      expect(campos()).toEqual(['institucionEstudio', 'anioFinalizacion']);
+      expect(fijoVisible()).toContain('Primaria');
+      expect(comp.formVacante.get('tituloObtenido')!.value).toBe('PRIMARIA');
+
+      comp.formVacante.get('nivel')!.setValue('SIN ESTUDIOS');
+      fixture.detectChanges();
+      expect(campos()).withContext('sin estudio y sin estudiar hoy').toEqual([]);
+
+      comp.formVacante.get('estudiaActualmente')!.setValue(true);
+      fixture.detectChanges();
+      expect(campos()).withContext('estudia hoy').toEqual(['tituloObtenido', 'institucionEstudio', 'anioFinalizacion']);
+
+      comp.formVacante.get('nivel')!.setValue('OTROS');
+      fixture.detectChanges();
+      expect(campos()).toEqual(['estudiosExtra', 'tituloObtenido', 'institucionEstudio', 'anioFinalizacion']);
+    });
+
+    itVistaCompleta('el año se valida cuando se pinta con un grado de colegio, y no cuando está oculto', () => {
+      abrir(candidato({ formaciones: [{ nivel: '5' }], vivienda: { estudia_actualmente: false } }));
+      const anio = comp.formVacante.get('anioFinalizacion')!;
+      anio.setValue(1800);
+      expect(anio.hasError('anioFinalizacion')).toBeTrue();
+      anio.setValue(2015);
+      expect(anio.valid).toBeTrue();
+      anio.setValue(1800);
+      comp.formVacante.get('nivel')!.setValue('SIN ESTUDIOS');
+      fixture.detectChanges();
+      // Sin el MinValidator de Angular (min="1950" suelto) que quedaba pegado al ocultarse.
+      expect(anio.errors).withContext('oculto: no bloquea el envío').toBeNull();
+    });
+
+    it('la lista de escolaridad muestra el nombre del grado, no el código', (done) => {
+      catalogos.listDatosByTablaCodigo.and.callFake((codigo: string) =>
+        of((codigo === 'CATALOGO_NIVELES_ESCOLARIDAD'
+          ? ['1', '11', 'OTROS', 'SIN ESTUDIOS'].map((c) => ({ codigo: c }))
+          : CATALOGO) as any));
+      const f = TestBed.createComponent(FormEntrevistaComponent);
+      f.componentInstance.escolaridadOpcionesVista$.pipe(take(1)).subscribe((opts) => {
+        expect(opts.map((o) => o['codigo'])).toEqual(['SIN ESTUDIOS', '1', '11', 'OTROS']);
+        expect(opts.map((o) => o['descripcion']))
+          .toEqual(['Sin estudio', 'Primero', 'Undécimo', 'Otros (estudios después del colegio)']);
+        done();
+      });
+      // Las respuestas viejas («histórico») llegan por una señal: emite con la detección de cambios.
+      f.detectChanges();
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // Novedad 2026-11-10: «en INFORMACIÓN FAMILIAR no salen los barrios o veredas».
+  describe('barrio o vereda de la familia', () => {
+    const familia = (extra: any = {}) => candidato({
+      estado_civil: 'CA',
+      familiares: [
+        { tipo: 'CONYUGUE', nombre: 'ANA', barrio: '' },
+        { tipo: 'PADRE', nombre: 'LUIS', vive_con: 'VIVE', barrio: '' },
+        { tipo: 'MADRE', nombre: 'ROSA', vive_con: 'NO VIVE', barrio: '' },
+        { tipo: 'EMERGENCIA', nombre: 'JUAN', barrio: 'CENTRO' },
+      ],
+      ...extra,
+    });
+
+    it('cargar a la persona no se bloquea: los datos llegan y se puede seguir editando', () => {
+      abrir(familia());
+      expect(comp.formVacante.get('nombresPadre')!.value).toBe('LUIS');
+      expect(comp.formVacante.get('barrioFamiliarEmergencia')!.value).toBe('CENTRO');
+    });
+
+    itVistaCompleta('es obligatorio solo para el familiar que aplica y tiene datos', () => {
+      abrir(familia());
+      // El estado civil se resuelve contra el catálogo al cargar: aquí se fija a mano.
+      comp.formVacante.get('estado_civil')!.setValue('CA');
+      expect(comp.formVacante.get('barrioConyuge')!.hasError('required')).withContext('pareja').toBeTrue();
+      expect(comp.formVacante.get('barrioPadre')!.hasError('required')).withContext('papá vive').toBeTrue();
+      expect(comp.formVacante.get('barrioMadre')!.valid).withContext('mamá no vive').toBeTrue();
+      expect(comp.formVacante.get('barrioFamiliarEmergencia')!.valid).withContext('ya tiene barrio').toBeTrue();
+      comp.formVacante.get('estado_civil')!.setValue('SO');
+      expect(comp.formVacante.get('barrioConyuge')!.valid).withContext('soltero').toBeTrue();
+    });
+
+    itVistaCompleta('sin datos del familiar no bloquea (registro viejo: la sección no aplica)', () => {
+      abrir(candidato({ familiares: [] }));
+      for (const c of ['barrioConyuge', 'barrioPadre', 'barrioMadre', 'barrioFamiliarEmergencia']) {
+        expect(comp.formVacante.get(c)!.valid).withContext(c).toBeTrue();
+      }
+      // En cuanto el evaluador anota al contacto de emergencia, su barrio se pide.
+      comp.formVacante.get('nombresFamiliarEmergencia')!.setValue('JUAN');
+      expect(comp.formVacante.get('barrioFamiliarEmergencia')!.hasError('required')).toBeTrue();
+      comp.formVacante.get('barrioFamiliarEmergencia')!.setValue('LA ESPERANZA');
+      expect(comp.formVacante.get('barrioFamiliarEmergencia')!.valid).toBeTrue();
+    });
+
+    itVistaCompleta('abre la sección donde falta el barrio (pareja y padres no se pintan de entrada)', () => {
+      abrir(familia());
+      expect(comp.seccionesDatos()).toContain('padres');
+      expect(comp.seccionesDatos()).not.toContain('emergencia');
+    });
+
+    itVistaCompleta('con un barrio pendiente se sigue guardando solo (sin marcar «entrevistado»)', fakeAsync(() => {
+      abrir(familia());
+      tick();
+      expect(comp.formVacante.get('barrioPadre')!.hasError('required')).toBeTrue();
+      const ctrl = comp.formVacante.get('barrioMadre')!;
+      ctrl.markAsDirty();
+      ctrl.setValue('SAN JOSE');
+      tick(300);
+      flushMicrotasks();
+      expect(candidatos.upsertCandidatoByDocumentoFromForm).toHaveBeenCalled();
+      const [, proceso] = candidatos.upsertCandidatoByDocumentoFromForm.calls.mostRecent().args;
+      expect(proceso).toBeUndefined();
+      flush();
+    }));
   });
 
   // ─────────────────────────────────────────────────────────────
@@ -259,6 +490,49 @@ describe('FormEntrevistaComponent', () => {
       abrir(candidato({ hijos: [{ numero_de_documento: '555555', primer_nombre: 'EVA' }] }));
       expect(comp.hijosResumen()[0].edad).toBe('sin fecha de nacimiento');
     });
+  });
+
+  // ─────────────────────────────────────────────────────────────
+  // Novedad 12 de Contratación (2026-11-09): labor, tiempo y motivo de retiro de
+  // cada empresa salen en el documento de Referenciación (ms-templates V47_2).
+  describe('empresas donde ha laborado: labor y tiempo laborado', () => {
+
+    const conExperiencia = () => candidato({
+      experiencias: [{
+        id: 7, empresa: 'FLORES LA PRADERA', cargo: 'OPERARIO',
+        labores_realizadas: 'CORTE DE FLOR', tiempo_trabajado: '2 AÑOS 3 MESES',
+        motivo_retiro: 'VOLUNTARIO', fecha_retiro: '2025-06-30',
+      }],
+    });
+
+    itVistaCompleta('trae la labor y el tiempo guardados y los pinta en la tarjeta', () => {
+      abrir(conExperiencia());
+      const exp = comp.experienciasFA.at(0);
+      expect(exp.get('labores_realizadas')!.value).toBe('CORTE DE FLOR');
+      expect(exp.get('tiempo_trabajado')!.value).toBe('2 AÑOS 3 MESES');
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelectorAll('input[formcontrolname="labores_realizadas"]').length).toBe(1);
+      expect(el.querySelectorAll('input[formcontrolname="tiempo_trabajado"]').length).toBe(1);
+    });
+
+    it('editar el tiempo laborado lo guarda con el resto de la empresa', fakeAsync(() => {
+      abrir(conExperiencia());
+      tick();
+      const ctrl = comp.experienciasFA.at(0).get('tiempo_trabajado')!;
+      ctrl.markAsDirty();
+      ctrl.setValue('1 AÑO');
+      tick(2000);
+      flushMicrotasks();
+      expect(candidatos.upsertCandidatoByDocumentoFromForm).toHaveBeenCalled();
+      const [payload] = candidatos.upsertCandidatoByDocumentoFromForm.calls.mostRecent().args as any[];
+      // El guardado REEMPLAZA la lista: la empresa viaja entera.
+      expect(payload.experiencias[0]).toEqual(jasmine.objectContaining({
+        empresa: 'FLORES LA PRADERA', tiempo_trabajado: '1 AÑO',
+        labores_realizadas: 'CORTE DE FLOR', cargo: 'OPERARIO',
+      }));
+      expect(payload.experiencias[0].motivo_retiro).toBeTruthy();
+      flush();
+    }));
   });
 
   // ─────────────────────────────────────────────────────────────
@@ -359,4 +633,62 @@ describe('FormEntrevistaComponent', () => {
       expect(comp.modificadoPor()).toBe('ANA GOMEZ');
     });
   });
+
+  describe('vista «solo primera parte» (20-11): solo lo que se pregunta en la primera parte del formulario', () => {
+    beforeEach(() => { if (!SOLO_PRIMERA_PARTE) pending('vista completa activada'); });
+
+    const conTodo = () => candidato({
+      estado_civil: 'CA',
+      familiares: [
+        { tipo: 'CONYUGUE', nombre: 'ANA', barrio: '' },
+        { tipo: 'PADRE', nombre: 'LUIS', vive_con: 'VIVE', barrio: '' },
+      ],
+      experiencias: [{
+        id: 7, empresa: 'FLORES LA PRADERA', cargo: 'OPERARIO', telefonos: '6011234567',
+        labores_realizadas: 'CORTE DE FLOR', tiempo_trabajado: '2 AÑOS', motivo_retiro: 'VOLUNTARIO',
+        fecha_retiro: '2025-06-30',
+      }],
+    });
+
+    it('no pinta vivienda, detalle de estudios y de experiencia, jefe/teléfono/labores, referido ni referencias', () => {
+      abrir(conTodo());
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('#ficha-sec-vivienda')).withContext('vivienda').toBeNull();
+      for (const c of ['zurdoDiestro', 'proyeccion1Ano', 'tituloObtenido', 'institucionEstudio', 'anioFinalizacion',
+        'experienciaFlores', 'areaExperiencia', 'tiempoExperiencia', 'telefonos', 'nombre_jefe', 'labores_realizadas',
+        'referenciado', 'nombreReferenciado']) {
+        expect(el.querySelectorAll(`[formcontrolname="${c}"]`).length).withContext(c).toBe(0);
+      }
+      // Lo de la primera parte sigue: escolaridad, si estudia, experiencia y los 5 datos de cada empresa.
+      for (const c of ['nivel', 'estudiaActualmente', 'experienciaLaboral', 'empresa', 'cargo', 'tiempo_trabajado', 'motivo_retiro', 'comoSeEntero', 'aplicaObservacion']) {
+        expect(el.querySelectorAll(`[formcontrolname="${c}"]`).length).withContext(c).toBeGreaterThan(0);
+      }
+    });
+
+    it('lo oculto no se exige: barrios de familiares, nivel superior, proyección, flores y referido', () => {
+      abrir(conTodo());
+      comp.formVacante.get('estado_civil')!.setValue('CA');
+      comp.formVacante.get('nivel')!.setValue('OTROS');
+      for (const c of ['barrioConyuge', 'barrioPadre', 'estudiosExtra', 'proyeccion1Ano', 'experienciaFlores', 'referenciado']) {
+        expect(comp.formVacante.get(c)!.hasError('required')).withContext(c).toBeFalse();
+      }
+      comp.formVacante.get('experienciaFlores')!.setValue('Sí');
+      expect(comp.formVacante.get('tipoExperienciaFlores')!.hasError('required')).withContext('tipo flores').toBeFalse();
+      comp.formVacante.get('referenciado')!.setValue('SI');
+      expect(comp.formVacante.get('nombreReferenciado')!.hasError('required')).withContext('nombre referido').toBeFalse();
+    });
+
+    it('lo oculto se sigue cargando (y por tanto guardando): no se pierde lo de la segunda parte', () => {
+      abrir(conTodo());
+      expect(comp.experienciasFA.at(0).get('labores_realizadas')!.value).toBe('CORTE DE FLOR');
+      expect(comp.experienciasFA.at(0).get('telefonos')!.value).toBe('6011234567');
+      expect(comp.formVacante.get('nombresPadre')!.value).toBe('LUIS');
+    });
+
+    it('no abre pareja, padres, emergencia ni tallas', () => {
+      abrir(conTodo());
+      expect(comp.seccionesDatos()).toEqual(['identificacion', 'personales', 'contacto', 'hijos']);
+    });
+  });
+
 });

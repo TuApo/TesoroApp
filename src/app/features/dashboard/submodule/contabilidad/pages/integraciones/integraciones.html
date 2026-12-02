@@ -1,0 +1,109 @@
+<div class="fin-pagina">
+  <header class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>cable</mat-icon> Datos · Conectores</div>
+      <h1>Integraciones</h1>
+      <p>Estado de cada conector con bancos, buzón de correo, DIAN, PILA y webhooks: cuándo respondió bien por última vez, si lleva demasiado tiempo en silencio y qué tiene en cola.</p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      @if (panel()?.generado_en) { <span class="fin-mute int-generado">Actualizado: {{ fechaHora(panel()?.generado_en) }}</span> }
+      <button type="button" class="fin-btn" (click)="refrescar()" [disabled]="cargando()"><mat-icon>refresh</mat-icon> Refrescar</button>
+    </div>
+  </header>
+
+  @if (errorAccion()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorAccion() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  @switch (estadoPanel()) {
+    @case ('sin_permiso') {
+      <section class="fin-card"><div class="fin-vacio">
+        <mat-icon>lock</mat-icon>
+        <h3>No tiene permiso para ver las integraciones</h3>
+        <p>Pida acceso a un administrador de Contabilidad.</p>
+      </div></section>
+    }
+    @case ('no_disponible') {
+      <section class="fin-card"><div class="fin-vacio">
+        <mat-icon>cloud_off</mat-icon>
+        <h3>El panel de integraciones aún no está disponible</h3>
+        <p>El servicio de contabilidad todavía no expone esta información.</p>
+      </div></section>
+    }
+    @case ('error') {
+      <section class="fin-card"><div class="fin-vacio">
+        <mat-icon>error_outline</mat-icon>
+        <h3>{{ detalleFallo() }}</h3>
+        <button type="button" class="fin-btn fin-btn--primario" (click)="refrescar()" [disabled]="cargando()">Reintentar</button>
+      </div></section>
+    }
+    @default {
+      <div class="int-resumen" role="group" aria-label="Resumen de conectores">
+        @for (k of kpis(); track k.clave) {
+          <div class="fin-card fin-kpi int-kpi" [attr.data-tono]="k.tono">
+            <div class="fin-kpi__nombre"><span>{{ k.nombre }}</span><mat-icon aria-hidden="true">{{ k.icono }}</mat-icon></div>
+            <div class="fin-kpi__valor">{{ k.valor }}</div>
+          </div>
+        }
+      </div>
+
+      <app-tabla-estandar
+        id="fincore-integraciones-conectores"
+        titulo="Conectores por canal"
+        modulo="Contabilidad"
+        entidad="conectores"
+        [datos]="conectores()"
+        [columnas]="columnas"
+        [filaId]="idConector"
+        [cargando]="cargando()"
+        [seleccionable]="false"
+        busqueda="Buscar por canal, conector, estado…">
+        <ng-template tablaVacio>
+          <div class="fin-vacio">
+            <mat-icon>cable</mat-icon>
+            <h3>Esta empresa no tiene conectores con datos</h3>
+            <p>Aparecerán aquí cuando se configure un banco, el buzón de correo, la DIAN o un webhook.</p>
+          </div>
+        </ng-template>
+      </app-tabla-estandar>
+    }
+  }
+
+  @if (esAdmin() && estadoPanel() === 'ok') {
+    <section class="int-entregas" aria-labelledby="int-entregas-titulo">
+      <h2 id="int-entregas-titulo"><mat-icon>report</mat-icon> Entregas que agotaron sus intentos (DLQ)</h2>
+      @if (dlqDian() > 0) {
+        <p class="fin-ayuda">Hay {{ dlqDian() }} documento(s) de la DIAN en rechazo definitivo: se gestionan desde Facturación electrónica, no desde esta lista.</p>
+      }
+      @if (errorEntregas()) {
+        <div class="fin-aviso fin-aviso--warn"><mat-icon>warning</mat-icon><span>{{ errorEntregas() }}</span></div>
+      } @else {
+        <app-tabla-estandar
+          id="fincore-integraciones-dlq"
+          titulo="Entregas en DLQ"
+          modulo="Contabilidad"
+          entidad="entregas"
+          [datos]="entregas()"
+          [columnas]="columnasEntregas"
+          [filaId]="idEntrega"
+          [cargando]="cargando()"
+          [seleccionable]="false"
+          anchoAcciones="120px"
+          busqueda="Buscar por canal, tipo o error…">
+          <ng-template tablaAcciones let-e>
+            <button type="button" class="fin-btn fin-btn--sm" (click)="reintentar(e)" [disabled]="reintentando() !== null"
+                    matTooltip="Vuelve a poner la entrega en la cola" [attr.aria-label]="'Reintentar la entrega ' + e.tipo">
+              <mat-icon>{{ reintentando() === e.id ? 'hourglass_top' : 'replay' }}</mat-icon> Reintentar
+            </button>
+          </ng-template>
+          <ng-template tablaVacio>
+            <div class="fin-vacio">
+              <mat-icon>task_alt</mat-icon>
+              <h3>No hay entregas en DLQ</h3>
+              <p>Todas las entregas se completaron o siguen dentro de sus intentos.</p>
+            </div>
+          </ng-template>
+        </app-tabla-estandar>
+      }
+    </section>
+  }
+</div>

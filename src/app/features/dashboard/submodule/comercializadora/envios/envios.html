@@ -1,0 +1,621 @@
+<div class="tsr-pagina">
+
+  <app-com-mini-tablero alcance="Comercializadora · Envíos" />
+
+  <header class="tsr-cabecera">
+    <div>
+      <h1>Envíos a oficinas</h1>
+      <p>
+        Registra la mercancía que sale de la comercializadora hacia una oficina. Cada envío genera su
+        comprobante de egreso y un aviso por correo al encargado; cuando la oficina la recibe, aquí
+        aparece el acta con lo que llegó.
+      </p>
+    </div>
+    @if (!sinPermiso()) {
+      <div class="tsr-acciones">
+        <a class="tsr-boton" routerLink="../inventario"><mat-icon>inventory_2</mat-icon> Inventario por oficina</a>
+        <button type="button" class="tsr-boton principal" (click)="abrirFormulario()" [disabled]="bloqueado()">
+          <mat-icon>add</mat-icon> Nuevo envío
+        </button>
+      </div>
+    }
+  </header>
+
+  @if (sinPermiso()) {
+    <div class="tsr-tarjeta com-sin-permiso" role="alert">
+      <mat-icon class="icono">lock</mat-icon>
+      <h2>Tu usuario no puede ver los envíos</h2>
+      <p>Esta pantalla es de la comercializadora y de tesorería. Si te corresponde, pide el permiso y vuelve a entrar.</p>
+      <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+    </div>
+  } @else {
+
+    <!-- ── Envío recién registrado ── -->
+    @if (registrado(); as r) {
+      <div class="com-resultado" role="status">
+        <p class="rotulo">
+          <mat-icon>check_circle</mat-icon>
+          {{ registradoRepetido() ? 'Ese envío ya había quedado registrado' : 'Envío registrado' }}
+        </p>
+        <p class="codigo">{{ r.numero }}</p>
+        <p class="detalle">
+          Para <strong>{{ r.oficina }}</strong> · {{ unidades(r.total_unidades) }} unidades · <strong>{{ pesos(r.total) }}</strong>
+        </p>
+
+        @if (r.correo.enviado) {
+          <p class="detalle"><mat-icon inline>mark_email_read</mat-icon> Se avisó por correo a {{ r.correo.destinatario }}.</p>
+        } @else if (r.correo.estado === 'DESHABILITADO') {
+          <!-- Correos apagados en el servidor (canario, demo): no es un fallo, se dice como información. -->
+          <div class="tsr-alerta info" role="status">
+            <mat-icon>notifications_off</mat-icon>
+            <div>
+              <span class="titulo">Correo en simulación</span>
+              <span class="detalle">
+                En este servidor el envío de correos está apagado: no salió ningún aviso
+                @if (r.correo.destinatario) { (iría a {{ r.correo.destinatario }}) }. El envío sí quedó registrado.
+              </span>
+            </div>
+          </div>
+        } @else {
+          <div class="tsr-alerta aviso" role="alert">
+            <mat-icon>{{ estadoDeCorreo(r.correo).icono }}</mat-icon>
+            <div>
+              <span class="titulo">El aviso por correo NO salió</span>
+              <span class="detalle">{{ r.correo.error || 'El correo no se envió.' }} El envío sí quedó registrado.</span>
+              @if (r.correo.estado !== 'DESHABILITADO') {
+                <div class="acciones">
+                  <button type="button" class="tsr-boton pequeno" (click)="reenviar(r, 'ENVIO')" [disabled]="reenviando()">
+                    <mat-icon>forward_to_inbox</mat-icon> {{ reenviando() ? 'Enviando…' : 'Reenviar el aviso' }}
+                  </button>
+                  @if (r.correo.estado === 'SIN_DESTINATARIO') {
+                    <a class="tsr-boton pequeno" routerLink="../oficinas"><mat-icon>alternate_email</mat-icon> Cargar el correo de la oficina</a>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="acciones">
+          <button type="button" class="tsr-boton principal" (click)="comprobante(r, 'imprimir')">
+            <mat-icon>print</mat-icon> Imprimir comprobante
+          </button>
+          <button type="button" class="tsr-boton" (click)="comprobante(r, 'descargar')">
+            <mat-icon>picture_as_pdf</mat-icon> Descargar comprobante
+          </button>
+          <button type="button" class="tsr-boton" (click)="abrirFormulario()" [disabled]="bloqueado()">
+            <mat-icon>add</mat-icon> Registrar otro envío
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- ── Formulario de envío ── -->
+    @if (formularioAbierto()) {
+      <section #formulario class="tsr-tarjeta" aria-label="Nuevo envío">
+        <h2><mat-icon>local_shipping</mat-icon> Nuevo envío</h2>
+        <p class="com-sub">El valor unitario es el de este envío: puede cambiar de un envío a otro.</p>
+
+        @if (incierto(); as inc) {
+          <!-- Sin respuesta clara: pudo quedar. No es un rechazo y no se reintenta a ciegas. -->
+          <div class="tsr-alerta critica com-incierto" role="alert">
+            <mat-icon>help_outline</mat-icon>
+            <div>
+              <span class="titulo">No se sabe si quedó registrado el envío</span>
+              <span class="detalle">{{ inc.mensaje }}</span>
+              <span class="detalle">
+                Para no duplicarlo, el formulario queda quieto hasta comprobarlo. Consulta los envíos recientes a
+                <strong>{{ pendiente()?.oficina || 'esa oficina' }}</strong>: si el tuyo aparece, quedó hecho. Si no aparece,
+                reenvía el mismo envío: viaja con la misma clave y, si sí había quedado, el servidor no crea otro.
+              </span>
+              <div class="acciones">
+                <button type="button" class="tsr-boton pequeno principal" (click)="consultarIncierto()"
+                        [disabled]="registrando() || !!consulta()?.cargando">
+                  <mat-icon>manage_search</mat-icon> {{ consulta()?.cargando ? 'Consultando…' : 'Consultar los envíos recientes' }}
+                </button>
+              </div>
+
+              @if (consulta(); as c) {
+                @if (c.error; as ce) {
+                  <span class="detalle error-campo" role="alert">No se pudo consultar: {{ ce.mensaje }}</span>
+                } @else if (c.envios) {
+                  @let encontrados = c.envios;
+                  @if (encontrados.length === 0) {
+                    <span class="detalle">No hay envíos de ayer ni de hoy para {{ pendiente()?.oficina || 'esa oficina' }}: el intento no quedó.</span>
+                  } @else {
+                    <span class="detalle">Envíos de ayer y hoy para {{ pendiente()?.oficina || 'esa oficina' }} (el tuyo: {{ unidades(pendiente()?.unidades) }} unidades por {{ pesos(pendiente()?.total) }}):</span>
+                    <ul class="com-candidatos">
+                      @for (e of encontrados; track e.id) {
+                        <li [class.coincide]="coincide(e)">
+                          <span class="com-mono">{{ e.numero }}</span>
+                          <span>{{ fechaHora(e.enviado_en) || '—' }} · {{ e.productos }} · {{ unidades(e.total_unidades) }} und · {{ pesos(e.total) }} · {{ e.enviado_por || '—' }}</span>
+                          @if (coincide(e)) { <span class="tsr-chip verde">Coincide</span> }
+                          <button type="button" class="tsr-boton pequeno" [disabled]="registrando()"
+                                  [attr.aria-label]="'Es este: el envío ' + e.numero + ' es el mío'" (click)="esEste(e)">
+                            <mat-icon>task_alt</mat-icon> Es este
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
+                  <div class="acciones">
+                    <button type="button" class="tsr-boton pequeno" (click)="reintentarPendiente()" [disabled]="registrando()"
+                            [attr.aria-busy]="registrando()">
+                      <mat-icon>replay</mat-icon> {{ registrando() ? 'Reenviando…' : 'No aparece: reenviar el mismo envío' }}
+                    </button>
+                    <button type="button" class="tsr-boton pequeno" (click)="volverAlFormulario()" [disabled]="registrando()">
+                      <mat-icon>edit</mat-icon> No aparece: corregir el formulario
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        @if (rechazo(); as rz) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>error_outline</mat-icon>
+            <div>
+              <span class="titulo">{{ tituloRechazo() }}</span>
+              <span class="detalle">{{ rz.mensaje }}</span>
+            </div>
+          </div>
+        }
+
+        @if (errorOficinas(); as eo) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ eo.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div>
+              <span class="titulo">No se pudieron cargar las oficinas</span>
+              <span class="detalle">{{ eo.mensaje }}</span>
+              <div class="acciones">
+                <button type="button" class="tsr-boton pequeno" (click)="cargarOficinas()"><mat-icon>refresh</mat-icon> Reintentar</button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <form (submit)="registrar($event)" novalidate autocomplete="off">
+          <!-- Con un envío en vuelo o sin saber si quedó, nada del formulario se puede tocar. -->
+          <fieldset class="com-campos" [disabled]="bloqueado()">
+          <div class="tsr-fila">
+            <div class="tsr-campo" [class.con-error]="intentado() && !!errorOficina()">
+              <label for="env-oficina">Oficina destino <span class="obligatorio">*</span></label>
+              <select #campoOficina id="env-oficina" (change)="elegirOficina(campoOficina.value)">
+                <option value="" [selected]="oficinaId() === null">Elige la oficina…</option>
+                @for (o of oficinasActivas(); track o.id) {
+                  <option [value]="o.id" [selected]="oficinaId() === o.id">{{ o.nombre }}</option>
+                }
+              </select>
+              @if (intentado() && errorOficina(); as eof) { <span class="error-campo">{{ eof }}</span> }
+              @if (oficinaElegida(); as elegida) {
+                @if (elegida.tiene_correo) {
+                  <span class="ayuda">Se avisará a {{ elegida.encargado_nombre || 'el encargado' }} ({{ elegida.encargado_correo }}).</span>
+                } @else {
+                  <span class="error-campo">
+                    Esta oficina no tiene correo de encargado: el envío se registra, pero nadie recibirá el aviso.
+                    <a routerLink="../oficinas">Cargarlo en Oficinas</a>
+                  </span>
+                }
+              }
+            </div>
+            <div class="tsr-campo">
+              <label for="env-observacion">Observación</label>
+              <input #campoObservacion id="env-observacion" type="text" maxlength="500" placeholder="Opcional: quién lo lleva, cuándo sale…"
+                     [value]="observacion()" (input)="escribirObservacion(campoObservacion.value)" />
+            </div>
+          </div>
+
+          <!-- Botones de combos: lo que más se envía, en un toque -->
+          @if (frecuentes().length) {
+            <div class="com-combos" role="group" aria-labelledby="env-combos-titulo">
+              <p class="com-combos__titulo" id="env-combos-titulo">
+                <mat-icon>bolt</mat-icon> Combos frecuentes <span class="com-tenue">· un toque y queda en el envío</span>
+              </p>
+              <div class="com-combos__botones">
+                @for (p of frecuentes(); track p.sku) {
+                  <button type="button" class="com-combo" [class.elegido]="enElEnvio(p.sku)"
+                          [disabled]="!enElEnvio(p.sku) && !puedeAgregar()"
+                          [attr.aria-label]="(enElEnvio(p.sku) ? 'Ir a ' : 'Agregar ') + p.nombre + ' (' + p.sku + ')'"
+                          (click)="agregarCombo(p)">
+                    <span class="com-combo__nombre">{{ p.nombre }}</span>
+                    <span class="com-combo__pie">
+                      <span class="codigo">{{ p.sku }}</span>
+                      @if (p.ultimo_valor_unitario) { <span class="com-combo__precio">{{ pesos(p.ultimo_valor_unitario) }}</span> }
+                    </span>
+                    @if (enElEnvio(p.sku)) { <mat-icon class="com-combo__check" aria-hidden="true">check_circle</mat-icon> }
+                  </button>
+                }
+              </div>
+            </div>
+          }
+
+          <!-- Catálogo: productos que ya existen, con su código -->
+          <div class="catalogo">
+            <div class="tsr-campo">
+              <label for="env-catalogo">Buscar en el catálogo de productos</label>
+              <input #campoCatalogo id="env-catalogo" type="search" placeholder="Nombre o código (mercado, kit, botas…)"
+                     [value]="busquedaCatalogo()" (input)="buscarEnCatalogo(campoCatalogo.value)" />
+              <span class="ayuda">
+                Elige un producto del catálogo para que el inventario lo sume con los envíos anteriores.
+                Si es nuevo, agrégalo con «Producto nuevo» y escribe su nombre.
+              </span>
+            </div>
+            @if (buscandoCatalogo()) {
+              <p class="com-tenue" role="status">Buscando…</p>
+            } @else if (errorCatalogo()) {
+              <p class="error-rango" role="alert">{{ errorCatalogo() }}</p>
+            } @else if (busquedaCatalogo().trim().length >= 2 && catalogo().length === 0) {
+              <p class="com-tenue">No hay productos con ese nombre. Agrégalo como producto nuevo.</p>
+            }
+            @if (catalogo().length > 0) {
+              <div class="resultados" role="group" aria-label="Productos del catálogo">
+                @for (p of catalogo(); track p.sku) {
+                  <button type="button" class="producto" [disabled]="!puedeAgregar()"
+                          [attr.aria-label]="'Agregar ' + p.nombre + ' (' + p.sku + ') al envío'" (click)="agregarDelCatalogo(p)">
+                    <mat-icon>add_circle</mat-icon>
+                    {{ p.nombre }} <span class="codigo">{{ p.sku }}</span>
+                    @if (p.ultimo_valor_unitario) { <span class="com-tenue">· {{ pesos(p.ultimo_valor_unitario) }}</span> }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+
+          <table class="com-renglones">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Cantidad</th>
+                <th>Valor unitario</th>
+                <th class="com-num">Subtotal</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of renglones(); track r.uid; let i = $index) {
+                <tr>
+                  <td data-rotulo="Producto">
+                    @if (r.sku) {
+                      <span class="renglon-fijo">{{ r.nombre }}</span>
+                      <span class="codigo">{{ r.sku }}</span>
+                    } @else {
+                      <input #nombre type="text" maxlength="255" placeholder="Nombre del producto nuevo"
+                             [class.con-error]="intentado() && !!erroresDeRenglones()[i].nombre"
+                             [attr.aria-label]="'Producto del renglón ' + (i + 1)" [value]="r.nombre"
+                             (input)="escribir(r.uid, 'nombre', nombre.value)" />
+                      @if (intentado() && erroresDeRenglones()[i].nombre; as en) { <span class="error-campo">{{ en }}</span> }
+                    }
+                  </td>
+                  <td data-rotulo="Cantidad">
+                    <input #cantidad [id]="'env-cantidad-' + r.uid" type="text" inputmode="numeric" class="corto"
+                           [class.con-error]="intentado() && !!erroresDeRenglones()[i].cantidad"
+                           [attr.aria-label]="'Cantidad del renglón ' + (i + 1)" [value]="r.cantidad"
+                           (input)="escribir(r.uid, 'cantidad', cantidad.value)"
+                           (focus)="alEntrar(r.uid, 'cantidad', cantidad)" (blur)="alSalir(r.uid, 'cantidad', cantidad)" />
+                    @if (intentado() && erroresDeRenglones()[i].cantidad; as ecn) { <span class="error-campo">{{ ecn }}</span> }
+                  </td>
+                  <td data-rotulo="Valor unitario">
+                    <input #valor type="text" inputmode="decimal" class="corto" placeholder="$"
+                           [class.con-error]="intentado() && !!erroresDeRenglones()[i].valor"
+                           [attr.aria-label]="'Valor unitario del renglón ' + (i + 1)" [value]="r.valor"
+                           (input)="escribir(r.uid, 'valor', valor.value)"
+                           (focus)="alEntrar(r.uid, 'valor', valor)" (blur)="alSalir(r.uid, 'valor', valor)" />
+                    @if (r.centavos && valorUnitario(r) !== null) {
+                      <span class="centavos">Sin centavos: se toma {{ pesos(valorUnitario(r)) }}.</span>
+                    }
+                    @if (intentado() && erroresDeRenglones()[i].valor; as ev) { <span class="error-campo">{{ ev }}</span> }
+                  </td>
+                  <td class="com-num" data-rotulo="Subtotal">{{ pesos(subtotal(r)) }}</td>
+                  <td>
+                    <button type="button" class="tsr-boton pequeno peligro com-boton-fila" [disabled]="bloqueado()"
+                            [attr.aria-label]="'Quitar el renglón ' + (i + 1)" (click)="quitarRenglon(r.uid)">
+                      <mat-icon>delete</mat-icon> Quitar
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <td data-rotulo="Total">Total</td>
+                <td data-rotulo="Unidades">{{ unidades(totalUnidades()) }}</td>
+                <td></td>
+                <td class="com-num" data-rotulo="Valor">{{ pesos(totalValor()) }}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+          @if (intentado() && errorRenglones(); as er) { <p class="error-rango" role="alert">{{ er }}</p> }
+
+          <div class="com-pie-formulario">
+            <button type="button" class="tsr-boton" (click)="agregarRenglon()" [disabled]="!puedeAgregar() || bloqueado()">
+              <mat-icon>add</mat-icon> Producto nuevo
+            </button>
+            <span class="nota">Al registrar se numera el comprobante y se envía el aviso. Queda registrado tu usuario.</span>
+            <button type="button" class="tsr-boton" (click)="cerrarFormulario()" [disabled]="bloqueado()">Cancelar</button>
+            <button type="submit" class="tsr-boton principal grande" [disabled]="bloqueado() || (intentado() && !valido())"
+                    [attr.aria-busy]="registrando()">
+              <mat-icon>send</mat-icon>
+              {{ registrando() ? 'Registrando…' : 'Registrar envío por ' + pesos(totalValor()) }}
+            </button>
+          </div>
+          </fieldset>
+        </form>
+      </section>
+    }
+
+    <!-- ── Detalle de un envío ── -->
+    @if (cargandoDetalle() && !detalle()) {
+      <div class="tsr-tarjeta tsr-cargando" role="status">Abriendo el envío…</div>
+    }
+    @if (errorDetalle(); as ed) {
+      <div class="tsr-alerta critica" role="alert">
+        <mat-icon>{{ ed.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+        <div>
+          <span class="titulo">No se pudo abrir el envío</span>
+          <span class="detalle">{{ ed.mensaje }}</span>
+        </div>
+      </div>
+    }
+    @if (detalle(); as d) {
+      <section #panelDetalle class="tsr-tarjeta detalle-abierto" aria-label="Detalle del envío">
+        <div class="detalle-cabecera">
+          <h2><mat-icon>{{ estadoDeEnvio(d.estado).icono }}</mat-icon> <span class="com-mono">{{ d.numero }}</span></h2>
+          <span [class]="'tsr-chip ' + estadoDeEnvio(d.estado).clase">{{ estadoDeEnvio(d.estado).texto }}</span>
+          <button type="button" class="tsr-boton pequeno cerrar" (click)="cerrarDetalle()"><mat-icon>close</mat-icon> Cerrar</button>
+        </div>
+
+        @if (rechazoDetalle(); as rd) {
+          <div class="tsr-alerta critica" role="alert">
+            <mat-icon>{{ rd.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+            <div>
+              <span class="titulo">{{ tituloRechazoDetalle() }}</span>
+              <span class="detalle">{{ rd.mensaje }}</span>
+            </div>
+          </div>
+        }
+        @if (avisoDetalle(); as av) {
+          <div class="tsr-alerta info" role="status">
+            <mat-icon>info</mat-icon>
+            <div><span class="detalle">{{ av }}</span></div>
+          </div>
+        }
+
+        <dl class="com-ficha">
+          <div><dt>Oficina</dt><dd>{{ d.oficina }} <span class="com-tenue">· sede {{ d.destino }}</span></dd></div>
+          <div>
+            <dt>Encargado</dt>
+            <dd>{{ d.oficina_detalle.encargado_nombre || '—' }}
+              @if (d.oficina_detalle.encargado_correo) { <span class="com-tenue">· {{ d.oficina_detalle.encargado_correo }}</span> }
+            </dd>
+          </div>
+          <div><dt>Enviado</dt><dd>{{ fechaHora(d.enviado_en) || '—' }} <span class="com-tenue">· {{ d.enviado_por || '—' }}</span></dd></div>
+          <div><dt>Unidades y valor</dt><dd>{{ unidades(d.total_unidades) }} · <strong>{{ pesos(d.total) }}</strong></dd></div>
+          <div>
+            <dt>Aviso al encargado</dt>
+            <dd>
+              <span [class]="'tsr-chip ' + estadoDeCorreo(d.correo).clase">{{ estadoDeCorreo(d.correo).texto }}</span>
+              @if (d.correo.destinatario) { <span class="com-tenue"> {{ d.correo.destinatario }}</span> }
+              @if (d.correo.error) { <span class="com-tenue"> · {{ d.correo.error }}</span> }
+            </dd>
+          </div>
+          @if (d.observacion) {
+            <div class="ancho"><dt>Observación</dt><dd>{{ d.observacion }}</dd></div>
+          }
+          @if (d.estado === 'ANULADO') {
+            <div class="ancho">
+              <dt>Anulado</dt>
+              <dd>{{ fechaHora(d.anulado_en) }} · {{ d.anulado_por || '—' }} · {{ d.motivo_anulacion || 'Sin motivo' }}</dd>
+            </div>
+          }
+          @if (d.acta; as a) {
+            <div><dt>Acta de recibido</dt><dd><span class="com-mono">{{ a.numero }}</span></dd></div>
+            <div><dt>Recibido</dt><dd>{{ fechaHora(a.recibido_en) || '—' }} <span class="com-tenue">· {{ a.recibido_por || '—' }}</span></dd></div>
+            <div>
+              <dt>Correo del acta</dt>
+              <dd>
+                <span [class]="'tsr-chip ' + estadoDeCorreo(d.acta_correo).clase">{{ estadoDeCorreo(d.acta_correo).texto }}</span>
+                @if (d.acta_correo?.error; as eac) { <span class="com-tenue"> · {{ eac }}</span> }
+              </dd>
+            </div>
+            @if (a.observacion) {
+              <div class="ancho"><dt>Observación de la oficina</dt><dd>{{ a.observacion }}</dd></div>
+            }
+          }
+        </dl>
+
+        <div class="tsr-scroll">
+          <table class="tsr-tabla">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Código</th>
+                <th class="num">Enviadas</th>
+                <th class="num">Valor unitario</th>
+                <th class="num">Subtotal</th>
+                @if (d.acta) {
+                  <th class="num">Recibidas</th>
+                  <th class="num">Averías</th>
+                  <th class="num">Faltantes</th>
+                  <th class="num">Al inventario</th>
+                  <th>Observación</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (it of d.items; track it.id) {
+                <tr>
+                  <td>{{ it.nombre }}</td>
+                  <td class="com-mono">{{ it.sku }}</td>
+                  <td class="num">{{ unidades(it.cantidad) }}</td>
+                  <td class="num">{{ pesos(it.valor_unitario) }}</td>
+                  <td class="num">{{ pesos(it.subtotal) }}</td>
+                  @if (d.acta) {
+                    <td class="num">{{ unidades(it.cantidad_recibida) }}</td>
+                    <td class="num">{{ unidades(it.averias) }}</td>
+                    <td class="num">{{ unidades(it.faltantes) }}</td>
+                    <td class="num"><strong>{{ unidades(it.en_buen_estado) }}</strong></td>
+                    <td>{{ it.observacion_recepcion || '' }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="detalle-acciones">
+          <button type="button" class="tsr-boton" (click)="comprobante(d, 'imprimir')"><mat-icon>print</mat-icon> Imprimir comprobante</button>
+          <button type="button" class="tsr-boton" (click)="comprobante(d, 'descargar')"><mat-icon>picture_as_pdf</mat-icon> Comprobante PDF</button>
+          @if (d.acta) {
+            <button type="button" class="tsr-boton" (click)="acta(d, 'descargar')"><mat-icon>fact_check</mat-icon> Acta PDF</button>
+            @if (correoSinEnviar(d.acta_correo) && d.acta_correo?.estado !== 'DESHABILITADO') {
+              <button type="button" class="tsr-boton" (click)="reenviar(d, 'ACTA')" [disabled]="reenviando()">
+                <mat-icon>forward_to_inbox</mat-icon> {{ reenviando() ? 'Enviando…' : 'Reenviar el acta' }}
+              </button>
+            }
+          }
+          @if (d.estado === 'ENVIADO') {
+            @if (d.correo.estado !== 'DESHABILITADO') {
+              <button type="button" class="tsr-boton" (click)="reenviar(d, 'ENVIO')" [disabled]="reenviando()">
+                <mat-icon>forward_to_inbox</mat-icon> {{ reenviando() ? 'Enviando…' : 'Reenviar el aviso' }}
+              </button>
+            }
+            @if (!motivoAbierto()) {
+              <button type="button" class="tsr-boton peligro" (click)="pedirMotivo()" [disabled]="anulando()">
+                <mat-icon>block</mat-icon> Anular envío
+              </button>
+            }
+          }
+        </div>
+
+        @if (motivoAbierto() && d.estado === 'ENVIADO') {
+          <form class="motivo" (submit)="anular(d, $event)" novalidate autocomplete="off">
+            <div class="tsr-campo" [class.con-error]="motivoIntentado() && !!errorMotivo()">
+              <label for="env-motivo">¿Por qué se anula el envío {{ d.numero }}? <span class="obligatorio">*</span></label>
+              <input #campoMotivo id="env-motivo" type="text" maxlength="500" [value]="motivo()" (input)="motivo.set(campoMotivo.value)" />
+              @if (motivoIntentado() && errorMotivo(); as em) { <span class="error-campo">{{ em }}</span> }
+              <span class="ayuda">Un envío anulado no se puede recibir. Al encargado no se le avisa de la anulación: avísale tú.</span>
+            </div>
+            <div class="com-pie-formulario">
+              <button type="button" class="tsr-boton" (click)="motivoAbierto.set(false)" [disabled]="anulando()">No anular</button>
+              <button type="submit" class="tsr-boton peligro" [disabled]="anulando()" [attr.aria-busy]="anulando()">
+                <mat-icon>block</mat-icon> {{ anulando() ? 'Anulando…' : 'Anular el envío' }}
+              </button>
+            </div>
+          </form>
+        }
+      </section>
+    }
+
+    <!-- ── Lista ── -->
+    <section class="tsr-tarjeta">
+      <div class="com-pestanas" role="tablist" aria-label="Estado de los envíos">
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'todos'"
+                [attr.aria-selected]="pestana() === 'todos'" (click)="cambiarPestana('todos')">
+          Todos <span class="cuenta">{{ cuentaDe().todos }}</span>
+        </button>
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'camino'"
+                [attr.aria-selected]="pestana() === 'camino'" (click)="cambiarPestana('camino')">
+          <mat-icon>local_shipping</mat-icon> En camino <span class="cuenta">{{ cuentaDe().camino }}</span>
+        </button>
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'recibidos'"
+                [attr.aria-selected]="pestana() === 'recibidos'" (click)="cambiarPestana('recibidos')">
+          <mat-icon>task_alt</mat-icon> Recibidos <span class="cuenta">{{ cuentaDe().recibidos }}</span>
+        </button>
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'novedad'"
+                [attr.aria-selected]="pestana() === 'novedad'" (click)="cambiarPestana('novedad')">
+          <mat-icon>report_problem</mat-icon> Con novedad <span class="cuenta">{{ cuentaDe().novedad }}</span>
+        </button>
+        <button type="button" role="tab" class="com-pestana" [class.activa]="pestana() === 'anulados'"
+                [attr.aria-selected]="pestana() === 'anulados'" (click)="cambiarPestana('anulados')">
+          <mat-icon>block</mat-icon> Anulados <span class="cuenta">{{ cuentaDe().anulados }}</span>
+        </button>
+      </div>
+
+      <form (submit)="aplicarFechas($event)" novalidate autocomplete="off">
+        <div class="com-filtros">
+          <div class="tsr-campo">
+            <label for="env-filtro-oficina">Oficina</label>
+            <select #filtroOficinaCampo id="env-filtro-oficina" (change)="filtrarOficina(filtroOficinaCampo.value)">
+              <option value="">Todas las oficinas</option>
+              @for (o of oficinas(); track o.id) {
+                <option [value]="o.id" [selected]="filtroOficina() === o.id">{{ o.nombre }}</option>
+              }
+            </select>
+          </div>
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="env-desde">Enviados desde</label>
+            <!-- Campo de fecha común de tesorería: DD/MM/AAAA en cualquier equipo (el nativo cambia según el idioma). -->
+            <app-tes-campo-fecha idCampo="env-desde" [valor]="desde()" (cambio)="desde.set($event)" />
+          </div>
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="env-hasta">Hasta</label>
+            <app-tes-campo-fecha idCampo="env-hasta" [valor]="hasta()" (cambio)="hasta.set($event)" />
+          </div>
+          <div class="acciones">
+            <button type="submit" class="tsr-boton" [disabled]="!!errorRango() || cargando()">
+              <mat-icon>filter_alt</mat-icon> Aplicar fechas
+            </button>
+            @if (desde() || hasta()) {
+              <button type="button" class="tsr-boton" (click)="limpiarFechas()"><mat-icon>close</mat-icon> Quitar fechas</button>
+            }
+          </div>
+        </div>
+        @if (errorRango(); as erg) { <p class="error-rango" role="alert">{{ erg }}</p> }
+      </form>
+
+      @if (error(); as err) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ err.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">No se pudo cargar la lista de envíos</span>
+            <span class="detalle">{{ err.mensaje }}</span>
+            <div class="acciones">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()"><mat-icon>refresh</mat-icon> Reintentar</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (totales(); as t) {
+        <p class="com-total">
+          <strong>{{ unidades(t.envios) }}</strong> {{ t.envios === 1 ? 'envío' : 'envíos' }} ·
+          <strong>{{ unidades(t.unidades) }}</strong> unidades · <strong>{{ pesos(t.valor) }}</strong>
+        </p>
+      }
+
+      <app-tabla-estandar
+        id="comercializadora-envios"
+        titulo="Envíos a oficinas"
+        modulo="Comercializadora"
+        busqueda="Buscar por número, oficina, acta o producto"
+        vacio="No hay envíos con estos filtros."
+        [datos]="filas()"
+        [columnas]="columnas"
+        [filaId]="idFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargando()"
+        [totalServidor]="total()"
+        [paginaServidor]="pagina()"
+        [filasPorPagina]="porPagina()"
+        [opcionesPorPagina]="[25, 50, 100, 200]"
+        (paginaCambio)="paginar($event)"
+        (busquedaCambio)="buscar($event)">
+
+        <ng-template tablaCelda="numero" let-fila>
+          <span class="com-mono">{{ fila.numero }}</span>
+        </ng-template>
+
+        <ng-template tablaAcciones let-fila>
+          <button type="button" class="tsr-boton pequeno com-boton-fila" [attr.aria-label]="'Ver el envío ' + fila.numero"
+                  (click)="ver(fila)">
+            <mat-icon>visibility</mat-icon> Ver
+          </button>
+        </ng-template>
+      </app-tabla-estandar>
+    </section>
+  }
+</div>

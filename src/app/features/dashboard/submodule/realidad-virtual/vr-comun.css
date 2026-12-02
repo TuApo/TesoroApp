@@ -1,0 +1,107 @@
+/*
+ * Estilos comunes del submódulo Realidad Virtual. Solo tokens de src/theme (claro y oscuro
+ * salen solos). Pensado para tablet con dedos (o guantes): blancos de 56 px como mínimo,
+ * textos cortos y grandes, íconos en todo.
+ */
+
+:host { display: block; color: var(--text); }
+
+.vr-pagina {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 16px clamp(12px, 2vw, 24px) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vr-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+.vr-panel h2, .vr-panel h3 { margin: 0 0 12px; font-size: 1.1rem; font-weight: 800; color: var(--navy-ink); display: flex; align-items: center; gap: 8px; }
+.vr-panel h2 mat-icon, .vr-panel h3 mat-icon { color: var(--muted); }
+
+/* ── Botones grandes ─────────────────────────────────────────────── */
+.vr-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 56px !important; padding: 0 20px;
+  border-radius: var(--r-md); border: 2px solid var(--border-strong);
+  background: var(--surface); color: var(--text);
+  font: 700 1rem/1.1 var(--font-sans); cursor: pointer;
+  transition: background .15s, border-color .15s, transform .08s;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; text-decoration: none;
+}
+.vr-btn mat-icon { font-size: 26px; width: 26px; height: 26px; }
+.vr-btn:hover:not(:disabled) { background: var(--surface-3); }
+.vr-btn:active:not(:disabled) { transform: scale(.98); }
+.vr-btn:disabled { opacity: .45; filter: grayscale(1); cursor: not-allowed; }
+.vr-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.vr-btn--primario { background: var(--primary); border-color: var(--primary); color: #fff; }
+.vr-btn--primario:hover:not(:disabled) { background: var(--brand-blue-strong); }
+.vr-btn--ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+.vr-btn--warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+.vr-btn--peligro { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+.vr-btn--peligro-fuerte { background: var(--danger); border-color: var(--danger); color: #fff; }
+.vr-btn--bloque { width: 100%; }
+.vr-btn--chico { min-height: 48px !important; padding: 0 14px; font-size: .92rem; }
+.vr-btn--chico mat-icon { font-size: 22px; width: 22px; height: 22px; }
+
+/* ── Chips de estado ─────────────────────────────────────────────── */
+.vr-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  font-size: .82rem; font-weight: 700; line-height: 1.2; border: 1px solid transparent; white-space: nowrap;
+}
+.vr-chip mat-icon { font-size: 17px; width: 17px; height: 17px; }
+.vr-tono-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+.vr-tono-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+.vr-tono-danger { background: var(--danger-bg); color: var(--danger-fg); border-color: var(--danger-border); }
+.vr-tono-info { background: var(--info-bg); color: var(--info-fg); border-color: var(--info-border); }
+.vr-tono-violet { background: var(--violet-bg); color: var(--violet-fg); border-color: var(--violet-border); }
+.vr-tono-neutro { background: var(--surface-3); color: var(--text-2); border-color: var(--border); }
+
+/* ── Formularios ─────────────────────────────────────────────────── */
+.vr-campo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vr-campo > span { font-size: .85rem; font-weight: 700; color: var(--text-2); }
+.vr-input, .vr-select {
+  min-height: 56px; padding: 0 14px; border-radius: var(--r-md);
+  border: 2px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+  font: 600 1.05rem var(--font-sans); width: 100%; box-sizing: border-box;
+}
+.vr-input:focus, .vr-select:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+textarea.vr-input { min-height: 96px; padding: 12px 14px; resize: vertical; }
+
+/* ── Avisos ──────────────────────────────────────────────────────── */
+.vr-aviso {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--r-md);
+  border: 1px solid var(--border); font-weight: 600; line-height: 1.35;
+}
+.vr-aviso mat-icon { flex: none; }
+.vr-vacio { padding: 40px 16px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vr-vacio mat-icon { font-size: 48px; width: 48px; height: 48px; opacity: .6; }
+
+/* ── Tiles (elegir modo, área…) ──────────────────────────────────── */
+.vr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.vr-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  min-height: 132px; padding: 14px; border-radius: var(--r-lg); border: 3px solid var(--border);
+  background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.vr-tile mat-icon { font-size: 44px; width: 44px; height: 44px; color: var(--primary); }
+.vr-tile strong { font-size: 1.05rem; }
+.vr-tile small { color: var(--muted); font-size: .82rem; line-height: 1.25; }
+.vr-tile[aria-pressed='true'] { border-color: var(--primary); background: var(--blue-soft); box-shadow: var(--ring); }
+html[data-theme='dark'] .vr-tile[aria-pressed='true'] { background: rgb(var(--ink-rgb) / .08); }
+.vr-tile:disabled { opacity: .45; cursor: not-allowed; }
+
+.vr-barra { height: 10px; border-radius: 999px; background: var(--surface-4); overflow: hidden; }
+.vr-barra > i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .4s; }
+
+.vr-fila { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.vr-muted { color: var(--muted); }
+.vr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

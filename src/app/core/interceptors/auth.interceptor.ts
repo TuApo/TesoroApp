@@ -7,10 +7,13 @@ import {
 } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, EMPTY, throwError } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { Observable, EMPTY, from, throwError } from 'rxjs';
+import { catchError, switchMap } from 'rxjs/operators';
 
 import { environment } from '../../../environments/environment';
+import { caduca, puedeRenovar, refreshRechazado, renovarToken } from '../security/renovacion-token';
+import { puenteOffline } from '../offline/puente-offline';
+import { SonidoService } from '../sonido/sonido.service';
 
 const API_BASE = environment.apiUrl;
 const API_ORIGIN = new URL(API_BASE).host;
@@ -20,7 +23,20 @@ const API_ORIGIN = new URL(API_BASE).host;
 // (televisor de sala, tomar turno por QR y seguimiento desde el celular). Sin esto, el
 // interceptor descartaba la petición y mandaba al login: la pantalla pública solo servía
 // en un navegador con sesión iniciada.
-const PUBLIC_PATHS = ['/gestion_admin/auth/login/', '/api/v1/public/'];
+// La recuperación de clave (solicitar/verificar código y nueva clave) también va sin sesión:
+// sin ella el interceptor la descartaba y el primer ingreso con la cédula (403 CLAVE_INICIAL)
+// mostraba «No pudimos enviarle el código» sin llegar nunca al servidor.
+const PUBLIC_PATHS = [
+  '/gestion_admin/auth/login/',
+  '/gestion_admin/auth/solicitar-otp/',
+  '/gestion_admin/auth/verificar-otp/',
+  '/gestion_admin/auth/reset-contrasena/',
+  '/api/v1/public/',
+];
+
+// Login, refresh y logout no se renuevan: renovar para cerrar sesión gastaría un refresh en
+// balde, y un 401 del propio refresh no debe intentar renovarse con él.
+const SIN_RENOVAR = '/gestion_admin/auth/';
 
 // Prefijo del header Authorization. Si tu backend requiere otro esquema,
 // cambia a 'Token' o deja '' si NO usa prefijo.
@@ -73,6 +89,7 @@ export const interceptor: HttpInterceptorFn = (
 ): Observable<HttpEvent<any>> => {
 
   const router = inject(Router);
+  const sonido = inject(SonidoService);
   const isBrowser = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
 
   const u = normalizeUrl(req.url);
@@ -87,22 +104,22 @@ export const interceptor: HttpInterceptorFn = (
   }
 
   let working = req;
+  const protegida = isBrowser && isApiRequest && !isPublic;
+  let token: string | null = null;
 
   // 🔐 Protegidas: requieren token
-  if (isBrowser && isApiRequest && !isPublic) {
-    const token = getTokenSafe();
+  if (protegida) {
+    token = getTokenSafe();
     if (!token) {
       // No envíes la solicitud; redirige al login
       router.navigateByUrl('/');
       return EMPTY;
     }
-    const headers: Record<string, string> = { Authorization: token };
     // Solo forzar Accept: application/json cuando el caller espera JSON.
     // Para blob/arraybuffer/text, dejar que el caller decida (o el server negocie).
     if (working.responseType === 'json' && !working.headers.has('Accept')) {
-      headers['Accept'] = 'application/json';
+      working = working.clone({ setHeaders: { Accept: 'application/json' } });
     }
-    working = working.clone({ setHeaders: headers });
   }
 
   // Content-Type JSON solo cuando aplica (no multipart/binario)
@@ -119,26 +136,77 @@ export const interceptor: HttpInterceptorFn = (
     working = working.clone({ setHeaders: { 'Content-Type': 'application/json' } });
   }
 
-  // Manejo centralizado de 401 → limpiar y mandar al login
+  const conToken = (t: string | null) =>
+    t ? working.clone({ setHeaders: { Authorization: conEsquema(t) } }) : working;
+  const renovable = protegida && !u.pathname.startsWith(SIN_RENOVAR);
+
+  // Manejo centralizado de 401 → cerrar la sesión y mandar al login
   // 403 = autenticado pero sin permisos (NO desloguear)
-  return next(working).pipe(
-    catchError((err: any) => {
-      if (isApiRequest && err instanceof HttpErrorResponse && err.status === 401) {
-        try { localStorage.removeItem('token'); } catch { }
-        // En 401 limpiamos SOLO el cache de GETs (puede contener PII de la
-        // sesión anterior). La cola de mutaciones pendientes NO se borra:
-        // pertenece al usuario y debe sobrevivir al re-login del mismo
-        // usuario. El sync service filtra por user_id al reproducir, así que
-        // si entra un usuario distinto sus mutaciones no se ejecutarán con
-        // el token equivocado. Antes este 401 borraba la cola entera y
-        // causaba pérdida de datos cada vez que el token expiraba.
-        const electronApi = (typeof window !== 'undefined' ? (window as any).electron : null);
-        const clearPromise: Promise<any> = electronApi?.db?.clearCache
-          ? electronApi.db.clearCache().catch(() => null)
-          : Promise.resolve();
-        clearPromise.finally(() => router.navigateByUrl('/'));
+  const manejar401 = (err: any, trasRenovar = false): Observable<never> => {
+      // Las rutas públicas (/api/v1/public/: parlante en quiosco, acuse de alarma, televisor de
+      // turnos) traen su propio token: un 401 ahí es un enlace vencido, no una sesión vencida,
+      // y no debe borrar la sesión ni mandar al login.
+      if (!(isApiRequest && !isPublic && err instanceof HttpErrorResponse && err.status === 401)) {
+        return throwError(() => err);
       }
+      const rechazado = refreshRechazado();
+
+      // La renovación no llegó al servidor (red dudosa, 5xx) y el refresh sigue sirviendo: la sesión
+      // está viva. Se devuelve el error sin tocar nada; se reintentará con la red de vuelta.
+      if (!trasRenovar && !rechazado && puedeRenovar()) return throwError(() => err);
+
+      // Un 401 de la cola en segundo plano no saca a la persona de lo que está haciendo: syncQueue
+      // se pausa, y si la sesión murió de verdad lo dirá la siguiente petición suya.
+      if (req.headers.has('X-Offline-Sync') && !rechazado) return throwError(() => err);
+
+      try { localStorage.removeItem('token'); } catch { }
+      sonido.tocar('error-urgente');
+
+      // Lo descargado es lo que permite trabajar sin red: solo se vacía si el servidor rechazó el
+      // refresh de verdad. Sin esa prueba se va al login con la caché intacta; si entra OTRA persona
+      // la vacía el login (autenticar). La cola pendiente no se toca nunca (I1): el sync filtra por
+      // user_id, así que el token de otro usuario no la reproduce.
+      if (!rechazado) {
+        router.navigateByUrl('/');
+        return throwError(() => err);
+      }
+      // Sin quitar esta marca, los catálogos se darían por "al día" con la caché vacía (catalog-preload).
+      try { localStorage.removeItem('catalogPreload:lastRun'); } catch { }
+      // Mismo puente que el logout: SQLite en Electron, IndexedDB en navegador y APK.
+      const db = puenteOffline()?.db;
+      const clearPromise: Promise<any> = db?.clearCache
+        ? db.clearCache().catch(() => null)
+        : Promise.resolve();
+      clearPromise.finally(() => router.navigateByUrl('/'));
       return throwError(() => err);
-    })
-  );
+  };
+
+  // Envío con renovación: un 401 con refresh disponible se renueva UNA vez y se reintenta con el
+  // token nuevo. El 401 por token lo da el filtro de seguridad (gateway o MS) antes de ejecutar
+  // nada, así que reintentar un POST no lo duplica. Solo si la renovación falla (o el reintento
+  // vuelve a dar 401) se cierra la sesión.
+  const enviar = (t: string | null): Observable<HttpEvent<any>> =>
+    next(conToken(t)).pipe(
+      catchError((err: any) => {
+        if (renovable && err instanceof HttpErrorResponse && err.status === 401 && puedeRenovar()) {
+          return from(renovarToken()).pipe(
+            switchMap((nuevo) => nuevo
+              ? next(conToken(nuevo)).pipe(catchError((e) => manejar401(e, true)))
+              : manejar401(err)),
+          );
+        }
+        return manejar401(err);
+      }),
+    );
+
+  // Token vencido (o a punto) y se puede renovar: se renueva ANTES de enviar, en vez de gastar
+  // una petición en un 401 seguro.
+  if (renovable && caduca(token) && puedeRenovar()) {
+    return from(renovarToken()).pipe(switchMap((nuevo) => enviar(nuevo ?? token)));
+  }
+  return enviar(token);
 };
+
+function conEsquema(t: string): string {
+  return AUTH_SCHEME ? (t.startsWith(`${AUTH_SCHEME} `) ? t : `${AUTH_SCHEME} ${t}`) : t;
+}

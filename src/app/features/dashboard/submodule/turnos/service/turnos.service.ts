@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../../../../../environments/environment';
+import { TurnosApiBase } from '@/app/core/turnos-api-base/turnos-api-base.service';
 
 /**
  * Cliente de ms-turnos.
@@ -66,20 +67,96 @@ export interface PuestoDeArea {
 /** Elemento decorativo del croquis (pared, puerta, sillas, texto, flecha…); vive en elementos_json. */
 export interface ElementoCroquis {
   id: string;
-  tipo: 'PARED' | 'PUERTA' | 'VENTANA' | 'SILLA' | 'TEXTO' | 'FLECHA' | 'ICONO' | 'MESA' | 'PLANTA' | 'MOSTRADOR';
+  tipo: 'PARED' | 'PUERTA' | 'VENTANA' | 'SILLA' | 'TEXTO' | 'FLECHA' | 'ICONO' | 'MESA' | 'PLANTA' | 'MOSTRADOR'
+    /** Cámara de vigilancia: posición en planta + orientación; su perspectiva se previsualiza en 3D. */
+    | 'CAMARA'
+    /** Objeto 3D arbitrario cargado por URL (glTF/GLB de APIs públicas CC0). El 2D lo dibuja como ICONO. */
+    | 'MODELO3D'
+    /** Equipo (computador/activo) colocado en el plano; se colorea por su estado en vivo (monitoreo). */
+    | 'EQUIPO'
+    /** Lámpara: ilumina en 3D y puede parpadear (también se enciende al llamar un turno en su área). */
+    | 'LUZ'
+    | 'ARCHIVADOR' | 'ESTANTE' | 'SOFA'
+    /** Televisor o pantalla (el turnero de la sala, por ejemplo). */
+    | 'PANTALLA';
   x: number; y: number; ancho: number; alto: number; rotacion: number;
   texto?: string; color?: string; grosor?: number; icono?: string; tamano?: number;
   /** Sillas: cuántas van pegadas en el módulo (1 a 4). */
   cantidad?: number;
+  // ── Campos 3D (opcionales; el dibujo 2D los ignora, el backend los guarda tal cual) ──
+  /** Altura real del objeto en metros (paredes, mostradores, modelos). Si falta, hay un valor por tipo. */
+  alto3d?: number;
+  /** Elevación de la base sobre el piso, en metros (para colgar cámaras o repisas). */
+  z?: number;
+  /** URL de un modelo glTF/GLB (APIs públicas CC0) para tipo MODELO3D. */
+  modelo?: string;
+  /** Clave del catálogo de objetos de oficina (escritorio, silla-giratoria, pc, impresora…). */
+  catalogo?: string;
+  /** Solo EQUIPO: id del endpoint de ms-assets al que está ligado este objeto (estado en vivo). */
+  ref?: string;
+  // ── Solo CAMARA ──
+  /** Campo de visión horizontal en grados (por defecto 70). */
+  fov?: number;
+  /** Alcance visible de la cámara en metros (por defecto 8). */
+  alcance?: number;
+  /** Inclinación vertical de la cámara en grados: 0 = horizontal, negativo = mirando al piso. */
+  inclinacion?: number;
+  // ── Muebles como activos ──
+  /** Ficha de activo fijo del mueble (código/placa, estado, responsable…). null/ausente = no es activo. */
+  activo?: ActivoCroquis | null;
+  // ── Solo LUZ ──
+  luz_modo?: ModoLuz;
+  /** Intensidad de 0 a 1 (por defecto 0,7). */
+  intensidad?: number;
+  /** No se mueve con el ratón (paredes ya ubicadas, por ejemplo). */
+  bloqueado?: boolean;
+}
+
+export type ModoLuz = 'FIJA' | 'PARPADEO' | 'RESPIRA' | 'APAGADA';
+export type EstadoActivo = 'BUENO' | 'REGULAR' | 'DANADO' | 'BAJA';
+
+/**
+ * Ficha de activo de un mueble del plano. Vive dentro del croquis (elementos_json): no depende
+ * de ningún otro servicio. `ref` queda para ligarlo al inventario corporativo (ms-assets)
+ * cuando exista; el código es el que se pega en la placa del mueble.
+ */
+export interface ActivoCroquis {
+  codigo: string;
+  categoria: string;
+  estado: EstadoActivo;
+  responsable?: string | null;
+  marca?: string | null;
+  serial?: string | null;
+  valor?: number | null;
+  fecha_compra?: string | null;
+  notas?: string | null;
+  ref?: string | null;
+}
+
+/**
+ * Datos de un área que el backend no tiene como columna y viajan en elementos_json
+ * (`areas_meta[id]`): hacia dónde va una escalera o un ascensor y si el área se ilumina en
+ * el televisor cuando llaman a alguien a ella.
+ */
+export interface MetaArea {
+  sentido?: 'SUBE' | 'BAJA' | 'AMBOS';
+  /** Piso al que lleva (id de PisoCroquis). */
+  conecta_piso?: string | null;
+  /** false = el turnero no la resalta con luz al llamar (por defecto sí). */
+  luz_llamado?: boolean;
 }
 
 /** Un piso del croquis: su propio lienzo y sus propios elementos. Las áreas llevan `piso`. */
 export interface PisoCroquis {
   id: string; nombre: string; ancho: number; alto: number; elementos: ElementoCroquis[];
+  /** Altura libre del piso en metros (para el 3D; por defecto 2.7). */
+  altura3d?: number;
+  /** Nivel del piso: 0 = planta baja, 1 = primer piso, -1 = sótano. Decide si una escalera sube o baja. */
+  nivel?: number;
 }
 
-/** Formato v2 de elementos_json. Un array plano (v1) equivale a un solo piso. */
-export interface ElementosJson { v: 2; pisos: PisoCroquis[]; }
+/** Formato de elementos_json. v1 = array plano (un piso). v2 = pisos. v3 = pisos con datos 3D. */
+export interface ElementosJson { v: 2 | 3; pisos: PisoCroquis[]; areas_meta?: Record<string, MetaArea>; }
 
 export interface Croquis {
   id: string; oficina_id: string; nombre: string; version: number;
@@ -227,6 +304,31 @@ export interface AtencionPersona {
   remoto: boolean; atendido_desde_oficina_nombre: string | null; atendido_por_nombre: string | null;
   iniciado_en: string | null; finalizado_en: string | null; video_estado: string | null;
 }
+
+// ── Transcripción en vivo de la atención remota (ms-turnos V12) ──
+/** Quién habla. No se adivina: sale del canal de audio (micrófono propio = asesor, audio de la llamada = persona). */
+export type Hablante = 'ASESOR' | 'PERSONA';
+/** Token de un solo uso para conectar el navegador al STT en tiempo real (la llave nunca sale del servidor). */
+export interface TokenTranscripcion { token: string; url: string; modelo: string; idioma: string; sample_rate: number; }
+/** Una frase confirmada, como se envía a guardar: `cliente_id` hace idempotente el reintento. */
+export interface LineaTranscripcionIn { cliente_id: string; hablante: Hablante; texto: string; inicio_ms: number; fin_ms: number | null; }
+/** Una frase guardada (tiempos en ms desde el inicio de la transcripción del turno). */
+export interface LineaTranscripcion { id: number; hablante: Hablante; texto: string; inicio_ms: number; fin_ms: number | null; cliente_id?: string | null; }
+export type TipoTema = 'DATO' | 'TRAMITE' | 'ALERTA' | 'PREGUNTA';
+/** Claves del catálogo de módulos que comparten backend y front (la ruta la resuelve el front). */
+export type ClaveModulo = 'pipeline' | 'formulario-vacantes' | 'documentos' | 'afiliaciones' | 'incapacidades' | 'nomina-formas-pago'
+  | 'nomina-desprendibles' | 'tesoreria' | 'carnet' | 'juridico' | 'soporte' | 'reuniones';
+/** Un tema que sale de lo conversado cruzado con la ficha de la persona. */
+export interface TemaConversacion {
+  clave: string; titulo: string; tipo: TipoTema; resumen: string | null;
+  campo?: string | null; valor_ficha?: string | null; valor_dicho?: string | null;
+  hablante?: Hablante | null; at_ms?: number | null; cita?: string | null;
+  modulo?: ClaveModulo | null; accion?: string | null;
+}
+export interface AnalisisConversacion {
+  resumen: string | null; temas: TemaConversacion[]; modelo?: string | null; actualizado_en: string | null; error?: string | null;
+}
+export interface TranscripcionTurno { lineas: LineaTranscripcion[]; analisis: AnalisisConversacion | null; }
 
 export type EstadoFormulario = 'NO_REGISTRADO' | 'SIN_LLENAR' | 'PARCIAL' | 'COMPLETO' | 'NO_APLICA' | 'DESCONOCIDO';
 
@@ -581,11 +683,51 @@ export interface Panel { preferencia: Preferencia; atencion: EstadoAtencion; cas
 
 export interface Pagina<T> { content: T[]; total_elements: number; total_pages: number; number: number; size: number; }
 
+// ── Reproductores y Nodo de Oficina ───────────────────────────────────────────
+
+export type TipoReproductor = 'NAVEGADOR' | 'TV_VIEJO' | 'ANDROID_TV' | 'ANDROID_KIOSCO' | 'APPLE_TV' | 'CHROMECAST' | 'PC_HDMI';
+export type ComandoPantalla = 'identificar' | 'recargar' | 'silenciar' | 'activar_audio' | 'aplicar_diseno';
+export type EstadoReproductor = 'EN_LINEA' | 'INESTABLE' | 'CAIDA' | 'SIN_AUDIO' | 'ERROR';
+
+export interface LatidoReproductor {
+  reproductor_id: string; tipo: TipoReproductor; version: string; resolucion: string;
+  vista_id: string | null; guion_id: string | null; paso: number | null; pieza_id: string | null; pieza_nombre: string | null;
+  volumen: number; audio_desbloqueado: boolean; modo: 'NODO' | 'NUBE'; firma_diseno: string | null;
+  media_faltante: number; ultimo_error: string | null; comandos_ok: string[];
+}
+export interface EmparejamientoReproductor {
+  estado: 'PENDIENTE' | 'ASIGNADO'; codigo_emparejamiento: string; codigo_pantalla: string | null; nombre_pantalla: string | null;
+}
+export interface EstadoPantalla {
+  pantalla_id: string; nombre: string; codigo_publico: string; estado: EstadoReproductor; ultimo_latido: string | null;
+  reproductor_id: string | null; tipo: TipoReproductor | null; version: string | null; resolucion: string | null;
+  vista_id: string | null; vista_nombre: string | null; guion_id: string | null; paso: number | null;
+  pieza_id: string | null; pieza_nombre: string | null; volumen: number | null; audio_desbloqueado: boolean | null;
+  modo: 'NODO' | 'NUBE' | null; firma_diseno: string | null; media_faltante: number | null; ultimo_error: string | null;
+}
+export interface EquipoDetectado { id?: string; nombre: string; ip: string; modelo: string | null; tipo: string; servicios?: string[]; visto_en?: string | null; pantalla_id?: string | null; requiere_internet?: boolean | null; }
+export interface NodoOficina {
+  habilitado: boolean;
+  nodo: { id: string; nombre: string; modo: 'NUBE' | 'ISLA' | 'RECONCILIANDO'; ultimo_latido: string | null; pendientes: number; ip_lan: string | null; version: string | null } | null;
+  conflictos: number; equipos_detectados: EquipoDetectado[];
+}
+export interface ConflictoNodo { op_id: string; tipo: string; estado: string; codigo: string | null; mensaje: string | null; actual: unknown; payload: unknown; capturado_en: string | null; creado_en: string; resuelto_en: string | null; resuelto_nota: string | null; }
+export interface CodigoRegistroNodo { codigo: string; vence_en: string; }
+export interface PanelNodo {
+  modo: 'NUBE' | 'ISLA' | 'RECONCILIANDO'; ultima_conexion: string | null; pendientes: number; conflictos: number;
+  disco: { usado_bytes: number; limite_bytes: number }; ip_lan: string | null; puerto: number;
+  equipos: { id: string; nombre: string; ultimo_uso: string | null }[]; pin_emparejamiento: string | null;
+  audio_faltante: number; media: { faltantes: number; excede_limite: boolean };
+}
+export interface PreparacionNodo { estado: string; total: number; listos: number; excede_limite: boolean; faltantes: string[]; }
+
 @Injectable({ providedIn: 'root' })
 export class TurnosService {
   private http = inject(HttpClient);
-  readonly base = `${environment.apiUrl}/api/v1/turnos`;
-  readonly basePublica = `${environment.apiUrl}/api/v1/public/turnos`;
+  private apiBase = inject(TurnosApiBase);
+  /** Nube o Nodo de Oficina: se decide en cada llamada (ver TurnosApiBase). En la web, siempre la nube. */
+  get base(): string { return this.apiBase.base; }
+  get basePublica(): string { return this.apiBase.basePublica; }
 
   // ── Oficinas ──
   oficinas(soloActivas = true): Observable<Oficina[]> {
@@ -684,6 +826,23 @@ export class TurnosService {
   urlSenalesTurno(turnoId: string): string { return `${this.basePublica}/turno/${turnoId}/senales`; }
   publicoSenal(turnoId: string, senal: SenalVideo): Observable<{ ok: boolean }> { return this.http.post<{ ok: boolean }>(`${this.basePublica}/turno/${turnoId}/senal`, senal); }
   publicoIce(turnoId: string): Observable<IceConfig> { return this.http.get<IceConfig>(`${this.basePublica}/turno/${turnoId}/ice`); }
+
+  // ── Transcripción en vivo de la atención remota ──
+  /** Token de un solo uso para un canal (asesor o persona); se pide otro en cada reconexión. */
+  tokenTranscripcion(turnoId: string): Observable<TokenTranscripcion> {
+    return this.http.post<TokenTranscripcion>(`${this.base}/remoto/${turnoId}/transcripcion/token`, {});
+  }
+  /** Guarda frases confirmadas (máx. 50 por lote); repetir un `cliente_id` no duplica. */
+  guardarLineasTranscripcion(turnoId: string, lineas: LineaTranscripcionIn[]): Observable<{ guardadas: number }> {
+    return this.http.post<{ guardadas: number }>(`${this.base}/remoto/${turnoId}/transcripcion/lineas`, { lineas });
+  }
+  transcripcionDeTurno(turnoId: string): Observable<TranscripcionTurno> {
+    return this.http.get<TranscripcionTurno>(`${this.base}/remoto/${turnoId}/transcripcion`);
+  }
+  /** Temas de lo conversado hasta ahora, cruzados con la ficha que ve el asesor (≤ 8 KB). */
+  temasDeConversacion(turnoId: string, ficha: Record<string, unknown>): Observable<AnalisisConversacion> {
+    return this.http.post<AnalisisConversacion>(`${this.base}/remoto/${turnoId}/temas`, { ficha });
+  }
 
   // ── Procesos predeterminados (catálogo global) ──
   plantillasServicio(): Observable<ServicioPlantilla[]> { return this.http.get<ServicioPlantilla[]>(`${this.base}/servicios/plantillas`); }
@@ -793,7 +952,8 @@ export class TurnosService {
   /** URL absoluta de una pieza (las rutas propias vienen relativas a la API). */
   urlMedia(m: Pick<Media, 'url'>): string | null {
     if (!m.url) return null;
-    return m.url.startsWith('http') ? m.url : `${environment.apiUrl}${m.url}`;
+    if (m.url.startsWith('http')) return m.url;
+    return this.apiBase.urlMediaLocal(m.url) ?? `${this.apiBase.urlActiva()}${m.url}`;
   }
 
   // ── Listas ──
@@ -914,7 +1074,11 @@ export class TurnosService {
   publicoVistaPantalla(codigo: string): Observable<VistaPantalla> { return this.http.get<VistaPantalla>(`${this.basePublica}/pantalla/${codigo}`); }
   publicoDiseno(codigo: string): Observable<DisenoResuelto> { return this.http.get<DisenoResuelto>(`${this.basePublica}/pantalla/${codigo}/diseno`); }
   publicoPiezas(codigo: string): Observable<Media[]> { return this.http.get<Media[]>(`${this.basePublica}/pantalla/${codigo}/piezas`); }
-  publicoLatido(codigo: string): Observable<unknown> { return this.http.post(`${this.basePublica}/pantalla/${codigo}/latido`, {}); }
+  publicoLatido(codigo: string, estado: LatidoReproductor | Record<string, never> = {}): Observable<unknown> { return this.http.post(`${this.basePublica}/pantalla/${codigo}/latido`, estado); }
+  /** Reproductor sin identidad: se repite cada 3 s hasta que un admin lo asigna a una pantalla. */
+  publicoEmparejar(in_: { reproductor_id: string; tipo: TipoReproductor; version: string; resolucion: string }): Observable<EmparejamientoReproductor> {
+    return this.http.post<EmparejamientoReproductor>(`${this.basePublica}/reproductores/emparejar`, in_);
+  }
   publicoEmision(codigo: string, mediaId: string, segundos: number): Observable<unknown> {
     return this.http.post(`${this.basePublica}/pantalla/${codigo}/emision`, { media_id: mediaId, segundos });
   }
@@ -923,6 +1087,29 @@ export class TurnosService {
   publicoTomarTurno(codigo: string, in_: TomarTurnoIn): Observable<Tiquete> { return this.http.post<Tiquete>(`${this.basePublica}/cartel/${codigo}/turno`, in_); }
   publicoSeguimiento(turnoId: string): Observable<Turno> { return this.http.get<Turno>(`${this.basePublica}/turno/${turnoId}`); }
   publicoCancelar(turnoId: string): Observable<Turno> { return this.http.post<Turno>(`${this.basePublica}/turno/${turnoId}/cancelar`, {}); }
+
+  // ── Monitor de pantallas y Nodo de Oficina (contrato en PLAN-TURNOS-NODO-OFICINA §8.1) ──
+  monitorPantallas(oficinaId: string): Observable<EstadoPantalla[]> { return this.http.get<EstadoPantalla[]>(`${this.base}/oficinas/${oficinaId}/pantallas/monitor`); }
+  comandoPantalla(pantallaId: string, comando: ComandoPantalla, datos?: Record<string, unknown>): Observable<unknown> {
+    return this.http.post(`${this.base}/pantallas/${pantallaId}/comando`, { comando, datos: datos ?? null });
+  }
+  asignarReproductor(codigoEmparejamiento: string, pantallaId: string): Observable<unknown> {
+    return this.http.post(`${this.base}/reproductores/asignar`, { codigo_emparejamiento: codigoEmparejamiento, pantalla_id: pantallaId });
+  }
+  nodoDeOficina(oficinaId: string): Observable<NodoOficina> { return this.http.get<NodoOficina>(`${this.base}/oficinas/${oficinaId}/nodo`); }
+  codigoRegistroNodo(oficinaId: string): Observable<CodigoRegistroNodo> { return this.http.post<CodigoRegistroNodo>(`${this.base}/oficinas/${oficinaId}/nodo/codigo-registro`, {}); }
+  /** `/nodos/**` es público en el gateway y va firmado con el secreto del nodo: la revocación cuelga de la oficina. */
+  revocarNodo(oficinaId: string): Observable<unknown> { return this.http.post(`${this.base}/oficinas/${oficinaId}/nodo/revocar`, {}); }
+  habilitarNodo(oficinaId: string, habilitado: boolean): Observable<unknown> { return this.http.put(`${this.base}/oficinas/${oficinaId}/nodo/habilitado`, { habilitado }); }
+  conflictosNodo(oficinaId: string): Observable<ConflictoNodo[]> { return this.http.get<ConflictoNodo[]>(`${this.base}/oficinas/${oficinaId}/nodo/conflictos`); }
+  resolverConflictoNodo(oficinaId: string, opId: string, nota: string): Observable<unknown> { return this.http.post(`${this.base}/oficinas/${oficinaId}/nodo/conflictos/${opId}/resolver`, { nota }); }
+
+  /** Rutas locales del nodo: solo existen en la LAN, se pasa la URL del nodo. */
+  panelNodo(urlNodo: string): Observable<PanelNodo> { return this.http.get<PanelNodo>(`${urlNodo}/api/v1/nodo/panel`); }
+  estadoPreparacion(urlNodo: string): Observable<PreparacionNodo> { return this.http.get<PreparacionNodo>(`${urlNodo}/api/v1/nodo/preparar`); }
+  prepararSinInternet(urlNodo: string): Observable<PreparacionNodo> { return this.http.post<PreparacionNodo>(`${urlNodo}/api/v1/nodo/preparar`, {}); }
+  equiposDetectados(urlNodo: string): Observable<EquipoDetectado[]> { return this.http.get<EquipoDetectado[]>(`${urlNodo}/api/v1/nodo/equipos-detectados`); }
+  escanearEquipos(urlNodo: string): Observable<EquipoDetectado[]> { return this.http.post<EquipoDetectado[]>(`${urlNodo}/api/v1/nodo/equipos-detectados/escanear`, {}); }
 
   /** URL del canal SSE de una oficina (con sesión) y de una pantalla (sin sesión). */
   urlEventosOficina(oficinaId: string): string { return `${this.base}/eventos/oficina/${oficinaId}`; }

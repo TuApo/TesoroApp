@@ -1,0 +1,442 @@
+<!-- ── Lo que se fija una vez por feria, y cómo va el día ── -->
+<section class="tsr-tarjeta fer-tira">
+  <div class="tsr-campo fer-feria">
+    <label for="fv-feria">Feria o lugar</label>
+    <input #campoFeria id="fv-feria" type="text" autocomplete="off" list="fv-ferias"
+           placeholder="Ej.: Feria de Madrid"
+           [attr.maxlength]="condiciones()?.feria_maxima ?? 120"
+           [value]="sesion.feria()" (change)="alCambiarFeria(campoFeria.value)" />
+    <datalist id="fv-ferias">
+      @for (f of resumen()?.ferias ?? []; track f) { <option [value]="f"></option> }
+    </datalist>
+    <span class="ayuda">
+      Queda en cada venta y se recuerda mientras tengas abierta la sesión.
+      @if (desdeTransversal()) {
+        Oficina de las ventas: <strong>{{ oficinaElegida() ? etiquetaSede(oficinaElegida()) : 'sin elegir' }}</strong>
+        <button type="button" class="fer-enlace" (click)="elegirOficina()">{{ oficinaElegida() ? 'cambiar' : 'elegir' }}</button>
+      }
+    </span>
+    <!-- L-T-C2c: de qué oficina sale la mercancía (se sugiere la de la sede; queda en cada venta). -->
+    @if (oficinas().length) {
+      <div class="fer-inventario">
+        <label for="fv-oficina-inv">Inventario de</label>
+        <select #campoOficinaInv id="fv-oficina-inv" [disabled]="bloqueada()" (change)="elegirOficinaInventario(campoOficinaInv.value)">
+          <option value="auto" [selected]="sesion.oficinaInventario() === null">
+            {{ oficinaDeLaSede() ? oficinaDeLaSede()!.nombre + ' (tu sede)' : 'Según la sede (no es una oficina)' }}
+          </option>
+          @for (o of oficinas(); track o.id) {
+            <option [value]="o.id" [selected]="sesion.oficinaInventario() === o.id">{{ o.nombre }}</option>
+          }
+          <option value="0" [selected]="sesion.oficinaInventario() === 0">No descontar inventario</option>
+        </select>
+      </div>
+    }
+  </div>
+
+  <div class="fer-totales" aria-live="polite">
+    <span class="fer-totales__alcance">{{ alcanceDelDia() }}</span>
+    <div class="fer-totales__cifras">
+      <div><strong id="fv-total-ventas">{{ resumen()?.totales?.ventas ?? '—' }}</strong><span>ventas</span></div>
+      <div><strong>{{ resumen()?.totales?.unidades ?? '—' }}</strong><span>combos</span></div>
+      <div><strong id="fv-total-monto">{{ resumen()?.totales ? pesos(resumen()!.totales!.monto) : '—' }}</strong><span>vendido</span></div>
+    </div>
+  </div>
+</section>
+
+@if (cargando()) {
+  <div class="tsr-tarjeta tsr-cargando" role="status">Cargando los combos…</div>
+} @else if (errorCarga(); as e) {
+  <section class="tsr-tarjeta">
+    <div class="tsr-alerta critica" role="alert">
+      <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+      <div>
+        <span class="titulo">{{ e.sinConexion ? 'Sin conexión' : (e.sinPermiso ? 'Tu usuario no puede vender en feria' : 'No se pudieron cargar los combos') }}</span>
+        <span class="detalle">{{ e.mensaje }}</span>
+      </div>
+    </div>
+    <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Volver a intentar</button>
+  </section>
+} @else if (!combos().length) {
+  <section class="tsr-tarjeta tsr-vacio">
+    <mat-icon class="icono">storefront</mat-icon>
+    <p>Todavía no hay combos activos para vender.</p>
+    <p class="sugerencia">Quien administra la feria los crea en la pestaña <a routerLink="combos">Combos</a>.</p>
+    <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon>refresh</mat-icon> Actualizar</button>
+  </section>
+} @else {
+  <section class="tsr-tarjeta fer-venta">
+
+    <!-- 1. El combo: se queda elegido para toda la fila -->
+    <div class="fer-venta__combos">
+      <h2><mat-icon>redeem</mat-icon> 1. Combo</h2>
+      <div class="fer-combos" role="radiogroup" aria-label="Combo que se vende">
+        @for (c of combos(); track c.id; let i = $index) {
+          @let imagen = imagenes.url(c.id);
+          <button type="button" role="radio" class="fer-combo"
+                  [id]="'fv-combo-' + c.id"
+                  [class.elegido]="comboId() === c.id"
+                  [class.con-imagen]="!!imagen"
+                  [attr.aria-checked]="comboId() === c.id"
+                  [attr.aria-keyshortcuts]="i < ATAJOS_DE_COMBO ? 'Alt+' + (i + 1) : null"
+                  [disabled]="bloqueada() && comboId() !== c.id"
+                  (click)="elegirCombo(c)">
+            @if (i < ATAJOS_DE_COMBO) { <kbd class="fer-atajo" aria-hidden="true">Alt+{{ i + 1 }}</kbd> }
+            <!-- Decorativa: el nombre del botón lo dan el texto, la categoría y el precio. -->
+            @if (imagen) { <img class="fer-combo__imagen" [src]="imagen" alt="" draggable="false" /> }
+            <span class="fer-combo__nombre">{{ c.nombre }}</span>
+            @if (c.categoria) { <span class="fer-combo__categoria">{{ c.categoria }}</span> }
+            <span class="fer-combo__precio">{{ pesos(c.precio) }}</span>
+          </button>
+        }
+      </div>
+      @if (faltaCombo()) {
+        <p class="fer-falta" role="alert"><mat-icon>touch_app</mat-icon> Toca primero el combo que se va a llevar.</p>
+      }
+    </div>
+
+    <div class="fer-venta__caja">
+      <!-- Encima de la cédula: lo que hay que leerle a la persona (con el teclado del teléfono abierto, sigue a la vista) -->
+      <div #cajaRecuadro class="fer-recuadro" [attr.data-recuadro]="recuadro()" aria-live="polite">
+        @switch (recuadro()) {
+          @case ('en-curso') {
+            @if (enCurso(); as v) {
+              <div class="fer-tarjeta fer-tarjeta--curso" role="status">
+                <p class="fer-tarjeta__rotulo"><mat-icon>hourglass_top</mat-icon> Registrando la venta…</p>
+                <p class="fer-tarjeta__detalle">{{ v.documento }} · {{ v.combo }} · <strong>{{ pesos(v.monto) }}</strong></p>
+              </div>
+            }
+          }
+          @case ('rechazo') {
+            @if (rechazo(); as r) {
+              <div class="tsr-alerta critica fer-rechazo" role="alert">
+                <mat-icon>{{ r.icono }}</mat-icon>
+                <div>
+                  <span class="fer-rechazo__titulo">{{ r.titulo }}</span>
+                  @if (r.persona) { <span class="fer-quien">{{ r.persona }}</span> }
+                  @if (congelada(); as c) {
+                    <!-- La venta pendiente, tal como se envió: es la que se reintenta, no lo que haya en el formulario -->
+                    <span class="fer-quien" id="fv-pendiente">
+                      Venta pendiente: {{ describirPendiente(c) }}
+                    </span>
+                  }
+                  <span class="detalle">{{ r.detalle }}</span>
+                  @if (r.sugerencia; as s) {
+                    <button type="button" class="tsr-boton fer-sugerencia" id="fv-sugerencia" [disabled]="vendiendo()" (click)="venderASugerida()">
+                      ¿Es {{ s.numero_documento }}@if (s.nombre) { · {{ s.nombre }} }? Vender a esa cédula
+                    </button>
+                  }
+                  @if (r.reintentable && congelada()) {
+                    <div class="fer-acciones-pendiente">
+                      <button type="button" class="tsr-boton principal fer-sugerencia" id="fv-reintentar" [disabled]="vendiendo()" (click)="reintentar()">
+                        <mat-icon>refresh</mat-icon> Reintentar
+                      </button>
+                      <button type="button" class="tsr-boton fer-sugerencia" id="fv-otra-persona" [disabled]="vendiendo()" (click)="atenderAOtraPersona()">
+                        <mat-icon>person_add</mat-icon> Atender a otra persona
+                      </button>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          }
+          @case ('previa') {
+            @if (previa(); as p) {
+              @switch (p.estado) {
+                @case ('lista') {
+                  @if (p.panel; as panel) {
+                    <div class="fer-tarjeta fer-tarjeta--previa" id="fv-previa"
+                         [class.fer-tarjeta--no]="panel.cupo && !panel.cupo.aprobado">
+                      <p class="fer-tarjeta__rotulo">
+                        <mat-icon>person_search</mat-icon>
+                        {{ p.actualizando ? 'Actualizando…' : 'Antes de vender' }}
+                        @if (panel.persona?.bloqueado) { <span class="tsr-chip rojo">Bloqueada</span> }
+                        @else if (panel.persona && !panel.persona.activo) { <span class="tsr-chip rojo">Retirada</span> }
+                      </p>
+                      <p class="fer-nombre">{{ panel.persona?.nombre || 'Sin nombre' }}</p>
+                      <p class="fer-tarjeta__detalle">{{ p.documento }}@if (panel.persona?.temporal) { · {{ panel.persona!.temporal }} }</p>
+                      @if (panel.cupo; as cupo) {
+                        <p class="fer-cupo">
+                          Cupo disponible: <strong>{{ cupo.cupo_disponible === null ? 'sin tope' : pesos(cupo.cupo_disponible) }}</strong>
+                          @if (cupo.aprobado) {
+                            <span class="tsr-chip verde" id="fv-previa-veredicto">{{ total() !== null ? 'Le alcanza' : 'Puede comprar' }}</span>
+                          } @else {
+                            <span class="tsr-chip rojo" id="fv-previa-veredicto">{{ total() !== null ? 'No le alcanza' : 'No puede comprar' }}</span>
+                          }
+                        </p>
+                        @if (!cupo.aprobado && cupo.motivo) { <p class="fer-tarjeta__motivo">{{ cupo.motivo }}</p> }
+                        @if (cupoDescontandoEjecutado(cupo); as quedaria) {
+                          <p class="fer-tarjeta__aviso">
+                            <mat-icon>warning_amber</mat-icon>
+                            Ya compró {{ pesos(cupo.ejecutado_sin_reflejar) }} en la web que aún no está en su saldo (descontándolo: {{ pesos(quedaria) }}).
+                          </p>
+                        } @else if (cupo.ejecutado_sin_reflejar && cupo.ejecutado_sin_reflejar > 0 && !cupo.ejecutado_sin_reflejar_resta_cupo) {
+                          <p class="fer-tarjeta__aviso">
+                            <mat-icon>warning_amber</mat-icon>
+                            Ya compró {{ pesos(cupo.ejecutado_sin_reflejar) }} en la web que aún no está en su saldo.
+                          </p>
+                        }
+                      }
+                      @if (panel.hoy && panel.hoy.cantidad > 0) {
+                        <p class="fer-tarjeta__aviso">
+                          <mat-icon>today</mat-icon>
+                          Hoy ya tiene {{ panel.hoy.cantidad }} {{ panel.hoy.cantidad === 1 ? 'movimiento' : 'movimientos' }}
+                          por {{ pesos(panel.hoy.monto) }}@if (panel.hoy.sedes?.length) { ({{ panel.hoy.sedes!.join(', ') }}) }.
+                        </p>
+                      }
+                    </div>
+                  }
+                }
+                @case ('no-existe') {
+                  <div class="fer-tarjeta fer-tarjeta--no" id="fv-previa">
+                    <p class="fer-tarjeta__rotulo"><mat-icon>person_off</mat-icon> Antes de vender</p>
+                    <p class="fer-tarjeta__detalle"><strong>{{ p.documento }}</strong> no está en tesorería. Revisa el número.</p>
+                  </div>
+                }
+                @case ('error') {
+                  <div class="fer-tarjeta" id="fv-previa">
+                    <p class="fer-tarjeta__rotulo"><mat-icon>cloud_off</mat-icon> No se pudo consultar el cupo de {{ p.documento }}</p>
+                    <p class="fer-tarjeta__detalle">Puedes vender igual: el sistema decide al registrar.</p>
+                  </div>
+                }
+                @default {
+                  <div class="fer-tarjeta" id="fv-previa">
+                    <p class="fer-tarjeta__rotulo"><mat-icon>person_search</mat-icon> Consultando {{ p.documento }}…</p>
+                    <p class="fer-tarjeta__detalle">Enter vende sin esperar.</p>
+                  </div>
+                }
+              }
+            }
+          }
+          @case ('hecha') {
+            @if (ultima(); as v) {
+              <div class="autz-resultado fer-hecha" role="status">
+                <p class="rotulo">
+                  <mat-icon>check_circle</mat-icon>
+                  {{ v.reintento ? 'Esta venta ya estaba registrada (no se cobró dos veces)' : 'Venta registrada' }}
+                </p>
+                <p class="fer-nombre">{{ v.persona.nombre || 'Sin nombre' }}</p>
+                <p class="detalle">
+                  {{ v.persona.numero_documento }} · {{ v.combo.nombre }}@if (v.cantidad > 1) { × {{ v.cantidad }} }
+                  · <strong>{{ pesos(v.monto) }}</strong> en {{ v.cuotas }} {{ v.cuotas === 1 ? 'cuota' : 'cuotas' }}
+                </p>
+                <p class="fer-cupo">
+                  Cupo restante: <strong>{{ v.cupo_restante === null ? 'sin tope' : pesos(v.cupo_restante) }}</strong>
+                </p>
+                <p class="detalle fer-codigo">{{ v.codigo }}</p>
+                @if (v.estado !== 'ANULADA') {
+                  <div class="acciones">
+                    <button type="button" class="tsr-boton pequeno" id="fv-libranza" aria-keyshortcuts="Alt+L"
+                            [disabled]="imprimiendo() !== null" (click)="imprimirLibranza(v.transaccion_id)">
+                      <mat-icon>print</mat-icon>
+                      {{ imprimiendo() === v.transaccion_id ? 'Preparando la libranza…' : 'Imprimir libranza' }}
+                      <kbd class="fer-atajo" aria-hidden="true">Alt+L</kbd>
+                    </button>
+                  </div>
+                }
+              </div>
+              @if (v.estado === 'ANULADA') {
+                <div class="tsr-alerta critica" role="alert">
+                  <mat-icon>block</mat-icon>
+                  <div><span class="titulo">Ojo: esta venta está anulada</span>
+                    <span class="detalle">Se registró antes y después se anuló. Si la persona se lleva el combo, hay que venderlo de nuevo.</span></div>
+                </div>
+              }
+              @if (avisoDeInventario(v.inventario, nombreOficina(v.inventario?.oficina_id)); as inv) {
+                <div class="tsr-alerta" [class.aviso]="inv.tono === 'aviso'" [class.info]="inv.tono === 'info'" role="alert" id="fv-aviso-inventario">
+                  <mat-icon>inventory_2</mat-icon>
+                  <div><span class="detalle">{{ inv.texto }}</span></div>
+                </div>
+              }
+              @for (aviso of v.advertencias ?? []; track aviso) {
+                <div class="tsr-alerta aviso" role="alert">
+                  <mat-icon>warning_amber</mat-icon>
+                  <div><span class="detalle">{{ aviso }}</span></div>
+                </div>
+              }
+              @if (v.con_excepcion_de_rol) {
+                <div class="tsr-alerta aviso">
+                  <mat-icon>admin_panel_settings</mat-icon>
+                  <div><span class="detalle">Quedó registrada como excepción de rol, con tu nombre.</span></div>
+                </div>
+              }
+            }
+          }
+          @default {
+            <p class="fer-recuadro__vacio">
+              <mat-icon>point_of_sale</mat-icon>
+              {{ combo() ? 'Digita la cédula: aquí verás quién es y su cupo antes de vender.' : 'Toca un combo y digita la cédula.' }}
+            </p>
+          }
+        }
+      </div>
+
+      <!-- 2. La cédula: teclear y Enter -->
+      <form class="fer-cobro" (submit)="vender($event)" novalidate autocomplete="off">
+        <div class="tsr-campo autz-campo-grande fer-cedula">
+          <label for="fv-cedula">2. Cédula</label>
+          <input #campoCedula id="fv-cedula" type="text" spellcheck="false" autocomplete="off" autocapitalize="characters"
+                 enterkeyhint="send" maxlength="20"
+                 [attr.inputmode]="conLetras() ? 'text' : 'numeric'"
+                 [attr.pattern]="conLetras() ? null : '[0-9]*'"
+                 [placeholder]="conLetras() ? 'Ej.: X1234567' : 'Número de cédula'"
+                 [value]="cedula()" (input)="alEscribirCedula(campoCedula)" (keydown)="alTeclearEnCedula($event)"
+                 aria-describedby="fv-teclas" aria-keyshortcuts="Enter Escape + -"
+                 [readOnly]="bloqueada()" [attr.aria-readonly]="bloqueada()" />
+          @if (cedulaIlegible(); as aviso) { <span class="error-campo" id="fv-cedula-ilegible" role="alert">{{ aviso }}</span> }
+          @if (congelada() && !vendiendo()) {
+            <span class="ayuda" id="fv-cedula-bloqueada">La cédula queda fija hasta «Reintentar» o «Atender a otra persona».</span>
+          }
+          <button type="button" class="fer-enlace" id="fv-letras" [disabled]="bloqueada()" (click)="alternarLetras()">
+            {{ conLetras() ? 'Volver al teclado de números' : '¿Documento con letras (extranjería)?' }}
+          </button>
+        </div>
+
+        <div class="fer-opciones">
+          <div class="fer-opcion">
+            <span class="fer-opcion__rotulo" id="fv-cantidad-rotulo">Cantidad</span>
+            <div class="fer-cantidad" role="group" aria-labelledby="fv-cantidad-rotulo">
+              <button type="button" class="autz-atajo" aria-label="Uno menos" [disabled]="bloqueada() || cantidad() <= 1" (click)="cambiarCantidad(-1)">−</button>
+              <output id="fv-cantidad" aria-live="polite">{{ cantidad() }}</output>
+              <button type="button" class="autz-atajo" aria-label="Uno más" [disabled]="bloqueada() || cantidad() >= cantidadMaxima()" (click)="cambiarCantidad(1)">+</button>
+            </div>
+          </div>
+          @if (opcionesCuotas().length > 1) {
+            <div class="fer-opcion">
+              <span class="fer-opcion__rotulo" id="fv-cuotas-rotulo">Cuotas</span>
+              <div class="autz-cuotas" role="radiogroup" aria-labelledby="fv-cuotas-rotulo">
+                @for (n of opcionesCuotas(); track n) {
+                  <label class="autz-cuota" [class.activa]="cuotas() === n">
+                    <input type="radio" name="fv-cuotas" [value]="n" [checked]="cuotas() === n" [disabled]="bloqueada()" (change)="elegirCuotas(n)" />
+                    {{ n }}
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </div>
+
+        <button type="submit" id="fv-vender" class="tsr-boton principal grande fer-vender" [disabled]="!puedeVender()">
+          <mat-icon>{{ vendiendo() ? 'hourglass_top' : 'point_of_sale' }}</mat-icon>
+          @if (vendiendo()) {
+            <span>Vendiendo…</span>
+          } @else {
+            <span class="fer-vender__texto">Vender@if (combo(); as c) { <span class="fer-vender__combo">{{ c.nombre }}</span> }</span>
+            @if (total() !== null) { <span class="fer-vender__valor">{{ pesos(total()) }}</span> }
+          }
+        </button>
+        <!-- Para la fila: todo se hace sin soltar el teclado (en el teléfono no se muestra). -->
+        <p class="fer-teclas" id="fv-teclas">
+          <kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd> combo ·
+          <kbd>Enter</kbd> vender ·
+          <kbd>+</kbd> <kbd>−</kbd> cantidad ·
+          <kbd>Esc</kbd> borrar la cédula ·
+          <kbd>Alt</kbd>+<kbd>L</kbd> libranza
+        </p>
+      </form>
+    </div>
+  </section>
+}
+
+<!-- ── Las ventas del día ── -->
+<section class="tsr-tarjeta">
+  <h2>
+    <mat-icon>receipt_long</mat-icon> Últimas ventas
+    <button type="button" class="tsr-boton pequeno fer-refrescar" [disabled]="cargandoDia()" (click)="refrescarDia()">
+      <mat-icon>refresh</mat-icon> {{ cargandoDia() ? 'Actualizando…' : 'Actualizar' }}
+    </button>
+  </h2>
+
+  @if (errorDia(); as e) {
+    <div class="tsr-alerta aviso" role="alert">
+      <mat-icon>cloud_off</mat-icon>
+      <div><span class="titulo">No se pudieron cargar las ventas del día</span><span class="detalle">{{ e }}</span></div>
+    </div>
+  }
+  @if (avisoAnulacion(); as a) {
+    <div class="tsr-alerta ok" role="status"><mat-icon>check_circle</mat-icon><div><span class="detalle">{{ a }}</span></div></div>
+  }
+
+  <!-- Buscar entre todas las de hoy: para anular una que ya no está entre las últimas -->
+  <form class="fer-buscar" (submit)="buscarVentas($event)" novalidate autocomplete="off">
+    <input #campoBusqueda id="fv-buscar" type="search" maxlength="100" aria-label="Buscar en las ventas de hoy"
+           placeholder="Buscar en las ventas de hoy: cédula, nombre o código"
+           [value]="busqueda()" (input)="busqueda.set(campoBusqueda.value)" />
+    <button type="submit" class="tsr-boton pequeno" [disabled]="buscando()">
+      <mat-icon>search</mat-icon> {{ buscando() ? 'Buscando…' : 'Buscar' }}
+    </button>
+    @if (encontradas() !== null) {
+      <button type="button" class="tsr-boton pequeno" id="fv-quitar-busqueda" (click)="quitarBusqueda()">Ver las últimas</button>
+    }
+  </form>
+  @if (errorBusqueda(); as e) {
+    <div class="tsr-alerta aviso" role="alert"><mat-icon>cloud_off</mat-icon><div><span class="detalle">{{ e }}</span></div></div>
+  }
+  @if (encontradas(); as lista) {
+    <p class="autz-total" id="fv-encontradas">
+      <strong>{{ totalEncontradas() }}</strong> {{ totalEncontradas() === 1 ? 'venta encontrada' : 'ventas encontradas' }} hoy
+      @if (totalEncontradas() > lista.length) { (se muestran {{ lista.length }}: afina la búsqueda) }
+    </p>
+  }
+
+  @if (encontradas() === null && !resumen() && cargandoDia()) {
+    <div class="tsr-cargando" role="status">Cargando las ventas del día…</div>
+  } @else if (!ventasListadas().length) {
+    @if (encontradas() !== null) {
+      <div class="tsr-vacio"><p>Ninguna venta de hoy coincide con esa búsqueda.</p></div>
+    } @else if (!errorDia()) {
+      <div class="tsr-vacio"><p>Todavía no hay ventas {{ sesion.feria() ? 'de esta feria' : '' }} hoy.</p></div>
+    }
+  } @else {
+    <ul class="fer-ventas">
+      @for (v of ventasListadas(); track v.id) {
+        <li class="fer-fila" [class.anulada]="v.estado !== 'ACTIVA'">
+          <div class="fer-fila__quien">
+            <span class="fer-fila__nombre">{{ v.nombre || v.numero_documento }}</span>
+            <span class="fer-fila__meta">{{ v.numero_documento }} · {{ v.combo }}@if (v.cantidad > 1) { × {{ v.cantidad }} } · {{ fechaHora(v.vendido_en) }}</span>
+            @if (v.estado !== 'ACTIVA') {
+              <span class="fer-fila__meta">Anulada{{ v.motivo_anulacion ? ': ' + v.motivo_anulacion : '' }}</span>
+            }
+          </div>
+          <div class="fer-fila__cuanto">
+            <span class="fer-fila__monto">{{ pesos(v.monto) }}</span>
+            @if (v.estado !== 'ACTIVA') {
+              <span class="tsr-chip gris">Anulada</span>
+            } @else {
+              <button type="button" class="tsr-boton pequeno fer-libranza-fila" [disabled]="imprimiendo() !== null"
+                      [attr.aria-label]="'Imprimir la libranza de la venta ' + v.codigo" (click)="imprimirLibranza(v.transaccion_id)">
+                <mat-icon>print</mat-icon> {{ imprimiendo() === v.transaccion_id ? 'Preparando…' : 'Libranza' }}
+              </button>
+              @if (puedeAnular()) {
+                <button type="button" class="tsr-boton pequeno peligro fer-anular" [disabled]="anulando() !== null" (click)="anular(v)">
+                  {{ anulando() === v.id ? 'Anulando…' : 'Anular' }}
+                </button>
+              }
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (resumen()?.por_combo?.length) {
+    <h3 class="fer-subtitulo">{{ alcanceDelDia() }}, por combo</h3>
+    <div class="tsr-scroll">
+      <table class="tsr-tabla fer-tabla">
+        <thead><tr><th>Combo</th><th class="num">Ventas</th><th class="num">Unidades</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          @for (c of resumen()!.por_combo; track c.combo_id) {
+            <tr><td>{{ c.combo }}</td><td class="num">{{ c.ventas }}</td><td class="num">{{ c.unidades }}</td><td class="num">{{ pesos(c.monto) }}</td></tr>
+          }
+        </tbody>
+        @if (resumen()?.totales; as t) {
+          <tfoot>
+            <tr><td>Total</td><td class="num">{{ t.ventas }}</td><td class="num">{{ t.unidades }}</td><td class="num">{{ pesos(t.monto) }}</td></tr>
+            @if (t.anuladas > 0) {
+              <tr class="apagada"><td>Anuladas (no suman)</td><td class="num">{{ t.anuladas }}</td><td class="num"></td><td class="num">{{ pesos(t.monto_anulado) }}</td></tr>
+            }
+          </tfoot>
+        }
+      </table>
+    </div>
+  }
+</section>

@@ -1,0 +1,122 @@
+<div class="dlg">
+  <header class="dlg__cab">
+    <span class="dlg__icono"><mat-icon aria-hidden="true">collections_bookmark</mat-icon></span>
+    <div class="dlg__titulo">
+      <h2>Referencias — {{ data.node.name }}</h2>
+      <p>Documentos reales de este tipo. Se usan para reconocerlo cuando llegan paquetes.</p>
+    </div>
+    @if (data.puede) {
+      <button mat-icon-button (click)="cargar()" [disabled]="cargando()" matTooltip="Recargar" aria-label="Recargar la lista"><mat-icon>refresh</mat-icon></button>
+    }
+  </header>
+
+  <mat-dialog-content class="dlg__cuerpo">
+    <p class="oculto" aria-live="polite">{{ anuncio() }}</p>
+
+    @if (!data.puede) {
+      <p class="aviso"><mat-icon aria-hidden="true">lock</mat-icon><span>Puedes consultar la estructura, pero las referencias las administra jefe de área o administración. Tu rol no las ve ni las cambia.</span></p>
+    } @else {
+      <section class="caja">
+        <h3 class="caja__titulo"><mat-icon aria-hidden="true">upload_file</mat-icon> Añadir referencias</h3>
+        <div class="caja__cuerpo">
+          <div class="zona" [class.encima]="arrastrando()" [class.apagada]="subiendoAhora()"
+               role="button" tabindex="0" aria-label="Agregar referencias: arrastra los archivos o presiona Enter para escogerlos"
+               (click)="elegir.click()" (keydown.enter)="$event.preventDefault(); elegir.click()" (keydown.space)="$event.preventDefault(); elegir.click()"
+               (dragover)="sobreZona($event)" (dragleave)="arrastrando.set(false)" (drop)="soltar($event)">
+            <mat-icon aria-hidden="true">cloud_upload</mat-icon>
+            <span><b>Arrastra aquí</b> los archivos o haz clic para escogerlos</span>
+            <small>{{ textoFormatos }}</small>
+          </div>
+          <input #elegir type="file" class="oculto" multiple [accept]="accept" (change)="alElegir($event)" tabindex="-1" aria-hidden="true" />
+
+          @if (rechazados().length) {
+            <div class="caja-msg caja-msg--mal" role="alert">
+              <b>No se agregaron:</b>
+              <ul>@for (r of rechazados(); track r.nombre) { <li><b>{{ r.nombre }}</b> — {{ r.motivo }}</li> }</ul>
+            </div>
+          }
+
+          @if (cola().length) {
+            <div class="cola" aria-label="Archivos por subir">
+              <div class="cola__cab">
+                <b>{{ cola().length }} por subir · {{ tamano(pesoCola()) }}</b>
+                <button type="button" class="enlace" (click)="vaciarCola()" [disabled]="subiendoAhora()">Quitar todos</button>
+              </div>
+              <ul>
+                @for (f of cola(); track f.name + f.size; let i = $index) {
+                  <li>
+                    <mat-icon aria-hidden="true">{{ icono(f.name) }}</mat-icon>
+                    <span class="truncar" [title]="f.name">{{ f.name }}</span>
+                    <small>{{ tamano(f.size) }}</small>
+                    <button type="button" class="enlace-icono" (click)="quitarDeCola(i)" [disabled]="subiendoAhora()" [attr.aria-label]="'Quitar ' + f.name"><mat-icon>close</mat-icon></button>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+
+          @if (subiendoAhora()) {
+            <div class="avance" role="progressbar" [attr.aria-valuenow]="avance()" aria-valuemin="0" aria-valuemax="100">
+              <div class="avance__riel"><div class="avance__barra" [style.width.%]="avance()"></div></div>
+              <small class="truncar">{{ subiendo() }} · {{ avance() }} %</small>
+            </div>
+          }
+
+          @if (resultados().length && !subiendoAhora()) {
+            <div class="caja-msg" [class.caja-msg--mal]="fallidas().length" [class.caja-msg--bien]="!fallidas().length" role="status">
+              @if (subidas().length) { <span>{{ subidas().length === 1 ? 'Se subió 1 referencia' : 'Se subieron ' + subidas().length + ' referencias' }}.</span> }
+              @if (fallidas().length) {
+                <b>No se subieron (siguen en la lista):</b>
+                <ul>@for (r of fallidas(); track r.nombre) { <li><b>{{ r.nombre }}</b> — {{ r.error }}</li> }</ul>
+              }
+            </div>
+          }
+
+          <div class="derecha">
+            <button mat-flat-button color="primary" type="button" (click)="subir()" [disabled]="!cola().length || subiendoAhora()">
+              @if (subiendoAhora()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>upload</mat-icon> }
+              {{ subiendoAhora() ? 'Subiendo…' : cola().length > 1 ? 'Subir estas ' + cola().length + ' referencias' : 'Subir referencia' }}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="caja">
+        <h3 class="caja__titulo"><mat-icon aria-hidden="true">dataset</mat-icon> Referencias activas <span class="cuenta">{{ lista().length }}</span></h3>
+        @if (cargando()) {
+          <div class="vacio"><mat-spinner diameter="32"></mat-spinner><span>Cargando referencias…</span></div>
+        } @else if (error()) {
+          <div class="vacio"><mat-icon aria-hidden="true">error_outline</mat-icon><span role="alert">{{ error() }}</span></div>
+        } @else if (!lista().length) {
+          <div class="vacio"><mat-icon aria-hidden="true">layers_clear</mat-icon><b>Sin referencias para este tipo</b><small>Sube 2 o 3 ejemplos reales, distintos entre sí.</small></div>
+        } @else {
+          <ul class="refs">
+            @for (m of lista(); track m.id) {
+              <li>
+                <span class="refs__icono"><mat-icon aria-hidden="true">picture_as_pdf</mat-icon></span>
+                <div class="refs__texto">
+                  <div class="refs__fila">
+                    <span class="refs__nombre">{{ m.etiqueta || m.nombre }}</span>
+                    @if (m.tieneTexto) {
+                      <span class="estado estado--ok" matTooltip="Ya se usa para reconocer este tipo.">Lista</span>
+                    } @else {
+                      <span class="estado estado--aviso" matTooltip="No se pudo leer texto: el clasificador no la tiene en cuenta.">Sin texto</span>
+                    }
+                  </div>
+                  <small class="truncar">{{ m.nombre }} · {{ m.paginas }} {{ m.paginas === 1 ? 'hoja' : 'hojas' }}</small>
+                </div>
+                <div class="refs__acciones">
+                  <button mat-icon-button (click)="ver(m)" matTooltip="Ver" [attr.aria-label]="'Ver ' + m.nombre"><mat-icon>visibility</mat-icon></button>
+                  <button mat-icon-button (click)="descargar(m)" matTooltip="Descargar" [attr.aria-label]="'Descargar ' + m.nombre"><mat-icon>download</mat-icon></button>
+                  <button mat-icon-button (click)="quitar(m)" matTooltip="Quitar" [attr.aria-label]="'Quitar ' + m.nombre"><mat-icon>remove_circle_outline</mat-icon></button>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+  </mat-dialog-content>
+
+  <footer class="dlg__pie"><button mat-flat-button (click)="cerrar()">Cerrar</button></footer>
+</div>

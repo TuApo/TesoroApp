@@ -1,11 +1,16 @@
 import { inject } from '@angular/core';
-import { Router, Routes } from '@angular/router';
+import { ActivatedRouteSnapshot, Router, Routes } from '@angular/router';
 import { PermissionsService } from '@/app/core/services/permissions.service';
 import { RUTA_TICKETS } from './utils/tareas-ui';
 
-/** La mesa de soporte trabaja los tickets: la ve quien puede leer el módulo de tickets. */
-const puedeVerSoporte = () =>
-  inject(PermissionsService).canReadRoute(RUTA_TICKETS) || inject(Router).parseUrl('/dashboard/tareas/mis-tareas');
+/**
+ * La mesa de soporte trabaja los tickets: la ve quien puede leer el módulo de tickets. Al resto
+ * (p.ej. el responsable de Contratación de un ticket que le cayó como tarea) se le abre el mismo
+ * ticket en Mis tareas, que ve los tickets que reportó o tiene asignados.
+ */
+const puedeVerSoporte = (route: ActivatedRouteSnapshot) =>
+  inject(PermissionsService).canReadRoute(RUTA_TICKETS)
+  || inject(Router).createUrlTree(['/dashboard/tareas/mis-tareas'], { queryParams: { ticket: route.queryParamMap.get('ticket') } });
 
 /**
  * Seguimiento Tareas (antes "Workspace - MatDer").
@@ -32,6 +37,22 @@ export const routes: Routes = [
       { path: 'soporte', canActivate: [puedeVerSoporte], loadComponent: () => import('./pages/soporte/soporte.component').then(m => m.SoporteComponent) },
       { path: 'configuracion', loadComponent: () => import('./pages/configuracion/configuracion.component').then(m => m.ConfiguracionComponent) },
       { path: 'tarea/:id', loadComponent: () => import('./pages/tarea/tarea-page.component').then(m => m.TareaPageComponent) },
+      // Bandeja: correo y WhatsApp de cada persona como un CRM ligado a las tareas (ms-seguimiento).
+      {
+        path: 'bandeja',
+        loadComponent: () => import('./bandeja/bandeja-shell.component').then(m => m.BandejaShellComponent),
+        children: [
+          { path: '', loadComponent: () => import('./bandeja/entrada/entrada.component').then(m => m.EntradaComponent) },
+          { path: 'compromisos', loadComponent: () => import('./bandeja/compromisos/compromisos.component').then(m => m.CompromisosComponent) },
+          // Peticiones (derechos de petición / PQR) de los buzones de área: radicado, término en días hábiles y respuesta.
+          { path: 'peticiones', loadComponent: () => import('./bandeja/peticiones/peticiones.component').then(m => m.PeticionesComponent) },
+          { path: 'peticiones/:id', loadComponent: () => import('./bandeja/peticiones/peticion-detalle.component').then(m => m.PeticionDetalleComponent) },
+          { path: 'contactos', loadComponent: () => import('./bandeja/contactos/contactos.component').then(m => m.ContactosComponent) },
+          { path: 'contactos/:id', loadComponent: () => import('./bandeja/contactos/contacto-detalle.component').then(m => m.ContactoDetalleComponent) },
+          { path: 'cuentas', loadComponent: () => import('./bandeja/cuentas/cuentas.component').then(m => m.CuentasComponent) },
+          { path: 'equipo', loadComponent: () => import('./bandeja/equipo/equipo.component').then(m => m.EquipoComponent) },
+        ],
+      },
 
       // Formas viejas (links de avisos ya enviados y del menú en caché).
       { path: 'cards/:id', redirectTo: 'tarea/:id' },

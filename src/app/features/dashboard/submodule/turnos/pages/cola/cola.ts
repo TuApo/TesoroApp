@@ -98,7 +98,7 @@ export class ColaRecepcion implements OnInit {
     this.conexion = conectarSse(this.api.urlEventosOficina(oficinaId), {
       token,
       onEstado: e => this.canal.set(e),
-      onEvento: nombre => { if (nombre.startsWith('turno-') || nombre.startsWith('puesto-')) this.recargarPronto(); },
+      onEvento: nombre => { if (nombre.startsWith('turno-') || nombre.startsWith('puesto-') || nombre === 'nodo-sincronizado') this.recargarPronto(); },
     });
   }
 

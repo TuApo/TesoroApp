@@ -15,7 +15,10 @@
        service/huella/estrategias.ts). La CSP casa host Y PUERTO: sin el puerto
        exacto en connect-src, el navegador rechaza la conexión antes de
        intentarla y lo que ve el código es un `TypeError: Failed to fetch`
-       idéntico al de un agente apagado. Costó encontrarlo. -->
+       idéntico al de un agente apagado. Costó encontrarlo.
+       wss://api.elevenlabs.io es la transcripción en vivo de la Atención remota: el
+       navegador del asesor manda el audio directo a ElevenLabs con un token de un
+       solo uso que emite ms-turnos (la llave nunca llega al navegador). -->
   <meta http-equiv="Content-Security-Policy" content="
         default-src 'self';
         base-uri 'self';
@@ -23,11 +26,11 @@
         script-src 'self' 'unsafe-inline' 'unsafe-eval';
         style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
         font-src 'self' data: https://fonts.gstatic.com;
-        connect-src 'self' https://tesoro.tuapo.co https://api.tuapo.co https://formulario.tsservicios.co http://10.10.10.60:4545 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:4545 http://localhost:4545 http://127.0.0.1:52181 http://localhost:52181;
-        frame-src 'self' blob: data: https://api.tuapo.co https://formulario.tsservicios.co;
-        img-src 'self' data: blob: https://api.tuapo.co https://formulario.tsservicios.co http://10.10.10.60:4545 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:4545 http://localhost:4545;
+        connect-src 'self' https://tesoro.tuapo.co wss://tesoro.tuapo.co https://api.tuapo.co https://formulario.tsservicios.co http://10.10.10.60:4545 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:4545 http://localhost:4545 http://127.0.0.1:52181 http://localhost:52181 wss://api.elevenlabs.io https://tile.openstreetmap.org;
+        frame-src 'self' blob: data: https://api.tuapo.co https://formulario.tsservicios.co https://www.youtube-nocookie.com https://www.youtube.com;
+        img-src 'self' data: blob: https://api.tuapo.co https://formulario.tsservicios.co http://10.10.10.60:4545 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:4545 http://localhost:4545 https://i.ytimg.com https://tile.openstreetmap.org;
         media-src 'self' data: blob: https://api.tuapo.co https://formulario.tsservicios.co http://10.10.10.60:4545 http://127.0.0.1:8000 http://localhost:8000 http://127.0.0.1:4545 http://localhost:4545;
-        worker-src 'self' blob:;
+        worker-src 'self' blob: data:;
         object-src 'self' blob: data:;
       " />
 
@@ -54,6 +57,18 @@
   <meta name="application-name" content="Tu Apo">
 
   <meta name="theme-color" content="#21263C">
+
+  <!-- La app enruta por hash y los enlaces que genera el backend van sin #. Se corrige aquí, antes
+       de pedir los bundles, para que el televisor no dependa de nginx: sirve igual en el nodo de
+       oficina. /tv no entra: es el reproductor ES5 del nodo, sin Angular. -->
+  <script>
+    (function () {
+      var l = window.location;
+      if (!l.hash && /^\/(pantalla|t|agendar|kiosco)(\/|$)/.test(l.pathname)) {
+        l.replace('/#' + l.pathname + l.search);
+      }
+    })();
+  </script>
 
   <!-- Tema claro/oscuro ANTES de que arranque Angular: sin esto quien eligió
        oscuro ve un fotograma en claro y luego el salto. Misma clave y misma

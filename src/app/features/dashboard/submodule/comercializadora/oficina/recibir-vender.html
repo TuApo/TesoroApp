@@ -1,0 +1,300 @@
+<div class="mc-pagina">
+  <app-comer-navegacion
+    titulo="Recibir y vender"
+    descripcion="Registra lo que llega de la comercializadora y lo que vendes. Cada venta baja el inventario de tu oficina; cuando queda poco, la comercializadora recibe el aviso para reponer."
+    [esComercializadora]="mis()?.es_comercializadora ?? null" [guia]="guia">
+    <div acciones class="rv-oficina" data-guia="rv-oficina">
+      @if (mis(); as m) {
+        @if (m.oficinas.length > 1) {
+          <label class="tsr-campo rv-selector">
+            <span class="mc-oculto">Oficina</span>
+            <select [ngModel]="oficinaId()" (ngModelChange)="elegirOficina($event)" aria-label="Oficina">
+              <option [ngValue]="null">Elige tu oficina…</option>
+              @for (o of m.oficinas; track o.id) { <option [ngValue]="o.id">{{ o.nombre }}</option> }
+            </select>
+          </label>
+        } @else if (oficina(); as o) {
+          <span class="tsr-chip verde"><mat-icon aria-hidden="true">storefront</mat-icon> {{ o.nombre }}</span>
+        }
+        @if (oficinaId()) {
+          <button type="button" class="tsr-boton" (click)="cargar()"><mat-icon aria-hidden="true">refresh</mat-icon> Actualizar</button>
+        }
+      }
+    </div>
+  </app-comer-navegacion>
+
+  @if (cargando()) {
+    <p class="tsr-cargando">Cargando tu oficina…</p>
+  } @else if (error()) {
+    <div class="tsr-alerta critica" role="alert"><mat-icon aria-hidden="true">error</mat-icon><div><div class="titulo">{{ error() }}</div></div></div>
+  } @else if (mis(); as m) {
+    @if (!m.oficinas.length) {
+      <div class="mc-vacio">
+        <mat-icon aria-hidden="true">location_off</mat-icon>
+        <p><strong>Tu usuario no tiene una oficina de la comercializadora.</strong></p>
+        <p>Las oficinas se unen por la sede de tu usuario ({{ m.sedes.join(', ') || 'sin sede' }}). Pide que te asignen la sede de tu oficina.</p>
+      </div>
+    } @else if (!oficinaId()) {
+      <div class="mc-vacio"><mat-icon aria-hidden="true">touch_app</mat-icon><p><strong>Elige tu oficina</strong> arriba para ver lo que tienes y vender.</p></div>
+    } @else {
+
+      <!-- 1. Por recibir -->
+      <section class="mc-seccion" aria-labelledby="rv-recibir" data-guia="rv-recibir">
+        <h2 id="rv-recibir"><mat-icon aria-hidden="true">local_shipping</mat-icon> Por recibir
+          <span class="mc-cuenta">{{ porRecibir().length ? porRecibir().length + ' en camino' : '' }}</span></h2>
+
+        @if (actaHecha(); as a) {
+          <div class="tsr-alerta ok rv-acta-ok" role="status">
+            <mat-icon aria-hidden="true">task_alt</mat-icon>
+            <div>
+              <div class="titulo">Recibido registrado y firmado · acta {{ a.acta_numero }}</div>
+              <div class="detalle">{{ a.estado === 'RECIBIDO_CON_NOVEDAD' ? 'Quedó con novedad: la comercializadora ya lo sabe.' : 'Llegó todo bien.' }}
+                Lo recibido en buen estado ya está en tu inventario para vender.</div>
+              <div class="acciones"><button type="button" class="tsr-boton pequeno" (click)="imprimirMemorando(a)">
+                <mat-icon aria-hidden="true">print</mat-icon> Memorando con la constancia de recibido</button></div>
+            </div>
+          </div>
+        }
+        @if (devuelto(); as d) {
+          <div class="tsr-alerta aviso rv-acta-ok" role="status">
+            <mat-icon aria-hidden="true">assignment_return</mat-icon>
+            <div>
+              <div class="titulo">Devolviste el envío {{ d.numero }}</div>
+              <div class="detalle">No entró nada a tu inventario. La comercializadora ya recibió el aviso con tu motivo.</div>
+              <div class="acciones"><button type="button" class="tsr-boton pequeno" (click)="imprimirMemorando(d)">
+                <mat-icon aria-hidden="true">print</mat-icon> Memorando con la constancia de devolución</button></div>
+            </div>
+          </div>
+        }
+
+        @if (!porRecibir().length) {
+          <p class="mc-nota">No hay envíos en camino a tu oficina. Cuando la comercializadora te mande mercados, aparecen aquí y te llega un aviso a la campana.</p>
+        }
+        <div class="rv-envios">
+          @for (e of porRecibir(); track e.id) {
+            <article class="mc-doc en-camino">
+              <div class="mc-doc-cab">
+                <div><span class="numero">{{ e.numero }}</span> <span class="tsr-chip azul">En camino</span></div>
+                <span class="meta">Enviado {{ fechaHora(e.enviado_en) }} · {{ e.total_unidades }} unidades</span>
+              </div>
+              @if (devolviendo() === e.id) {
+                <div class="rv-devolver">
+                  <p class="mc-nota">Devuelve el envío entero si no lo vas a recibir (no era lo pedido, llegó todo dañado…).
+                    Si solo faltó algo o una parte llegó dañada, mejor regístralo con «Ya llegó» y anota la avería.</p>
+                  <label class="tsr-campo">
+                    <span>¿Por qué lo devuelves? <span class="obligatorio">*</span></span>
+                    <textarea rows="2" maxlength="500" [ngModel]="motivoDevolucion()" (ngModelChange)="motivoDevolucion.set($event)"
+                              placeholder="Ej.: llegaron las bolsas de arroz rotas y mojadas"></textarea>
+                  </label>
+                  <app-comer-firma-recibido accion="devuelve" textoAprobacion="Apruebo la devolución de esta remisión con mi usuario."
+                                            [deshabilitado]="guardandoDevolucion()" (cambio)="firmaDevolucion.set($event)" />
+                  @if (errorDevolucion()) { <p class="mc-error" role="alert">{{ errorDevolucion() }}</p> }
+                  <div class="mc-pie">
+                    <button type="button" class="tsr-boton" (click)="devolviendo.set(null)" [disabled]="guardandoDevolucion()">Cancelar</button>
+                    <button type="button" class="tsr-boton peligro" (click)="devolver()" [disabled]="guardandoDevolucion()">
+                      <mat-icon aria-hidden="true">assignment_return</mat-icon> {{ guardandoDevolucion() ? 'Devolviendo…' : 'Devolver a la comercializadora' }}
+                    </button>
+                  </div>
+                </div>
+              } @else if (recibiendo() !== e.id) {
+                <ul class="rv-resumen">
+                  @for (i of e.items; track i.linea) { <li><b>{{ i.cantidad }}</b> {{ i.nombre }}</li> }
+                </ul>
+                @if (e.observacion) { <p class="mc-nota">Nota de la comercializadora: {{ e.observacion }}</p> }
+                <div class="mc-pie">
+                  <button type="button" class="tsr-boton" (click)="imprimirMemorando(e)">
+                    <mat-icon aria-hidden="true">description</mat-icon> Memorando
+                  </button>
+                  @if (servidorRonda3()) {
+                    <button type="button" class="tsr-boton" (click)="pedirDevolucion(e)">
+                      <mat-icon aria-hidden="true">assignment_return</mat-icon> Devolver envío
+                    </button>
+                  }
+                  <button type="button" class="tsr-boton principal grande" (click)="abrirRecepcion(e)">
+                    <mat-icon aria-hidden="true">inventory</mat-icon> Ya llegó: registrar recepción
+                  </button>
+                </div>
+              } @else {
+                <p class="mc-nota">Cuenta lo que llegó de cada renglón. Si todo llegó bien, deja los números como están y firma el acta.</p>
+                <table class="mc-renglones">
+                  <thead><tr><th>Qué</th><th class="num">Enviado</th><th class="num">Llegó</th><th class="num">Dañado</th><th>Observación</th></tr></thead>
+                  <tbody>
+                    @for (r of renglones(); track r.linea) {
+                      <tr [class.rv-novedad]="r.recibidas < r.cantidad || r.averias > 0">
+                        <td><b>{{ r.nombre }}</b></td>
+                        <td class="num" data-etiqueta="Enviado">{{ r.cantidad }}</td>
+                        <td class="num" data-etiqueta="Llegó">
+                          <input class="rv-num" type="number" inputmode="numeric" min="0" [max]="r.cantidad" [ngModel]="r.recibidas"
+                                 (ngModelChange)="cambiar(r.linea, 'recibidas', $event)" [attr.aria-label]="'Llegaron de ' + r.nombre">
+                        </td>
+                        <td class="num" data-etiqueta="Dañado">
+                          <input class="rv-num" type="number" inputmode="numeric" min="0" [max]="r.recibidas" [ngModel]="r.averias"
+                                 (ngModelChange)="cambiar(r.linea, 'averias', $event)" [attr.aria-label]="'Dañados de ' + r.nombre">
+                        </td>
+                        <td data-etiqueta="Nota">
+                          <input class="rv-obs" type="text" maxlength="300" [ngModel]="r.observacion" (ngModelChange)="observar(r.linea, $event)"
+                                 placeholder="Opcional" [attr.aria-label]="'Observación de ' + r.nombre">
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                <label class="tsr-campo">
+                  <span>Observación general @if (hayNovedad()) { <span class="obligatorio">*</span> }</span>
+                  <textarea rows="2" maxlength="500" [ngModel]="observacionRecepcion()" (ngModelChange)="observacionRecepcion.set($event)"
+                            [placeholder]="hayNovedad() ? 'Cuenta qué pasó: qué faltó o qué llegó dañado' : 'Opcional'"></textarea>
+                </label>
+                @if (hayNovedad()) { <p class="mc-nota">Hay diferencias con lo enviado: el acta queda «con novedad» y la comercializadora recibe el aviso.</p> }
+                @if (servidorRonda3()) {
+                  <app-comer-firma-recibido accion="recibe" [deshabilitado]="guardandoActa()" (cambio)="firmaActa.set($event)" />
+                }
+                @if (errorActa()) { <p class="mc-error" role="alert">{{ errorActa() }}</p> }
+                <div class="mc-pie">
+                  <button type="button" class="tsr-boton" (click)="llegoTodo()">Llegó todo bien</button>
+                  <button type="button" class="tsr-boton" (click)="cerrarRecepcion()" [disabled]="guardandoActa()">Cancelar</button>
+                  <button type="button" class="tsr-boton principal grande" (click)="firmarActa()" [disabled]="guardandoActa()">
+                    <mat-icon aria-hidden="true">draw</mat-icon> {{ guardandoActa() ? 'Registrando…' : (servidorRonda3() ? 'Registrar recibido firmado' : 'Firmar acta de recepción') }}
+                  </button>
+                </div>
+              }
+            </article>
+          }
+        </div>
+      </section>
+
+      <!-- 2. Vender -->
+      <section class="mc-seccion" aria-labelledby="rv-vender" data-guia="rv-vender">
+        <h2 id="rv-vender"><mat-icon aria-hidden="true">point_of_sale</mat-icon> Vender
+          @if (ventas(); as v) { <span class="mc-cuenta">Hoy: {{ v.unidades }} vendidos · {{ pesos(v.valor) }}</span> }</h2>
+        @if (servidorRonda3()) {
+        <div class="rv-libranza-barra" data-guia="rv-libranza">
+          <p class="mc-nota">De contado: «Vendí 1» en cada caja. Si lo paga por nómina, véndelo con libranza.</p>
+          @if (!libranzaAbierta()) {
+            <button type="button" class="tsr-boton principal" (click)="abrirLibranza()" [disabled]="!cajas().length">
+              <mat-icon aria-hidden="true">receipt_long</mat-icon> Vender con libranza
+            </button>
+          }
+        </div>
+        }
+        @if (libranzaAbierta() && oficinaId(); as idOf) {
+          <div id="rv-libranza" class="rv-libranza">
+            <app-comer-venta-libranza [oficinaId]="idOf" [sede]="oficina()?.destino ?? null" [cajas]="cajas()"
+                                      [preseleccion]="libranzaPre()" (vendida)="alVenderConLibranza($event)" (cerrar)="libranzaAbierta.set(false)" />
+          </div>
+        }
+        @if (!cajas().length) {
+          <div class="mc-vacio">
+            <mat-icon aria-hidden="true">inventory_2</mat-icon>
+            <p><strong>Todavía no tienes mercados para vender.</strong></p>
+            <p>Cuando llegue un envío, regístralo arriba en «Por recibir»: lo que llegue en buen estado aparece aquí.</p>
+          </div>
+        } @else {
+          <div class="mc-cajas">
+            @for (c of cajas(); track llave(c)) {
+              <article class="mc-caja" [class.apagada]="c.stock <= 0">
+                <div class="mc-foto">
+                  @if (imagenes.url(c.articulo_tipo, c.articulo_id, c.imagen_version); as src) {
+                    <img [src]="src" [alt]="c.nombre" loading="lazy">
+                  } @else {
+                    <mat-icon aria-hidden="true">{{ c.articulo_tipo === 'COMBO' ? 'shopping_basket' : 'sell' }}</mat-icon>
+                  }
+                  @if (etiquetaNivel(c)) {
+                    <span class="mc-etiqueta" [class.agotado]="c.stock <= 0" [class.minimo]="c.stock > 0">{{ etiquetaNivel(c) }}</span>
+                  }
+                </div>
+                <div class="mc-cuerpo">
+                  <div class="mc-nombre">{{ c.nombre }}</div>
+                  <app-comer-etiqueta class="rv-etiqueta" [precio]="c.precio" tamano="chica" />
+                  <div class="mc-stock"><b>{{ c.stock }}</b><span>en tu oficina{{ c.en_camino ? ' · +' + c.en_camino + ' en camino' : '' }}</span></div>
+                  <app-comer-nivel [stock]="c.stock" [minimo]="c.minimo" [nivel]="c.nivel" />
+                  <button type="button" class="mc-vender" data-guia="rv-boton-vender" (click)="vender(c)" [disabled]="c.stock <= 0 || estaVendiendo(c)"
+                          [attr.aria-label]="'Vendí 1 ' + c.nombre">
+                    <mat-icon aria-hidden="true">add_shopping_cart</mat-icon> {{ estaVendiendo(c) ? 'Registrando…' : 'Vendí 1' }}
+                  </button>
+                  <div class="rv-mas-fila">
+                    <button type="button" class="rv-mas" (click)="alternarMas(c)" [disabled]="c.stock <= 0" [attr.aria-expanded]="abierta() === llave(c)">
+                      {{ abierta() === llave(c) ? 'Cerrar' : 'Varios, o con cédula o bono' }}
+                    </button>
+                    @if (servidorRonda3()) {
+                      <button type="button" class="rv-mas" (click)="abrirLibranza(c)" [disabled]="c.stock <= 0">Con libranza</button>
+                    }
+                  </div>
+                  @if (abierta() === llave(c)) {
+                    <div class="rv-extra">
+                      <div class="mc-contador" role="group" [attr.aria-label]="'Cantidad de ' + c.nombre">
+                        <button type="button" (click)="cantidadExtra.set(cantidadExtra() > 1 ? cantidadExtra() - 1 : 1)" aria-label="Uno menos">−</button>
+                        <input type="number" inputmode="numeric" min="1" [max]="c.stock" [ngModel]="cantidadExtra()" (ngModelChange)="cantidadExtra.set(numero($event))" aria-label="Cantidad">
+                        <button type="button" (click)="cantidadExtra.set(cantidadExtra() < c.stock ? cantidadExtra() + 1 : c.stock)" aria-label="Uno más">+</button>
+                      </div>
+                      <label class="tsr-campo"><span>Cédula de quien compra (opcional)</span>
+                        <input type="text" inputmode="numeric" maxlength="20" [ngModel]="documentoExtra()" (ngModelChange)="documentoExtra.set($event)"></label>
+                      <label class="tsr-campo"><span>Código del bono (opcional)</span>
+                        <input type="text" maxlength="40" [ngModel]="bonoExtra()" (ngModelChange)="bonoExtra.set($event)" placeholder="MER-…"></label>
+                      <button type="button" class="tsr-boton principal" (click)="vender(c, true)" [disabled]="estaVendiendo(c)">
+                        Registrar venta de {{ cantidadExtra() }}
+                      </button>
+                    </div>
+                  }
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+
+      <!-- 3. Ventas de hoy -->
+      <section class="mc-seccion" aria-labelledby="rv-hoy" data-guia="rv-hoy">
+        <h2 id="rv-hoy"><mat-icon aria-hidden="true">receipt_long</mat-icon> Ventas de hoy</h2>
+        @if (ventas(); as v) {
+          @if (!v.items.length) {
+            <p class="mc-nota">Aún no hay ventas hoy en esta oficina.</p>
+          } @else {
+            <table class="mc-renglones rv-ventas">
+              <thead><tr><th>Hora</th><th>Qué</th><th class="num">Cant.</th><th class="num">Valor</th><th>Quién</th><th></th></tr></thead>
+              <tbody>
+                @for (s of v.items; track s.id) {
+                  <tr [class.rv-anulada]="s.estado === 'ANULADA'">
+                    <td data-etiqueta="Hora">{{ fechaHora(s.vendido_en) }}</td>
+                    <td><b>{{ s.articulo }}</b>@if (s.documento) { <span class="mc-nota"> · CC {{ s.documento }}</span> }
+                      @if (s.forma === 'LIBRANZA') { <span class="tsr-chip azul" [title]="'Libranza ' + (s.codigo_autorizacion ?? '')">Libranza {{ s.codigo_autorizacion }} · {{ s.cuotas }} cuotas</span> }
+                      @if (s.estado === 'ANULADA') { <span class="tsr-chip gris">Deshecha</span> }</td>
+                    <td class="num" data-etiqueta="Cant.">{{ s.cantidad }}</td>
+                    <td class="num" data-etiqueta="Valor">{{ pesos(s.total) }}</td>
+                    <td data-etiqueta="Quién" class="mc-nota">{{ s.vendido_por }}</td>
+                    <td class="num">
+                      @if (s.forma === 'LIBRANZA' && s.transaccion_id) {
+                        <button type="button" class="tsr-boton pequeno com-boton-fila" (click)="reimprimirLibranza(s)" [disabled]="reimprimiendo() === s.id">
+                          <mat-icon aria-hidden="true">print</mat-icon> {{ reimprimiendo() === s.id ? '…' : 'Libranza' }}</button>
+                      }
+                      @if (s.puede_deshacer) {
+                        <button type="button" class="tsr-boton pequeno com-boton-fila" (click)="deshacer(s)">Deshacer</button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        }
+      </section>
+    }
+  }
+</div>
+
+<!-- Celular: la caja del día siempre a la vista (lo vendido hoy y un atajo a la lista). -->
+@if (oficinaId() && ventas(); as v) {
+  <a class="rv-caja" href="#rv-hoy" (click)="irAVentas($event)" [attr.aria-label]="'Hoy: ' + v.unidades + ' vendidos por ' + pesos(v.valor) + '. Ver ventas de hoy'">
+    <mat-icon aria-hidden="true">point_of_sale</mat-icon>
+    <span class="rv-caja-texto"><b>{{ v.unidades }}</b> vendidos hoy</span>
+    <span class="rv-caja-valor">{{ pesos(v.valor) }}</span>
+    <mat-icon aria-hidden="true">expand_more</mat-icon>
+  </a>
+}
+
+@if (aviso(); as a) {
+  <div class="mc-toast" [class.error]="a.error" role="status" aria-live="polite">
+    <span>{{ a.texto }}</span>
+    @if (a.venta && a.venta.estado === 'ACTIVA') { <button type="button" (click)="deshacer(a.venta); cerrarAviso()">Deshacer</button> }
+    <button type="button" (click)="cerrarAviso()" aria-label="Cerrar aviso">✕</button>
+  </div>
+}

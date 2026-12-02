@@ -1,0 +1,75 @@
+@if (error()) { <p class="aviso error" role="alert">{{ error() }}</p> }
+@if (aviso()) { <p class="aviso alerta" role="alert"><mat-icon aria-hidden="true">warning</mat-icon> {{ aviso() }}</p> }
+
+@switch (estado()) {
+  @case ('subiendo') {
+    <section class="tarjeta cargando" aria-live="polite">
+      <span class="giro" aria-hidden="true"></span>
+      <p>Guardando la foto…</p>
+    </section>
+  }
+
+  @case ('listo') {
+    <section class="tarjeta ok">
+      @if (vista()) { <img class="foto-lista" [src]="vista()" alt="Foto guardada" /> }
+      <h2>{{ tieneFoto() ? 'Foto actualizada' : 'Foto guardada' }}</h2>
+      <p class="nombre">{{ nombre() }}</p>
+      <p class="sutil">{{ persona()?.tipo_doc }} {{ persona()?.numero_documento }} · quedó en su ficha.</p>
+    </section>
+    <button type="button" class="btn btn-sigue grande" (click)="otraPersona()">
+      <mat-icon aria-hidden="true">person_search</mat-icon> Tomar foto a otra persona
+    </button>
+  }
+
+  @default {
+    <section class="tarjeta">
+      <h2>1. Busque a la persona</h2>
+      <label class="campo">
+        <span>Tipo de documento</span>
+        <select [(ngModel)]="tipo" (ngModelChange)="buscado.set(null)">
+          @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+        </select>
+      </label>
+      <label class="campo">
+        <span>Número de documento</span>
+        <input type="text" inputmode="numeric" autocomplete="off" [(ngModel)]="numero" (keyup.enter)="buscar()" />
+      </label>
+      <button type="button" class="btn btn-atras" (click)="buscar()" [disabled]="buscando() || !numero">
+        {{ buscando() ? 'Buscando…' : 'Buscar persona' }}
+      </button>
+    </section>
+
+    @if (buscado() && !buscando()) {
+      @if (persona()) {
+        <section class="tarjeta">
+          <h2>2. Confirme que es la persona</h2>
+          <dl class="datos">
+            <div><dt>Nombre completo</dt><dd class="nombre">{{ nombre() || 'Sin nombre registrado' }}</dd></div>
+            <div><dt>Documento</dt><dd>{{ persona()?.tipo_doc }} {{ persona()?.numero_documento }}</dd></div>
+          </dl>
+          @if (tipoDistinto()) {
+            <p class="aviso alerta"><mat-icon aria-hidden="true">warning</mat-icon> Está inscrita con {{ tipoDistinto() }}, no con {{ tipo }}. Verifique que sea la persona correcta.</p>
+          }
+          @if (tieneFoto() === true) {
+            <p class="aviso">Ya tiene foto de perfil: la nueva la reemplazará.</p>
+          } @else if (tieneFoto() === false) {
+            <p class="aviso">Todavía no tiene foto de perfil.</p>
+          }
+          <label class="verifico">
+            <input type="checkbox" [ngModel]="confirmado()" (ngModelChange)="confirmado.set($event)" />
+            <span>Confirmo que es la persona a la que le voy a tomar la foto.</span>
+          </label>
+          <button type="button" class="btn btn-sigue" (click)="tomarFoto()" [disabled]="!confirmado()">
+            <mat-icon aria-hidden="true">photo_camera</mat-icon>
+            {{ tieneFoto() ? '3. Actualizar foto' : '3. Tomar foto' }}
+          </button>
+        </section>
+      } @else {
+        <section class="tarjeta mal">
+          <h2>No hay nadie inscrito con el documento {{ buscado() }}</h2>
+          <p class="sutil">Verifique el tipo y el número. La persona debe estar inscrita (formulario o Contratación).</p>
+        </section>
+      }
+    }
+  }
+}

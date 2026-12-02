@@ -1,0 +1,103 @@
+<div class="fin-pagina">
+  <div class="fin-encabezado">
+    <div>
+      <div class="fin-miga"><mat-icon>auto_awesome</mat-icon> Inteligencia · Control</div>
+      <h1>Anomalías y fraude</h1>
+      <p>Facturas duplicadas, proveedores inactivos o sin RUT archivado, cuentas bancarias cambiadas antes de pagar, pagos fuera de patrón y nómina fantasma.
+        Una anomalía señala dónde mirar: <b>no prueba un fraude y no bloquea pagos.</b></p>
+    </div>
+    <div class="fin-encabezado__acciones">
+      <label class="fin-campo an-fecha"><span>Desde</span><input type="date" class="fin-input" [value]="desde()" (change)="desde.set($any($event.target).value)" /></label>
+      <label class="fin-campo an-fecha"><span>Hasta</span><input type="date" class="fin-input" [value]="hasta()" (change)="hasta.set($any($event.target).value)" /></label>
+      <button type="button" class="fin-btn fin-btn--primario" (click)="detectar()" [disabled]="detectando()"><mat-icon>radar</mat-icon> {{ detectando() ? 'Buscando…' : 'Detectar' }}</button>
+    </div>
+  </div>
+
+  @if (error()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ error() }}</span></div> }
+  @if (aviso()) { <div class="fin-aviso fin-aviso--ok" role="status"><mat-icon>check_circle</mat-icon><span>{{ aviso() }}</span></div> }
+
+  @if (resumen(); as r) {
+    <section class="an-kpis">
+      @for (s of ['ALTA', 'MEDIA', 'BAJA']; track s) {
+        <button type="button" class="fin-card an-kpi" [class.activo]="severidad() === s" (click)="severidad.set(severidad() === s ? null : s)">
+          <span class="fin-mute">Abiertas · {{ s.toLowerCase() }}</span><b class="fin-cifra" [class.fin-neg]="s === 'ALTA' && porSeveridad()[s] > 0">{{ porSeveridad()[s] }}</b></button>
+      }
+      @if (r.ultima_corrida; as u) {
+        <div class="fin-card an-kpi"><span class="fin-mute">Última corrida</span><b>{{ fechaHora(u.ejecutado_en) }}</b><span class="fin-mute">{{ fecha(u.desde) }} a {{ fecha(u.hasta) }} · {{ u.nuevos }} nuevos</span></div>
+      }
+    </section>
+    <details class="fin-card an-limites"><summary><mat-icon>info</mat-icon> Qué no puede ver este detector ({{ r.limitaciones.length }})</summary>
+      <ul>@for (l of r.limitaciones; track $index) { <li>{{ l }}</li> }</ul></details>
+  }
+
+  <div class="ci-filtros">
+    <div class="ci-seg" role="group" aria-label="Estado">
+      @for (e of ['ABIERTA', 'EN_REVISION', 'CONFIRMADA', 'DESCARTADA']; track e) { <button type="button" [class.activo]="estado() === e" (click)="estado.set(e)">{{ etiqueta(e) }}</button> }
+    </div>
+    <div class="ci-seg" role="group" aria-label="Familia">
+      <button type="button" [class.activo]="!familia()" (click)="familia.set(null)">Todas</button>
+      @for (k of claves; track k) { <button type="button" [class.activo]="familia() === k" (click)="familia.set(k)">{{ familias[k] }}</button> }
+    </div>
+  </div>
+
+  <div class="fin-card fin-tabla-envoltura">
+    <table class="fin-tabla">
+      <thead><tr><th>Severidad</th><th>Tipo</th><th>Hallazgo</th><th class="fin-cifra">Valor</th><th>Visto</th><th>Estado</th></tr></thead>
+      <tbody>
+        @if (cargando() && !filas().length) { <tr><td colspan="6"><div class="fin-esqueleto" style="height:40px"></div></td></tr> }
+        @for (a of filas(); track a.id) {
+          <tr class="ci-fila" tabindex="0" (click)="abrir(a)" (keydown.enter)="abrir(a)">
+            <td><span class="fin-chip" [class.fin-chip--danger]="a.severidad === 'ALTA'" [class.fin-chip--warn]="a.severidad === 'MEDIA'">{{ a.severidad }}</span></td>
+            <td><span class="fin-mute">{{ familias[a.familia] ?? a.familia }}</span><div class="fin-mono an-cod">{{ a.codigo }}</div></td>
+            <td>{{ a.mensaje }}</td>
+            <td class="fin-cifra">{{ a.valor == null ? '—' : pesos(a.valor) }}</td>
+            <td>{{ fecha(a.ultima_vez) }}@if (a.veces > 1) { <span class="fin-mute"> · {{ a.veces }} veces</span> }</td>
+            <td>{{ etiqueta(a.estado) }}@if (a.resuelto_por) { <div class="fin-mute">{{ a.resuelto_por }}</div> }</td>
+          </tr>
+        } @empty {
+          @if (!cargando()) { <tr><td colspan="6" class="fin-vacio">Sin anomalías con estos filtros. Use «Detectar» para revisar un rango de fechas.</td></tr> }
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (resumen()?.precision_observada?.length) {
+    <section class="fin-card"><div class="fin-card__cab"><h3><mat-icon>fact_check</mat-icon> Precisión observada</h3>
+      <span class="fin-mute">Entre lo que una persona ya revisó: confirmadas sobre confirmadas + descartadas, por tipo.</span></div>
+      <table class="fin-tabla"><thead><tr><th>Tipo</th><th class="fin-cifra">Confirmadas</th><th class="fin-cifra">Descartadas</th><th class="fin-cifra">Precisión</th></tr></thead>
+        <tbody>@for (p of resumen()!.precision_observada; track p.codigo) {
+          <tr><td class="fin-mono">{{ p.codigo }}</td><td class="fin-cifra">{{ p.confirmadas }}</td><td class="fin-cifra">{{ p.descartadas }}</td><td class="fin-cifra">{{ pct(p.precision_obs) }}</td></tr>
+        }</tbody></table>
+    </section>
+  }
+</div>
+
+@if (detalle(); as d) {
+  <div class="ci-velo" (click)="cerrar()"></div>
+  <aside class="ci-panel" role="dialog" aria-modal="true" aria-label="Detalle de la anomalía" tabindex="-1" (keydown)="atrapar($event)">
+    <header class="ci-panel__cab">
+      <div><div class="fin-miga">{{ familias[d.familia] ?? d.familia }} · {{ d.codigo }}</div><h2>{{ d.severidad === 'ALTA' ? 'Revisar pronto' : 'Para revisar' }}</h2></div>
+      <button type="button" class="fin-btn fin-btn--fantasma fin-btn--icono" (click)="cerrar()" aria-label="Cerrar"><mat-icon>close</mat-icon></button>
+    </header>
+    <div class="ci-panel__cuerpo">
+      @if (errorPanel()) { <div class="fin-aviso fin-aviso--error" role="alert"><mat-icon>error</mat-icon><span>{{ errorPanel() }}</span></div> }
+      <p class="ci-exp">{{ d.mensaje }}</p>
+      <h3>Evidencia</h3>
+      <div class="ci-kv an-kv">@for (e of evidencia(d); track e[0]) { <span>{{ e[0] }}</span><b>{{ e[1] }}</b> }</div>
+      @if (d.comprobantes?.length) {
+        <h3>Comprobantes</h3>
+        <div class="an-comp">@for (c of d.comprobantes; track c) { <a class="fin-btn fin-btn--sm" [routerLink]="['/dashboard/contabilidad/comprobantes', c]"><mat-icon>receipt_long</mat-icon> Ver</a> }</div>
+      }
+      <p class="fin-mute">Detectada por primera vez el {{ fechaHora(d.primera_vez) }}; vista {{ d.veces }} vez/veces. Detector {{ d.detector }}.</p>
+      @if (d.nota) { <div class="fin-aviso fin-aviso--info"><mat-icon>sticky_note_2</mat-icon><span>{{ d.resuelto_por }}: {{ d.nota }}</span></div> }
+      <label class="fin-campo"><span>Nota (obligatoria para confirmar o descartar; queda en la bitácora)</span>
+        <textarea class="fin-textarea" rows="3" [value]="nota()" (input)="nota.set($any($event.target).value)"></textarea></label>
+    </div>
+    <footer class="ci-panel__pie">
+      <button type="button" class="fin-btn fin-btn--fantasma" (click)="resolver('EN_REVISION')">En revisión</button>
+      <span class="ci-flex"></span>
+      <button type="button" class="fin-btn" (click)="resolver('DESCARTADA')" [disabled]="!nota().trim()">Descartar (falsa alarma)</button>
+      <button type="button" class="fin-btn fin-btn--peligro" (click)="resolver('CONFIRMADA')" [disabled]="!nota().trim()">Confirmar</button>
+    </footer>
+  </aside>
+}

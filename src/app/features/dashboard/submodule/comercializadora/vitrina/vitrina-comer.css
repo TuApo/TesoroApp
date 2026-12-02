@@ -1,0 +1,167 @@
+/*
+ * Vitrina de la Comercializadora: una tienda por pasillos. Lo memorable es la etiqueta amarilla de góndola con el
+ * precio (app-comer-etiqueta); todo lo demás es callado: fotos sobre fondo claro, rótulos de pasillo en el verde de
+ * la comercializadora y tarjetas sin adornos. Colores de los tokens del tema (claro/oscuro).
+ */
+
+:host {
+  display: block;
+  /* El pozo de la foto: claro en los dos temas (las fotos del proveedor vienen sobre fondo blanco o de bodega). */
+  --vt-pozo: #FFFFFF;
+  --vt-pozo-borde: var(--border);
+  --vt-radio: 14px;
+}
+:host-context(html[data-theme='dark']) { --vt-pozo: #E7EAF0; --vt-pozo-borde: #3B455C; }
+
+/* ── Barra de búsqueda ── */
+.vt-barra { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 2px 0 12px; }
+.vt-buscar {
+  flex: 1 1 320px; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--muted);
+}
+.vt-buscar:focus-within { border-color: var(--tsr-verde); box-shadow: 0 0 0 3px rgb(11 107 88 / .18); }
+.vt-buscar input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; }
+.vt-orden { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.vt-orden select {
+  min-height: 40px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13.5px; padding: 0 10px;
+}
+.vt-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+
+/* ── Botones de pasillo ── */
+.vt-pasillos-botones {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; margin: 0 0 6px; scrollbar-width: thin;
+}
+.vt-chip {
+  flex: none; min-height: 36px !important; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13.5px; font-weight: 650; display: inline-flex; align-items: center; gap: 6px;
+}
+.vt-chip span { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vt-chip:hover { background: var(--surface-2); }
+.vt-chip.activo { background: var(--tsr-verde); border-color: var(--tsr-verde); color: #fff; }
+.vt-chip.activo span { color: rgb(255 255 255 / .8); }
+.vt-chip:focus-visible { outline: 2px solid var(--tsr-verde); outline-offset: 2px; }
+
+.vt-resumen { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+.vt-resumen b { color: var(--text); font-variant-numeric: tabular-nums; }
+.vt-prueba-nota { color: var(--violet-fg); }
+
+/* ── Rótulo de pasillo: la placa verde que cuelga sobre la estantería ── */
+.vt-rotulo { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 12.5px; }
+.vt-rotulo span {
+  display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 8px;
+  background: var(--tsr-verde); color: #fff; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+}
+.vt-rotulo small { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vt-rotulo::after { content: ''; flex: 1; height: 2px; border-radius: 2px; background: var(--border); }
+
+.vt-pasillo { margin: 0 0 30px; }
+
+/* ── Tarjetas de producto ── */
+.vt-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(214px, 100%), 1fr)); gap: 18px 16px; }
+.vt-tarjeta {
+  all: unset; box-sizing: border-box; display: flex; flex-direction: column; cursor: pointer; min-width: 0;
+  border-radius: var(--vt-radio); background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgb(var(--ink-rgb) / .05);
+}
+.vt-tarjeta:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.vt-tarjeta:focus-visible { outline: 3px solid var(--tsr-verde); outline-offset: 2px; }
+.vt-tarjeta.apagada { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) {
+  .vt-tarjeta { transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+  .vt-tarjeta:hover { transform: translateY(-2px); }
+}
+.vt-foto {
+  position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1;
+  background: var(--vt-pozo); border-bottom: 1px solid var(--vt-pozo-borde); border-radius: calc(var(--vt-radio) - 1px) calc(var(--vt-radio) - 1px) 0 0;
+}
+.vt-foto img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 12px 12px 22px; box-sizing: border-box; display: block;
+  border-radius: inherit;
+}
+.vt-foto mat-icon { font-size: 44px; width: 44px; height: 44px; color: #9AA3B2; }
+.vt-precio { position: absolute; left: 10px; bottom: -14px; z-index: 2; }
+.vt-sello {
+  position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 800;
+  letter-spacing: .02em; background: var(--navy); color: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2);
+}
+.vt-info { display: flex; flex-direction: column; gap: 6px; padding: 22px 12px 12px; min-width: 0; }
+.vt-nombre {
+  font-size: 14.5px; font-weight: 700; line-height: 1.3; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.vt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; color: var(--muted); }
+.vt-meta .com-mono { font-size: 11.5px; }
+.vt-marca-prueba { color: var(--violet-fg); font-weight: 700; }
+.vt-marca-apagado { color: var(--danger-fg); font-weight: 700; }
+.vt-en { color: var(--ok-fg); font-weight: 700; }
+
+/* ── Combos de oficina ── */
+.vt-combos { margin: 0 0 26px; }
+.vt-combos-fila { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 300px); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.vt-combo {
+  all: unset; box-sizing: border-box; display: flex; gap: 12px; align-items: center; padding: 10px; cursor: pointer;
+  border-radius: var(--vt-radio); background: var(--surface); border: 1px solid var(--border);
+}
+.vt-combo:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.vt-combo:focus-visible { outline: 3px solid var(--tsr-verde); outline-offset: 2px; }
+.vt-combo-foto { flex: none; width: 76px; height: 76px; border-radius: 10px; background: var(--vt-pozo); display: grid; place-items: center; overflow: hidden; }
+.vt-combo-foto img { width: 100%; height: 100%; object-fit: cover; }
+.vt-combo-foto mat-icon { color: #9AA3B2; }
+.vt-combo-texto { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+.vt-combo-texto b { font-size: 14.5px; color: var(--text); }
+.vt-combo-texto span { font-size: 12px; color: var(--muted); }
+.vt-combo-vacio {
+  display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; border-radius: var(--vt-radio);
+  border: 1px dashed var(--border-strong); background: var(--surface);
+}
+.vt-combo-vacio > mat-icon { flex: none; color: var(--tsr-verde); font-size: 30px; width: 30px; height: 30px; }
+.vt-combo-vacio p { margin: 0 0 10px; font-size: 13.5px; color: var(--text-2); line-height: 1.5; max-width: 70ch; }
+.vt-combo-vacio strong { color: var(--text); }
+
+/* ── Ficha ── */
+.vt-ficha { width: min(560px, 100vw); }
+.vt-ceja { display: block; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--tsr-verde); }
+:host-context(html[data-theme='dark']) .vt-ceja { color: #8fe3cf; }
+.vt-ficha-foto {
+  display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 14px; background: var(--vt-pozo);
+  border: 1px solid var(--vt-pozo-borde); color: #9AA3B2; gap: 4px; font-size: 13px;
+}
+.vt-ficha-foto { position: relative; }
+.vt-ficha-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 14px; box-sizing: border-box; }
+.vt-ficha-foto mat-icon { font-size: 48px; width: 48px; height: 48px; }
+.vt-ficha-precio { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: -4px; }
+.vt-ficha-unidad { font-size: 13px; color: var(--muted); }
+.vt-datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.vt-datos div { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.vt-datos dt { font-size: 11.5px; color: var(--muted); }
+.vt-datos dd { margin: 2px 0 0; font-weight: 700; font-size: 14px; }
+.vt-sub { font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 4px 0 8px; }
+.vt-rasgos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.vt-rasgos li { position: relative; padding-left: 20px; font-size: 14px; line-height: 1.45; }
+.vt-rasgos li::before { content: ''; position: absolute; left: 4px; top: .55em; width: 7px; height: 7px; border-radius: 2px; background: var(--tsr-verde); }
+.vt-especial {
+  display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5;
+  background: var(--info-bg); color: var(--text); border: 1px solid var(--info-border);
+}
+.vt-especial mat-icon { flex: none; color: var(--info-fg); }
+.vt-oficinas { list-style: none; margin: 0; padding: 0; }
+.vt-oficinas li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.vt-oficinas li b { font-variant-numeric: tabular-nums; }
+.vt-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.vt-acciones .tsr-boton { display: inline-flex; align-items: center; gap: 6px; }
+.vt-acciones label.tsr-boton { cursor: pointer; }
+.vt-acciones .deshabilitado { opacity: .6; pointer-events: none; }
+
+/* ── Celular ── */
+@media (max-width: 600px) {
+  .vt-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; }
+  .vt-info { padding: 20px 10px 10px; }
+  .vt-nombre { font-size: 13.5px; }
+  .vt-precio { left: 8px; }
+  .vt-sello { top: 6px; right: 6px; font-size: 10px; padding: 2px 6px; }
+  .vt-buscar { flex-basis: 100%; }
+  .vt-combos-fila { grid-auto-columns: minmax(230px, 82vw); }
+  .vt-combo-vacio { flex-direction: column; }
+}

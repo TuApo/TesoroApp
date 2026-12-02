@@ -1,32 +1,22 @@
 import { Component, OnInit, signal, inject, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 
 import { Router } from '@angular/router';
-import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
-import { MatButtonModule } from '@angular/material/button';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatDividerModule } from '@angular/material/divider';
 
 import {
   ContabilidadService,
   DashboardStats,
   AnalisisNominaData,
 } from '../../service/contabilidad.service';
+import { compacto } from '../../core/formato';
 
 @Component({
   selector: 'app-dashboard-contabilidad',
   standalone: true,
-  imports: [
-    MatCardModule,
-    MatIconModule,
-    MatButtonModule,
-    MatProgressSpinnerModule,
-    MatTooltipModule,
-    MatDividerModule
-],
+  imports: [MatIconModule, MatTooltipModule],
   templateUrl: './dashboard-contabilidad.component.html',
-  styleUrls: ['./dashboard-contabilidad.component.css'],
+  styleUrls: ['../../styles/fin-comun.css', './dashboard-contabilidad.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardContabilidadComponent implements OnInit {
@@ -38,6 +28,8 @@ export class DashboardContabilidadComponent implements OnInit {
   stats = signal<DashboardStats | null>(null);
   analisis = signal<AnalisisNominaData | null>(null);
   hasData = signal(false);
+  /** El servicio de archivos de nómina no respondió: se muestra un aviso amable en vez de errores. */
+  error = signal<string | null>(null);
 
   ngOnInit(): void {
     this.cargarDatos();
@@ -45,6 +37,7 @@ export class DashboardContabilidadComponent implements OnInit {
 
   async cargarDatos(): Promise<void> {
     this.loading.set(true);
+    this.error.set(null);
     this.cdr.detectChanges();
 
     try {
@@ -55,9 +48,11 @@ export class DashboardContabilidadComponent implements OnInit {
       this.stats.set(stats);
       this.analisis.set(analisis);
       this.hasData.set(stats.total_registros > 0);
-    } catch (err) {
-      console.error('Error cargando dashboard:', err);
+    } catch (err: any) {
       this.hasData.set(false);
+      this.error.set(err?.status === 0 || err?.status >= 500 || err?.status === 404
+        ? 'El servicio de archivos de nómina no está disponible en este momento.'
+        : 'No se pudieron cargar los indicadores de nómina.');
     } finally {
       this.loading.set(false);
       this.cdr.detectChanges();
@@ -82,12 +77,9 @@ export class DashboardContabilidadComponent implements OnInit {
     return maxVal > 0 ? (value / maxVal) * 100 : 0;
   }
 
+  /** Pesos en formato colombiano compacto ($ 1.234,5 M · $ 845 mil), igual que el resto de Contabilidad. */
   formatCurrency(value: number): string {
-    if (!value) return '$0';
-    if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(1)}B`;
-    if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-    if (value >= 1_000) return `$${(value / 1_000).toFixed(0)}K`;
-    return `$${value.toFixed(0)}`;
+    return compacto(value || 0);
   }
 
   formatNumber(value: number): string {

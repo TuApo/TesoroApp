@@ -1,0 +1,278 @@
+<div class="tsr-pagina incrustada">
+
+  <header class="tsr-cabecera">
+    <div>
+      <h2 class="titulo-pestana">Aprobación de giros</h2>
+      <p>
+        Préstamos por calamidad autorizados en el mostrador. Cuando el dinero se entregue o se
+        transfiera, márcalo como girado con su fecha y referencia: queda registrado quién lo hizo y cuándo.
+      </p>
+    </div>
+  </header>
+
+  @if (sinPermiso()) {
+    <!-- 403 del servidor: se explica. Una tabla vacía parecería «no hay nada por girar». -->
+    <div class="tsr-tarjeta sin-permiso" role="alert">
+      <mat-icon class="icono">lock</mat-icon>
+      <h2>Tu usuario no puede aprobar giros</h2>
+      <p>
+        Marcar un préstamo como girado es una tarea de contabilidad y tesorería. Si te corresponde
+        hacerlo, pide el permiso a tesorería y vuelve a entrar.
+      </p>
+      <button type="button" class="tsr-boton" (click)="cargar()">
+        <mat-icon>refresh</mat-icon> Volver a intentar
+      </button>
+    </div>
+  } @else {
+
+    @if (confirmado(); as c) {
+      <div class="autz-resultado" role="status">
+        <p class="rotulo"><mat-icon>check_circle</mat-icon> Giro registrado</p>
+        <p class="detalle">
+          <strong>{{ pesos(c.monto) }}</strong>
+          @if (c.nombre) { a {{ c.nombre }} }
+          @if (c.codigo) { · <span class="autz-mono">{{ c.codigo }}</span> }
+          · girado el <strong>{{ fechaCorta(c.fecha) }}</strong>
+        </p>
+        @if (c.por || c.en) {
+          <p class="detalle">
+            Lo registró {{ c.por || 'tu usuario' }}
+            @if (c.en) { el {{ fechaHora(c.en) }} }
+          </p>
+        }
+        @if (c.repetida) {
+          <p class="detalle">
+            <strong>Ese giro ya estaba registrado:</strong> el sistema reconoció el mismo envío y no lo giró dos veces.
+          </p>
+        }
+      </div>
+    }
+
+    <!-- ── Formulario de «Marcar girado» (en la misma página) ── -->
+    @if (elegido(); as p) {
+      <section #formulario class="tsr-tarjeta autz-formulario marcar" aria-label="Marcar préstamo como girado">
+        <h2><mat-icon>payments</mat-icon> Marcar como girado</h2>
+        @if (p.datos_pago?.resumen) {
+          <p class="autz-ayuda datos-para-girar"><strong>Datos para el giro:</strong> {{ p.datos_pago?.resumen }}</p>
+          @if (p.datos_pago?.completo === false) {
+            <p class="nota-oculta"><mat-icon>visibility_off</mat-icon> Solo quien gira o administra ve la cuenta completa.</p>
+          }
+        }
+
+        <dl class="resumen">
+          <div class="ancho">
+            <dt>Persona</dt>
+            <dd>
+              <strong>{{ p.nombre || 'Sin nombre' }}</strong>
+              <span class="tenue">· {{ p.numero_documento }}</span>
+              @if (p.temporal) { <span class="tenue">· {{ p.temporal }}</span> }
+            </dd>
+          </div>
+          <div><dt>Valor</dt><dd class="cifra">{{ pesos(p.monto) }}</dd></div>
+          <div><dt>Forma de pago</dt><dd>{{ etiquetaFormaPago(p.forma_pago) }}</dd></div>
+          <div><dt>Código</dt><dd class="autz-mono">{{ p.codigo_autorizacion || '—' }}</dd></div>
+          <div>
+            <dt>Autorizó</dt>
+            <dd>{{ p.autorizado_por || '—' }} <span class="tenue">· {{ fechaHora(p.autorizado_en) }}</span></dd>
+          </div>
+          @if (p.observacion) {
+            <div class="ancho"><dt>Observación del préstamo</dt><dd>{{ p.observacion }}</dd></div>
+          }
+        </dl>
+
+        @if (rechazo(); as r) {
+          <div class="tsr-alerta" [class.critica]="!comprobadoGirado()" [class.info]="comprobadoGirado()" role="alert">
+            <mat-icon>{{ incierta() ? 'help_outline' : 'error_outline' }}</mat-icon>
+            <div>
+              <span class="titulo">{{ tituloRechazo() }}</span>
+              @if (incierta()) {
+                @if (enviado(); as e) {
+                  <span class="detalle">
+                    Préstamo enviado: <strong>{{ pesos(e.monto) }}</strong> a {{ e.nombre || e.numero_documento }}
+                    · <span class="autz-mono">{{ e.codigo_autorizacion || '—' }}</span>
+                  </span>
+                }
+              }
+              <span class="detalle">{{ r.mensaje }}</span>
+              @if (incierta()) {
+                @let ec = errorComprobacion();
+                @if (comprobando()) {
+                  <span class="detalle">Comprobando con el servidor cómo quedó el giro de ese préstamo…</span>
+                } @else if (comprobado() === 'GIRADO') {
+                  <span class="detalle">
+                    <strong>Comprobado: sí quedó girado.</strong> Aparece en «Girados»: no lo vuelvas a marcar.
+                  </span>
+                } @else if (comprobado() === 'PENDIENTE') {
+                  <span class="detalle"><strong>Comprobado: no quedó girado, puedes volver a intentarlo.</strong></span>
+                } @else if (comprobado() === 'NINGUNO') {
+                  <span class="detalle">
+                    <strong>No aparece ni pendiente ni girado (puede haberse anulado o vencido): revísalo antes de seguir.</strong>
+                    Búscalo en «Consulta» o pregúntale a tesorería. No lo vuelvas a marcar desde aquí.
+                  </span>
+                  <div class="autz-atajos">
+                    <button type="button" class="autz-atajo" (click)="volverAComprobar()">Volver a comprobar</button>
+                  </div>
+                } @else if (sinResolver() && ec) {
+                  <span class="detalle">
+                    Tampoco se pudo comprobar con el servidor ({{ ec.sinConexion ? 'no hay conexión' : 'no respondió' }}).
+                    No lo vuelvas a marcar hasta comprobarlo.
+                  </span>
+                  <div class="autz-atajos">
+                    <button type="button" class="autz-atajo" (click)="volverAComprobar()">Volver a comprobar</button>
+                  </div>
+                } @else if (ec) {
+                  <span class="detalle">
+                    No se pudo comprobar: {{ ec.mensaje }} Si lo vuelves a marcar y ya estaba girado, el sistema lo dirá.
+                  </span>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        <form (submit)="marcar($event)" novalidate autocomplete="off">
+          <!-- Con el giro en vuelo o sin comprobar, nadie cambia un dato a mitad de camino. -->
+          <fieldset class="autz-campos" [disabled]="bloqueada()">
+            <div class="tsr-fila">
+              <div class="tsr-campo" [class.con-error]="!!errorFecha()">
+                <label for="gi-fecha">Fecha del giro <span class="obligatorio">*</span></label>
+                <app-tes-campo-fecha #campoFecha idCampo="gi-fecha" [max]="hoy()" [valor]="fechaGiro()"
+                                     (cambio)="fechaGiro.set($event)" />
+                @if (errorFecha(); as ef) { <span class="error-campo">{{ ef }}</span> }
+              </div>
+              <div class="tsr-campo">
+                <label for="gi-referencia">Referencia</label>
+                <input #campoReferencia id="gi-referencia" type="text" maxlength="80"
+                       placeholder="N.º de transferencia o comprobante de caja"
+                       [value]="referencia()" (input)="referencia.set(campoReferencia.value)" />
+              </div>
+            </div>
+            <div class="tsr-campo">
+              <label for="gi-observacion">Observación</label>
+              <input #campoObservacion id="gi-observacion" type="text" maxlength="250" placeholder="Opcional"
+                     [value]="observacion()" (input)="observacion.set(campoObservacion.value)" />
+            </div>
+
+            <div class="autz-pie-formulario">
+              <span class="nota" aria-live="polite">
+                @if (girando()) {
+                  Registrando el giro…
+                } @else if (bloqueada()) {
+                  Comprueba cómo quedó el giro antes de seguir.
+                } @else {
+                  Al marcarlo, el préstamo queda entregado y no se puede deshacer desde aquí.
+                }
+              </span>
+              <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="cerrarFormulario()">
+                {{ comprobadoGirado() || comprobadoNinguno() ? 'Cerrar' : 'Cancelar' }}
+              </button>
+              <button type="submit" class="tsr-boton principal grande" [disabled]="!puedeMarcar()"
+                      [attr.aria-busy]="girando()">
+                <mat-icon>check_circle</mat-icon>
+                {{ girando() ? 'Registrando…' : 'Marcar girado por ' + pesos(p.monto) }}
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      </section>
+    }
+
+    <!-- ── Lista ── (con un giro en vuelo o sin comprobar, `inert` la apaga: ni otra fila, ni filtros) -->
+    <section class="tsr-tarjeta lista-giros" [attr.inert]="bloqueada() ? '' : null">
+      <div class="autz-pestanas" role="tablist" aria-label="Estado del giro">
+        <button type="button" role="tab" class="autz-pestana" [class.activa]="estado() === 'PENDIENTE'"
+                [attr.aria-selected]="estado() === 'PENDIENTE'" (click)="cambiarEstado('PENDIENTE')">
+          <mat-icon>pending_actions</mat-icon> Pendientes de giro
+        </button>
+        <button type="button" role="tab" class="autz-pestana" [class.activa]="estado() === 'GIRADO'"
+                [attr.aria-selected]="estado() === 'GIRADO'" (click)="cambiarEstado('GIRADO')">
+          <mat-icon>task_alt</mat-icon> Girados
+        </button>
+      </div>
+
+      <form (submit)="aplicarFechas($event)" novalidate autocomplete="off">
+        <div class="autz-filtros">
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="gi-desde">Autorizados desde</label>
+            <app-tes-campo-fecha idCampo="gi-desde" [valor]="desde()" (cambio)="desde.set($event)" />
+          </div>
+          <div class="tsr-campo" [class.con-error]="!!errorRango()">
+            <label for="gi-hasta">Hasta</label>
+            <app-tes-campo-fecha idCampo="gi-hasta" [valor]="hasta()" (cambio)="hasta.set($event)" />
+          </div>
+          <div class="acciones">
+            <button type="submit" class="tsr-boton" [disabled]="!!errorRango() || cargando() || bloqueada()">
+              <mat-icon>filter_alt</mat-icon> Aplicar fechas
+            </button>
+            @if (desde() || hasta()) {
+              <button type="button" class="tsr-boton" [disabled]="bloqueada()" (click)="limpiarFechas()">
+                <mat-icon>close</mat-icon> Quitar fechas
+              </button>
+            }
+          </div>
+        </div>
+        @if (errorRango(); as er) { <p class="error-rango" role="alert">{{ er }}</p> }
+      </form>
+
+      @if (error(); as e) {
+        <div class="tsr-alerta critica" role="alert">
+          <mat-icon>{{ e.sinConexion ? 'cloud_off' : 'error_outline' }}</mat-icon>
+          <div>
+            <span class="titulo">No se pudo cargar la lista</span>
+            <span class="detalle">{{ e.mensaje }}</span>
+            <div class="reintento">
+              <button type="button" class="tsr-boton pequeno" (click)="cargar()">
+                <mat-icon>refresh</mat-icon> Reintentar
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (rango().desde && rango().hasta) {
+        <p class="autz-total">
+          Del <strong>{{ fechaCorta(rango().desde) }}</strong> al <strong>{{ fechaCorta(rango().hasta) }}</strong>.
+        </p>
+      }
+      @if (hayDatosOcultos()) {
+        <p class="nota-oculta">
+          <mat-icon>visibility_off</mat-icon>
+          Solo quien gira o administra ve la cuenta completa: aquí (y en el Excel de esta tabla) la cuenta y el celular salen ocultos.
+        </p>
+      }
+      <app-tabla-estandar
+        id="tesoreria-giros"
+        [titulo]="estado() === 'GIRADO' ? 'Préstamos girados' : 'Préstamos pendientes de giro'"
+        modulo="Tesorería"
+        busqueda="Buscar por cédula, nombre o código"
+        [vacio]="estado() === 'GIRADO' ? 'No hay préstamos girados con estos filtros.' : 'No hay préstamos pendientes de giro. Todo está al día.'"
+        [datos]="filas()"
+        [columnas]="columnas()"
+        [filaId]="idFila"
+        [seleccionable]="false"
+        [pegable]="false"
+        [cargando]="cargando()"
+        [totalServidor]="total()"
+        [paginaServidor]="pagina()"
+        [filasPorPagina]="porPagina()"
+        [opcionesPorPagina]="[25, 50, 100, 200]"
+        (paginaCambio)="paginar($event)"
+        (busquedaCambio)="buscar($event)">
+
+        <ng-template tablaCelda="codigo" let-fila>
+          <span class="autz-mono">{{ fila.codigo_autorizacion || '—' }}</span>
+        </ng-template>
+
+        @if (estado() === 'PENDIENTE') {
+          <ng-template tablaAcciones let-fila>
+            <button type="button" class="tsr-boton pequeno boton-fila" [disabled]="bloqueada()"
+                    [attr.aria-label]="'Marcar como girado el préstamo de ' + (fila.nombre || fila.numero_documento)"
+                    (click)="abrirFormulario(fila)">
+              <mat-icon>payments</mat-icon> Marcar girado
+            </button>
+          </ng-template>
+        }
+      </app-tabla-estandar>
+    </section>
+  }
+</div>

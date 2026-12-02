@@ -32,6 +32,8 @@ interface Documento {
   type: number;
   type_name?: string;
   owner_id?: string;
+  /** Tipo canónico del titular (ADR-010; null en lo viejo). */
+  tipo_documento?: string | null;
   contract_number?: string;
   uploaded_at?: string;
   version_number?: number;
@@ -617,7 +619,8 @@ export class SearchDocumentsComponent implements OnInit {
           title: doc.title,
           ownerId: this.form.get('cedula')?.value || doc.owner_id || '',
           type: doc.type,
-          contractNumber: this.form.get('codigoContrato')?.value || doc.contract_number || ''
+          contractNumber: this.form.get('codigoContrato')?.value || doc.contract_number || '',
+          tipoDocumento: doc.tipo_documento ?? null
         }
       });
       dialogRef.afterClosed().subscribe(result => {
@@ -696,7 +699,8 @@ export class SearchDocumentsComponent implements OnInit {
               doc.type,
               blob,
               'documento_editado.pdf',
-              contrato
+              contrato,
+              doc.tipo_documento ?? null
             )
               .subscribe({
                 next: () => {
@@ -715,7 +719,8 @@ export class SearchDocumentsComponent implements OnInit {
                   Swal.fire({
                     icon: 'error',
                     title: 'Error al Subir',
-                    text: 'No se pudo subir el documento editado.'
+                    // 409 = no está chuleado para la requisición de la persona: se dice por qué.
+                    text: err?.error?.error || 'No se pudo subir el documento editado.'
                   });
                 }
               });

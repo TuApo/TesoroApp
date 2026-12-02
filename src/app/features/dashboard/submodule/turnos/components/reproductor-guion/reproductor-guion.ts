@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
-import { DisenoResuelto, Paso, Transicion, Vista } from '../../service/turnos.service';
+import { DisenoResuelto, Media, Paso, Transicion, Vista } from '../../service/turnos.service';
 import { DatosVista, EmisionPieza, VistaRender } from '../vista-render/vista-render';
 
 interface Capa { clave: number; vista: Vista; transicion: Transicion; ms: number; sale: boolean; }
@@ -22,7 +22,7 @@ interface Capa { clave: number; vista: Vista; transicion: Transicion; ms: number
   template: `
     @for (c of capas(); track c.clave) {
       <div class="capa" [class.capa--sale]="c.sale" [attr.data-t]="c.transicion" [style.--ms]="c.ms + 'ms'">
-        <app-vista-render [vista]="c.vista" [datos]="datos()" [reportar]="reportar() && !c.sale" (emision)="emision.emit($event)" />
+        <app-vista-render [vista]="c.vista" [datos]="datos()" [reportar]="reportar() && !c.sale" (emision)="emision.emit($event)" (piezaActual)="piezaActual.emit($event)" />
       </div>
     }
     @if (!capas().length) { <div class="capa capa--nada"></div> }
@@ -34,12 +34,15 @@ export class ReproductorGuion {
   readonly datos = input.required<DatosVista>();
   readonly reportar = input(false);
   readonly emision = output<EmisionPieza>();
+  readonly piezaActual = output<Media | null>();
   /** Índice del paso en curso (el diseñador lo muestra). */
   readonly paso = signal(0);
   readonly enLlamado = signal(false);
 
   private destroyRef = inject(DestroyRef);
   readonly capas = signal<Capa[]>([]);
+  /** La vista que se ve ahora, incluida la de llamado (el televisor la reporta en su latido). */
+  readonly vistaActualId = computed(() => this.capas().find(c => !c.sale)?.vista.id ?? null);
 
   private readonly vistasPorId = computed(() => new Map(this.diseno().vistas.map(v => [v.id, v])));
   readonly pasos = computed<Paso[]>(() => (this.diseno().guion?.pasos ?? []).filter(p => this.vistasPorId().has(p.vista_id)));

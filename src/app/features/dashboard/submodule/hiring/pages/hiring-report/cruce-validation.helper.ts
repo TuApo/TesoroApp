@@ -287,11 +287,9 @@ export class CruceValidationHelper {
             }
         }
 
-        // Intra-fila PPT vs X
+        // Intra-fila PPT vs X. El P.P.T ya NO lleva X: se homologa como cualquier documento y se
+        // reconoce por su tipo (2026-11-06). Solo se avisa si llega una X con otro tipo.
         const ced = (item.cedula || '').toUpperCase();
-        if ((item.tipoDoc === 'P.P.T' || item.tipoDoc === 'PPT') && !ced.startsWith('X')) {
-            addError('Documento P.P.T requiere Cédula iniciando con "X".', 'cedula');
-        }
         if (ced.startsWith('X') && item.tipoDoc !== 'P.P.T' && item.tipoDoc !== 'PPT') {
             addError('Cédula inicia con "X", Tipo Doc debe ser P.P.T.', 'tipoDoc');
         }

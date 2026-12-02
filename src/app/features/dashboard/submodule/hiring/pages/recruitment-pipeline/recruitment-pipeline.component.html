@@ -1,18 +1,159 @@
-<mat-card
-  style="display: flex; flex-direction: column; height: 100%; flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; border-radius: 0;">
-  <mat-card-content
-    style="display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 10px 12px; box-sizing: border-box;">
+<!-- Sin estilos en línea: el alto, el relleno y quién hace scroll cambian con
+     el ancho de la pantalla, y eso solo se puede decir desde el CSS. -->
+<mat-card class="pipeline-card">
+  <mat-card-content class="pipeline-body">
+
+    <!-- Barra de la persona, arriba de todo y a lo ancho: foto, documento,
+         nombre y estado. Se queda quieta en todos los pasos; antes era una
+         columna a la izquierda que le quitaba ancho al panel de trabajo. -->
+
+    <app-ficha-candidato
+      [candidato]="candidatoSeleccionado()"
+      [fotoUrl]="avatarPhotoUrl()"
+      [documentoBuscado]="documentoBuscado()"
+      [vacante]="vacanteAsignada()"
+      [avances]="avanceFicha()"
+      (asignarVacante)="pedirVacante()"
+      (comprobarCorreo)="confirmarCorreoBienvenida()"
+      (comprobarWhatsapp)="confirmarWhatsAppBienvenida()"
+      (reenviarAcceso)="reenviarAccesoCandidato()"
+      (fotoSolicitada)="openCamera()"
+      (fotoFallida)="onAvatarPhotoError($event)"
+      (corregirDocumento)="abrirPromptDocumento()"
+      (editar)="editarFicha($event)">
+
+      <!-- Estado de la persona. Vivía en la barra de arriba; ahora vive en la
+           ficha, que es su sitio: son datos de ELLA, no del menú. Los que se
+           pueden accionar (prueba, examen, contrato) siguen siendo clicables. -->
+      <div fichaEstado class="ficha-estado">
+
+        <!-- Solicitud pendiente (cambio de remisión o baja, 28-nov): el candidato está bloqueado.
+             Reemplaza la franja con Aprobar/Rechazar de arriba; abre el mismo panel que la campana. -->
+        <app-solicitud-pendiente-pill [procesoIds]="procesosSolicitud()" />
+
+        <!-- NO APLICA vigente (REQ-001, 28-nov): no avanza sin autorización de Gestión Humana. No se
+             cierra; abre los NO APLICA, la solicitud y el historial del concepto. -->
+        <app-no-aplica-pill [documento]="candidatoSeleccionado()?.numero_documento"
+          [procesoId]="procesosSolicitud()[0]" [nombre]="nombreCandidato" />
+
+        <!-- Prueba técnica: solo si la vacante remitida es de ese tipo.
+             Es un marcador de resultado; no bloquea Contratación. -->
+        @if (esPruebaTecnica()) {
+          <span class="pill pill-action"
+            [class.pill-danger]="noPasoPrueba()"
+            [class.pill-success]="pasoPrueba()"
+            [class.pill-warning]="noSePresentoPrueba()"
+            [class.pill-info]="resultadoPrueba() === 'sin_resultado'"
+            role="button"
+            tabindex="0"
+            [matTooltip]="tooltipPrueba()"
+            (click)="registrarResultadoPrueba()"
+            (keydown.enter)="registrarResultadoPrueba()"
+            (keydown.space)="$event.preventDefault(); registrarResultadoPrueba()">
+            <mat-icon>{{ noPasoPrueba() ? 'thumb_down' : (pasoPrueba() ? 'thumb_up' : (noSePresentoPrueba() ? 'person_off' : 'assignment_ind')) }}</mat-icon>
+            {{ etiquetaPrueba() }}
+          </span>
+
+        }
+
+        <!-- Avance del formulario de inscripción: misma barra y colores que
+             Estado de candidatos › Inscritos. -->
+        <app-avance-inscripcion [documento]="candidatoSeleccionado()?.numero_documento ?? null" />
+
+        <!-- Examen médico: resultado (pasó / no pasó / no se presentó).
+             Marcador independiente de la carga de exámenes; no bloquea. -->
+        <span class="pill pill-action"
+          [class.pill-danger]="resultadoExamen() === 'no_paso'"
+          [class.pill-success]="resultadoExamen() === 'paso'"
+          [class.pill-warning]="resultadoExamen() === 'no_se_presento'"
+          [class.pill-info]="resultadoExamen() === 'sin_resultado'"
+          role="button"
+          tabindex="0"
+          [matTooltip]="tooltipExamen()"
+          (click)="registrarResultadoExamen()"
+          (keydown.enter)="registrarResultadoExamen()"
+          (keydown.space)="$event.preventDefault(); registrarResultadoExamen()">
+          <mat-icon>{{ resultadoExamen() === 'no_paso' ? 'thumb_down' : (resultadoExamen() === 'paso' ? 'thumb_up' : (resultadoExamen() === 'no_se_presento' ? 'person_off' : 'medical_information')) }}</mat-icon>
+          {{ etiquetaExamen() }}
+        </span>
+
+
+        <!-- Contrato: activo real (clickable → baja) / retirado / en trámite.
+             Una fila con solo el código reservado (generar_codigo) NO es un
+             contrato activo: se muestra "En trámite" y no bloquea nada. -->
+        @if (contratoHeader(); as contrato) {
+          @switch (contratoPill()) {
+            @case ('activo') {
+              <span class="pill pill-success pill-action"
+                role="button"
+                tabindex="0"
+                [matTooltip]="tooltipContratoPill()"
+                matTooltipClass="tooltip-multilinea"
+                (click)="darDeBajaManual()"
+                (keydown.enter)="darDeBajaManual()"
+                (keydown.space)="$event.preventDefault(); darDeBajaManual()">
+                <mat-icon>verified</mat-icon> Contratado
+              </span>
+            }
+            @case ('retirado') {
+              <span class="pill pill-danger"
+                    [matTooltip]="contrato.fecha_retiro ? 'Baja: ' + (contrato.fecha_retiro | date:'dd/MM/yyyy') : 'Sin contrato activo'">
+                <mat-icon>cancel</mat-icon>
+                Sin contrato
+                @if (contrato.fecha_retiro) {
+                  <span class="pill-meta">· {{ contrato.fecha_retiro | date:'dd/MM/yyyy' }}</span>
+                }
+              </span>
+            }
+            @case ('en_tramite') {
+              <!-- Desde el 23-nov-2026 el código sale al pulsar «Contratar», en el orden en que se
+                   contrata: en trámite normalmente aún no hay número. -->
+              <span class="pill pill-neutral"
+                    [matTooltip]="contrato.codigo_contrato
+                      ? 'Código ' + contrato.codigo_contrato + ' · aún no contratado'
+                      : 'Aún no contratado · el código de contrato se asigna al pulsar «Contratar»'">
+                <mat-icon>pending</mat-icon> Contrato en trámite
+              </span>
+            }
+          }
+        }
+
+        <!-- Estado del registro (ms-hr, punto 2 2026-11-04). Sin respuesta, la píldora de siempre. -->
+        @if (estadoFormulario(); as ef) {
+          <span class="pill"
+                [class.pill-success]="ef.estado_formulario === 'COMPLETO'"
+                [class.pill-warning]="ef.estado_formulario === 'A_MEDIAS'"
+                [class.pill-neutral]="ef.estado_formulario === 'SOLO_REGISTRO'"
+                [matTooltip]="tooltipEstadoFormulario(ef)">
+            <mat-icon>{{ iconoEstadoFormulario(ef.estado_formulario) }}</mat-icon> {{ etiquetaEstadoFormulario(ef) }}
+          </span>
+        } @else if (candidatoSeleccionado()?.formulario_completo) {
+          <span class="pill pill-success" matTooltip="Formulario web enviado completo">
+            <mat-icon>check_circle</mat-icon> Formulario completo
+          </span>
+        } @else if ((candidatoSeleccionado()?.formulario_paso || 0) > 1) {
+          <span class="pill pill-warning" matTooltip="Empezó el formulario web y no lo ha enviado">
+            <mat-icon>edit_note</mat-icon> Formulario a medias
+          </span>
+        }
+      </div>
+    </app-ficha-candidato>
 
 
     <!-- Bloqueo: el candidato consultado tiene un CONTRATO ACTIVO. No puede
          avanzar al resto del pipeline hasta dar de baja ese contrato. -->
-    @if (contratoActivo()) {
+    <!-- Los avisos de la persona salen DE A UNO (2026-11-11): al cerrar uno aparece el
+         siguiente (orden y reglas en colaAvisos). -->
+    @if (avisoActual() === 'contrato') {
       <div class="contrato-activo-banner" [class.cab-override]="modificacionForzada()">
         <mat-icon>{{ modificacionForzada() ? 'edit_note' : 'lock' }}</mat-icon>
         <div class="cab-text">
           @if (!modificacionForzada()) {
             <strong>{{ nombreCandidato || 'El candidato' }} tiene un contrato activo.</strong>
             No puede continuar con el proceso hasta dar de baja el contrato vigente.
+            @if (lineaContratoBanner(); as linea) {
+              <div class="cab-detalle">{{ linea }}</div>
+            }
           } @else {
             <strong>Edición forzada habilitada.</strong>
             Puedes modificar sin dar de baja el contrato. Los cambios se guardan como
@@ -23,6 +164,7 @@
               </div>
             }
           }
+          @if (textoColaAvisos(); as cola) { <div class="cab-cola">{{ cola }}</div> }
         </div>
         @if (!modificacionForzada()) {
           <div class="cab-actions">
@@ -33,130 +175,69 @@
               <mat-icon>edit</mat-icon> Modificar de todas formas
             </button>
           </div>
+        } @else {
+          <!-- El aviso de edición forzada se puede cerrar: la edición sigue
+               habilitada, solo se quita el banner para ganar espacio. -->
+          <button type="button" class="cab-close" (click)="ocultarAvisoForzada()"
+                  matTooltip="Cerrar este aviso (la edición forzada sigue activa)"
+                  aria-label="Cerrar aviso de edición forzada">
+            <mat-icon>close</mat-icon>
+          </button>
         }
       </div>
     }
+
+    <!-- Aviso: la persona ya quedó NO APLICA en una entrevista (de este proceso
+         o de uno anterior). No bloquea —puede volver a presentarse—, pero quien
+         la atiende tiene que saberlo antes de remitirla a otra vacante. -->
+    @if (noAplicaPrevio(); as na) {
+      @if (avisoActual() === 'noAplica') {
+        <div class="contrato-activo-banner" role="alert">
+          <mat-icon>block</mat-icon>
+          <div class="cab-text">
+            <strong>{{ nombreCandidato || 'El candidato' }} quedó NO APLICA</strong>@if (na.fecha) { el {{ na.fecha | date:'dd/MM/yyyy' }}}@if (!na.es_proceso_actual) { en un proceso anterior}.
+            @if (na.motivo) { Motivo: <strong>{{ na.motivo }}</strong>. }
+            @if (na.evaluador) { Evaluó: {{ na.evaluador }}. }
+            Revise el motivo antes de remitirlo a una vacante.
+            @if (textoColaAvisos(); as cola) { <div class="cab-cola">{{ cola }}</div> }
+          </div>
+          <button type="button" class="cab-close" (click)="avisoNoAplicaOculto.set(true)"
+                  matTooltip="Cerrar este aviso" aria-label="Cerrar aviso de NO APLICA">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      }
+    }
+
+    <!-- Aviso: el robot de ADRES reporta régimen especial o de excepción. No
+         bloquea; mismo banner que el de contrato activo, en ámbar. -->
+    @if (regimenExcepcion(); as rx) {
+      @if (avisoActual() === 'regimen') {
+        <div class="contrato-activo-banner cab-override" role="alert">
+          <mat-icon>warning</mat-icon>
+          <div class="cab-text">
+            <strong>{{ nombreCandidato || 'El candidato' }} está en régimen especial o de excepción según ADRES.</strong>
+            @if (rx.regimen) { Régimen: <strong>{{ rx.regimen }}</strong>. }
+            @if (rx.entidad) { Entidad: {{ rx.entidad }}. }
+            @if (rx.estado) { Estado: {{ rx.estado }}. }
+            Revise la afiliación a salud antes de continuar.
+            @if (textoColaAvisos(); as cola) { <div class="cab-cola">{{ cola }}</div> }
+          </div>
+          <button type="button" class="cab-close" (click)="avisoRegimenOculto.set(true)"
+                  matTooltip="Cerrar este aviso" aria-label="Cerrar aviso de régimen de excepción">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      }
+    }
+
+    <!-- Aviso: 40 años o más y sin semanas cotizadas (2026-11-11). Desde el 2026-11-12 sale
+         como MODAL cuando le toca en la cola (ver sincronizarDialogSemanas en el .ts). -->
 
     <!-- Rail vertical de pasos. La cabecera del mat-tab-group se oculta por CSS
          (.tab-group .mat-mdc-tab-header) y este rail es quien la gobierna: el
          grupo conserva el contenido y el estado de cada pestaña. -->
     <div class="pipeline-shell">
-      <!-- Los datos de la persona se quedan quietos: lo que cambia es el panel
-           de la derecha. Antes vivían dentro de Selección y desaparecían al
-           pasar a Antecedentes o Contratación. -->
-      <app-ficha-candidato
-        [candidato]="candidatoSeleccionado()"
-        [fotoUrl]="avatarPhotoUrl()"
-        [documentoBuscado]="documentoBuscado()"
-        [vacante]="vacanteAsignada()"
-        [avances]="avanceFicha()"
-        (asignarVacante)="pedirVacante()"
-        (comprobarCorreo)="confirmarCorreoBienvenida()"
-        (comprobarWhatsapp)="confirmarWhatsAppBienvenida()"
-        (reenviarAcceso)="reenviarAccesoCandidato()"
-        (fotoSolicitada)="openCamera()"
-        (fotoFallida)="onAvatarPhotoError($event)"
-        (corregirDocumento)="abrirPromptDocumento()"
-        (editar)="editarFicha($event)">
-
-        <!-- Estado de la persona. Vivía en la barra de arriba; ahora vive en la
-             ficha, que es su sitio: son datos de ELLA, no del menú. Los que se
-             pueden accionar (prueba, examen, contrato) siguen siendo clicables. -->
-        <div fichaEstado class="ficha-estado">
-
-          <!-- Prueba técnica: solo si la vacante remitida es de ese tipo.
-               Es un marcador de resultado; no bloquea Contratación. -->
-          @if (esPruebaTecnica()) {
-            <span class="pill pill-action"
-              [class.pill-danger]="noPasoPrueba()"
-              [class.pill-success]="pasoPrueba()"
-              [class.pill-warning]="noSePresentoPrueba()"
-              [class.pill-info]="resultadoPrueba() === 'sin_resultado'"
-              role="button"
-              tabindex="0"
-              [matTooltip]="tooltipPrueba()"
-              (click)="registrarResultadoPrueba()"
-              (keydown.enter)="registrarResultadoPrueba()"
-              (keydown.space)="$event.preventDefault(); registrarResultadoPrueba()">
-              <mat-icon>{{ noPasoPrueba() ? 'thumb_down' : (pasoPrueba() ? 'thumb_up' : (noSePresentoPrueba() ? 'person_off' : 'assignment_ind')) }}</mat-icon>
-              {{ etiquetaPrueba() }}
-            </span>
-
-          }
-
-          <!-- Examen médico: resultado (pasó / no pasó / no se presentó).
-               Marcador independiente de la carga de exámenes; no bloquea. -->
-          <span class="pill pill-action"
-            [class.pill-danger]="resultadoExamen() === 'no_paso'"
-            [class.pill-success]="resultadoExamen() === 'paso'"
-            [class.pill-warning]="resultadoExamen() === 'no_se_presento'"
-            [class.pill-info]="resultadoExamen() === 'sin_resultado'"
-            role="button"
-            tabindex="0"
-            [matTooltip]="tooltipExamen()"
-            (click)="registrarResultadoExamen()"
-            (keydown.enter)="registrarResultadoExamen()"
-            (keydown.space)="$event.preventDefault(); registrarResultadoExamen()">
-            <mat-icon>{{ resultadoExamen() === 'no_paso' ? 'thumb_down' : (resultadoExamen() === 'paso' ? 'thumb_up' : (resultadoExamen() === 'no_se_presento' ? 'person_off' : 'medical_information')) }}</mat-icon>
-            {{ etiquetaExamen() }}
-          </span>
-
-
-          <!-- Contrato: activo real (clickable → baja) / retirado / en trámite.
-               Una fila con solo el código reservado (generar_codigo) NO es un
-               contrato activo: se muestra "En trámite" y no bloquea nada. -->
-          @if (contratoHeader(); as contrato) {
-            @switch (contratoPill()) {
-              @case ('activo') {
-                <span class="pill pill-success pill-action"
-                  role="button"
-                  tabindex="0"
-                  matTooltip="Click para dar de baja el contrato"
-                  (click)="darDeBajaManual()"
-                  (keydown.enter)="darDeBajaManual()"
-                  (keydown.space)="$event.preventDefault(); darDeBajaManual()">
-                  <mat-icon>verified</mat-icon> Contrato activo
-                </span>
-              }
-              @case ('retirado') {
-                <span class="pill pill-danger"
-                      [matTooltip]="contrato.fecha_retiro ? 'Baja: ' + (contrato.fecha_retiro | date:'dd/MM/yyyy') : 'Sin contrato activo'">
-                  <mat-icon>cancel</mat-icon>
-                  Sin contrato
-                  @if (contrato.fecha_retiro) {
-                    <span class="pill-meta">· {{ contrato.fecha_retiro | date:'dd/MM/yyyy' }}</span>
-                  }
-                </span>
-              }
-              @case ('en_tramite') {
-                <!-- Desde el 23-nov-2026 el código sale al pulsar «Contratar», en el orden en que se
-                     contrata: en trámite normalmente aún no hay número. -->
-                <span class="pill pill-neutral"
-                      [matTooltip]="contrato.codigo_contrato
-                        ? 'Código ' + contrato.codigo_contrato + ' · aún no contratado'
-                        : 'Aún no contratado · el código de contrato se asigna al pulsar «Contratar»'">
-                  <mat-icon>pending</mat-icon> Contrato en trámite
-                </span>
-              }
-            }
-          }
-
-          <!-- Estado del formulario web -->
-          @if (candidatoSeleccionado()?.formulario_completo) {
-            <span class="pill pill-success" matTooltip="Formulario web enviado completo">
-              <mat-icon>check_circle</mat-icon> Formulario completo
-            </span>
-          } @else if ((candidatoSeleccionado()?.formulario_paso || 0) >= 1) {
-            <span class="pill pill-warning" matTooltip="Sólo guardó datos básicos (paso 1)">
-              <mat-icon>edit_note</mat-icon> Formulario · Paso 1
-            </span>
-          } @else {
-            <span class="pill pill-neutral" matTooltip="No ha iniciado el formulario web">
-              <mat-icon>radio_button_unchecked</mat-icon> Sin iniciar
-            </span>
-          }
-        </div>
-      </app-ficha-candidato>
 
       <!-- ══════════════════════════════════════════════════════════════════
            NAVEGACIÓN EN DOS CAPAS
@@ -169,39 +250,15 @@
       <div class="rails">
 
         <nav class="rail rail-capa1" role="tablist" aria-label="Módulos del proceso">
-          @for (c of capas; track c.id) {
-            @let pctC = pctCapa(c.id);
-            <button type="button" class="capa" role="tab"
-                    [class.capa-activa]="capaActiva() === c.id"
-                    [attr.aria-selected]="capaActiva() === c.id"
-                    [disabled]="c.id !== 'accesos' && bloqueoContratoTabs()"
-                    [matTooltip]="c.id !== 'accesos' && bloqueoContratoTabs() ? MOTIVO_BLOQUEO : detalleCapa(c.label, c.id)"
-                    matTooltipPosition="right"
-                    (click)="abrirCapa(c.id)">
-              <span class="capa-anillo"
-                    [class.anillo-lleno]="pctC === 100"
-                    [style.background]="fondoAnillo(pctC)">
-                <span class="capa-anillo-centro">
-                  <mat-icon>{{ pctC === 100 ? 'check' : c.icon }}</mat-icon>
-                </span>
-              </span>
-              <span class="capa-txt">{{ c.label }}</span>
-              <!-- Los módulos que no se llenan (IA, Accesos) no muestran cifra:
-                   una raya donde los demás llevan un % se lee como un dato que
-                   falta, no como "esto no se mide". -->
-              @if (pctC !== null) {
-                <span class="capa-pct">{{ pctC }}%</span>
-              }
-            </button>
-          }
-
           <!-- Historial laboral. No es un módulo del proceso: es una consulta de
                SOLO LECTURA sobre todos los procesos y contratos de la persona,
                así que va fuera del @for y sin porcentaje. Tampoco lo apaga el
                bloqueo por contrato activo — es justo lo que hay que mirar para
                saber de qué contrato se trata. Antes se abría solo al elegir
-               candidato y, una vez cerrado, no había forma de volver a él. -->
-          <button type="button" class="capa capa-accion"
+               candidato y, una vez cerrado, no había forma de volver a él.
+               Va el PRIMERO, antes de Selección (pedido del 29-oct-2026): es lo
+               que se mira antes de empezar con la persona. -->
+          <button type="button" class="capa capa-accion capa-primera"
                   [disabled]="!candidatoSeleccionado()?.numero_documento"
                   [matTooltip]="candidatoSeleccionado()?.numero_documento
                     ? 'Ver todos los procesos y contratos de esta persona'
@@ -214,17 +271,70 @@
             <span class="capa-txt">Historial laboral</span>
           </button>
 
-          <!-- Cerrar el día. Va abajo del todo y separado de los módulos: no es
-               un sitio al que ir, es la acción con la que se termina. Siempre
-               habilitada, también con contrato activo. -->
-          <span class="rail-capa1-relleno"></span>
-          <button type="button" class="capa-cerrar"
-                  matTooltip="Cerrar la contratación de HOY: reporte con todas las personas contratadas en el día"
+          @for (c of capas; track c.id) {
+            @let pctC = pctCapa(c.id);
+            <!-- Contratación con el examen médico incompleto (pedido #10) NO se
+                 apaga: el candado lo dice y el clic explica qué falta (un botón
+                 apagado no muestra su tooltip). -->
+            @let bloqueoExamenCapa = c.id === 'contratacion' && deshabilitarContratacion();
+            <button type="button" class="capa" role="tab"
+                    [class.capa-activa]="capaActiva() === c.id"
+                    [class.capa-bloqueada]="bloqueoExamenCapa"
+                    [attr.aria-selected]="capaActiva() === c.id"
+                    [disabled]="c.id !== 'accesos' && c.id !== 'seleccion' && bloqueoContratoTabs()"
+                    [matTooltip]="c.id !== 'accesos' && c.id !== 'seleccion' && bloqueoContratoTabs()
+                      ? MOTIVO_BLOQUEO
+                      : (bloqueoExamenCapa ? motivoBloqueoContratacion() : detalleCapa(c.label, c.id))"
+                    matTooltipClass="tooltip-faltantes"
+                    matTooltipPosition="right"
+                    (click)="abrirCapa(c.id)">
+              <span class="capa-anillo"
+                    [class.anillo-lleno]="pctC === 100"
+                    [style.background]="fondoAnillo(pctC)">
+                <span class="capa-anillo-centro">
+                  <mat-icon>{{ bloqueoExamenCapa ? 'lock' : (pctC === 100 ? 'check' : c.icon) }}</mat-icon>
+                </span>
+              </span>
+              <span class="capa-txt">{{ c.label }}</span>
+              <!-- Los módulos que no se llenan (IA, Accesos) no muestran cifra:
+                   una raya donde los demás llevan un % se lee como un dato que
+                   falta, no como "esto no se mide". -->
+              @if (pctC !== null) {
+                <span class="capa-pct">{{ pctC }}%</span>
+              }
+            </button>
+          }
+
+          <!-- Línea de tiempo (pedido #13): como el historial, solo lectura y
+               fuera del bloqueo por contrato activo. -->
+          <button type="button" class="capa capa-accion"
+                  [disabled]="!candidatoSeleccionado()?.numero_documento"
+                  [matTooltip]="candidatoSeleccionado()?.numero_documento
+                    ? 'Todo lo que ha pasado con esta persona, en orden'
+                    : 'Selecciona primero un candidato'"
                   matTooltipPosition="right"
-                  (click)="irACerrarContratacion()">
-            <mat-icon>done_all</mat-icon>
-            <span>Cerrar contratación</span>
+                  (click)="abrirLineaTiempo()">
+            <span class="capa-anillo" [style.background]="fondoAnillo(null)">
+              <span class="capa-anillo-centro"><mat-icon>timeline</mat-icon></span>
+            </span>
+            <span class="capa-txt">Línea de tiempo</span>
           </button>
+
+          <!-- Cerrar el día. Va abajo del todo y separado de los módulos: no es
+               un sitio al que ir, es la acción con la que se termina. Habilitada
+               también con contrato activo; solo la ve quien puede entrar al
+               módulo Cierre de contratación (puedeCerrarContratacion). -->
+          <span class="rail-capa1-relleno"></span>
+          @if (puedeCerrarContratacion) {
+            <button type="button" class="capa-cerrar"
+                    aria-label="Cerrar contratación"
+                    matTooltip="Cerrar la contratación de HOY: revisar los documentos de todas las personas contratadas en el día y descargar el paquete"
+                    matTooltipPosition="right"
+                    (click)="irACerrarContratacion()">
+              <mat-icon>done_all</mat-icon>
+              <span>Cerrar contratación</span>
+            </button>
+          }
         </nav>
 
         <nav class="rail rail-capa2" role="tablist" aria-label="Pasos del proceso">
@@ -246,14 +356,18 @@
                  invita a pulsarlo para averiguar por qué no deja. -->
             @for (s of subSeleccionVisible(); track s.id) {
               @let pctS = pctSub(s.clave);
+              <!-- Entrevista sin la identidad completa no se apaga: lleva candado,
+                   el tooltip dice qué falta y el clic abre Cédula & Huella. -->
+              @let candadoIdentidad = s.id === 'entrevista' && entrevistaBloqueadaPorIdentidad();
               <button type="button" class="sub" role="tab"
                       [class.sub-activo]="subSeleccionActivo() === s.id"
                       [class.sub-completo]="pctS === 100"
+                      [class.sub-candado]="candadoIdentidad"
                       [attr.aria-selected]="subSeleccionActivo() === s.id"
-                      [disabled]="bloqueoContratoTabs() || subBloqueadoPorPrueba(s)"
-                      [matTooltip]="bloqueoContratoTabs()
+                      [disabled]="!esPasoLibre(s) && (bloqueoContratoTabs() || (subBloqueadoPorPrueba(s) && !candadoIdentidad))"
+                      [matTooltip]="bloqueoContratoTabs() && !esPasoLibre(s)
                         ? MOTIVO_BLOQUEO
-                        : (subBloqueadoPorPrueba(s) ? MOTIVO_PRUEBA_PENDIENTE : detalleAvance(s.label, s.clave))"
+                        : (motivoSubCerrado(s) ?? detalleAvance(s.label, s.clave))"
                       matTooltipPosition="right"
                       (click)="abrirSubSeleccion(s)">
                 <!-- El mismo anillo de los módulos principales, en pequeño: lleva
@@ -262,7 +376,7 @@
                 <span class="sub-anillo" [class.anillo-lleno]="pctS === 100"
                       [style.background]="fondoAnillo(pctS)">
                   <span class="sub-anillo-centro">
-                    <mat-icon>{{ pctS === 100 ? 'check' : s.icon }}</mat-icon>
+                    <mat-icon>{{ candadoIdentidad ? 'lock' : (pctS === 100 ? 'check' : s.icon) }}</mat-icon>
                   </span>
                 </span>
                 <span class="sub-txt">{{ s.label }}</span>
@@ -387,6 +501,7 @@
               <span class="acceso-txt">Forzar antecedentes</span>
               <span class="acceso-punto" [class.punto-ok]="antecedentesCompletosUI()"></span>
             </button>
+            <app-robots-salud-chip />
 
             <button type="button" class="acceso"
                     [matTooltip]="candidatoSeleccionado()?.numero_documento ? 'Generar carnet (PDF)' : 'Selecciona primero un candidato'"
@@ -460,6 +575,15 @@
               <span class="acceso-txt">Historial laboral</span>
             </button>
 
+            <button type="button" class="acceso"
+                    matTooltip="Todo lo que ha pasado con esta persona, en orden"
+                    matTooltipPosition="right"
+                    [disabled]="!candidatoSeleccionado()?.numero_documento"
+                    (click)="abrirLineaTiempo()">
+              <mat-icon>timeline</mat-icon>
+              <span class="acceso-txt">Línea de tiempo</span>
+            </button>
+
             <button type="button" class="acceso" matTooltip="Ver huella"
                     matTooltipPosition="right" (click)="ver('huella')">
               <mat-icon>fingerprint</mat-icon>
@@ -488,6 +612,8 @@
               <span class="acceso-punto" [class.punto-ok]="tieneArlUI()"></span>
             </button>
 
+            <app-preparar-dia></app-preparar-dia>
+
             <!-- Lo que hacía la cola del día, que ya no tiene pantalla. -->
             <button type="button" class="acceso" (click)="descargarExcel()"
                     matTooltip="Descargar Excel por rango de fechas" matTooltipPosition="right">
@@ -496,7 +622,7 @@
             </button>
 
             <button type="button" class="acceso" (click)="generarCarnetsMasivos()"
-                    matTooltip="Generar carnés en masa (9 por hoja)" matTooltipPosition="right">
+                    matTooltip="Generar carnés en masa (hasta 9 por hoja)" matTooltipPosition="right">
               <mat-icon>badge</mat-icon>
               <span class="acceso-txt">Carnés en masa</span>
             </button>
@@ -514,8 +640,9 @@
          esto se resolvía saltando a la pestaña 0 (Turnos); sin esa pantalla,
          el salto dejaba un panel en blanco. Ocultar en vez de desmontar
          conserva lo escrito para cuando se entre con "Modificar de todas
-         formas". -->
-    @if (bloqueoContratoTabs()) {
+         formas". Cédula & Huella no se cierra nunca: con ella abierta no
+         hay candado. -->
+    @if (bloqueoContratoTabs() && !huellaAbierta()) {
       <div class="contrato-lock">
         <mat-icon class="contrato-lock-icon">lock</mat-icon>
         <h3 class="contrato-lock-titulo">Proceso bloqueado</h3>
@@ -532,7 +659,7 @@
          `modulo-entra`, y no dos movimientos encimados. -->
     <mat-tab-group class="tab-group"
       animationDuration="0ms"
-      [class.tab-group-oculto]="bloqueoContratoTabs()"
+      [class.tab-group-oculto]="bloqueoContratoTabs() && !huellaAbierta()"
       [selectedIndex]="tabIndex()"
       (selectedIndexChange)="tabIndex.set($event)">
       <!-- Pestaña 0 · vacía a propósito.
@@ -555,6 +682,8 @@
             [modificacionForzada]="modificacionForzada()"
             [modificadoPor]="usuarioActual()"
             [consultaSeq]="consultaSeq()"
+            [actualizandoAntecedentes]="forzandoAntecedentes()"
+            (actualizarAntecedentes)="forzarAntecedentesRapido()"
             (guardado)="recargarCandidato()">
           </app-selection-questions>
         </div>
@@ -568,6 +697,29 @@
           </div>
         </ng-template>
         <div class="tab-content-scrollable">
+          <!-- 2026-11-17: se quitó de Selección el aviso «Aplicar lo que llenó / Descartar»
+               del formulario retenido en «Cambios por aprobar» (pedido del usuario). -->
+          <!-- Aviso al abrir la Entrevista: el formulario no está completo (punto 2,
+               2026-11-04). No bloquea; dice qué secciones faltan. -->
+          @if (avisoActual() === 'formulario' ? avisoFormularioEntrevista() : null; as af) {
+            <div class="contrato-activo-banner cab-override aviso-formulario-incompleto" role="alert">
+              <mat-icon>{{ iconoEstadoFormulario(af.estado_formulario) }}</mat-icon>
+              <div class="cab-text">
+                <strong>El formulario de {{ nombreCandidato || 'este candidato' }} no está completo: {{ etiquetaEstadoFormulario(af) }}.</strong>
+                @if (af.secciones_pendientes.length) {
+                  Le falta:
+                  <ul class="afi-lista">
+                    @for (s of af.secciones_pendientes; track s) { <li>{{ s }}</li> }
+                  </ul>
+                }
+                Complete estos datos en la Entrevista o pídale terminar el formulario.
+              </div>
+              <button type="button" class="cab-close" (click)="avisoFormularioOculto.set(true)"
+                      matTooltip="Cerrar este aviso" aria-label="Cerrar aviso de formulario incompleto">
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+          }
           <app-help-information [candidatoSeleccionado]="candidatoSeleccionado()"
             [modificacionForzada]="modificacionForzada()"
             [modificadoPor]="usuarioActual()"
@@ -583,11 +735,11 @@
       </mat-tab>
 
       <!-- ─────────── TAB 3 • EXAMEN DE SALUD OCUPACIONAL ─────────── -->
-      <mat-tab [disabled]="bloqueoContratoTabs() || examenesBloqueadosPorPrueba()">
+      <mat-tab [disabled]="bloqueoContratoTabs() || examenesCerrados()">
         <ng-template mat-tab-label>
           <div class="tab" [matTooltip]="bloqueoContratoTabs()
                  ? 'Dé de baja el contrato activo o usa Modificar de todas formas para continuar'
-                 : (examenesBloqueadosPorPrueba() ? MOTIVO_PRUEBA_PENDIENTE : null)">
+                 : motivoExamenesCerrados()">
             @if (examenesYaCargados()) {
               <mat-icon style="color:#2E7D32">check_circle</mat-icon>
             } @else {
@@ -623,9 +775,23 @@
           </div>
         }
 
+        <!-- Bloqueo: la Remisión no tiene todos sus datos (vacante, tipo y los
+             de ese tipo). Mismo caso: se llega por el índice guardado del tab. -->
+        @if (!examenesBloqueadosPorPrueba() && remisionIncompleta()) {
+          <div class="bloqueo-espera-banner">
+            <mat-icon>work</mat-icon>
+            <div>
+              <strong>Remisión incompleta.</strong>
+              No se pueden registrar exámenes de ingreso hasta llenar todos los datos de la
+              remisión, incluidas las <em>Preguntas al usuario</em> (forma de pago, cuenta y
+              seguro funerario), en la pestaña <em>Selección → Remisión</em>.
+            </div>
+          </div>
+        }
+
         <div class="tab-content-scrollable" [formGroup]="formGroup3"
              (focusout)="autoSalud.alSalirDeCampo()"
-             [class.bloqueado-espera]="bloqueado() || examenesBloqueadosPorPrueba()">
+             [class.bloqueado-espera]="bloqueado() || examenesCerrados()">
           <!-- Header del tab -->
           <header class="med-header">
             <div class="med-header-icon">
@@ -634,7 +800,8 @@
             <div class="med-header-text">
               <h3 class="med-header-title">Exámenes de salud ocupacional</h3>
               <p class="med-header-subtitle">
-                Selecciona la IPS, marca los exámenes practicados y adjunta los resultados para subir al expediente.
+                Primero la IPS principal y la lista de exámenes; luego carga el PDF del examen y, con el examen
+                ya cargado, registra el concepto del médico.
               </p>
             </div>
             @if (examenesYaCargados()) {
@@ -642,6 +809,13 @@
                 <mat-icon>check_circle</mat-icon> Ya hay exámenes cargados
               </span>
             }
+            <!-- La IPS manda los exámenes en tanda: se cargan todos juntos, con la
+                 cédula en el nombre del archivo (pedido #11). -->
+            <a class="med-masivos" routerLink="/dashboard/hiring/examenes-masivos"
+               matTooltip="Subir los PDF de varias personas a la vez (un PDF por persona o un ZIP)">
+              <mat-icon>drive_folder_upload</mat-icon>
+              Carga masiva
+            </a>
           </header>
 
           <!-- ───── Sección 1: Configuración (IPS) ───── -->
@@ -751,6 +925,25 @@
                           </span>
                         }
                       </div>
+                      <!-- Resultado de cada examen del soporte (APTO / NO APTO). -->
+                      @if (resultadosDoc(d); as res) {
+                        @if (res.length) {
+                          <ul class="med-doc-resultados" aria-label="Resultado por examen">
+                            @for (r of res; track $index) {
+                              <li class="med-doc-res" [class.is-apto]="r.resultado === 'APTO'"
+                                  [class.is-no-apto]="r.resultado === 'NO APTO'">
+                                <mat-icon>{{ r.resultado === 'APTO' ? 'check_circle' : 'cancel' }}</mat-icon>
+                                <span class="med-doc-res-examen">{{ r.examen }}</span>
+                                <strong>{{ r.resultado }}</strong>
+                              </li>
+                            }
+                          </ul>
+                        } @else {
+                          <span class="med-doc-chip med-doc-sin-res">
+                            <mat-icon>help_outline</mat-icon> Sin resultado por examen registrado
+                          </span>
+                        }
+                      }
                     </div>
 
                     <div class="med-doc-acciones" (click)="$event.stopPropagation()">
@@ -783,15 +976,25 @@
             }
           </section>
 
-          <!-- ───── Sección 3: Resultados por examen ───── -->
-          @if ((formGroup3.get('selectedExams')?.value || []).length > 0) {
-            <section class="med-section">
-              <div class="med-section-head">
-                <span class="med-step-number">3</span>
-                <h4 class="med-section-title">Resultados</h4>
-                <span class="med-section-hint">Marca apto / no apto y adjunta el PDF</span>
-              </div>
+          <!-- ───── Sección 3: Cargar el examen (PDF) ─────
+               Orden estricto: sin IPS principal y Lista de exámenes no se adjunta
+               nada; el PDF se sube con «Cargar examen», aparte del concepto. -->
+          <section class="med-section">
+            <div class="med-section-head">
+              <span class="med-step-number">3</span>
+              <h4 class="med-section-title">Cargar examen</h4>
+              <span class="med-section-hint">Marca APTO / NO APTO en cada examen, adjunta el PDF y pulsa «Cargar examen»</span>
+            </div>
 
+            @if (!puedeAdjuntarExamen()) {
+              <div class="med-aviso med-aviso-espera" role="status">
+                <mat-icon>lock</mat-icon>
+                <span><strong>{{ textoFaltantesCargaExamen() }}</strong>
+                  Complétalos arriba para poder adjuntar y cargar el PDF del examen.</span>
+              </div>
+            }
+
+            @if ((formGroup3.get('selectedExams')?.value || []).length > 0) {
               <div formArrayName="selectedExamsArray" class="med-exams-grid">
                 @for (exam of formGroup3.get('selectedExams')?.value; track exam; let i = $index) {
                   <div class="med-exam-card"
@@ -811,21 +1014,21 @@
                       <div class="med-exam-title">{{ exam }}</div>
                     </div>
 
-                    <!-- Toggle APTO / NO APTO -->
+                    <!-- Toggle APTO / NO APTO por examen: resultado médico de ese
+                         examen, SIN valor por defecto. Se marca ANTES de cargar el
+                         PDF y es obligatorio para cargarlo. Lo que decide contratar
+                         es el concepto del proceso (sección 4). -->
                     <div class="med-exam-status">
                       <span class="med-field-label">Resultado *</span>
-                      <mat-button-toggle-group formControlName="aptoStatus" class="med-status-toggle" hideSingleSelectionIndicator>
-                        <mat-button-toggle value="APTO" class="toggle-apto">
+                      <mat-button-toggle-group formControlName="aptoStatus" class="med-status-toggle" hideSingleSelectionIndicator
+                                               [matTooltip]="puedeAdjuntarExamen() ? null : textoFaltantesCargaExamen()">
+                        <mat-button-toggle value="APTO" class="toggle-apto" [disabled]="!puedeAdjuntarExamen()">
                           <mat-icon>thumb_up</mat-icon> APTO
                         </mat-button-toggle>
-                        <mat-button-toggle value="NO APTO" class="toggle-no-apto">
+                        <mat-button-toggle value="NO APTO" class="toggle-no-apto" [disabled]="!puedeAdjuntarExamen()">
                           <mat-icon>thumb_down</mat-icon> NO APTO
                         </mat-button-toggle>
                       </mat-button-toggle-group>
-                      @if (formGroup3.get('selectedExamsArray')?.get(i.toString())?.get('aptoStatus')?.hasError('required')
-                          && formGroup3.get('selectedExamsArray')?.get(i.toString())?.get('aptoStatus')?.touched) {
-                        <span class="med-field-error">Selecciona un resultado</span>
-                      }
                     </div>
 
                     <!-- Upload PDF -->
@@ -835,9 +1038,11 @@
                              class="med-file-input" #fileInput />
 
                       @if (!examFiles()[i]) {
-                        <button type="button" class="med-upload-zone" (click)="fileInput.click()">
-                          <mat-icon>cloud_upload</mat-icon>
-                          <span>Haz click para adjuntar PDF</span>
+                        <button type="button" class="med-upload-zone" (click)="fileInput.click()"
+                                [disabled]="!puedeAdjuntarExamen() || subiendoExamen()"
+                                [matTooltip]="puedeAdjuntarExamen() ? null : textoFaltantesCargaExamen()">
+                          <mat-icon>{{ puedeAdjuntarExamen() ? 'attach_file' : 'lock' }}</mat-icon>
+                          <span>{{ puedeAdjuntarExamen() ? 'Haz click para adjuntar PDF' : 'Completa IPS y lista de exámenes' }}</span>
                         </button>
                       } @else {
                         <div class="med-file-info">
@@ -849,10 +1054,12 @@
                           <button type="button" mat-icon-button matTooltip="Ver PDF" (click)="viewExamPdf(i)">
                             <mat-icon>visibility</mat-icon>
                           </button>
-                          <button type="button" mat-icon-button matTooltip="Reemplazar" (click)="fileInput.click()">
+                          <button type="button" mat-icon-button matTooltip="Reemplazar" (click)="fileInput.click()"
+                                  [disabled]="!puedeAdjuntarExamen() || subiendoExamen()">
                             <mat-icon>swap_horiz</mat-icon>
                           </button>
-                          <button type="button" mat-icon-button matTooltip="Quitar" (click)="removeExamFile(i)">
+                          <button type="button" mat-icon-button matTooltip="Quitar" (click)="removeExamFile(i)"
+                                  [disabled]="subiendoExamen()">
                             <mat-icon>close</mat-icon>
                           </button>
                         </div>
@@ -861,11 +1068,213 @@
                   </div>
                 }
               </div>
-            </section>
-          }
+            }
 
-          <!-- Sin botón "Guardar": IPS, exámenes y resultados se guardan al
-               cambiar, y cada PDF adjuntado se une y se sube solo. -->
+            <!-- Subir es una acción PROPIA: no se dispara al elegir el concepto
+                 ni lo fija. Reemplazar = cargar otro; el concepto se mantiene. -->
+            <div class="med-cargar-examen" aria-live="polite">
+              <button type="button" mat-flat-button color="primary" class="med-cargar-btn"
+                      (click)="cargarExamen()"
+                      [disabled]="!puedeAdjuntarExamen() || !examFilesAdjuntos() || subiendoExamen()
+                                  || bloqueado() || examenesCerrados()"
+                      [matTooltip]="!puedeAdjuntarExamen() ? textoFaltantesCargaExamen()
+                                    : (!examFilesAdjuntos() ? 'Adjunta al menos un PDF en la tarjeta del examen' : null)">
+                <mat-icon>{{ subiendoExamen() ? 'hourglass_top' : 'cloud_upload' }}</mat-icon>
+                {{ subiendoExamen() ? 'Cargando examen…' : (pdfExamenDelProceso() ? 'Cargar examen nuevo' : 'Cargar examen') }}
+              </button>
+              <span class="med-requisito" [class.med-requisito-ok]="pdfExamenDelProceso()">
+                <mat-icon>{{ pdfExamenDelProceso() ? 'check_circle' : 'radio_button_unchecked' }}</mat-icon>
+                @if (pdfExamenDelProceso()) {
+                  Examen cargado para este proceso
+                  @if (ultimoExamenCargado(); as u) { · {{ u.nombre }} }
+                } @else if (examFilesAdjuntos()) {
+                  {{ examFilesAdjuntos() }} PDF adjunto(s), sin cargar todavía
+                } @else {
+                  Sin examen cargado
+                }
+              </span>
+            </div>
+          </section>
+
+          <!-- ───── Sección 4: Concepto médico del PROCESO (pedido #10) ─────
+               Es lo que decide si se puede contratar. Sin valor por defecto:
+               antes el APTO venía puesto y nadie decidía nada. -->
+          <section class="med-section med-concepto">
+            <div class="med-section-head">
+              <span class="med-step-number">4</span>
+              <h4 class="med-section-title">Concepto médico</h4>
+              <span class="med-section-hint">Decide si se puede contratar</span>
+            </div>
+
+            <div class="med-exam-status">
+              <span class="med-field-label">Concepto del médico *</span>
+              <!-- Cerrado hasta que el PDF del examen de ESTE proceso esté cargado
+                   (y la IPS y la lista llenas). Elegirlo nunca sube un documento. -->
+              <mat-button-toggle-group formControlName="concepto" class="med-status-toggle med-concepto-toggle"
+                                       hideSingleSelectionIndicator aria-label="Concepto médico">
+                @for (o of CONCEPTOS_EXAMEN; track o.valor) {
+                  <mat-button-toggle [value]="o.valor" [disabled]="!conceptoHabilitado()"
+                                     [matTooltip]="conceptoHabilitado() ? o.ayuda : motivoConceptoBloqueado()"
+                                     [class.toggle-apto]="o.valor === 'APTO'"
+                                     [class.toggle-restricciones]="o.valor === 'APTO_CON_RESTRICCIONES'"
+                                     [class.toggle-no-apto]="o.valor === 'NO_APTO'"
+                                     [class.toggle-aplazado]="o.valor === 'APLAZADO'">
+                    <mat-icon>{{ o.icono }}</mat-icon> {{ o.etiqueta }}
+                  </mat-button-toggle>
+                }
+              </mat-button-toggle-group>
+              @if (!conceptoHabilitado()) {
+                <span class="med-concepto-vacio med-concepto-cerrado">
+                  <mat-icon>lock</mat-icon> {{ motivoConceptoBloqueado() }}
+                </span>
+              } @else if (!conceptoForm()) {
+                <span class="med-concepto-vacio">Sin concepto: elígelo según el resultado del examen cargado.</span>
+              }
+            </div>
+
+            @if (conceptoForm() === 'APTO_CON_RESTRICCIONES') {
+              <mat-form-field appearance="outline" class="med-full-width med-concepto-campo">
+                <mat-label>Restricciones (obligatorio)</mat-label>
+                <textarea matInput formControlName="restricciones" rows="2"
+                          placeholder="Ej.: no levantar más de 10 kg; sin trabajo en alturas"></textarea>
+                @if (!(formGroup3.get('restricciones')?.value || '').trim()) {
+                  <mat-hint class="med-field-error">Escribe las restricciones: sin ellas el concepto no se guarda.</mat-hint>
+                }
+              </mat-form-field>
+
+              <!-- Soporte de las restricciones (novedad 2026-11-11): opcional. Elegir el PDF
+                   lo verifica (cédula y nombre: si no es de la persona no se carga) y lo sube
+                   como tipo propio, aparte del examen. -->
+              <div class="med-soporte-restr">
+                <span class="med-field-label">Soporte de las restricciones (opcional)</span>
+                <div class="med-soporte-restr-fila">
+                  @for (d of soportesRestriccion(); track d.id) {
+                    <button type="button" mat-stroked-button class="med-soporte-restr-doc" (click)="verDocumento(d)"
+                            [matTooltip]="'Cargado ' + (d.uploaded_at ? (d.uploaded_at | date:'dd/MM/yyyy HH:mm') : '')">
+                      <mat-icon>description</mat-icon> {{ nombreDoc(d) }}
+                    </button>
+                  }
+                  <input #soporteRestrInput type="file" accept="application/pdf,.pdf" hidden
+                         (change)="alElegirSoporteRestricciones($event)">
+                  <button type="button" mat-stroked-button color="primary"
+                          [disabled]="subiendoSoporte() || bloqueado()"
+                          (click)="soporteRestrInput.click()">
+                    <mat-icon>{{ subiendoSoporte() ? 'hourglass_top' : 'upload_file' }}</mat-icon>
+                    {{ subiendoSoporte() ? 'Cargando soporte…' : (soportesRestriccion().length ? 'Cargar otro soporte' : 'Cargar soporte (PDF)') }}
+                  </button>
+                </div>
+              </div>
+            }
+
+            <div class="med-grid-2 med-concepto-campo">
+              <mat-form-field appearance="outline">
+                <mat-label>Fecha realización del examen *</mat-label>
+                <!-- Calendario desplegable. El control `fechaExamen` sigue guardando 'AAAA-MM-DD'
+                     (es lo que manda el guardado a ms-hr); el adaptador Moment lee ese texto ISO.
+                     Primero dirty y luego el valor: el guardado solo envía la fecha si cambió. -->
+                <input matInput readonly class="med-fecha-examen" [matDatepicker]="pickerFechaExamen" [max]="hoyIso"
+                       [value]="formGroup3.get('fechaExamen')?.value || null"
+                       [disabled]="!!formGroup3.get('fechaExamen')?.disabled"
+                       (click)="pickerFechaExamen.open()"
+                       (dateChange)="formGroup3.get('fechaExamen')?.markAsDirty();
+                                     formGroup3.get('fechaExamen')?.setValue($event.value ? $event.value.format('YYYY-MM-DD') : '')">
+                <mat-datepicker-toggle matIconSuffix [for]="pickerFechaExamen"></mat-datepicker-toggle>
+                <mat-datepicker #pickerFechaExamen></mat-datepicker>
+                @if (!formGroup3.get('fechaExamen')?.value) {
+                  <mat-hint class="med-field-error">{{ pdfExamenDelProceso() ? 'Obligatoria con el examen cargado: sin ella no se abre la ARL.' : 'Se llena al cargar el examen.' }}</mat-hint>
+                }
+              </mat-form-field>
+
+              <div class="med-requisitos" aria-live="polite">
+                <span class="med-requisito" [class.med-requisito-ok]="estadoExamen().pdfCargado">
+                  <mat-icon>{{ estadoExamen().pdfCargado ? 'check_circle' : 'radio_button_unchecked' }}</mat-icon>
+                  PDF del examen {{ estadoExamen().pdfCargado ? 'cargado' : 'pendiente' }}
+                </span>
+                <span class="med-requisito"
+                      [class.med-requisito-ok]="conceptoForm() === 'APTO' || conceptoForm() === 'APTO_CON_RESTRICCIONES'"
+                      [class.med-requisito-mal]="conceptoForm() === 'NO_APTO' || conceptoForm() === 'APLAZADO'">
+                  <mat-icon>{{ conceptoForm() === 'APTO' || conceptoForm() === 'APTO_CON_RESTRICCIONES'
+                    ? 'check_circle' : (conceptoForm() ? 'cancel' : 'radio_button_unchecked') }}</mat-icon>
+                  Concepto: {{ etiquetaConcepto(conceptoForm()) }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Vigencia (novedad 2026-11-11): más de 14 días entre el examen y el ingreso,
+                 antes o después, es alarma. El ingreso es el del contrato o, sin él, el de la vacante. -->
+            @if (vigenciaExamen(); as vg) {
+              <div class="med-aviso med-concepto-campo"
+                   [class.med-aviso-bloqueo]="vg.nivel === 'ALERTA'"
+                   [class.med-aviso-ok]="vg.nivel === 'OK'"
+                   [class.med-aviso-info]="vg.nivel === 'INFO'"
+                   role="status">
+                <mat-icon>{{ vg.nivel === 'ALERTA' ? 'alarm' : (vg.nivel === 'OK' ? 'event_available' : 'info') }}</mat-icon>
+                <span><strong>Vigencia del examen:</strong> {{ vg.texto }}</span>
+              </div>
+            }
+            @if (avisoFechaLeida(); as af) {
+              <p class="med-concepto-registro" [class.med-field-error]="af.alerta">
+                <mat-icon class="med-inline-icon">{{ af.alerta ? 'warning' : 'event' }}</mat-icon> {{ af.texto }}
+              </p>
+            }
+
+            @if (examenAplazado()) {
+              <div class="med-aviso med-aviso-espera">
+                <mat-icon>schedule</mat-icon>
+                <span><strong>Proceso en espera.</strong> El examen quedó aplazado: no se rechaza ni se
+                  puede contratar hasta que llegue el concepto definitivo.</span>
+              </div>
+            }
+
+            @if (registroConcepto(); as r) {
+              <p class="med-concepto-registro">
+                Concepto registrado por <strong>{{ r.por || '—' }}</strong>
+                @if (r.at) { el {{ r.at | date:'dd/MM/yyyy HH:mm' }} }
+                · {{ r.origen === 'MASIVO' ? 'carga masiva' : (r.origen === 'IA' ? 'sugerido por IA' : 'manual') }}
+              </p>
+            }
+
+            @if (estadoExamen().aplica) {
+              @if (estadoExamen().salto; as s) {
+                <div class="med-aviso med-aviso-salto">
+                  <mat-icon>admin_panel_settings</mat-icon>
+                  <span><strong>Bloqueo saltado</strong> por {{ s.por || 'un ADMIN' }}
+                    @if (s.at) { el {{ s.at | date:'dd/MM/yyyy HH:mm' }} }. Motivo: {{ s.motivo }}</span>
+                </div>
+              } @else if (estadoExamen().bloquea) {
+                <div class="med-aviso med-aviso-bloqueo">
+                  <mat-icon>lock</mat-icon>
+                  <div>
+                    <strong>Contratación bloqueada hasta tener:</strong>
+                    <ul>
+                      @for (f of estadoExamen().faltantes; track f) { <li>{{ f }}</li> }
+                    </ul>
+                  </div>
+                  @if (esAdminUsuario()) {
+                    <button type="button" class="med-salto-btn" (click)="saltarBloqueoExamen()"
+                            matTooltip="Solo ADMIN. Pide un motivo y queda registrado.">
+                      <mat-icon>lock_open</mat-icon> Saltar bloqueo
+                    </button>
+                  }
+                </div>
+              } @else if (!estadoExamen().pdfCargado && !conceptoForm()) {
+                <!-- Examen opcional desde el 2026-11-11 (ms-hr igual). -->
+                <div class="med-aviso med-aviso-info">
+                  <mat-icon>info</mat-icon>
+                  <span><strong>El examen médico es opcional:</strong> sin examen se puede contratar.
+                    Si lo cargas, hay que registrar el concepto.</span>
+                </div>
+              } @else {
+                <div class="med-aviso med-aviso-ok">
+                  <mat-icon>verified</mat-icon>
+                  <span>Examen completo: PDF cargado y concepto apto. Ya se puede contratar.</span>
+                </div>
+              }
+            }
+          </section>
+
+          <!-- Sin botón "Guardar": IPS, exámenes, resultados y concepto se guardan
+               al cambiar. El PDF va aparte, con «Cargar examen». -->
           <div class="med-actions">
             <app-auto-guardado-estado
               [estado]="autoSalud.estado()" [error]="autoSalud.error()"
@@ -874,18 +1283,43 @@
         </div>
       </mat-tab>
 
-          <!-- ─────────── TAB • CONTRATACIÓN ───────────    [disabled]="deshabilitarContratacion()"       [matTooltip]="deshabilitarContratacion() ? 'Hay exámenes NO APTO' : ''">-->
+          <!-- ─────────── TAB • CONTRATACIÓN ───────────
+               Se cierra por contrato activo y, desde el pedido #10, por el examen
+               médico: PDF de este proceso + concepto APTO / APTO CON RESTRICCIONES
+               (solo procesos desde la fecha de corte; ADMIN puede saltarlo).
+               Documentos comparte esta pestaña y NO se cierra por el examen. -->
 
-          <mat-tab [disabled]="bloqueoContratoTabs()">
+          <mat-tab [disabled]="!huellaAbierta() && (bloqueoContratoTabs() || (deshabilitarContratacion() && capaActiva() !== 'documentos'))">
             <ng-template mat-tab-label>
-              <div class="tab" [matTooltip]="bloqueoContratoTabs() ? 'Dé de baja el contrato activo o usa Modificar de todas formas para continuar' : null">
+              <div class="tab" matTooltipClass="tooltip-faltantes"
+                   [matTooltip]="bloqueoContratoTabs()
+                     ? 'Dé de baja el contrato activo o usa Modificar de todas formas para continuar'
+                     : (deshabilitarContratacion() ? motivoBloqueoContratacion() : null)">
 
-                <mat-icon>how_to_reg</mat-icon>
+                <mat-icon>{{ deshabilitarContratacion() ? 'lock' : 'how_to_reg' }}</mat-icon>
                 Contratación
               </div>
             </ng-template>
 
-            <div class="tab-content-scrollable">
+            <!-- Se llegó aquí con el examen incompleto (p. ej. se cambió el concepto a
+                 NO APTO con la pestaña abierta): se dice qué falta y se congela. -->
+            @if (deshabilitarContratacion() && capaActiva() === 'contratacion') {
+              <div class="bloqueo-espera-banner bloqueo-examen-banner">
+                <mat-icon>lock</mat-icon>
+                <div>
+                  <strong>{{ estadoExamen().bloquea ? 'Revisa el examen médico cargado para contratar.' : 'Revisa el certificado de la ARL cargado para contratar.' }}</strong>
+                  <ul>
+                    @for (f of faltantesContratacion(); track f) { <li>{{ f }}</li> }
+                  </ul>
+                </div>
+                <button type="button" class="bloqueo-examen-btn" (click)="avisarBloqueoContratacion()">
+                  <mat-icon>{{ estadoExamen().bloquea ? 'medical_information' : 'health_and_safety' }}</mat-icon> Ver qué falta
+                </button>
+              </div>
+            }
+
+            <div class="tab-content-scrollable"
+                 [class.bloqueado-espera]="deshabilitarContratacion() && capaActiva() === 'contratacion'">
               <app-hiring-questions [candidatoSeleccionado]="candidatoSeleccionado()"
                 [modificacionForzada]="modificacionForzada()"
                 [modificadoPor]="usuarioActual()"
@@ -894,6 +1328,32 @@
                 [procesoId]="procesoContratacion()?.id ?? null"
                 (guardado)="recargarCandidato()">
               </app-hiring-questions>
+            </div>
+          </mat-tab>
+
+          <!-- ─────────── TAB 5 • ARL (2026-10-21) ───────────
+               Paso de Selección que va DESPUÉS de Exámenes: es la última pestaña
+               del grupo solo para no renumerar Contratación (4). Se abre con el
+               examen médico resuelto; el certificado es opcional (2026-11-11). -->
+          <mat-tab [disabled]="motivoArlCerrado() !== null">
+            <ng-template mat-tab-label>
+              <div class="tab" [matTooltip]="motivoArlCerrado()">
+                <mat-icon>health_and_safety</mat-icon>
+                ARL
+              </div>
+            </ng-template>
+            <div class="tab-content-scrollable">
+              <app-arl-afiliacion
+                [candidato]="candidatoSeleccionado()"
+                [procesoId]="procesoContratacion()?.id ?? null"
+                [publicacionId]="publicacionContratacion()"
+                [bloqueo]="motivoArlCerrado()"
+                [docs]="arlDocs()"
+                [esAdmin]="esAdminUsuario()"
+                (verDoc)="verDocumento($any($event))"
+                (descargarDoc)="descargarDocumento($any($event))"
+                (guardado)="alGuardarArl()">
+              </app-arl-afiliacion>
             </div>
           </mat-tab>
 
